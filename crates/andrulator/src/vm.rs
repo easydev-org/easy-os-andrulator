@@ -1464,7 +1464,12 @@ impl<'h> Vm<'h> {
         }
         let raw = v[idx as usize];
         Ok(match op {
-            0x45 => match raw { Val::Long(x) => Val::Long((x as i32) as i64), _ => raw },
+            0x45 => match raw {
+                // wide array elements: retain full 64-bit values; tolerate i32-stored constants
+                Val::Long(x) => Val::Long(x),
+                Val::Int(x) => Val::Long(x as i64),
+                _ => raw,
+            },
             _ => raw,
         })
     }
