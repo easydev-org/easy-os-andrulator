@@ -51,6 +51,30 @@ prints `PHASE0_ANDROID_PASS` from the Rust VM running Kotlin-compiled DEX.
     in code items are relative to the DEX that holds the method, not a global
     table.
 
+## Phase 4 milestone: full @Composable composition with Applier (2026-12-22)
+
+* **Root cause of `Snapshot is not open` found:** `exec_method` placed args
+  for wide params with a one-off proto-params index when the call had a
+  receiver (`this` at args[0]): `SnapshotIdSet.<init>(JJI[I)V` got
+  corrupted (upperSet/lowerSet swapped and bits lost), so
+  `openSnapshots` lost the nested snapshot id. Fixed argument-slot mapping:
+  detect receiver via `ins > proto.param_words()` and index params after it.
+* **Full composition works now:** `Composition(applier, Recomposer(...))
+  .setContent { Hello() }` where `Hello` is a real `@Composable` compiled
+  with kotlin-compose-compiler-plugin 2.0.21, containing
+  `ComposeNode<Any, MyApplier>(factory = { "my-node" }, update = { })`.
+  Result: `[compose] hello @Composable`, `[compose] insert my-node`,
+  `[compose] PHASE4_COMPOSE_PASS` (applier.insertBottomUp called), both on
+  the host harness and on QEMU easyos.
+* Host: `tests/phase4_compose/run_host.sh` -> `PHASE4_COMPOSE_PASS`,
+  `PHASE1_HOST_PASS`.
+* QEMU easyos: `tests/phase4_compose/run_easyos.sh` ->
+  `PHASE4_ANDROID_PASS`, `ANDROID_EASYOS_PASS`.
+* Regression: PHASE0/1/2/3 all still pass on QEMU easyos.
+* Note: the QEMU @Composable APK has no rendering (view=0x0) because it only
+  exercises the composition/applier path; next milestone is Compose UI
+  (android.view/Choreographer/RenderNode/Canvas + ui/foundation DEX).
+
 ## Compose runtime progress (2026-12-22, late 2)
 
 * **`@Composable` executes on the VM.** With kotlinc 2.0.21 + Maven

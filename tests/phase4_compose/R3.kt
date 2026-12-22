@@ -9,6 +9,6 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val a = MyApplier()
         runCompose(a)
-        Log.i("compose", "applier-downs=" + a.count)
+        if (a.inserted >= 2) Log.i("compose", "PHASE4_COMPOSE_PASS") else Log.i("compose", "PHASE4_COMPOSE_FAIL")
     }
 }

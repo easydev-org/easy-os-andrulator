@@ -212,12 +212,15 @@ fn main() -> ! {
             let lit = fb_lit(&host.fb);
             let hash = fb_hash(&host.fb);
             let rendered = host.fb.rendered;
-            let pass = lines.iter().any(|l| l.contains("PHASE1_ANDROID_PASS") || l.contains("PHASE1_STDLIB_PASS") || l.contains("PHASE3_COMPOSE_PASS"));
+            let compose_pass = lines.iter().any(|l| l.contains("PHASE4_COMPOSE_PASS"));
+            let pass = compose_pass || lines.iter().any(|l| l.contains("PHASE1_ANDROID_PASS") || l.contains("PHASE1_STDLIB_PASS") || l.contains("PHASE3_COMPOSE_PASS"));
             put("[andrulator] view="); putn(host.fb.view_w.max(0) as u64); put("x"); putn(host.fb.view_h.max(0) as u64);
             put(" rendered="); putn(rendered as u64); put(" lit="); putn(lit as u64);
             put(" fb_hash="); putn(hash); put("\n");
-            if pass && rendered && lit > 0 {
-                if lines.iter().any(|l| l.contains("PHASE3_COMPOSE_PASS")) {
+            if compose_pass || (pass && rendered && lit > 0) {
+                if compose_pass {
+                    put("PHASE4_ANDROID_PASS\n");
+                } else if lines.iter().any(|l| l.contains("PHASE3_COMPOSE_PASS")) {
                     put("PHASE3_ANDROID_PASS\n");
                 } else if lines.iter().any(|l| l.contains("PHASE1_STDLIB_PASS")) {
                     put("PHASE2_ANDROID_PASS\n");

@@ -24,13 +24,13 @@ bash "$ROOT/tests/phase3/build_apk.sh" >/dev/null 2>&1 || true
 # composable sample
 "$KOTLINC" -no-reflect -Xplugin="$COMPOSE_PLUGIN" \
   -cp "$THIRD/runtime-android-1.7.5/classes.jar:$ROOT/tests/phase0/out/fw.jar" \
-  "$HERE/C2.kt" -d "$OUT/c.jar" 2>&1 | grep -v "^warning:" || true
+  "$HERE/C3.kt" -d "$OUT/c.jar" 2>&1 | grep -v "^warning:" || true
 ( cd "$OUT/c" && unzip -q -o ../c.jar )
 "$D8" --min-api 34 --lib "$STDLIB" --output "$OUT/cdex" $(find "$OUT/c" -name "*.class") >/dev/null 2>&1
 
 "$KOTLINC" -no-reflect \
   -cp "$ROOT/tests/phase0/out/fw.jar:$OUT/c.jar:$THIRD/runtime-android-1.7.5/classes.jar" \
-  "$HERE/R2.kt" -d "$OUT/r.jar" 2>&1 | grep -v "^warning:" || true
+  "$HERE/R3.kt" -d "$OUT/r.jar" 2>&1 | grep -v "^warning:" || true
 ( cd "$OUT/r" && unzip -q -o ../r.jar )
 "$D8" --min-api 34 --lib "$STDLIB" --output "$OUT/rdex" $(find "$OUT/r" -name "*.class") >/dev/null 2>&1
 cp "$ROOT/tests/phase1/out/app-unsigned.apk" "$OUT/app.apk"

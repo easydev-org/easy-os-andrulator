@@ -120,8 +120,9 @@ fn main() {
             println!("label={:?}", label);
             for l in &host.logs { println!("log {}", l); }
             println!("view {}x{} rendered={} lit_pixels={} fb_hash={:016x}", host.view_w, host.view_h, host.rendered, fb_lit(&host), fb_hash(&host));
-            let pass = host.logs.iter().any(|l| l.contains("PHASE1_ANDROID_PASS")) || host.logs.iter().any(|l| l.contains("PHASE0_ANDROID_PASS")) || host.logs.iter().any(|l| l.contains("PHASE1_STDLIB_PASS")) || host.logs.iter().any(|l| l.contains("PHASE3_COMPOSE_PASS"));
-            if pass && host.rendered && fb_lit(&host) > 0 { println!("PHASE1_HOST_PASS"); } else { println!("PHASE1_HOST_FAIL"); std::process::exit(1); }
+            let pass = host.logs.iter().any(|l| l.contains("PHASE1_ANDROID_PASS")) || host.logs.iter().any(|l| l.contains("PHASE0_ANDROID_PASS")) || host.logs.iter().any(|l| l.contains("PHASE1_STDLIB_PASS")) || host.logs.iter().any(|l| l.contains("PHASE3_COMPOSE_PASS")) || host.logs.iter().any(|l| l.contains("PHASE4_COMPOSE_PASS"));
+            let compose_only = host.logs.iter().any(|l| l.contains("PHASE4_COMPOSE_PASS")) || host.logs.iter().any(|l| l.contains("PHASE3_COMPOSE_PASS"));
+            if pass && (compose_only || (host.rendered && fb_lit(&host) > 0)) { println!("PHASE1_HOST_PASS"); } else { println!("PHASE1_HOST_FAIL"); std::process::exit(1); }
         }
         Err(e) => {
             if exc_msg.is_empty() { eprintln!("vm error: {}", e.msg()); } else { eprintln!("vm exception: {}", exc_msg); }

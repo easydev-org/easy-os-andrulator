@@ -673,9 +673,15 @@ impl<'h> Vm<'h> {
         // Place arguments using the DEX register layout: a wide (J/D)
         // parameter occupies two consecutive register slots in DEX, even
         // though this VM keeps the value in a single Val::Long/Val::Double.
+        // `args` may include a `this` receiver at index 0, so map argument
+        // positions to proto params relative to the receiver.
+        let param_slots = proto.param_words();
+        let has_receiver = ins > param_slots;
         let mut slot = 0usize;
         for (i, a) in args.iter().enumerate() {
-            let wide = i < proto.params.len() && (proto.params[i] == "J" || proto.params[i] == "D");
+            let pidx = if has_receiver { i.wrapping_sub(1) } else { i };
+            let wide = !(has_receiver && i == 0)
+                && pidx < proto.params.len() && (proto.params[pidx] == "J" || proto.params[pidx] == "D");
             if base + slot < nregs { regs[base + slot] = *a; }
             slot += if wide { 2 } else { 1 };
         }
