@@ -1,6 +1,6 @@
 # Plan
 
-## Phase 0 — minimal vertical slice (next)
+## Phase 0 — minimal vertical slice (DONE 2026-12-22)
 
 Goal: on QEMU-booted easyos, our own Rust DEX VM runs a Kotlin-compiled DEX
 `MainActivity`-style sample against Rust `java.*` builtins and a minimal

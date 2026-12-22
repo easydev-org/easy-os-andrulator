@@ -71,4 +71,6 @@ docs/             PLAN, DECISIONS, ARCH, FINDINGS
 
 ## Status
 
-Phase 0 is ready to start. See `docs/PLAN.md`.
+Phase 0 done (2026-12-22): the Rust DEX VM runs our Kotlin framework + sample
+app on QEMU-booted easyos and prints `PHASE0_ANDROID_PASS`. See `docs/PLAN.md`
+and `docs/FINDINGS.md`; run `tests/phase0/run_easyos.sh`.
