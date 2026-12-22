@@ -113,6 +113,18 @@ pub trait Host {
     fn get_color(&mut self, _res_id: u32) -> Option<u32> { None }
     /// Monotonic millisecond clock for message queues / uptime APIs.
     fn now_ms(&mut self) -> i64 { 0 }
+    /// Draw a filled rect with an ARGB colour on a view/framebuffer handle.
+    fn draw_rect_color(&mut self, handle: i64, l: i32, t: i32, r: i32, b: i32, color: u32) {
+        let _ = color; self.draw_rect(handle, l, t, r, b);
+    }
+    /// Draw a filled circle with an ARGB colour.
+    fn draw_circle_color(&mut self, _handle: i64, _cx: i32, _cy: i32, _radius: i32, _color: u32) {}
+    /// Fill the whole target with an ARGB colour.
+    fn clear_color(&mut self, _handle: i64, _color: u32) {}
+    /// Move/resize a view's framebuffer rectangle.
+    fn set_frame(&mut self, _handle: i64, _l: i32, _t: i32, _r: i32, _b: i32) {}
+    /// Set a view's background colour (drawn as part of the view's layer).
+    fn set_color(&mut self, _handle: i64, _color: u32) {}
 }
 
 pub type NativeFn = fn(&mut Vm, &[Val]) -> Result<Val, VmError>;
@@ -140,6 +152,11 @@ impl<'a> Host for ResHost<'a> {
     fn get_string(&mut self, id: u32) -> Option<String> { self.strings.get(&id).cloned().or_else(|| self.inner.get_string(id)) }
     fn get_color(&mut self, id: u32) -> Option<u32> { self.colors.get(&id).copied().or_else(|| self.inner.get_color(id)) }
     fn now_ms(&mut self) -> i64 { self.inner.now_ms() }
+    fn draw_rect_color(&mut self, h: i64, l: i32, t: i32, r: i32, b: i32, color: u32) { self.inner.draw_rect_color(h, l, t, r, b, color) }
+    fn draw_circle_color(&mut self, h: i64, cx: i32, cy: i32, rad: i32, color: u32) { self.inner.draw_circle_color(h, cx, cy, rad, color) }
+    fn clear_color(&mut self, h: i64, color: u32) { self.inner.clear_color(h, color) }
+    fn set_frame(&mut self, h: i64, l: i32, t: i32, r: i32, b: i32) { self.inner.set_frame(h, l, t, r, b) }
+    fn set_color(&mut self, h: i64, color: u32) { self.inner.set_color(h, color) }
 }
 
 pub struct NativeEntry {

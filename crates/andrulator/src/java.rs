@@ -1070,6 +1070,11 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/view/View;", "nativeCreateView", "(II)J", native_create_view);
     vm.register_native("Landroid/view/View;", "nativeRenderView", "(J)I", native_render_view);
     vm.register_native("Landroid/graphics/Canvas;", "nativeDrawRect", "(JIIII)V", native_draw_rect);
+    vm.register_native("Landroid/graphics/Canvas;", "nativeDrawRectColor", "(JIIIII)V", native_draw_rect_color);
+    vm.register_native("Landroid/graphics/Canvas;", "nativeDrawCircleColor", "(JIIII)V", native_draw_circle_color);
+    vm.register_native("Landroid/graphics/Canvas;", "nativeClearColor", "(JI)V", native_clear_color);
+    vm.register_native("Landroid/view/View;", "nativeSetFrame", "(JIIII)V", native_set_frame);
+    vm.register_native("Landroid/view/View;", "nativeSetColor", "(JI)V", native_set_color);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetString", "(I)Ljava/lang/String;", native_get_string);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetColor", "(I)I", native_get_color);
     vm.register_native("Landroid/os/SystemClock;", "nativeUptimeMillis", "()J", native_uptime_ms);
@@ -1102,6 +1107,47 @@ fn native_draw_rect(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args.get(4).map(|v| v.as_int()).unwrap_or(0);
     let b = args.get(5).map(|v| v.as_int()).unwrap_or(0);
     vm.host.draw_rect(h, l, t, r, b);
+    Ok(Val::Int(0))
+}
+
+fn native_draw_rect_color(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let h = args.get(1).map(|v| v.as_long()).unwrap_or(0);
+    let l = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    let t = args.get(3).map(|v| v.as_int()).unwrap_or(0);
+    let r = args.get(4).map(|v| v.as_int()).unwrap_or(0);
+    let b = args.get(5).map(|v| v.as_int()).unwrap_or(0);
+    let c = args.get(6).map(|v| v.as_int()).unwrap_or(0) as u32;
+    vm.host.draw_rect_color(h, l, t, r, b, c);
+    Ok(Val::Int(0))
+}
+fn native_draw_circle_color(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let h = args.get(1).map(|v| v.as_long()).unwrap_or(0);
+    let cx = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    let cy = args.get(3).map(|v| v.as_int()).unwrap_or(0);
+    let rad = args.get(4).map(|v| v.as_int()).unwrap_or(0);
+    let c = args.get(5).map(|v| v.as_int()).unwrap_or(0) as u32;
+    vm.host.draw_circle_color(h, cx, cy, rad, c);
+    Ok(Val::Int(0))
+}
+fn native_clear_color(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let h = args.get(1).map(|v| v.as_long()).unwrap_or(0);
+    let c = args.get(2).map(|v| v.as_int()).unwrap_or(0) as u32;
+    vm.host.clear_color(h, c);
+    Ok(Val::Int(0))
+}
+fn native_set_frame(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let h = args.get(1).map(|v| v.as_long()).unwrap_or(0);
+    let l = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    let t = args.get(3).map(|v| v.as_int()).unwrap_or(0);
+    let r = args.get(4).map(|v| v.as_int()).unwrap_or(0);
+    let b = args.get(5).map(|v| v.as_int()).unwrap_or(0);
+    vm.host.set_frame(h, l, t, r, b);
+    Ok(Val::Int(0))
+}
+fn native_set_color(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let h = args.get(1).map(|v| v.as_long()).unwrap_or(0);
+    let c = args.get(2).map(|v| v.as_int()).unwrap_or(0) as u32;
+    vm.host.set_color(h, c);
     Ok(Val::Int(0))
 }
 

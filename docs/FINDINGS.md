@@ -51,6 +51,41 @@ prints `PHASE0_ANDROID_PASS` from the Rust VM running Kotlin-compiled DEX.
     in code items are relative to the DEX that holds the method, not a global
     table.
 
+## Phase 6 milestone: @Composable graph -> android.view tree -> framebuffer (2026-12-22)
+
+* Framework (`tests/phase0/framework`):
+  - `Graphics.kt`: Paint with ARGB `color` (default opaque black), `style`,
+    `strokeWidth`; Rect/RectF mutable geometry; Canvas drawRect overloads
+    (Int/Float/Rect/RectF), drawCircle, drawColor, plus new native hooks
+    `nativeDrawRectColor`, `nativeDrawCircleColor`, `nativeClearColor`.
+  - `View.kt`: `View` is now open with x/y, visibility, children list (manual
+    ArrayList), measured size, backgroundColor (setter propagates to the host
+    handle), measure/layout (propagates frame via `nativeSetFrame`), draw
+    (background + content renderer + children); `ViewGroup` stacks children
+    vertically in layout.
+  - `AndroidComposeView.kt`: `ViewRootImpl` with `performTraversals()`
+    (measure -> layout -> draw into the view's Canvas handle -> render), and a
+    synchronous `Choreographer` stand-in (postFrameCallback/doFrame).
+* Host trait (`vm.rs`): `draw_rect_color`, `draw_circle_color`,
+  `clear_color`, `set_frame`, `set_color` with default impls so existing hosts
+  keep working; `FramebufferHost` implements real ARGB rect fill, circle fill,
+  full clear; `EasyHost` forwards.  Natives registered in `java.rs`.
+* Phase 6 sample (`tests/phase6_render/P6.kt`, compiled with the Compose
+  compiler plugin): `ViewApplier : Applier<View>` materialises Compose nodes
+  as `android.view.View` children; `@Composable RectNode(w,h,color)` uses
+  `ComposeNode`; `App()` emits two nodes (60x20 #336699, 30x12 #CC3300);
+  `MainActivity` runs `Composition(...).setContent { App() }`, hands the
+  ViewGroup to `ViewRootImpl`, and calls `performTraversals()`.
+* Evidence (host harness):
+  `insert view 60x20 color=-13408615`, `insert view 30x12 color=-3394816`,
+  `root children=2 inserted=2 traversed=true`, `PHASE6_RENDER_PASS`,
+  `view 96x52 rendered=true lit_pixels=1560` (60*20 + 30*12 = 1560).
+* Evidence (QEMU/KVM easyos, `QEMU_MEM=768M`, DEX closure in `andru-db`
+  SharedRegion): same logs plus
+  `view=96x52 rendered=1 lit=1560 fb_hash=10348110590057462021`,
+  `PHASE6_ANDROID_PASS`, `ANDROID_EASYOS_PASS`.
+* Regression: phase0..phase6 all pass on QEMU easyos.
+
 ## Phase 5 milestone: Compose UI module closure runs on easyos (2026-12-22)
 
 * Vendored Compose UI/foundation closure DEX now loaded (12 DEXs total in the

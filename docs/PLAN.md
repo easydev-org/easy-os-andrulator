@@ -66,7 +66,9 @@ callback now work end-to-end on host and QEMU easyos
 (tests/phase4_compose/run_easyos.sh, PHASE4_ANDROID_PASS). Next: Compose UI
 ui/foundation DEX closure loaded and exercising Modifier/Constraints/dp on
 QEMU easyos (tests/phase5_compose_ui/run_easyos.sh, PHASE5_ANDROID_PASS);
-next: actual layout + Canvas/ViewRootImpl rendering to framebuffer. Compose compiler plugin (matching Maven artifact) compiles
+Phase 6 done: @Composable graph materialises android.view.View nodes via
+Applier, ViewRootImpl measure/layout/draw renders into the framebuffer
+(tests/phase6_render/run_easyos.sh, PHASE6_ANDROID_PASS, lit=1560). Compose compiler plugin (matching Maven artifact) compiles
 @Composable; composition path reaches ComposerImpl.doCompose (ScatterMap
 observed-scope iteration still needs debugging).
 

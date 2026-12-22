@@ -45,16 +45,34 @@ impl Host for FramebufferHost {
         true
     }
     fn now_ms(&mut self) -> i64 { 0 }
-    fn draw_rect(&mut self, _handle: i64, l: i32, t: i32, r: i32, b: i32) {
+    fn draw_rect(&mut self, handle: i64, l: i32, t: i32, r: i32, b: i32) {
+        self.draw_rect_color(handle, l, t, r, b, 0x00ff_8800);
+    }
+    fn draw_rect_color(&mut self, _handle: i64, l: i32, t: i32, r: i32, b: i32, color: u32) {
         let x0 = l.max(0) as usize;
         let y0 = t.max(0) as usize;
         let x1 = (r.max(0) as usize).min(FB_W);
         let y1 = (b.max(0) as usize).min(FB_H);
         for y in y0..y1 {
             for x in x0..x1 {
-                self.pixels[y * FB_W + x] = 0x00ff_8800;
+                self.pixels[y * FB_W + x] = color;
             }
         }
+    }
+    fn draw_circle_color(&mut self, _handle: i64, cx: i32, cy: i32, radius: i32, color: u32) {
+        let r2 = (radius as i64) * (radius as i64);
+        for y in 0..FB_H as i32 {
+            for x in 0..FB_W as i32 {
+                let dx = (x - cx) as i64;
+                let dy = (y - cy) as i64;
+                if dx * dx + dy * dy <= r2 {
+                    self.pixels[(y as usize) * FB_W + (x as usize)] = color;
+                }
+            }
+        }
+    }
+    fn clear_color(&mut self, _handle: i64, color: u32) {
+        for p in self.pixels.iter_mut() { *p = color; }
     }
 }
 

@@ -105,6 +105,11 @@ impl Host for EasyHost {
     fn create_view(&mut self, w: i32, h: i32) -> i64 { self.fb.create_view(w, h) }
     fn render_view(&mut self, h: i64) -> bool { self.fb.render_view(h) }
     fn draw_rect(&mut self, h: i64, l: i32, t: i32, r: i32, b: i32) { self.fb.draw_rect(h, l, t, r, b) }
+    fn draw_rect_color(&mut self, h: i64, l: i32, t: i32, r: i32, b: i32, color: u32) { self.fb.draw_rect_color(h, l, t, r, b, color) }
+    fn draw_circle_color(&mut self, h: i64, cx: i32, cy: i32, rad: i32, color: u32) { self.fb.draw_circle_color(h, cx, cy, rad, color) }
+    fn clear_color(&mut self, h: i64, color: u32) { self.fb.clear_color(h, color) }
+    fn set_frame(&mut self, h: i64, l: i32, t: i32, r: i32, b: i32) { self.fb.set_frame(h, l, t, r, b) }
+    fn set_color(&mut self, h: i64, color: u32) { self.fb.set_color(h, color) }
     fn get_string(&mut self, id: u32) -> Option<String> { self.strings.get(&id).cloned() }
     fn get_color(&mut self, id: u32) -> Option<u32> { self.colors.get(&id).copied() }
 }
@@ -257,14 +262,17 @@ fn main() -> ! {
             let lit = fb_lit(&host.fb);
             let hash = fb_hash(&host.fb);
             let rendered = host.fb.rendered;
+            let render_pass = lines.iter().any(|l| l.contains("PHASE6_RENDER_PASS"));
             let ui_pass = lines.iter().any(|l| l.contains("PHASE5_UI_PASS"));
             let compose_pass = lines.iter().any(|l| l.contains("PHASE4_COMPOSE_PASS"));
             let pass = compose_pass || lines.iter().any(|l| l.contains("PHASE1_ANDROID_PASS") || l.contains("PHASE1_STDLIB_PASS") || l.contains("PHASE3_COMPOSE_PASS"));
             put("[andrulator] view="); putn(host.fb.view_w.max(0) as u64); put("x"); putn(host.fb.view_h.max(0) as u64);
             put(" rendered="); putn(rendered as u64); put(" lit="); putn(lit as u64);
             put(" fb_hash="); putn(hash); put("\n");
-            if ui_pass || compose_pass || (pass && rendered && lit > 0) {
-                if ui_pass {
+            if render_pass || ui_pass || compose_pass || (pass && rendered && lit > 0) {
+                if render_pass {
+                    put("PHASE6_ANDROID_PASS\n");
+                } else if ui_pass {
                     put("PHASE5_ANDROID_PASS\n");
                 } else if compose_pass {
                     put("PHASE4_ANDROID_PASS\n");
