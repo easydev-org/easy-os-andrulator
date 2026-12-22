@@ -54,7 +54,14 @@ APK install, native `.so`, multiple processes, JIT, full GC, input, audio.
 * Split PackageManager / ActivityManager / WindowManager / input service over
   easyos endpoints where useful.
 
-## Phase 2 — Jetpack Compose-class apps (IN PROGRESS)
+## Phase 3 — Jetpack Compose-class apps (IN PROGRESS; runtime slice DONE)
+
+Progress: Compose runtime-android 1.7.5 DEX + androidx collection + kotlinx
+coroutines vendored; mutableStateOf/SnapshotStateList sample runs on QEMU
+easyos (tests/phase3/run_easyos.sh, PHASE3_ANDROID_PASS). Next: @Composable
+compiler-plugin compatibility (kotlinc 2.0.21 plugin interface), compose
+ui/foundation graphics + View/RenderNode/Canvas/Choreographer APIs, activity
+lifecycle, input.
 
 Progress: vendored kotlin-stdlib DEX runs our Kotlin framework/app on both the
 host harness and QEMU easyos (`tests/phase2/run_easyos.sh`,

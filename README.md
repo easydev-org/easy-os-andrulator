@@ -71,6 +71,8 @@ docs/             PLAN, DECISIONS, ARCH, FINDINGS
 
 ## Status
 
-Phase 0 done (2026-12-22): the Rust DEX VM runs our Kotlin framework + sample
-app on QEMU-booted easyos and prints `PHASE0_ANDROID_PASS`. See `docs/PLAN.md`
-and `docs/FINDINGS.md`; run `tests/phase0/run_easyos.sh`.
+Phase 0-2 done, Phase 3 Compose-runtime slice done (2026-12-22): the Rust DEX
+VM installs APKs (manifest + resources.arsc + classes.dex), runs our Kotlin
+`android.*` framework, vendored kotlin-stdlib DEX and Compose runtime state
+APIs on QEMU-booted easyos and prints PHASE1/PHASE2/PHASE3_ANDROID_PASS. See
+docs/PLAN.md and docs/FINDINGS.md; run tests/phase{0,1,2,3}/run_easyos.sh.

@@ -4,20 +4,21 @@
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TOOLS="${ANDROID_TOOLS:-/opt/android-tools}"
-KOTLINC="${KOTLINC:-$TOOLS/kotlinc/bin/kotlinc}"
+KOTLINC="${KOTLINC:-$TOOLS/kotlinc20/bin/kotlinc}"
 D8="${D8:-$TOOLS/build-tools/d8}"
 OUT="${OUT:-$HERE/out}"
 rm -rf "$OUT"; mkdir -p "$OUT/fwc" "$OUT/appc" "$OUT/boot" "$OUT/app"
 
-KFLAGS="-no-stdlib -no-reflect -Xno-param-assertions -Xno-call-assertions -Xno-receiver-assertions"
+KFLAGS="-no-reflect -Xno-param-assertions -Xno-call-assertions -Xno-receiver-assertions"
+STDLIB_JAR="${KOTLIN_STDLIB:-$(dirname "$(dirname "$KOTLINC")")/lib/kotlin-stdlib.jar}"
 
 "$KOTLINC" $KFLAGS "$HERE/framework"/*.kt -d "$OUT/fw.jar" 2>&1 | grep -v "^warning:" || true
 "$KOTLINC" $KFLAGS -cp "$OUT/fw.jar" "$HERE/app"/*.kt -d "$OUT/app.jar" 2>&1 | grep -v "^warning:" || true
 
 ( cd "$OUT/fwc" && unzip -q -o ../fw.jar )
 ( cd "$OUT/appc" && unzip -q -o ../app.jar )
-"$D8" --min-api 34 --output "$OUT/boot" $(find "$OUT/fwc" -name "*.class") >/dev/null 2>&1
-"$D8" --min-api 34 --output "$OUT/app" $(find "$OUT/appc" -name "*.class") >/dev/null 2>&1
+"$D8" --min-api 34 --lib "$STDLIB_JAR" --output "$OUT/boot" $(find "$OUT/fwc" -name "*.class") >/dev/null 2>&1
+"$D8" --min-api 34 --lib "$STDLIB_JAR" --output "$OUT/app" $(find "$OUT/appc" -name "*.class") >/dev/null 2>&1
 cp "$OUT/boot/classes.dex" "$OUT/boot.dex"
 cp "$OUT/app/classes.dex" "$OUT/app.dex"
 ls -l "$OUT/boot.dex" "$OUT/app.dex"

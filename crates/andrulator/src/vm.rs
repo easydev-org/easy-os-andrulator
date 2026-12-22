@@ -194,6 +194,8 @@ pub struct Vm<'h> {
     pub steps: u64,
     pub step_limit: u64,
     pub trace: bool,
+    /// Cached Thread object for the VM's main thread (Thread.currentThread()).
+    pub main_thread: Option<Ref>,
 }
 
 fn desc_of_class_name(desc: &str) -> &str { desc }
@@ -224,6 +226,7 @@ impl<'h> Vm<'h> {
             steps: 0,
             step_limit: 200_000_000,
             trace: false,
+            main_thread: None,
         };
         crate::java::register_builtins(&mut vm);
         crate::java::register_android_natives(&mut vm);
@@ -630,7 +633,6 @@ impl<'h> Vm<'h> {
     fn exec_method(&mut self, dex_idx: usize, owner: &str, code: &CodeItem, proto: &Proto, args: &[Val]) -> Result<Val, VmError> {
         let nregs = code.registers_size as usize;
         let ins = code.ins_size as usize;
-        if nregs == 0 { return Err(VmError::Fatal(String::from("method with 0 registers"))); }
         let mut regs = vec![Val::Int(0); nregs];
         if args.len() > ins {
             return Err(VmError::Fatal(format!("too many args: {} > {}", args.len(), ins)));

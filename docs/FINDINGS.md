@@ -51,6 +51,34 @@ prints `PHASE0_ANDROID_PASS` from the Rust VM running Kotlin-compiled DEX.
     in code items are relative to the DEX that holds the method, not a global
     table.
 
+## Phase 3 (Compose runtime) milestone (2026-12-22)
+
+* Vendored third_party DEX closure (unmodified jars converted with d8):
+  kotlin-stdlib (1000 cls), compose runtime-android 1.7.5 (622 cls),
+  androidx collection 1.4.5 (144 cls), kotlinx-coroutines-core-jvm 1.8.0
+  (870 cls).
+* Sample app uses Compose runtime state APIs directly (no Compose compiler
+  plugin needed for this slice; the kotlinc 2.0.21 plugin bundled in
+  /opt/android-tools/compose-plugin.jar is incompatible with the kotlinc
+  ComponentRegistrar interface, so @Composable functions are a later item).
+  mutableStateOf, MutableState.value, mutableStateListOf, SnapshotStateList.add/size
+  all execute through real Compose runtime / androidx collection / stdlib DEX.
+* Test: tests/phase3/run_easyos.sh -> [andrulator] compose: compose-runtime:2,
+  PHASE3_COMPOSE_PASS, view=96x52 rendered=1 lit=3168, PHASE3_ANDROID_PASS,
+  ANDROID_EASYOS_PASS on QEMU/KVM easyos.
+* Added to the Kotlin framework DEX: android.os.Parcelable/Parcel/Build/Trace/
+  LocaleList/CancellationSignal/Handler(open)/IBinder/Binder, android.util.
+  SparseArray/LongSparseArray/SparseBooleanArray/SparseIntArray/DisplayMetrics/
+  TypedValue/Size/SizeF/AttributeSet/Base64/Xml, android.util.Log d/w/e.
+* Rust java.* builtins added: Locale, PrintStream.println, File stub,
+  Throwable.getMessage/toString, LinkageError family, ArrayIndexOutOfBounds,
+  AutoCloseable, Annotation/Method/Field/Constructor/Modifier/Parameter/
+  InvocationTargetException, reference types; Thread.getId/getMainLooper
+  thread identity; zero-register methods allowed (empty <clinit>).
+* Harness note: tools live under /opt/android-tools: kotlinc20 (2.0.21),
+  kotlinc19 (1.9.24), build-tools 35 (aapt2, d8, dexdump), compose-plugin.jar;
+  third_party Compose/coroutines maps under /tmp/compose.
+
 ## Phase 1 stdlib milestone (2026-12-22)
 
 * Vendored `kotlin-stdlib.jar` as DEX (third_party, unmodified; built with d8

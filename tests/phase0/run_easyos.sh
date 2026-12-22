@@ -22,6 +22,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 echo "[1/4] building boot DEX + Phase 1 APK (kotlinc + d8 + aapt2)"
 OUT="$ROOT/tests/phase0/out" bash "$HERE/build_dex.sh" >/dev/null
 bash "$ROOT/tests/phase1/build_apk.sh" >/dev/null
+bash "$ROOT/tests/phase2/build_apk.sh" >/dev/null 2>&1 || true
 
 echo "[2/4] building andrulator server ($TGT)"
 mkdir -p "$OUT/src"
@@ -67,7 +68,8 @@ fn main() {
     let mut f = std::fs::File::create(format!("{}/embed.rs", out)).unwrap();
     writeln!(f, "pub static BOOT_DEX: &[u8] = include_bytes!({:?});", boot.to_string_lossy()).unwrap();
     writeln!(f, "pub static APP_APK: &[u8] = include_bytes!({:?});", app.to_string_lossy()).unwrap();
-    writeln!(f, "pub static STDLIB_DEX: &[u8] = &[];").unwrap();
+    let stdlib = std::fs::canonicalize("$ROOT/tests/phase2/out/stdlib.dex").unwrap();
+    writeln!(f, "pub static EXTRA_DEXS: &[&[u8]] = &[include_bytes!({:?})];", stdlib.to_string_lossy()).unwrap();
 }
 BEOF
 cat > "$OUT/src/.cargo/config.toml" <<CEOF

@@ -164,13 +164,16 @@ fn main() -> ! {
         None => {}
     }
 
-    // 2b. vendored pure-language library DEX (e.g. kotlin-stdlib), loaded
+    // 2b. vendored pure-language library DEX closure (third_party), loaded
     // between boot framework and app classes.
+    // Vendored library DEX closure (third_party: kotlin-stdlib, compose runtime,
+    // androidx collection, kotlinx-coroutines).
     let mut dexs: Vec<Dex> = vec![boot];
-    if !embed::STDLIB_DEX.is_empty() {
-        match Dex::parse(embed::STDLIB_DEX) {
+    for (i, raw) in embed::EXTRA_DEXS.iter().enumerate() {
+        if raw.is_empty() { continue; }
+        match Dex::parse(raw) {
             Ok(d) => {
-                put("[andrulator] stdlib.dex classes="); putn(d.classes.len() as u64);
+                put("[andrulator] extra"); putn(i as u64); put(".dex classes="); putn(d.classes.len() as u64);
                 put(" methods="); putn(d.methods.len() as u64); put("\n");
                 dexs.push(d);
             }
@@ -209,12 +212,14 @@ fn main() -> ! {
             let lit = fb_lit(&host.fb);
             let hash = fb_hash(&host.fb);
             let rendered = host.fb.rendered;
-            let pass = lines.iter().any(|l| l.contains("PHASE1_ANDROID_PASS") || l.contains("PHASE1_STDLIB_PASS"));
+            let pass = lines.iter().any(|l| l.contains("PHASE1_ANDROID_PASS") || l.contains("PHASE1_STDLIB_PASS") || l.contains("PHASE3_COMPOSE_PASS"));
             put("[andrulator] view="); putn(host.fb.view_w.max(0) as u64); put("x"); putn(host.fb.view_h.max(0) as u64);
             put(" rendered="); putn(rendered as u64); put(" lit="); putn(lit as u64);
             put(" fb_hash="); putn(hash); put("\n");
             if pass && rendered && lit > 0 {
-                if lines.iter().any(|l| l.contains("PHASE1_STDLIB_PASS")) {
+                if lines.iter().any(|l| l.contains("PHASE3_COMPOSE_PASS")) {
+                    put("PHASE3_ANDROID_PASS\n");
+                } else if lines.iter().any(|l| l.contains("PHASE1_STDLIB_PASS")) {
                     put("PHASE2_ANDROID_PASS\n");
                 } else {
                     put("PHASE1_ANDROID_PASS\n");

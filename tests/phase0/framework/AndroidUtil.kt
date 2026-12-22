@@ -1,0 +1,95 @@
+package android.util
+
+class SparseArray<E> {
+    private val map = HashMap<Int, E>()
+    fun put(key: Int, value: E) { map.put(key, value) }
+    fun get(key: Int): E? = map.get(key)
+    fun get(key: Int, def: E): E = map.get(key) ?: def
+    fun size(): Int = map.size
+    fun remove(key: Int) { map.remove(key) }
+    fun clear() { map.clear() }
+    fun keyAt(i: Int): Int = i
+    fun valueAt(i: Int): E? = null
+    fun indexOfKey(key: Int): Int = 0
+}
+
+class LongSparseArray<E> {
+    private val map = HashMap<Long, E>()
+    fun put(key: Long, value: E) { map.put(key, value) }
+    fun get(key: Long): E? = map.get(key)
+    fun size(): Int = map.size
+    fun remove(key: Long) { map.remove(key) }
+    fun clear() { map.clear() }
+}
+
+class SparseBooleanArray {
+    private val map = HashMap<Int, Boolean>()
+    fun put(key: Int, value: Boolean) { map.put(key, value) }
+    fun get(key: Int): Boolean = map.get(key) ?: false
+    fun get(key: Int, def: Boolean): Boolean = map.get(key) ?: def
+    fun size(): Int = map.size
+    fun clear() { map.clear() }
+}
+
+class SparseIntArray {
+    private val map = HashMap<Int, Int>()
+    fun put(key: Int, value: Int) { map.put(key, value) }
+    fun get(key: Int): Int = map.get(key) ?: 0
+    fun get(key: Int, def: Int): Int = map.get(key) ?: def
+    fun size(): Int = map.size
+    fun clear() { map.clear() }
+}
+
+class DisplayMetrics {
+    @JvmField var density: Float = 1.0f
+    @JvmField var densityDpi: Int = 160
+    @JvmField var widthPixels: Int = 1080
+    @JvmField var heightPixels: Int = 1920
+    @JvmField var scaledDensity: Float = 1.0f
+    @JvmField var xdpi: Float = 160f
+    @JvmField var ydpi: Float = 160f
+}
+
+class TypedValue {
+    var type: Int = 0
+    var data: Int = 0
+    var assetCookie: Int = 0
+    var resourceId: Int = 0
+    var string: CharSequence? = null
+    companion object {
+        @JvmField val TYPE_NULL: Int = 0
+        @JvmField val TYPE_REFERENCE: Int = 1
+        @JvmField val TYPE_ATTRIBUTE: Int = 2
+        @JvmField val TYPE_STRING: Int = 3
+        @JvmField val TYPE_FLOAT: Int = 4
+        @JvmField val TYPE_DIMENSION: Int = 5
+        @JvmField val TYPE_FRACTION: Int = 6
+        @JvmField val TYPE_INT_DEC: Int = 16
+        @JvmField val TYPE_INT_HEX: Int = 17
+        @JvmField val TYPE_INT_BOOLEAN: Int = 18
+        @JvmField val COMPLEX_UNIT_PX: Int = 0
+        @JvmField val COMPLEX_UNIT_DIP: Int = 1
+        @JvmField val COMPLEX_UNIT_SP: Int = 2
+        @JvmField val COMPLEX_UNIT_PT: Int = 3
+        @JvmField val COMPLEX_UNIT_IN: Int = 4
+        @JvmField val COMPLEX_UNIT_MM: Int = 5
+        @JvmStatic fun applyDimension(unit: Int, value: Float, metrics: DisplayMetrics): Float = value
+    }
+}
+
+class Size(val width: Int, val height: Int)
+class SizeF(val width: Float, val height: Float)
+interface AttributeSet
+
+object Base64 {
+    @JvmStatic fun encodeToString(input: ByteArray, flags: Int): String = ""
+    @JvmStatic fun decode(str: String, flags: Int): ByteArray = ByteArray(0)
+    @JvmField val DEFAULT: Int = 0
+    @JvmField val NO_WRAP: Int = 2
+}
+
+object Xml {
+    @JvmStatic fun newPullParser(): Any = Any()
+    @JvmStatic fun newStringReader(content: String): Any = Any()
+    @JvmStatic fun asAttributeSet(parser: Any): AttributeSet = object : AttributeSet {}
+}

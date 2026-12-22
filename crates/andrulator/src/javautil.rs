@@ -12,6 +12,56 @@ use crate::java::{ACC_ABSTRACT, ACC_FINAL, ACC_INTERFACE, ACC_PUBLIC, ACC_STATIC
 use crate::vm::{Obj, ObjData, Val, Vm, VmError};
 
 pub fn register(vm: &mut Vm) {
+    // quick stubs for java.* types referenced by android framework DEX
+    vm.reg_class("Ljava/util/Locale;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;", "Ljava/lang/Cloneable;"], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_method("Ljava/util/Locale;", "getDefault", "()Ljava/util/Locale;", ACC_PUBLIC | ACC_STATIC, native_new_locale);
+    vm.reg_method("Ljava/util/Locale;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_noop);
+    vm.reg_class("Ljava/io/PrintStream;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/io/PrintStream;", "println", "(Ljava/lang/Object;)V", ACC_PUBLIC, native_println);
+    vm.reg_method("Ljava/io/PrintStream;", "println", "(Ljava/lang/String;)V", ACC_PUBLIC, native_println);
+    vm.reg_method("Ljava/io/PrintStream;", "print", "(Ljava/lang/String;)V", ACC_PUBLIC, native_println);
+    vm.reg_class("Ljava/io/File;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;", "Ljava/lang/Comparable;"], ACC_PUBLIC);
+    vm.reg_inst_field("Ljava/io/File;", "path", "Ljava/lang/String;");
+    vm.reg_method("Ljava/io/File;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_file_init);
+    vm.reg_class("Ljava/lang/Throwable;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;"], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/Exception;", Some("Ljava/lang/Throwable;"), &[], ACC_PUBLIC);
+    vm.reg_inst_field("Ljava/lang/Throwable;", "detailMessage", "Ljava/lang/String;");
+    vm.reg_inst_field("Ljava/lang/Throwable;", "cause", "Ljava/lang/Throwable;");
+    vm.reg_method("Ljava/lang/Throwable;", "getMessage", "()Ljava/lang/String;", ACC_PUBLIC, native_throwable_message);
+    vm.reg_method("Ljava/lang/Throwable;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_throwable_tostring);
+    vm.reg_class("Ljava/lang/Error;", Some("Ljava/lang/Throwable;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/AssertionError;", Some("Ljava/lang/Error;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/InternalError;", Some("Ljava/lang/Error;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/NoClassDefFoundError;", Some("Ljava/lang/LinkageError;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/NoSuchFieldError;", Some("Ljava/lang/IncompatibleClassChangeError;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/NoSuchMethodError;", Some("Ljava/lang/IncompatibleClassChangeError;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/LinkageError;", Some("Ljava/lang/Error;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/IncompatibleClassChangeError;", Some("Ljava/lang/LinkageError;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/SecurityException;", Some("Ljava/lang/RuntimeException;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/IllegalAccessException;", Some("Ljava/lang/ReflectiveOperationException;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/InstantiationException;", Some("Ljava/lang/ReflectiveOperationException;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/CloneNotSupportedException;", Some("Ljava/lang/Exception;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/ArrayIndexOutOfBoundsException;", Some("Ljava/lang/IndexOutOfBoundsException;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/AutoCloseable;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_method("Ljava/lang/AutoCloseable;", "close", "()V", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
+    vm.reg_class("Ljava/lang/annotation/Annotation;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_class("Ljava/lang/reflect/Method;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_class("Ljava/lang/reflect/Field;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_class("Ljava/lang/reflect/Constructor;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_method("Ljava/lang/reflect/Method;", "getDeclaredAnnotations", "()[Ljava/lang/annotation/Annotation;", ACC_PUBLIC, native_empty_annotations);
+    vm.reg_method("Ljava/lang/reflect/Method;", "getDeclaredAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;", ACC_PUBLIC, native_null_ref);
+    vm.reg_method("Ljava/lang/reflect/Method;", "isAnnotationPresent", "(Ljava/lang/Class;)Z", ACC_PUBLIC, native_false2);
+    vm.reg_method("Ljava/lang/Class;", "getDeclaredAnnotations", "()[Ljava/lang/annotation/Annotation;", ACC_PUBLIC, native_empty_annotations);
+    vm.reg_method("Ljava/lang/Class;", "getDeclaredAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;", ACC_PUBLIC, native_null_ref);
+    vm.reg_method("Ljava/lang/Class;", "isAnnotationPresent", "(Ljava/lang/Class;)Z", ACC_PUBLIC, native_false2);
+    vm.reg_class("Ljava/lang/reflect/Array;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/reflect/Modifier;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/reflect/Parameter;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_class("Ljava/lang/reflect/InvocationTargetException;", Some("Ljava/lang/ReflectiveOperationException;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/StackTraceElement;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/ref/Reference;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_class("Ljava/lang/ref/ReferenceQueue;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/CloneNotSupportedException;", Some("Ljava/lang/Exception;"), &[], ACC_PUBLIC);
     // ---- functional interfaces ----
     for (d, mf, k) in [
         ("Ljava/util/function/Function;", "apply", "(Ljava/lang/Object;)Ljava/lang/Object;"),
@@ -78,6 +128,7 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Thread;", "interrupt", "()V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/lang/Thread;", "getName", "()Ljava/lang/String;", ACC_PUBLIC, native_thread_get_name);
     vm.reg_method("Ljava/lang/Thread;", "setName", "(Ljava/lang/String;)V", ACC_PUBLIC, native_thread_set_name);
+    vm.reg_method("Ljava/lang/Thread;", "getId", "()J", ACC_PUBLIC, native_thread_get_id);
     vm.reg_method("Ljava/lang/Thread;", "sleep", "(J)V", ACC_PUBLIC | ACC_STATIC, native_noop);
     vm.reg_method("Ljava/lang/Thread;", "yield", "()V", ACC_PUBLIC | ACC_STATIC, native_noop);
 
@@ -198,6 +249,28 @@ pub fn register(vm: &mut Vm) {
 }
 
 fn native_abstract(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Err(VmError::Fatal(String::from("abstract/native method called"))) }
+fn native_new_locale(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { let r = vm.alloc_obj("Ljava/util/Locale;")?; Ok(Val::Ref(r)) }
+fn native_println(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let o = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let s = if o == 0 { String::from("null") } else if let Some(x) = vm.str_of(o).map(String::from) { x } else { vm.invoke_virtual(o, "toString()Ljava/lang/String;", &[]).ok().and_then(|v| vm.str_of(v.as_ref()).map(String::from)).unwrap_or_default() };
+    vm.host.log("stdout", &s);
+    Ok(Val::Int(0))
+}
+fn native_file_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    vm.set_instance_field(args[0].as_ref(), "path", args.get(1).copied().unwrap_or(Val::Ref(0)))?; Ok(Val::Int(0))
+}
+fn native_throwable_message(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    match vm.get_instance_field(args[0].as_ref(), "detailMessage")? { Val::Ref(r) => Ok(Val::Ref(r)), _ => Ok(Val::Ref(0)) }
+}
+fn native_throwable_tostring(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let cls = vm.class_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let r = vm.alloc_string(&cls); Ok(Val::Ref(r))
+}
+fn native_empty_annotations(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let r = vm.alloc_array("[Ljava/lang/annotation/Annotation;", 0, Val::Ref(0))?; Ok(Val::Ref(r))
+}
+fn native_null_ref(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(0)) }
+fn native_false2(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
 fn native_noop(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
 fn native_null(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(0)) }
 fn native_false(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
@@ -298,8 +371,22 @@ fn native_thread_start(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_thread_run(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { native_thread_start(vm, args) }
 fn native_thread_current(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    if let Some(t) = vm.main_thread {
+        return Ok(Val::Ref(t));
+    }
     let r = vm.alloc_obj("Ljava/lang/Thread;")?;
+    let n = vm.alloc_string("main");
+    vm.set_instance_field(r, "name", Val::Ref(n))?;
+    vm.set_instance_field(r, "tid", Val::Int(1))?;
+    vm.main_thread = Some(r);
     Ok(Val::Ref(r))
+}
+fn native_thread_get_id(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    match vm.get_instance_field(r, "tid") {
+        Ok(Val::Int(v)) => Ok(Val::Long(if v == 0 { 1 } else { v as i64 })),
+        _ => Ok(Val::Long(1)),
+    }
 }
 fn native_thread_get_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     match vm.get_instance_field(args[0].as_ref(), "name")? {

@@ -1,11 +1,16 @@
 package android.os
 
-/** Single-threaded message queue (Phase 1 subset, no kotlin stdlib). */
+import kotlin.jvm.JvmStatic
+
+/** Single-threaded message queue (Phase 1/2 subset, no kotlin stdlib). */
 class Looper {
     class Message(val what: Int, val obj: Any?)
     private var items: Array<Message?> = arrayOfNulls(16)
     private var head: Int = 0
     private var tail: Int = 0
+    private val thread: Thread = Thread.currentThread()
+
+    fun getThread(): Thread = thread
 
     fun post(m: Message) {
         if (tail == items.size) {
@@ -43,6 +48,7 @@ class Looper {
 
     companion object {
         private val main = Looper()
-        fun getMainLooper(): Looper = main
+        @JvmStatic fun getMainLooper(): Looper = main
+        @JvmStatic fun getMainLooperOrNull(): Looper? = main
     }
 }
