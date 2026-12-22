@@ -1,0 +1,74 @@
+# easy-os-andrulator
+
+Clean-room Android user-space implementation for easyos zones.
+
+`andrulator` runs standard Android APKs/DEX on easyos without reusing AOSP
+runtime binaries, without a Linux ABI server, and without any Java source of
+our own. The runtime is written in Rust; Android framework API surfaces may be
+written in Kotlin and compiled to DEX that runs on our own DEX VM.
+
+This is a separate track from the AOSP-reuse bring-up in
+`easydev-org/unixulator` (`andrulator` branch).  That project remains the
+"real ART + framework on ring-3 linuxserver" compatibility oracle and the
+short-term path to running standard APKs.  `easy-os-andrulator` explores a
+self-contained Android implementation in the spirit of `easy-os-darwulator`.
+
+## Scope
+
+* Target: Android 15 (API 35) x86_64 apps, APK/DEX format and framework API
+  surface; primary guest classes are Kotlin/Java DEX apps (including Jetpack
+  Compose).
+* Host: easyos (microkernel + easyrt).  There is no `linuxserver`, linker64,
+  bionic, libart, boot.art or `/dev/binder` in this design.
+* Native APK `.so` code (and Flutter's `libflutter.so`) is **not** part of the
+  initial phases; see `docs/PLAN.md` Phase 3 for the open decision.
+* No base-linux development backend: development and verification happen on
+  QEMU-booted easyos, same as the AOSP-reuse track.
+
+## Own-code language rules
+
+* Rust for the DEX VM, class library (`java.*`), graphics/services glue and
+  the easyos backend.
+* Kotlin for `android.*` framework API surfaces (compiled to DEX by `kotlinc`
+  and loaded into the VM as our own boot framework), or Rust where a builtin
+  is more natural.
+* No new C or C++ sources of our own.
+* No Java sources of our own; in particular `java.*` is implemented in Rust,
+  not ported from OpenJDK/libcore.
+
+## Third-party policy (see `docs/DECISIONS.md`)
+
+Allowed:
+
+* Upstream toolchain: `kotlinc`, Android build tools (`aapt2`, `d8`/`r8`) used
+  only at build/test time, never shipped in the runtime.
+* Pure-language libraries vendored unmodified: Kotlin stdlib, kotlinx.*,
+  androidx/Compose DEX.
+* Third-party C/C++ infrastructure as prebuilt dependencies behind a thin Rust
+  FFI: Skia, HarfBuzz, ICU, Vulkan/Mesa, etc.
+
+Not reused (read-only reference / behavior oracle only):
+
+* AOSP platform binaries and SDK: linker64, bionic, libart, framework.jar,
+  boot.art, hwui, system_server, SurfaceFlinger, emulator system images.
+* OpenJDK/libcore class-library implementations.
+* PureDarwin-style reference implementations are read-only references.
+
+## Layout (planned)
+
+```
+crates/dex        DEX file parser / verifier
+crates/vm         DEX interpreter, class loader, objects, GC, exceptions, monitors
+crates/java       java.* builtins implemented in Rust
+crates/android    android.* native hooks and easyos-facing services
+kotlin/           android.* framework API layer (Kotlin -> DEX, our boot framework)
+crates/gfx        Canvas / software rasterizer / text bridge
+crates/services   PackageManager, ActivityManager, WindowManager, input
+crates/rt         andrulator server + launcher (easyos backend)
+tests/phase0      Kotlin DEX sample, imagefs payload, QEMU easyos harness
+docs/             PLAN, DECISIONS, ARCH, FINDINGS
+```
+
+## Status
+
+Phase 0 is ready to start. See `docs/PLAN.md`.

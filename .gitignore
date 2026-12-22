@@ -1,0 +1,6 @@
+/target
+core.*
+tests/**/out/
+third_party/**/target/
+*.apk
+*.dex
