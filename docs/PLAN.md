@@ -61,7 +61,9 @@ coroutines vendored; mutableStateOf/SnapshotStateList sample runs on QEMU
 easyos (tests/phase3/run_easyos.sh, PHASE3_ANDROID_PASS). Next: @Composable
 compiler-plugin compatibility (kotlinc 2.0.21 plugin interface), compose
 ui/foundation graphics + View/RenderNode/Canvas/Choreographer APIs, activity
-lifecycle, input. Compose compiler plugin (matching Maven artifact) compiles
+lifecycle, input. @Composable functions now execute on the VM (Compose
+compiler plugin 2.0.21 + Maven artifact); composition reaches Snapshot
+apply/pin bookkeeping (next: validateOpen failure). Compose compiler plugin (matching Maven artifact) compiles
 @Composable; composition path reaches ComposerImpl.doCompose (ScatterMap
 observed-scope iteration still needs debugging).
 

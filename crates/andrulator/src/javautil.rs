@@ -248,6 +248,27 @@ fn native_arrays_fill_l(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     }
     Ok(Val::Int(0))
 }
+fn native_arrays_fill_f_all(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let n = match vm.obj(args[0].as_ref())?.data { ObjData::Array(ref a) => a.len() as i32, _ => 0 };
+    if let ObjData::Array(ref mut a) = vm.obj_mut(args[0].as_ref())?.data {
+        for i in 0..n.max(0) as usize { a[i] = args[1]; }
+    }
+    Ok(Val::Int(0))
+}
+fn native_arrays_fill_d_all(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let n = match vm.obj(args[0].as_ref())?.data { ObjData::Array(ref a) => a.len() as i32, _ => 0 };
+    if let ObjData::Array(ref mut a) = vm.obj_mut(args[0].as_ref())?.data {
+        for i in 0..n.max(0) as usize { a[i] = args[1]; }
+    }
+    Ok(Val::Int(0))
+}
+fn native_arrays_fill_byte_all(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let n = match vm.obj(args[0].as_ref())?.data { ObjData::Array(ref a) => a.len() as i32, _ => 0 };
+    if let ObjData::Array(ref mut a) = vm.obj_mut(args[0].as_ref())?.data {
+        for i in 0..n.max(0) as usize { a[i] = args[1]; }
+    }
+    Ok(Val::Int(0))
+}
 fn native_arrays_fill_l_all(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let n = match vm.obj(args[0].as_ref())?.data { ObjData::Array(ref a) => a.len() as i32, _ => 0 };
     native_arrays_fill_l(vm, &[args[0], Val::Int(0), Val::Int(n), args[1]])
@@ -395,6 +416,13 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/util/Arrays;", "fill", "([Ljava/lang/Object;IILjava/lang/Object;)V", ACC_PUBLIC | ACC_STATIC, native_arrays_fill_o);
     vm.reg_method("Ljava/util/Arrays;", "fill", "([II)V", ACC_PUBLIC | ACC_STATIC, native_arrays_fill_i_all);
     vm.reg_method("Ljava/util/Arrays;", "fill", "([JI)V", ACC_PUBLIC | ACC_STATIC, native_arrays_fill_l_all);
+    vm.reg_method("Ljava/util/Arrays;", "fill", "([JJ)V", ACC_PUBLIC | ACC_STATIC, native_arrays_fill_l_all);
+    vm.reg_method("Ljava/util/Arrays;", "fill", "([FF)V", ACC_PUBLIC | ACC_STATIC, native_arrays_fill_f_all);
+    vm.reg_method("Ljava/util/Arrays;", "fill", "([DD)V", ACC_PUBLIC | ACC_STATIC, native_arrays_fill_d_all);
+    vm.reg_method("Ljava/util/Arrays;", "fill", "([BI)V", ACC_PUBLIC | ACC_STATIC, native_arrays_fill_byte_all);
+    vm.reg_method("Ljava/util/Arrays;", "fill", "([CI)V", ACC_PUBLIC | ACC_STATIC, native_arrays_fill_byte_all);
+    vm.reg_method("Ljava/util/Arrays;", "fill", "([SI)V", ACC_PUBLIC | ACC_STATIC, native_arrays_fill_byte_all);
+    vm.reg_method("Ljava/util/Arrays;", "fill", "([ZI)V", ACC_PUBLIC | ACC_STATIC, native_arrays_fill_byte_all);
     vm.reg_method("Ljava/util/Arrays;", "fill", "([Ljava/lang/Object;Ljava/lang/Object;)V", ACC_PUBLIC | ACC_STATIC, native_arrays_fill_o_all);
     vm.reg_method("Ljava/util/Arrays;", "sort", "([I)V", ACC_PUBLIC | ACC_STATIC, native_arrays_sort_i);
     vm.reg_method("Ljava/util/Arrays;", "sort", "([J)V", ACC_PUBLIC | ACC_STATIC, native_arrays_sort_l);

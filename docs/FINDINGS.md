@@ -51,6 +51,44 @@ prints `PHASE0_ANDROID_PASS` from the Rust VM running Kotlin-compiled DEX.
     in code items are relative to the DEX that holds the method, not a global
     table.
 
+## Compose runtime progress (2026-12-22, late 2)
+
+* **`@Composable` executes on the VM.** With kotlinc 2.0.21 + Maven
+  `kotlin-compose-compiler-plugin:2.0.21`, a `@Composable fun Hello()` is
+  compiled to Composer-taking DEX and reaches the actual body:
+  `[compose] hello @Composable` prints through `Log.i` during
+  `Composition(applier, Recomposer).setContent { Hello() }`.
+  The host harness is `tests/phase4_compose/run_host.sh` (C2.kt = applier +
+  Recomposer + Composition; R2.kt = Activity calling it).
+* **Real bugs found and fixed by the Compose path:**
+  - DEX wide parameter layout in `exec_method`: `J`/`D` params occupy TWO
+    consecutive register slots; the VM previously packed arguments
+    consecutively. This broke `Arrays.fill(long[], long, int, int)` (one
+    off-by-one argument shift) and therefore `ScatterMap.metadata`
+    initialization. Fixed by advancing the argument slot by 2 for J/D.
+  - `Arrays.fill([JJ)V`, `([FF)V`, `([DD)V`, byte/short/char/boolean fills,
+    `Arrays.copyOf` primitive overloads, `Integer.rotateLeft/rotateRight/
+    reverseBytes/signum/toHexString/decode/valueOf(String)`.
+  - `StringBuilder.append(Z/J/F/D/StringBuilder/Object/CharSequence,II)`.
+  - Exceptions: builtin RuntimeException subclasses (IllegalStateException,
+    etc.) now store `detailMessage` via `native_exc_init_msg` so exception
+    messages are visible in diagnostics.
+  - Opcodes `packed-switch` (0x2b) and `sparse-switch` (0x2c) implemented
+    (payload table parsing: size, first_key, relative targets).
+* **Now progressing past the previous ScatterMap block:** the composition
+  completes inside `ComposerImpl.doCompose`, returns to `Recomposer` and
+  fails later at `SnapshotKt.validateOpen` with
+  `IllegalStateException: Snapshot is not open: id=3, disposed=false,
+  applied=false, lowestPin=3` (Snapshot apply/pin bookkeeping; takeNested-
+  MutableSnapshot adds ids to openSnapshots). Next: debug snapshot pin/
+  apply tracking (likely a missing `SnapshotIdSet.set`/`clear` path or an
+  object-field default on `Snapshot` subclasses).
+* Harness reliability: tracing now keeps only the newest 4096 lines
+  (`Vm::trace_push`) and supports `ANDR_TRACE_MATCH=<substr>` and
+  `ANDR_STEP_LIMIT`; earlier unbounded tracing OOM-killed the dev pod
+  (exit 137) and its overlay filesystem was lost (restored from GitHub;
+  tools reinstalled under /opt/android-tools; kernel/easyrt rebuilt).
+
 ## Compose compiler plugin + Composer progress (2026-12-22, late)
 
 * `@Composable` compilation works with kotlinc 2.0.21 and the Maven

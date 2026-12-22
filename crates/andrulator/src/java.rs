@@ -60,7 +60,8 @@ pub fn register_builtins(vm: &mut Vm) {
         };
         vm.reg_class(e, Some(sup), &[], ACC_PUBLIC);
         vm.reg_method(e, "<init>", "()V", ACC_PUBLIC, native_noop);
-        vm.reg_method(e, "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_noop);
+        vm.reg_method(e, "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_exc_init_msg);
+        vm.reg_method(e, "<init>", "(Ljava/lang/String;Ljava/lang/Throwable;)V", ACC_PUBLIC, native_exc_init_msg);
     }
     // The *_with_string constructors of the builtin exceptions.
     let _ = &excs;
@@ -79,9 +80,17 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_class("Ljava/lang/StringBuilder;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
     vm.reg_inst_field("Ljava/lang/StringBuilder;", "value", "Ljava/lang/String;");
     vm.reg_method("Ljava/lang/StringBuilder;", "append", "(C)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_char);
+    vm.reg_method("Ljava/lang/StringBuilder;", "append", "(Z)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_bool);
+    vm.reg_method("Ljava/lang/StringBuilder;", "append", "(J)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_long);
+    vm.reg_method("Ljava/lang/StringBuilder;", "append", "(F)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_float);
+    vm.reg_method("Ljava/lang/StringBuilder;", "append", "(D)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_double);
+    vm.reg_method("Ljava/lang/StringBuilder;", "append", "(Ljava/lang/CharSequence;II)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_seq);
     vm.reg_method("Ljava/lang/StringBuilder;", "<init>", "()V", ACC_PUBLIC, native_sb_new);
     vm.reg_method("Ljava/lang/StringBuilder;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_sb_new_with_string);
     vm.reg_method("Ljava/lang/StringBuilder;", "append", "(Ljava/lang/String;)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_string);
+    vm.reg_method("Ljava/lang/StringBuilder;", "append", "(Ljava/lang/Object;)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_object);
+    vm.reg_method("Ljava/lang/StringBuilder;", "append", "(Ljava/lang/StringBuilder;)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_object);
+    vm.reg_method("Ljava/lang/StringBuilder;", "append", "(Ljava/lang/CharSequence;)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_object);
     vm.reg_method("Ljava/lang/StringBuilder;", "append", "(I)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_int);
     vm.reg_method("Ljava/lang/StringBuilder;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_sb_to_string);
 
@@ -103,8 +112,16 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Integer;", "toString", "(I)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_integer_to_string);
     vm.reg_method("Ljava/lang/Integer;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_integer_to_string_inst);
     vm.reg_method("Ljava/lang/Integer;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_integer_equals);
+    vm.reg_method("Ljava/lang/Integer;", "rotateLeft", "(II)I", ACC_PUBLIC | ACC_STATIC, native_integer_rotl);
+    vm.reg_method("Ljava/lang/Integer;", "rotateRight", "(II)I", ACC_PUBLIC | ACC_STATIC, native_integer_rotr);
+    vm.reg_method("Ljava/lang/Integer;", "reverseBytes", "(I)I", ACC_PUBLIC | ACC_STATIC, native_integer_revbytes);
+    vm.reg_method("Ljava/lang/Integer;", "signum", "(I)I", ACC_PUBLIC | ACC_STATIC, native_integer_signum);
+    vm.reg_method("Ljava/lang/Integer;", "toHexString", "(I)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_integer_hex);
+    vm.reg_method("Ljava/lang/Integer;", "decode", "(Ljava/lang/String;)Ljava/lang/Integer;", ACC_PUBLIC | ACC_STATIC, native_integer_decode);
+    vm.reg_method("Ljava/lang/Integer;", "valueOf", "(Ljava/lang/String;)Ljava/lang/Integer;", ACC_PUBLIC | ACC_STATIC, native_integer_value_of_str);
     vm.reg_method("Ljava/lang/Integer;", "hashCode", "()I", ACC_PUBLIC, native_integer_hash);
     vm.reg_method("Ljava/lang/Integer;", "numberOfLeadingZeros", "(I)I", ACC_PUBLIC | ACC_STATIC, native_integer_nlz);
+    vm.reg_method("Ljava/lang/Integer;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_integer_equals);
     vm.reg_method("Ljava/lang/Integer;", "numberOfTrailingZeros", "(I)I", ACC_PUBLIC | ACC_STATIC, native_integer_ntz);
     vm.reg_method("Ljava/lang/Integer;", "bitCount", "(I)I", ACC_PUBLIC | ACC_STATIC, native_integer_bit_count);
     vm.reg_method("Ljava/lang/Integer;", "compare", "(II)I", ACC_PUBLIC | ACC_STATIC, native_integer_compare);
@@ -304,6 +321,12 @@ pub fn call_native(vm: &mut Vm, id: u32, args: &[Val]) -> Result<Val, VmError> {
 }
 
 fn native_noop(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
+fn native_exc_init_msg(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let _ = vm.set_instance_field(r, "detailMessage", args.get(1).copied().unwrap_or(Val::Ref(0)));
+    if let Some(c) = args.get(2) { let _ = vm.set_instance_field(r, "cause", *c); }
+    Ok(Val::Int(0))
+}
 
 fn class_desc_of(vm: &mut Vm, args: &[Val]) -> Option<String> {
     vm.class_obj_desc(args[0].as_ref())
@@ -756,6 +779,48 @@ fn native_sb_append_char(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     sb_store(vm, r, &s)?;
     Ok(Val::Ref(r))
 }
+fn native_sb_append_bool(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let mut s = sb_state(vm, r);
+    s.push_str(if args.get(1).map(|v| v.as_int()).unwrap_or(0) != 0 { "true" } else { "false" });
+    sb_store(vm, r, &s)?;
+    Ok(Val::Ref(r))
+}
+fn native_sb_append_long(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let mut s = sb_state(vm, r);
+    s.push_str(&alloc::format!("{}", args.get(1).map(|v| v.as_long()).unwrap_or(0)));
+    sb_store(vm, r, &s)?;
+    Ok(Val::Ref(r))
+}
+fn native_sb_append_float(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let mut s = sb_state(vm, r);
+    s.push_str(&alloc::format!("{}", args.get(1).map(|v| v.as_float()).unwrap_or(0.0)));
+    sb_store(vm, r, &s)?;
+    Ok(Val::Ref(r))
+}
+fn native_sb_append_double(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let mut s = sb_state(vm, r);
+    s.push_str(&alloc::format!("{}", args.get(1).map(|v| v.as_double()).unwrap_or(0.0)));
+    sb_store(vm, r, &s)?;
+    Ok(Val::Ref(r))
+}
+fn native_sb_append_seq(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let mut s = sb_state(vm, r);
+    let o = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let start = args.get(2).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let end = args.get(3).map(|v| v.as_int()).unwrap_or(i32::MAX).max(0) as usize;
+    if let Some(x) = vm.str_of(o).map(String::from) {
+        let ch: Vec<char> = x.chars().collect();
+        let e = end.min(ch.len());
+        for c in ch.iter().skip(start).take(e.saturating_sub(start)) { s.push(*c); }
+    }
+    sb_store(vm, r, &s)?;
+    Ok(Val::Ref(r))
+}
 fn native_sb_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let s = sb_state(vm, r);
@@ -801,6 +866,39 @@ fn native_integer_equals(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Int(if a == b { 1 } else { 0 }))
 }
 fn native_integer_hash(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { native_integer_int_value(vm, args) }
+fn native_integer_rotl(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    Ok(Val::Int((args[0].as_int() as u32).rotate_left(args[1].as_int() as u32) as i32))
+}
+fn native_integer_rotr(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    Ok(Val::Int((args[0].as_int() as u32).rotate_right(args[1].as_int() as u32) as i32))
+}
+fn native_integer_revbytes(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    Ok(Val::Int((args[0].as_int() as u32).swap_bytes() as i32))
+}
+fn native_integer_signum(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = args[0].as_int();
+    Ok(Val::Int(if v > 0 { 1 } else if v < 0 { -1 } else { 0 }))
+}
+fn native_integer_hex(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = vm.alloc_string(&alloc::format!("{:x}", args[0].as_int() as u32)); Ok(Val::Ref(r))
+}
+fn native_integer_decode(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).unwrap_or("0");
+    let v = if let Some(h) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) { i32::from_str_radix(h, 16).unwrap_or(0) }
+            else if let Some(h) = s.strip_prefix('#') { i32::from_str_radix(h, 16).unwrap_or(0) }
+            else if let Some(o) = s.strip_prefix('0') { if o.is_empty() { 0 } else { i32::from_str_radix(o, 8).unwrap_or(0) } }
+            else { s.parse().unwrap_or(0) };
+    let r = vm.alloc_obj("Ljava/lang/Integer;")?;
+    vm.set_instance_field(r, "value", Val::Int(v))?;
+    Ok(Val::Ref(r))
+}
+fn native_integer_value_of_str(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).unwrap_or("0");
+    let v: i32 = s.parse().unwrap_or(0);
+    let r = vm.alloc_obj("Ljava/lang/Integer;")?;
+    vm.set_instance_field(r, "value", Val::Int(v))?;
+    Ok(Val::Ref(r))
+}
 fn native_integer_nlz(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int((args[0].as_int() as u32).leading_zeros() as i32)) }
 fn native_integer_ntz(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int((args[0].as_int() as u32).trailing_zeros() as i32)) }
 fn native_integer_bit_count(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int((args[0].as_int() as u32).count_ones() as i32)) }

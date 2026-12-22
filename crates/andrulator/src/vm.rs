@@ -196,6 +196,8 @@ pub struct Vm<'h> {
     pub trace: bool,
     /// Cached Thread object for the VM's main thread (Thread.currentThread()).
     pub main_thread: Option<Ref>,
+    /// Optional substring filter for trace lines (e.g. one method name).
+    pub trace_match: Option<String>,
 }
 
 fn desc_of_class_name(desc: &str) -> &str { desc }
@@ -227,6 +229,7 @@ impl<'h> Vm<'h> {
             step_limit: 200_000_000,
             trace: false,
             main_thread: None,
+            trace_match: None,
         };
         crate::java::register_builtins(&mut vm);
         crate::java::register_android_natives(&mut vm);
@@ -641,7 +644,7 @@ impl<'h> Vm<'h> {
         if self.trace {
             let mut a = String::new();
             for v in args.iter() { a.push_str(&format!("{:?} ", v)); }
-            self.log_lines.push(format!("CALL {}.{} [{}]", owner, key, a));
+            self.trace_push(format!("CALL {}.{} [{}]", owner, key, a));
         }
         if is_native {
             return crate::java::call_native(self, native_id, args);
@@ -667,8 +670,14 @@ impl<'h> Vm<'h> {
             return Err(VmError::Fatal(format!("too many args: {} > {}", args.len(), ins)));
         }
         let base = nregs - ins;
+        // Place arguments using the DEX register layout: a wide (J/D)
+        // parameter occupies two consecutive register slots in DEX, even
+        // though this VM keeps the value in a single Val::Long/Val::Double.
+        let mut slot = 0usize;
         for (i, a) in args.iter().enumerate() {
-            regs[base + i] = *a;
+            let wide = i < proto.params.len() && (proto.params[i] == "J" || proto.params[i] == "D");
+            if base + slot < nregs { regs[base + slot] = *a; }
+            slot += if wide { 2 } else { 1 };
         }
         let mut fr = Frame { regs, pc: 0, result: Val::Int(0), threw: false };
         let r = self.run_code(dex_idx, owner, code, proto, &mut fr);
@@ -690,7 +699,7 @@ impl<'h> Vm<'h> {
             let op = (w0 & 0xff) as u8;
             let aa = (w0 >> 8) as u8;
             if self.trace {
-                self.log_lines.push(format!("  {} pc={} op={:02x} aa={} regs={:?}", owner, pc, op, aa, fr.regs));
+                self.trace_push(format!("  {} pc={:x} op={:02x} aa={} regs={:?}", owner, pc, op, aa, fr.regs));
             }
             let next = |n: u32| pc + n;
             match op {
@@ -800,7 +809,7 @@ impl<'h> Vm<'h> {
                             if !self.is_instance_of(&cls, &td) {
                                 if self.trace {
                                     let sup = self.classes.get(&cls).and_then(|c| c.superclass.clone());
-                                    self.log_lines.push(format!("castfail cls={} sup={:?} has={} td={} dex={}", cls, sup, self.classes.contains_key(&cls), td, dex_idx));
+                                    self.trace_push(format!("castfail cls={} sup={:?} has={} td={} dex={}", cls, sup, self.classes.contains_key(&cls), td, dex_idx));
                                 }
                                 return Err(self.throw_exception("Ljava/lang/ClassCastException;", &format!("{} cannot be cast to {}", cls, td)));
                             }
@@ -922,6 +931,50 @@ impl<'h> Vm<'h> {
                     let lo = insns[(pc + 1) as usize] as u32; let hi = insns[(pc + 2) as usize] as u32;
                     let off = (lo | (hi << 16)) as i32;
                     fr.pc = ((pc as i32) + off) as u32;
+                }
+                0x2b => { // packed-switch vAA, +BBBBBBBB
+                    let a = aa as usize;
+                    let lo = insns[(pc + 1) as usize] as u32; let hi = insns[(pc + 2) as usize] as u32;
+                    let off = (lo | (hi << 16)) as i32;
+                    let payload = ((pc as i32) + off) as u32;
+                    let size = insns[(payload + 1) as usize] as u32;
+                    let first_key = (insns[(payload + 2) as usize] as u32) | ((insns[(payload + 3) as usize] as u32) << 16);
+                    let v = fr.regs[a].as_int();
+                    let mut target = next(3);
+                    if v >= first_key as i32 {
+                        let idx = (v - first_key as i32) as u32;
+                        if idx < size {
+                            let tlo = insns[(payload + 4 + idx * 2) as usize] as u32;
+                            let thi = insns[(payload + 5 + idx * 2) as usize] as u32;
+                            let toff = (tlo | (thi << 16)) as i32;
+                            target = ((pc as i32) + toff) as u32;
+                        }
+                    }
+                    fr.pc = target;
+                }
+                0x2c => { // sparse-switch vAA, +BBBBBBBB
+                    let a = aa as usize;
+                    let lo = insns[(pc + 1) as usize] as u32; let hi = insns[(pc + 2) as usize] as u32;
+                    let off = (lo | (hi << 16)) as i32;
+                    let payload = ((pc as i32) + off) as u32;
+                    let size = insns[(payload + 1) as usize] as u32;
+                    let v = fr.regs[a].as_int();
+                    let mut target = next(3);
+                    // keys[0..size] then targets[0..size]
+                    for i in 0..size {
+                        let klo = insns[(payload + 2 + i * 2) as usize] as u32;
+                        let khi = insns[(payload + 3 + i * 2) as usize] as u32;
+                        let key = (klo | (khi << 16)) as i32;
+                        if key == v {
+                            let tbase = payload + 2 + size * 2;
+                            let tlo = insns[(tbase + i * 2) as usize] as u32;
+                            let thi = insns[(tbase + 1 + i * 2) as usize] as u32;
+                            let toff = (tlo | (thi << 16)) as i32;
+                            target = ((pc as i32) + toff) as u32;
+                            break;
+                        }
+                    }
+                    fr.pc = target;
                 }
                 0x2d | 0x2e | 0x2f | 0x30 | 0x31 => { // cmpl-float/cmpg-float/cmpl-double/cmpg-double/cmp-long
                     let a = aa as usize;
@@ -1432,6 +1485,18 @@ impl<'h> Vm<'h> {
     }
 
     /// Allocate a `java.lang.Class` object for the DEX descriptor `desc`.
+    /// Append a diagnostic line, keeping only the most recent lines so a
+    /// long traced run cannot exhaust the host/pod memory.
+    pub fn trace_push(&mut self, line: String) {
+        if let Some(m) = &self.trace_match { if !line.contains(m.as_str()) { return; } }
+        const TRACE_MAX: usize = 4096;
+        if self.log_lines.len() >= TRACE_MAX {
+            let drop = TRACE_MAX / 2;
+            self.log_lines.drain(0..drop);
+        }
+        self.log_lines.push(line);
+    }
+
     pub fn alloc_class_obj(&mut self, desc: &str) -> Result<Ref, VmError> {
         let sr = self.alloc_string(desc);
         let r = self.alloc_obj("Ljava/lang/Class;")?;
