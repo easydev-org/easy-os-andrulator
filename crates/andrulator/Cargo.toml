@@ -1,0 +1,6 @@
+[package]
+name = "andrulator"
+version = "0.1.0"
+edition = "2021"
+description = "Clean-room Android user-space runtime for easyos: Rust DEX VM, java.* and android.* layers"
+license = "Apache-2.0"

@@ -1,0 +1,1251 @@
+//! DEX interpreter and object model.
+//!
+//! Values live in a Rust-managed arena: references are small indices (never raw
+//! pointers), so there is no guest address space, no mmap, no ELF loader and no
+//! Linux syscall anywhere in this VM.
+
+use alloc::collections::BTreeMap;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+
+use crate::dex::{ClassDef, CodeItem, Dex, MethodId, Proto};
+
+pub type Ref = u32;
+pub const NULL: Ref = 0;
+
+#[derive(Debug, Clone)]
+pub enum VmError {
+    /// Uncaught guest exception (reference to a Throwable-like object).
+    Throw(Ref),
+    /// Fatal VM/runtime error with a diagnostic message.
+    Fatal(String),
+}
+
+impl VmError {
+    pub fn msg(&self) -> String {
+        match self {
+            VmError::Throw(_) => String::from("uncaught exception"),
+            VmError::Fatal(s) => s.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Val {
+    Int(i32),
+    Long(i64),
+    Float(f32),
+    Double(f64),
+    Ref(Ref),
+}
+
+impl Val {
+    pub fn as_int(self) -> i32 {
+        match self {
+            Val::Int(v) => v,
+            Val::Long(v) => v as i32,
+            Val::Float(v) => v as i32,
+            Val::Double(v) => v as i32,
+            Val::Ref(r) => r as i32,
+        }
+    }
+    pub fn as_long(self) -> i64 {
+        match self {
+            Val::Int(v) => v as i64,
+            Val::Long(v) => v,
+            Val::Float(v) => v as i64,
+            Val::Double(v) => v as i64,
+            Val::Ref(r) => r as i64,
+        }
+    }
+    pub fn as_float(self) -> f32 {
+        match self {
+            Val::Float(v) => v,
+            Val::Int(v) => v as f32,
+            Val::Long(v) => v as f32,
+            Val::Double(v) => v as f32,
+            Val::Ref(r) => r as f32,
+        }
+    }
+    pub fn as_double(self) -> f64 {
+        match self {
+            Val::Double(v) => v,
+            Val::Float(v) => v as f64,
+            Val::Int(v) => v as f64,
+            Val::Long(v) => v as f64,
+            Val::Ref(r) => r as f64,
+        }
+    }
+    pub fn as_ref(self) -> Ref {
+        match self {
+            Val::Ref(r) => r,
+            Val::Int(v) => v as u32,
+            Val::Long(v) => v as u32,
+            _ => NULL,
+        }
+    }
+    pub fn default_for(desc: &str) -> Val {
+        match desc {
+            "J" => Val::Long(0),
+            "F" => Val::Float(0.0),
+            "D" => Val::Double(0.0),
+            "L" | "[" => Val::Ref(NULL),
+            _ => {
+                if desc.starts_with('L') || desc.starts_with('[') { Val::Ref(NULL) } else { Val::Int(0) }
+            }
+        }
+    }
+}
+
+/// Host services supplied by the environment (easyos backend, tests).
+pub trait Host {
+    fn log(&mut self, tag: &str, msg: &str);
+    fn create_view(&mut self, width: i32, height: i32) -> i64;
+    fn render_view(&mut self, handle: i64) -> bool;
+    fn draw_rect(&mut self, handle: i64, l: i32, t: i32, r: i32, b: i32);
+}
+
+pub type NativeFn = fn(&mut Vm, &[Val]) -> Result<Val, VmError>;
+
+/// A no-op host for parser/VM tests.
+pub struct NullHost;
+impl Host for NullHost {
+    fn log(&mut self, _tag: &str, _msg: &str) {}
+    fn create_view(&mut self, _w: i32, _h: i32) -> i64 { 1 }
+    fn render_view(&mut self, _h: i64) -> bool { true }
+    fn draw_rect(&mut self, _h: i64, _l: i32, _t: i32, _r: i32, _b: i32) {}
+}
+
+pub struct NativeEntry {
+    pub id: u32,
+    pub func: NativeFn,
+}
+
+pub struct Class {
+    pub desc: String,
+    pub superclass: Option<String>,
+    pub interfaces: Vec<String>,
+    pub dex_idx: Option<usize>,
+    pub access: u32,
+    /// Instance field name -> slot in Obj.fields (only declared fields).
+    pub inst_fields: Vec<(String, String)>,
+    pub static_fields: Vec<(String, String)>,
+    pub static_values: Vec<Val>,
+    pub methods: BTreeMap<String, MethodDef>,
+    pub initialized: bool,
+}
+
+pub struct MethodDef {
+    pub key: String,
+    pub access: u32,
+    pub kind: MethodKind,
+}
+
+pub enum MethodKind {
+    Dex { dex_idx: usize, method_idx: u32, code: Option<CodeItem> },
+    Native(u32),
+}
+
+pub enum ObjData {
+    None,
+    Str(String),
+    Array(Vec<Val>),
+}
+
+pub struct Obj {
+    pub class: String,
+    pub fields: Vec<Val>,
+    pub data: ObjData,
+}
+
+pub struct Vm<'h> {
+    pub host: &'h mut dyn Host,
+    pub dexs: Vec<Dex>,
+    pub classes: BTreeMap<String, Class>,
+    pub objs: Vec<Obj>,
+    pub natives: BTreeMap<String, u32>,
+    pub native_funcs: Vec<NativeFn>,
+    pub builtin_classes: Vec<String>,
+    pub log_lines: Vec<String>,
+    pub steps: u64,
+    pub step_limit: u64,
+    pub trace: bool,
+}
+
+fn desc_of_class_name(desc: &str) -> &str { desc }
+
+pub struct Frame {
+    pub regs: Vec<Val>,
+    pub pc: u32,
+    pub result: Val,
+    pub threw: bool,
+}
+
+const ACC_STATIC: u32 = 0x0008;
+const ACC_NATIVE: u32 = 0x0100;
+const ACC_ABSTRACT: u32 = 0x0400;
+const ACC_INTERFACE: u32 = 0x0200;
+
+impl<'h> Vm<'h> {
+    pub fn new(host: &'h mut dyn Host, dexs: Vec<Dex>) -> Vm<'h> {
+        let mut vm = Vm {
+            host,
+            dexs,
+            classes: BTreeMap::new(),
+            objs: Vec::new(),
+            natives: BTreeMap::new(),
+            native_funcs: Vec::new(),
+            builtin_classes: Vec::new(),
+            log_lines: Vec::new(),
+            steps: 0,
+            step_limit: 200_000_000,
+            trace: false,
+        };
+        crate::java::register_builtins(&mut vm);
+        crate::java::register_android_natives(&mut vm);
+        vm
+    }
+
+    pub fn register_native(&mut self, class: &str, name: &str, proto_key: &str, func: NativeFn) -> u32 {
+        let id = self.native_funcs.len() as u32;
+        self.native_funcs.push(func);
+        self.natives.insert(format!("{}.{}", class, proto_key_of(name, proto_key)), id);
+        id
+    }
+
+    pub fn native_id(&self, class: &str, name: &str, key: &str) -> Option<u32> {
+        let full = format!("{}.{}", class, proto_key_of(name, key));
+        self.natives.get(&full).copied()
+    }
+
+    // ---- object helpers -------------------------------------------------
+
+    pub fn alloc_obj(&mut self, class_desc: &str) -> Result<Ref, VmError> {
+        self.ensure_hierarchy(class_desc)?;
+        let nfields = self.instance_field_count(class_desc)?;
+        let o = Obj { class: String::from(class_desc), fields: vec![Val::Int(0); nfields], data: ObjData::None };
+        self.objs.push(o);
+        Ok(self.objs.len() as Ref)
+    }
+
+    pub fn alloc_string(&mut self, s: &str) -> Ref {
+        let o = Obj {
+            class: String::from("Ljava/lang/String;"),
+            fields: Vec::new(),
+            data: ObjData::Str(String::from(s)),
+        };
+        self.objs.push(o);
+        self.objs.len() as Ref
+    }
+
+    pub fn obj(&self, r: Ref) -> Result<&Obj, VmError> {
+        if r == NULL || r as usize > self.objs.len() {
+            return Err(VmError::Fatal(format!("null/invalid reference {}", r)));
+        }
+        Ok(&self.objs[(r - 1) as usize])
+    }
+
+    pub fn obj_mut(&mut self, r: Ref) -> Result<&mut Obj, VmError> {
+        if r == NULL || r as usize > self.objs.len() {
+            return Err(VmError::Fatal(format!("null/invalid reference {}", r)));
+        }
+        Ok(&mut self.objs[(r - 1) as usize])
+    }
+
+    pub fn str_of(&self, r: Ref) -> Option<&str> {
+        match self.obj(r) {
+            Ok(o) => match &o.data {
+                ObjData::Str(s) => Some(s.as_str()),
+                _ => None,
+            },
+            Err(_) => None,
+        }
+    }
+
+    pub fn class_of(&self, r: Ref) -> Result<&str, VmError> {
+        Ok(&self.obj(r)?.class)
+    }
+
+    /// Build the class table entry on demand from the loaded DEX files.
+    /// Ensure `desc` and its whole superclass/interface hierarchy are loaded.
+    pub fn ensure_hierarchy(&mut self, desc: &str) -> Result<(), VmError> {
+        self.ensure_class(desc)?;
+        let (sup, ifaces) = {
+            let c = self.classes.get(desc).ok_or_else(|| VmError::Fatal(format!("class not found: {}", desc)))?;
+            (c.superclass.clone(), c.interfaces.clone())
+        };
+        if let Some(s) = sup { if s != desc { self.ensure_hierarchy(&s)?; } }
+        for i in ifaces { if i != desc { self.ensure_hierarchy(&i)?; } }
+        Ok(())
+    }
+
+    pub fn ensure_class(&mut self, desc: &str) -> Result<(), VmError> {
+        if self.classes.contains_key(desc) { return Ok(()); }
+        if let Some(prev) = self.classes.get(desc) {
+            if prev.dex_idx.is_none() { return Ok(()); }
+        }
+        // Builtins are registered eagerly; if we reach here and no DEX defines
+        // it, look through the DEX files.
+        let mut found: Option<(usize, ClassDef)> = None;
+        for (i, dex) in self.dexs.iter().enumerate() {
+            if let Some(cd) = dex.class_def(desc) {
+                found = Some((i, cd.clone()));
+                break;
+            }
+        }
+        let (dex_idx, cd) = match found {
+            Some(x) => x,
+            None => return Err(VmError::Fatal(format!("class not found: {}", desc))),
+        };
+        let mut methods = BTreeMap::new();
+        for em in cd.direct_methods.iter().chain(cd.virtual_methods.iter()) {
+            let mid = self.dexs[dex_idx].method(em.method_idx)
+                .ok_or_else(|| VmError::Fatal(String::from("bad method idx")))?;
+            let key = mid.proto.key(&mid.name);
+            let kind = if em.code.is_some() {
+                MethodKind::Dex { dex_idx, method_idx: em.method_idx, code: em.code.clone() }
+            } else if em.access & ACC_NATIVE != 0 {
+                match self.native_id(&mid.class, &mid.name, &key) {
+                    Some(id) => MethodKind::Native(id),
+                    None => {
+                        return Err(VmError::Fatal(format!("unresolved native method {}.{}", mid.class, key)));
+                    }
+                }
+            } else if em.access & ACC_ABSTRACT != 0 || cd.access & ACC_INTERFACE != 0 {
+                MethodKind::Dex { dex_idx, method_idx: em.method_idx, code: None }
+            } else {
+                MethodKind::Dex { dex_idx, method_idx: em.method_idx, code: None }
+            };
+            methods.insert(key.clone(), MethodDef { key, access: em.access, kind });
+            let _ = mid;
+        }
+        let mut inst_fields = Vec::new();
+        let mut static_fields = Vec::new();
+        for ef in &cd.instance_fields {
+            let fid = &self.dexs[dex_idx].fields[ef.field_idx as usize];
+            inst_fields.push((fid.name.clone(), fid.typ.clone()));
+        }
+        let mut static_values = Vec::new();
+        for ef in &cd.static_fields {
+            let fid = &self.dexs[dex_idx].fields[ef.field_idx as usize];
+            static_fields.push((fid.name.clone(), fid.typ.clone()));
+            static_values.push(Val::default_for(&fid.typ));
+        }
+        let class = Class {
+            desc: String::from(desc),
+            superclass: cd.superclass.clone(),
+            interfaces: cd.interfaces.clone(),
+            dex_idx: Some(dex_idx),
+            access: cd.access,
+            inst_fields,
+            static_fields,
+            static_values,
+            methods,
+            initialized: false,
+        };
+        self.classes.insert(String::from(desc), class);
+        Ok(())
+    }
+
+    pub fn reg_class(&mut self, desc: &str, superclass: Option<&str>, interfaces: &[&str], access: u32) {
+        if self.classes.contains_key(desc) { return; }
+        let class = Class {
+            desc: String::from(desc),
+            superclass: superclass.map(String::from),
+            interfaces: interfaces.iter().map(|s| String::from(*s)).collect(),
+            dex_idx: None,
+            access,
+            inst_fields: Vec::new(),
+            static_fields: Vec::new(),
+            static_values: Vec::new(),
+            methods: BTreeMap::new(),
+            initialized: true,
+        };
+        self.classes.insert(String::from(desc), class);
+    }
+
+    pub fn reg_method(&mut self, class: &str, name: &str, key: &str, access: u32, func: NativeFn) {
+        let full = format!("{}{}", name, proto_key_of(name, key));
+        let id = self.register_native(class, name, key, func);
+        if let Some(c) = self.classes.get_mut(class) {
+            c.methods.insert(full, MethodDef { key: String::new(), access, kind: MethodKind::Native(id) });
+        }
+    }
+
+    pub fn reg_inst_field(&mut self, class: &str, name: &str, typ: &str) {
+        if let Some(c) = self.classes.get_mut(class) {
+            c.inst_fields.push((String::from(name), String::from(typ)));
+        }
+    }
+
+    pub fn reg_static_field(&mut self, class: &str, name: &str, typ: &str) {
+        if let Some(c) = self.classes.get_mut(class) {
+            c.static_fields.push((String::from(name), String::from(typ)));
+            c.static_values.push(Val::default_for(typ));
+        }
+    }
+
+    pub fn instance_field_count(&self, desc: &str) -> Result<usize, VmError> {
+        let mut n = 0usize;
+        let mut cur = Some(String::from(desc));
+        let mut depth = 0;
+        while let Some(d) = cur {
+            depth += 1;
+            if depth > 64 { return Err(VmError::Fatal(String::from("class hierarchy too deep"))); }
+            let c = self.classes.get(&d).ok_or_else(|| VmError::Fatal(format!("class not found: {}", d)))?;
+            n += c.inst_fields.len();
+            cur = c.superclass.clone();
+        }
+        Ok(n)
+    }
+
+    /// Resolve an instance field name on `desc` to (obj slot).
+    pub fn instance_field_slot(&self, desc: &str, name: &str) -> Result<usize, VmError> {
+        let mut cur = Some(String::from(desc));
+        let mut base = 0usize;
+        let mut depth = 0;
+        while let Some(d) = cur {
+            depth += 1;
+            if depth > 64 { return Err(VmError::Fatal(String::from("class hierarchy too deep"))); }
+            let c = self.classes.get(&d).ok_or_else(|| VmError::Fatal(format!("class not found: {}", d)))?;
+            for (i, (n, _)) in c.inst_fields.iter().enumerate() {
+                if n == name { return Ok(base + i); }
+            }
+            base += c.inst_fields.len();
+            cur = c.superclass.clone();
+        }
+        Err(VmError::Fatal(format!("field {} not found in {}", name, desc)))
+    }
+
+    pub fn find_method(&self, class_desc: &str, key: &str) -> Option<(String, &MethodDef)> {
+        let mut cur = Some(String::from(class_desc));
+        let mut depth = 0;
+        while let Some(d) = cur {
+            depth += 1;
+            if depth > 64 { return None; }
+            let c = self.classes.get(&d)?;
+            if let Some(m) = c.methods.get(key) {
+                if let MethodKind::Dex { code: None, .. } = m.kind {
+                    if c.access & ACC_INTERFACE != 0 || m.access & ACC_ABSTRACT != 0 {
+                        // interface/abstract method: keep walking superclass only
+                        // after checking superinterfaces are not implemented here
+                    }
+                } else {
+                    return Some((d, m));
+                }
+            }
+            cur = c.superclass.clone();
+        }
+        None
+    }
+
+    pub fn superclass_of(&self, desc: &str) -> Option<String> {
+        self.classes.get(desc).and_then(|c| c.superclass.clone())
+    }
+
+    /// Is `sub` equal to or a subclass of `sup`?
+    pub fn is_instance_of(&self, sub: &str, sup: &str) -> bool {
+        if sub == sup { return true; }
+        let mut cur = Some(String::from(sub));
+        let mut depth = 0;
+        while let Some(d) = cur {
+            depth += 1;
+            if depth > 64 { return false; }
+            let c = match self.classes.get(&d) { Some(c) => c, None => return false };
+            if c.interfaces.iter().any(|i| i == sup || self.is_instance_of(i, sup)) { return true; }
+            cur = c.superclass.clone();
+        }
+        false
+    }
+
+    pub fn class_info(&self, desc: &str) -> Option<&Class> { self.classes.get(desc) }
+
+    // ---- field access ---------------------------------------------------
+
+    pub fn get_instance_field(&self, obj: Ref, name: &str) -> Result<Val, VmError> {
+        let o = self.obj(obj)?;
+        let slot = self.instance_field_slot(&o.class, name)?;
+        Ok(o.fields[slot])
+    }
+
+    pub fn set_instance_field(&mut self, obj: Ref, name: &str, v: Val) -> Result<(), VmError> {
+        let desc = self.obj(obj)?.class.clone();
+        let slot = self.instance_field_slot(&desc, name)?;
+        self.obj_mut(obj)?.fields[slot] = v;
+        Ok(())
+    }
+
+    pub fn get_static_field(&mut self, class: &str, name: &str) -> Result<Val, VmError> {
+        self.ensure_hierarchy(class)?;
+        self.ensure_clinit(class)?;
+        let c = self.classes.get(class).ok_or_else(|| VmError::Fatal(format!("class not found: {}", class)))?;
+        for (i, (n, _)) in c.static_fields.iter().enumerate() {
+            if n == name { return Ok(c.static_values[i]); }
+        }
+        // static field may be declared in a superclass
+        if let Some(sup) = c.superclass.clone() {
+            return self.get_static_field(&sup, name);
+        }
+        Err(VmError::Fatal(format!("static field {}.{} not found", class, name)))
+    }
+
+    pub fn set_static_field(&mut self, class: &str, name: &str, v: Val) -> Result<(), VmError> {
+        self.ensure_hierarchy(class)?;
+        self.ensure_clinit(class)?;
+        let c = self.classes.get_mut(class).ok_or_else(|| VmError::Fatal(format!("class not found: {}", class)))?;
+        for (i, (n, _)) in c.static_fields.iter().enumerate() {
+            if n == name { c.static_values[i] = v; return Ok(()); }
+        }
+        if let Some(sup) = c.superclass.clone() {
+            return self.set_static_field(&sup, name, v);
+        }
+        Err(VmError::Fatal(format!("static field {}.{} not found", class, name)))
+    }
+
+    /// Run `<clinit>` once before the first active use of a class.
+    pub fn ensure_clinit(&mut self, desc: &str) -> Result<(), VmError> {
+        self.ensure_hierarchy(desc)?;
+        let (has, done) = match self.classes.get(desc) {
+            Some(c) => (c.methods.contains_key("<clinit>()V"), c.initialized),
+            None => (false, true),
+        };
+        if done { return Ok(()); }
+        if let Some(c) = self.classes.get_mut(desc) { c.initialized = true; }
+        // initialize superclass first (per JLS/DEX semantics)
+        if let Some(sup) = self.superclass_of(desc) {
+            if sup != "Ljava/lang/Object;" { self.ensure_clinit(&sup)?; }
+        }
+        if has {
+            self.invoke_static(desc, "<clinit>()V", &[])?;
+        }
+        Ok(())
+    }
+
+    // ---- calling --------------------------------------------------------
+
+    pub fn invoke_static(&mut self, class: &str, key: &str, args: &[Val]) -> Result<Val, VmError> {
+        self.ensure_hierarchy(class)?;
+        if key != "<clinit>()V" { self.ensure_clinit(class)?; }
+        let (owner, kind) = self.find_method(class, key)
+            .ok_or_else(|| VmError::Fatal(format!("method {}.{} not found", class, key)))?;
+        let _ = owner;
+        self.call_def(class, key, args)
+    }
+
+    pub fn invoke_virtual(&mut self, recv: Ref, key: &str, args: &[Val]) -> Result<Val, VmError> {
+        let cls = self.obj(recv)?.class.clone();
+        let mut full = Vec::with_capacity(args.len() + 1);
+        full.push(Val::Ref(recv));
+        full.extend_from_slice(args);
+        self.invoke_on_class(&cls, key, &full)
+    }
+
+    fn invoke_on_class(&mut self, start_class: &str, key: &str, args: &[Val]) -> Result<Val, VmError> {
+        self.ensure_hierarchy(start_class)?;
+        let (owner, _) = self.find_method(start_class, key)
+            .ok_or_else(|| VmError::Fatal(format!("virtual method {}.{} not found", start_class, key)))?;
+        self.call_def(&owner, key, args)
+    }
+
+    fn call_def(&mut self, owner: &str, key: &str, args: &[Val]) -> Result<Val, VmError> {
+        let (dex_idx, method_idx, code, is_native, native_id) = {
+            let c = self.classes.get(owner).ok_or_else(|| VmError::Fatal(format!("class not found: {}", owner)))?;
+            let m = c.methods.get(key).ok_or_else(|| VmError::Fatal(format!("method {}.{} not found", owner, key)))?;
+            match &m.kind {
+                MethodKind::Dex { dex_idx, method_idx, code } => (*dex_idx, *method_idx, code.clone(), false, 0),
+                MethodKind::Native(id) => (0usize, 0u32, None, true, *id),
+            }
+        };
+        if self.trace {
+            let mut a = String::new();
+            for v in args.iter() { a.push_str(&format!("{:?} ", v)); }
+            self.log_lines.push(format!("CALL {}.{} [{}]", owner, key, a));
+        }
+        if is_native {
+            return crate::java::call_native(self, native_id, args);
+        }
+        let code = match code {
+            Some(c) => c,
+            None => return Err(VmError::Fatal(format!("method {}.{} has no code (abstract?)", owner, key))),
+        };
+        let proto = self.dexs[dex_idx].method(method_idx)
+            .ok_or_else(|| VmError::Fatal(String::from("bad method idx")));
+        let proto = match proto {
+            Ok(p) => p.proto.clone(),
+            Err(e) => return Err(e),
+        };
+        self.exec_method(dex_idx, owner, &code, &proto, args)
+    }
+
+    fn exec_method(&mut self, dex_idx: usize, owner: &str, code: &CodeItem, proto: &Proto, args: &[Val]) -> Result<Val, VmError> {
+        let nregs = code.registers_size as usize;
+        let ins = code.ins_size as usize;
+        if nregs == 0 { return Err(VmError::Fatal(String::from("method with 0 registers"))); }
+        let mut regs = vec![Val::Int(0); nregs];
+        if args.len() > ins {
+            return Err(VmError::Fatal(format!("too many args: {} > {}", args.len(), ins)));
+        }
+        let base = nregs - ins;
+        for (i, a) in args.iter().enumerate() {
+            regs[base + i] = *a;
+        }
+        let mut fr = Frame { regs, pc: 0, result: Val::Int(0), threw: false };
+        let r = self.run_code(dex_idx, owner, code, proto, &mut fr);
+        match r {
+            Ok(()) => Ok(fr.result),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn run_code(&mut self, dex_idx: usize, owner: &str, code: &CodeItem, proto: &Proto, fr: &mut Frame) -> Result<(), VmError> {
+        let insns = &code.insns;
+        let len = insns.len() as u32;
+        loop {
+            if fr.pc >= len { return Err(VmError::Fatal(String::from("pc out of bounds"))); }
+            self.steps += 1;
+            if self.steps > self.step_limit { return Err(VmError::Fatal(String::from("step limit exceeded"))); }
+            let pc = fr.pc;
+            let w0 = insns[pc as usize];
+            let op = (w0 & 0xff) as u8;
+            let aa = (w0 >> 8) as u8;
+            if self.trace {
+                self.log_lines.push(format!("  {} pc={} op={:02x} aa={} regs={:?}", owner, pc, op, aa, fr.regs));
+            }
+            let next = |n: u32| pc + n;
+            match op {
+                0x00 => { fr.pc = next(1); }
+                0x01 => { // move vA, vB (12x)
+                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
+                    fr.regs[a] = fr.regs[b]; fr.pc = next(1);
+                }
+                0x02 => { // move/from16 vAA, vBBBB
+                    let a = aa as usize; let b = insns[(pc + 1) as usize] as usize;
+                    fr.regs[a] = fr.regs[b]; fr.pc = next(2);
+                }
+                0x03 => { // move/16
+                    let a = insns[(pc + 1) as usize] as usize; let b = insns[(pc + 2) as usize] as usize;
+                    fr.regs[a] = fr.regs[b]; fr.pc = next(3);
+                }
+                0x04 | 0x05 | 0x06 => { // move-wide variants (single-slot wide model)
+                    if op == 0x04 { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = fr.regs[b]; fr.pc = next(1); }
+                    else if op == 0x05 { let a = aa as usize; let b = insns[(pc + 1) as usize] as usize; fr.regs[a] = fr.regs[b]; fr.pc = next(2); }
+                    else { let a = insns[(pc + 1) as usize] as usize; let b = insns[(pc + 2) as usize] as usize; fr.regs[a] = fr.regs[b]; fr.pc = next(3); }
+                }
+                0x07 => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = fr.regs[b]; fr.pc = next(1); }
+                0x08 => { let a = aa as usize; let b = insns[(pc + 1) as usize] as usize; fr.regs[a] = fr.regs[b]; fr.pc = next(2); }
+                0x09 => { let a = insns[(pc + 1) as usize] as usize; let b = insns[(pc + 2) as usize] as usize; fr.regs[a] = fr.regs[b]; fr.pc = next(3); }
+                0x0a | 0x0b | 0x0c => { // move-result*
+                    let a = aa as usize; fr.regs[a] = fr.result; fr.pc = next(1);
+                }
+                0x0d => { // move-exception
+                    let a = aa as usize; fr.regs[a] = fr.result; fr.pc = next(1);
+                }
+                0x0e => { fr.result = Val::Int(0); return Ok(()); }
+                0x0f => { fr.result = fr.regs[aa as usize]; return Ok(()); }
+                0x10 => { fr.result = fr.regs[aa as usize]; return Ok(()); }
+                0x11 => { fr.result = fr.regs[aa as usize]; return Ok(()); }
+                0x12 => { // const/4 vA, #+B (A = low nibble, B = high nibble signed)
+                    let a = (aa & 0xf) as usize;
+                    let b = (aa >> 4) as u8;
+                    let v = ((b << 4) as i8) >> 4;
+                    fr.regs[a] = Val::Int(v as i32); fr.pc = next(1);
+                }
+                0x13 => { // const/16 vAA, #+BBBB
+                    let a = aa as usize; let v = insns[(pc + 1) as usize] as i16 as i32;
+                    fr.regs[a] = Val::Int(v); fr.pc = next(2);
+                }
+                0x14 => { // const vAA, #+BBBBBBBB
+                    let a = aa as usize;
+                    let lo = insns[(pc + 1) as usize] as u32; let hi = insns[(pc + 2) as usize] as u32;
+                    fr.regs[a] = Val::Int((lo | (hi << 16)) as i32); fr.pc = next(3);
+                }
+                0x15 => { // const/high16 vAA, #+BBBB0000
+                    let a = aa as usize; let v = (insns[(pc + 1) as usize] as u32) << 16;
+                    fr.regs[a] = Val::Int(v as i32); fr.pc = next(2);
+                }
+                0x16 => { // const-wide/16
+                    let a = aa as usize; let v = insns[(pc + 1) as usize] as i16 as i64;
+                    fr.regs[a] = Val::Long(v); fr.pc = next(2);
+                }
+                0x17 => { // const-wide/32
+                    let a = aa as usize;
+                    let lo = insns[(pc + 1) as usize] as u32; let hi = insns[(pc + 2) as usize] as u32;
+                    fr.regs[a] = Val::Long(((lo | (hi << 16)) as i32) as i64); fr.pc = next(3);
+                }
+                0x18 => { // const-wide
+                    let a = aa as usize;
+                    let mut v = 0u64;
+                    for k in 0..4 { v |= (insns[(pc + 1 + k) as usize] as u64) << (16 * k); }
+                    fr.regs[a] = Val::Long(v as i64); fr.pc = next(5);
+                }
+                0x19 => { // const-wide/high16
+                    let a = aa as usize; let v = (insns[(pc + 1) as usize] as u64) << 48;
+                    fr.regs[a] = Val::Long(v as i64); fr.pc = next(2);
+                }
+                0x1a => { // const-string vAA, string@BBBB
+                    let a = aa as usize; let sidx = insns[(pc + 1) as usize] as usize;
+                    let s = self.dexs[dex_idx].strings.get(sidx).cloned()
+                        .ok_or_else(|| VmError::Fatal(String::from("bad string idx")))?;
+                    let r = self.alloc_string(&s);
+                    fr.regs[a] = Val::Ref(r); fr.pc = next(2);
+                }
+                0x1b => { // const-string/jumbo
+                    let a = aa as usize;
+                    let lo = insns[(pc + 1) as usize] as u32; let hi = insns[(pc + 2) as usize] as u32;
+                    let sidx = (lo | (hi << 16)) as usize;
+                    let s = self.dexs[dex_idx].strings.get(sidx).cloned()
+                        .ok_or_else(|| VmError::Fatal(String::from("bad string idx")))?;
+                    let r = self.alloc_string(&s);
+                    fr.regs[a] = Val::Ref(r); fr.pc = next(3);
+                }
+                0x1c => { // const-class vAA, type@BBBB
+                    let a = aa as usize; let tidx = insns[(pc + 1) as usize] as usize;
+                    let td = self.dexs[dex_idx].types.get(tidx).cloned()
+                        .ok_or_else(|| VmError::Fatal(String::from("bad type idx")))?;
+                    let r = self.alloc_string(&td);
+                    fr.regs[a] = Val::Ref(r); fr.pc = next(2);
+                }
+                0x1f => { // check-cast vAA, type@BBBB
+                    let a = aa as usize;
+                    let tidx = insns[(pc + 1) as usize] as usize;
+                    let td = self.dexs[dex_idx].types.get(tidx).cloned()
+                        .ok_or_else(|| VmError::Fatal(String::from("bad type idx")))?;
+                    if let Val::Ref(r) = fr.regs[a] {
+                        if r != NULL {
+                            let cls = self.obj(r)?.class.clone();
+                            if !self.is_instance_of(&cls, &td) {
+                                return Err(self.throw_exception("Ljava/lang/ClassCastException;", &format!("{} cannot be cast to {}", cls, td)));
+                            }
+                        }
+                    }
+                    fr.pc = next(2);
+                }
+                0x20 => { // instance-of vA, vB, type@CCCC
+                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
+                    let tidx = insns[(pc + 1) as usize] as usize;
+                    let td = self.dexs[dex_idx].types.get(tidx).cloned()
+                        .ok_or_else(|| VmError::Fatal(String::from("bad type idx")))?;
+                    let res = match fr.regs[b] {
+                        Val::Ref(r) if r != NULL => {
+                            let cls = self.obj(r)?.class.clone();
+                            self.is_instance_of(&cls, &td)
+                        }
+                        _ => false,
+                    };
+                    fr.regs[a] = Val::Int(if res { 1 } else { 0 }); fr.pc = next(2);
+                }
+                0x21 => { // array-length vA, vB
+                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
+                    let r = fr.regs[b].as_ref();
+                    let n = match &self.obj(r)?.data { ObjData::Array(v) => v.len() as i32, _ => return Err(VmError::Fatal(String::from("array-length on non-array"))) };
+                    fr.regs[a] = Val::Int(n); fr.pc = next(1);
+                }
+                0x22 => { // new-instance vAA, type@BBBB
+                    let a = aa as usize; let tidx = insns[(pc + 1) as usize] as usize;
+                    let td = self.dexs[dex_idx].types.get(tidx).cloned()
+                        .ok_or_else(|| VmError::Fatal(String::from("bad type idx")))?;
+                    let r = self.alloc_obj(&td)?;
+                    fr.regs[a] = Val::Ref(r); fr.pc = next(2);
+                }
+                0x23 => { // new-array vA, vB, type@CCCC
+                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
+                    let tidx = insns[(pc + 1) as usize] as usize;
+                    let td = self.dexs[dex_idx].types.get(tidx).cloned()
+                        .ok_or_else(|| VmError::Fatal(String::from("bad type idx")))?;
+                    let n = fr.regs[b].as_int();
+                    if n < 0 { return Err(self.throw_exception("Ljava/lang/NegativeArraySizeException;", "negative array size")); }
+                    let elem = td.strip_prefix('[').unwrap_or("I");
+                    let init = Val::default_for(elem);
+                    let r = self.alloc_array(&td, n as usize, init)?;
+                    fr.regs[a] = Val::Ref(r); fr.pc = next(2);
+                }
+                0x27 => { // throw vAA
+                    let r = fr.regs[aa as usize].as_ref();
+                    return Err(VmError::Throw(r));
+                }
+                0x28 => { // goto +AA (signed 8)
+                    let off = aa as i8 as i32;
+                    fr.pc = ((pc as i32) + off) as u32;
+                }
+                0x29 => { // goto/16
+                    let off = insns[(pc + 1) as usize] as i16 as i32;
+                    fr.pc = ((pc as i32) + off) as u32;
+                }
+                0x2a => { // goto/32
+                    let lo = insns[(pc + 1) as usize] as u32; let hi = insns[(pc + 2) as usize] as u32;
+                    let off = (lo | (hi << 16)) as i32;
+                    fr.pc = ((pc as i32) + off) as u32;
+                }
+                0x32 | 0x33 | 0x34 | 0x35 | 0x36 | 0x37 => { // if-eq/ne/lt/ge/gt/le vA,vB,+CCCC
+                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
+                    let off = insns[(pc + 1) as usize] as i16 as i32;
+                    let x = fr.regs[a]; let y = fr.regs[b];
+                    let res = match op {
+                        0x32 => x.as_int() == y.as_int(),
+                        0x33 => x.as_int() != y.as_int(),
+                        0x34 => x.as_int() < y.as_int(),
+                        0x35 => x.as_int() >= y.as_int(),
+                        0x36 => x.as_int() > y.as_int(),
+                        0x37 => x.as_int() <= y.as_int(),
+                        _ => false,
+                    };
+                    fr.pc = if res { ((pc as i32) + off) as u32 } else { next(2) };
+                }
+                0x38 | 0x39 | 0x3a | 0x3b | 0x3c | 0x3d => { // if-eqz/nez/ltz/gez/gtz/lez
+                    let a = aa as usize;
+                    let off = insns[(pc + 1) as usize] as i16 as i32;
+                    let x = fr.regs[a];
+                    let res = match op {
+                        0x38 => x.as_int() == 0,
+                        0x39 => x.as_int() != 0,
+                        0x3a => x.as_int() < 0,
+                        0x3b => x.as_int() >= 0,
+                        0x3c => x.as_int() > 0,
+                        0x3d => x.as_int() <= 0,
+                        _ => false,
+                    };
+                    fr.pc = if res { ((pc as i32) + off) as u32 } else { next(2) };
+                }
+                0x44..=0x4a => { // aget family vAA, vBB, vCC
+                    let a = aa as usize;
+                    let w1 = insns[(pc + 1) as usize];
+                    let b = (w1 & 0xff) as usize; let c = (w1 >> 8) as usize;
+                    let arr = fr.regs[b].as_ref();
+                    let idx = fr.regs[c].as_int();
+                    let v = self.array_get(arr, idx, op)?;
+                    fr.regs[a] = v; fr.pc = next(2);
+                }
+                0x4b..=0x51 => { // aput family vAA, vBB, vCC
+                    let a = aa as usize;
+                    let w1 = insns[(pc + 1) as usize];
+                    let b = (w1 & 0xff) as usize; let c = (w1 >> 8) as usize;
+                    let arr = fr.regs[b].as_ref();
+                    let idx = fr.regs[c].as_int();
+                    let v = fr.regs[a];
+                    self.array_put(arr, idx, v, op)?;
+                    fr.pc = next(2);
+                }
+                0x52..=0x58 => { // iget family vA, vB, field@CCCC
+                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
+                    let fidx = insns[(pc + 1) as usize] as usize;
+                    let fid = self.dexs[dex_idx].fields.get(fidx).cloned()
+                        .ok_or_else(|| VmError::Fatal(String::from("bad field idx")))?;
+                    let objref = fr.regs[b].as_ref();
+                    if objref == NULL {
+                        return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("iget {}.{}", fid.class, fid.name)));
+                    }
+                    let v = self.get_instance_field(objref, &fid.name)?;
+                    fr.regs[a] = v; fr.pc = next(2);
+                }
+                0x59..=0x5f => { // iput family: A = value reg (high nibble), B = object reg (low)
+                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
+                    let fidx = insns[(pc + 1) as usize] as usize;
+                    let fid = self.dexs[dex_idx].fields.get(fidx).cloned()
+                        .ok_or_else(|| VmError::Fatal(String::from("bad field idx")))?;
+                    let objref = fr.regs[b].as_ref();
+                    if objref == NULL {
+                        return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("iput {}.{}", fid.class, fid.name)));
+                    }
+                    let v = fr.regs[a];
+                    self.set_instance_field(objref, &fid.name, v)?; fr.pc = next(2);
+                }
+                0x60..=0x66 => { // sget family vAA, field@BBBB
+                    let a = aa as usize;
+                    let fidx = insns[(pc + 1) as usize] as usize;
+                    let fid = self.dexs[dex_idx].fields.get(fidx).cloned()
+                        .ok_or_else(|| VmError::Fatal(String::from("bad field idx")))?;
+                    let v = self.get_static_field(&fid.class, &fid.name)?;
+                    fr.regs[a] = v; fr.pc = next(2);
+                }
+                0x67..=0x6d => { // sput family vAA, field@BBBB
+                    let a = aa as usize;
+                    let fidx = insns[(pc + 1) as usize] as usize;
+                    let fid = self.dexs[dex_idx].fields.get(fidx).cloned()
+                        .ok_or_else(|| VmError::Fatal(String::from("bad field idx")))?;
+                    let v = fr.regs[a];
+                    self.set_static_field(&fid.class, &fid.name, v)?; fr.pc = next(2);
+                }
+                0x6e..=0x72 | 0x74..=0x78 => { // invoke-kind and /range
+                    let is_range = op >= 0x74;
+                    let (midx, argc, arg_regs) = if is_range {
+                        let count = aa as usize;
+                        let midx = insns[(pc + 1) as usize] as u32;
+                        let first = insns[(pc + 2) as usize] as usize;
+                        let mut v = Vec::with_capacity(count);
+                        for k in 0..count { v.push(first + k); }
+                        (midx, count, v)
+                    } else {
+                        let count = (aa >> 4) as usize;
+                        let g = (aa & 0xf) as usize;
+                        let midx = insns[(pc + 1) as usize] as u32;
+                        let w2 = insns[(pc + 2) as usize];
+                        let c = (w2 & 0xf) as usize; let d = ((w2 >> 4) & 0xf) as usize;
+                        let e = ((w2 >> 8) & 0xf) as usize; let f = ((w2 >> 12) & 0xf) as usize;
+                        let mut v = Vec::with_capacity(5);
+                        v.push(c); v.push(d); v.push(e); v.push(f); v.push(g);
+                        v.truncate(count);
+                        (midx, count, v)
+                    };
+                    let _ = argc;
+                    fr.pc = next(if is_range { 3 } else { 3 });
+                    // collect args (wide params consume two register slots, take first)
+                    let mid = self.dexs[dex_idx].method(midx).cloned()
+                        .ok_or_else(|| VmError::Fatal(String::from("bad method idx")))?;
+                    let mut args: Vec<Val> = Vec::new();
+                    let mut ri = 0usize;
+                    let params = &mid.proto.params;
+                    if op != 0x71 && op != 0x77 { // has receiver
+                        if arg_regs.is_empty() { return Err(VmError::Fatal(String::from("invoke missing receiver"))); }
+                        args.push(fr.regs[arg_regs[0]]);
+                        ri = 1;
+                    }
+                    for p in params.iter() {
+                        if ri >= arg_regs.len() { break; }
+                        args.push(fr.regs[arg_regs[ri]]);
+                        ri += if p == "J" || p == "D" { 2 } else { 1 };
+                    }
+                    let key = mid.proto.key(&mid.name);
+                    let res = match op {
+                        0x6e => { // invoke-virtual
+                            let recv = args[0].as_ref();
+                            if recv == NULL {
+                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("virtual call {}.{} on null", mid.class, key)));
+                            }
+                            let cls = self.obj(recv)?.class.clone();
+                            let (owner, _) = match self.find_method(&cls, &key) {
+                                Some(x) => x,
+                                None => return Err(self.npe_or_err(&mid, &key, &cls)),
+                            };
+                            self.call_def(&owner, &key, &args)
+                        }
+                        0x6f => { // invoke-super
+                            let base = self.superclass_of(owner).unwrap_or_else(|| String::from("Ljava/lang/Object;"));
+                            let (o, _) = match self.find_method(&base, &key) {
+                                Some(x) => x,
+                                None => return Err(VmError::Fatal(format!("super method {}.{} not found", mid.class, key))),
+                            };
+                            self.call_def(&o, &key, &args)
+                        }
+                        0x70 => { // invoke-direct
+                            let recv = args[0].as_ref();
+                            if recv == NULL {
+                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("direct call {}.{} on null", mid.class, key)));
+                            }
+                            let (o, _) = match self.find_method(&mid.class, &key) {
+                                Some(x) => x,
+                                None => return Err(VmError::Fatal(format!("direct method {}.{} not found", mid.class, key))),
+                            };
+                            self.call_def(&o, &key, &args)
+                        }
+                        0x71 => { // invoke-static
+                            self.ensure_hierarchy(&mid.class)?;
+                            if key != "<clinit>()V" { self.ensure_clinit(&mid.class)?; }
+                            let (o, _) = match self.find_method(&mid.class, &key) {
+                                Some(x) => x,
+                                None => return Err(VmError::Fatal(format!("static method {}.{} not found", mid.class, key))),
+                            };
+                            self.call_def(&o, &key, &args)
+                        }
+                        0x72 => { // invoke-interface
+                            let recv = args[0].as_ref();
+                            if recv == NULL {
+                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("interface call {}.{} on null", mid.class, key)));
+                            }
+                            let cls = self.obj(recv)?.class.clone();
+                            let (o, _) = match self.find_method(&cls, &key) {
+                                Some(x) => x,
+                                None => return Err(VmError::Fatal(format!("interface method {}.{} not found on {}", mid.class, key, cls))),
+                            };
+                            self.call_def(&o, &key, &args)
+                        }
+                        0x74 => { // invoke-virtual/range
+                            let recv = args[0].as_ref();
+                            if recv == NULL {
+                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("virtual call {}.{} on null", mid.class, key)));
+                            }
+                            let cls = self.obj(recv)?.class.clone();
+                            let (o, _) = match self.find_method(&cls, &key) {
+                                Some(x) => x,
+                                None => return Err(VmError::Fatal(format!("virtual method {}.{} not found on {}", mid.class, key, cls))),
+                            };
+                            self.call_def(&o, &key, &args)
+                        }
+                        0x75 => { // invoke-super/range
+                            let base = self.superclass_of(owner).unwrap_or_else(|| String::from("Ljava/lang/Object;"));
+                            let (o, _) = match self.find_method(&base, &key) {
+                                Some(x) => x,
+                                None => return Err(VmError::Fatal(format!("super method {}.{} not found", mid.class, key))),
+                            };
+                            self.call_def(&o, &key, &args)
+                        }
+                        0x76 => { // invoke-direct/range
+                            let recv = args[0].as_ref();
+                            if recv == NULL {
+                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("direct call {}.{} on null", mid.class, key)));
+                            }
+                            let (o, _) = match self.find_method(&mid.class, &key) {
+                                Some(x) => x,
+                                None => return Err(VmError::Fatal(format!("direct method {}.{} not found", mid.class, key))),
+                            };
+                            self.call_def(&o, &key, &args)
+                        }
+                        0x77 => { // invoke-static/range
+                            self.ensure_hierarchy(&mid.class)?;
+                            if key != "<clinit>()V" { self.ensure_clinit(&mid.class)?; }
+                            let (o, _) = match self.find_method(&mid.class, &key) {
+                                Some(x) => x,
+                                None => return Err(VmError::Fatal(format!("static method {}.{} not found", mid.class, key))),
+                            };
+                            self.call_def(&o, &key, &args)
+                        }
+                        0x78 => { // invoke-interface/range
+                            let recv = args[0].as_ref();
+                            if recv == NULL {
+                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("interface call {}.{} on null", mid.class, key)));
+                            }
+                            let cls = self.obj(recv)?.class.clone();
+                            let (o, _) = match self.find_method(&cls, &key) {
+                                Some(x) => x,
+                                None => return Err(VmError::Fatal(format!("interface method {}.{} not found on {}", mid.class, key, cls))),
+                            };
+                            self.call_def(&o, &key, &args)
+                        }
+                        _ => Err(VmError::Fatal(String::from("unhandled invoke"))),
+                    };
+                    match res {
+                        Ok(v) => { fr.result = v; }
+                        Err(VmError::Throw(ex)) => {
+                            // try/catch tables
+                            if self.try_catch(owner, code, pc, ex, fr)? { continue; }
+                            return Err(VmError::Throw(ex));
+                        }
+                        Err(e) => return Err(e),
+                    }
+                }
+                0x7b => { // neg-int vA, vB
+                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
+                    fr.regs[a] = Val::Int(fr.regs[b].as_int().wrapping_neg()); fr.pc = next(1);
+                }
+                0x7c => { // not-int
+                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
+                    fr.regs[a] = Val::Int(!fr.regs[b].as_int()); fr.pc = next(1);
+                }
+                0x7d => { // neg-long
+                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
+                    fr.regs[a] = Val::Long(fr.regs[b].as_long().wrapping_neg()); fr.pc = next(1);
+                }
+                0x7e => { // not-long
+                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
+                    fr.regs[a] = Val::Long(!fr.regs[b].as_long()); fr.pc = next(1);
+                }
+                0x7f => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = fr.regs[b]; fr.pc = next(1); }
+                0x81 => { // int-to-long
+                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
+                    fr.regs[a] = Val::Long(fr.regs[b].as_int() as i64); fr.pc = next(1);
+                }
+                0x84 => { // long-to-int
+                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
+                    fr.regs[a] = Val::Int(fr.regs[b].as_long() as i32); fr.pc = next(1);
+                }
+                0x8a => { // int-to-float
+                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
+                    fr.regs[a] = Val::Float(fr.regs[b].as_int() as f32); fr.pc = next(1);
+                }
+                0x8b => { // int-to-double
+                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
+                    fr.regs[a] = Val::Double(fr.regs[b].as_int() as f64); fr.pc = next(1);
+                }
+                0x90..=0x9a => { // binop vAA, vBB, vCC (int)
+                    let a = aa as usize;
+                    let w1 = insns[(pc + 1) as usize];
+                    let b = (w1 & 0xff) as usize; let c = (w1 >> 8) as usize;
+                    let x = fr.regs[b].as_int(); let y = fr.regs[c].as_int();
+                    let r = match op {
+                        0x90 => x.wrapping_add(y),
+                        0x91 => x.wrapping_sub(y),
+                        0x92 => x.wrapping_mul(y),
+                        0x93 => if y == 0 { return Err(self.throw_exception("Ljava/lang/ArithmeticException;", "divide by zero")); } else { x.wrapping_div(y) },
+                        0x94 => if y == 0 { return Err(self.throw_exception("Ljava/lang/ArithmeticException;", "divide by zero")); } else { x.wrapping_rem(y) },
+                        0x95 => x & y,
+                        0x96 => x | y,
+                        0x97 => x ^ y,
+                        0x98 => x.wrapping_shl((y & 31) as u32),
+                        0x99 => x.wrapping_shr((y & 31) as u32),
+                        0x9a => ((x as u32).wrapping_shr((y & 31) as u32)) as i32,
+                        _ => 0,
+                    };
+                    fr.regs[a] = Val::Int(r); fr.pc = next(2);
+                }
+                0x9b..=0xa5 => { // binop/long
+                    let a = aa as usize;
+                    let w1 = insns[(pc + 1) as usize];
+                    let b = (w1 & 0xff) as usize; let c = (w1 >> 8) as usize;
+                    let x = fr.regs[b].as_long(); let y = fr.regs[c].as_long();
+                    let r = match op {
+                        0x9b => x.wrapping_add(y),
+                        0x9c => x.wrapping_sub(y),
+                        0x9d => x.wrapping_mul(y),
+                        0x9e => if y == 0 { return Err(self.throw_exception("Ljava/lang/ArithmeticException;", "divide by zero")); } else { x.wrapping_div(y) },
+                        0x9f => if y == 0 { return Err(self.throw_exception("Ljava/lang/ArithmeticException;", "divide by zero")); } else { x.wrapping_rem(y) },
+                        0xa0 => x & y,
+                        0xa1 => x | y,
+                        0xa2 => x ^ y,
+                        0xa3 => x.wrapping_shl((y & 63) as u32),
+                        0xa4 => x.wrapping_shr((y & 63) as u32),
+                        0xa5 => ((x as u64).wrapping_shr((y & 63) as u32)) as i64,
+                        _ => 0,
+                    };
+                    fr.regs[a] = Val::Long(r); fr.pc = next(2);
+                }
+                0xad | 0xae | 0xaf | 0xb0 | 0xb1 | 0xb2 | 0xb3 | 0xb4 | 0xb5 | 0xb6 | 0xb7 => { // binop/2addr int
+                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
+                    let x = fr.regs[a].as_int(); let y = fr.regs[b].as_int();
+                    let r = match op {
+                        0xad => x.wrapping_add(y), 0xae => x.wrapping_sub(y), 0xaf => x.wrapping_mul(y),
+                        0xb0 => if y == 0 { return Err(self.throw_exception("Ljava/lang/ArithmeticException;", "divide by zero")); } else { x.wrapping_div(y) },
+                        0xb1 => if y == 0 { return Err(self.throw_exception("Ljava/lang/ArithmeticException;", "divide by zero")); } else { x.wrapping_rem(y) },
+                        0xb2 => x & y, 0xb3 => x | y, 0xb4 => x ^ y,
+                        0xb5 => x.wrapping_shl((y & 31) as u32),
+                        0xb6 => x.wrapping_shr((y & 31) as u32),
+                        0xb7 => ((x as u32).wrapping_shr((y & 31) as u32)) as i32,
+                        _ => 0,
+                    };
+                    fr.regs[a] = Val::Int(r); fr.pc = next(1);
+                }
+                0xd8..=0xe2 => { // binop/lit8 vAA, vBB, #+CC (format 22b; literal is high byte of word1)
+                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
+                    let y = ((insns[(pc + 1) as usize] >> 8) as u8) as i8 as i32;
+                    let x = fr.regs[b].as_int();
+                    let r = match op {
+                        0xd8 => x.wrapping_add(y),
+                        0xd9 => y.wrapping_sub(x),
+                        0xda => x.wrapping_mul(y),
+                        0xdb => if y == 0 { return Err(self.throw_exception("Ljava/lang/ArithmeticException;", "divide by zero")); } else { x.wrapping_div(y) },
+                        0xdc => if y == 0 { return Err(self.throw_exception("Ljava/lang/ArithmeticException;", "divide by zero")); } else { x.wrapping_rem(y) },
+                        0xdd => x & y,
+                        0xde => x | y,
+                        0xdf => x ^ y,
+                        0xe0 => x.wrapping_shl((y & 31) as u32),
+                        0xe1 => x.wrapping_shr((y & 31) as u32),
+                        0xe2 => ((x as u32).wrapping_shr((y & 31) as u32)) as i32,
+                        _ => 0,
+                    };
+                    fr.regs[a] = Val::Int(r); fr.pc = next(2);
+                }
+                0xd8..=0xff => { return Err(VmError::Fatal(format!("unimplemented opcode 0x{:02x} at pc={} in {}", op, pc, owner))); }
+                _ => { return Err(VmError::Fatal(format!("unimplemented opcode 0x{:02x} at pc={} in {}", op, pc, owner))); }
+            }
+        }
+    }
+
+    fn npe_or_err(&self, mid: &MethodId, key: &str, cls: &str) -> VmError {
+        VmError::Fatal(format!("virtual method {}.{} not found on {}", mid.class, key, cls))
+    }
+
+    fn try_catch(&mut self, _owner: &str, code: &CodeItem, pc: u32, ex: Ref, fr: &mut Frame) -> Result<bool, VmError> {
+        for t in &code.tries {
+            if pc >= t.start_addr && pc < t.start_addr + t.insn_count as u32 {
+                let ex_cls = self.obj(ex)?.class.clone();
+                for (typ, addr) in &t.handlers {
+                    let m = match typ {
+                        Some(td) => self.is_instance_of(&ex_cls, td),
+                        None => true,
+                    };
+                    if m {
+                        fr.result = Val::Ref(ex);
+                        fr.pc = *addr;
+                        return Ok(true);
+                    }
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    fn throw_exception(&mut self, desc: &str, msg: &str) -> VmError {
+        if let Ok(r) = self.alloc_obj(desc) {
+            let m = self.alloc_string(msg);
+            let _ = self.set_instance_field(r, "detailMessage", Val::Ref(m));
+            VmError::Throw(r)
+        } else {
+            VmError::Fatal(format!("{}: {}", desc, msg))
+        }
+    }
+
+    pub fn alloc_array(&mut self, desc: &str, n: usize, init: Val) -> Result<Ref, VmError> {
+        let o = Obj { class: String::from(desc), fields: Vec::new(), data: ObjData::Array(vec![init; n]) };
+        self.objs.push(o);
+        Ok(self.objs.len() as Ref)
+    }
+
+    fn array_get(&self, arr: Ref, idx: i32, op: u8) -> Result<Val, VmError> {
+        let o = self.obj(arr)?;
+        let v = match &o.data {
+            ObjData::Array(v) => v,
+            _ => return Err(VmError::Fatal(String::from("aget on non-array"))),
+        };
+        if idx < 0 || idx as usize >= v.len() {
+            return Err(VmError::Fatal(format!("array index {} out of bounds (len {})", idx, v.len())));
+        }
+        let raw = v[idx as usize];
+        Ok(match op {
+            0x45 => match raw { Val::Long(x) => Val::Ref((x & 0xffff_ffff) as u32), Val::Ref(r) => Val::Ref(r), _ => raw },
+            _ => raw,
+        })
+    }
+
+    fn array_put(&mut self, arr: Ref, idx: i32, v: Val, _op: u8) -> Result<(), VmError> {
+        let o = self.obj_mut(arr)?;
+        let olen = match &o.data { ObjData::Array(x) => x.len(), _ => return Err(VmError::Fatal(String::from("aput on non-array"))) };
+        if idx < 0 || idx as usize >= olen {
+            return Err(VmError::Fatal(format!("array index {} out of bounds (len {})", idx, olen)));
+        }
+        if let ObjData::Array(x) = &mut o.data { x[idx as usize] = v; }
+        Ok(())
+    }
+}
+
+fn proto_key_of(name: &str, key: &str) -> String {
+    // key already is "name(params)ret" or a plain "(params)ret" suffix
+    if let Some(rest) = key.strip_prefix(name) { String::from(rest) } else { String::from(key) }
+}
+
+impl Proto {
+    pub fn key_of(&self, name: &str) -> String { self.key(name) }
+}
+
+/// Run the `app.MainActivity` sample end-to-end.
+pub fn run_app(dexs: Vec<Dex>, host: &mut dyn Host, main_class: &str) -> Result<(), VmError> {
+    let mut vm = Vm::new(host, dexs);
+    vm.run_main_class(main_class)
+}
+
+impl<'h> Vm<'h> {
+    pub fn run_main_class(&mut self, main_class: &str) -> Result<(), VmError> {
+        self.ensure_hierarchy(main_class)?;
+        let obj = self.alloc_obj(main_class)?;
+        self.invoke_virtual(obj, "<init>()V", &[])?;
+        let _ = self.invoke_virtual(obj, "onCreate(Landroid/os/Bundle;)V", &[Val::Ref(NULL)])?;
+        Ok(())
+    }
+}
+
+pub fn method_names_of_class(dex: &Dex, desc: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(cd) = dex.class_def(desc) {
+        for m in cd.direct_methods.iter().chain(cd.virtual_methods.iter()) {
+            if let Some(mid) = dex.method(m.method_idx) {
+                out.push(mid.proto.key(&mid.name));
+            }
+        }
+    }
+    out
+}
+
+pub fn class_defs_summary(dex: &Dex) -> Vec<String> {
+    dex.classes.iter().map(|c| c.class.clone()).collect()
+}
+
+pub fn _unused_trait_object() -> Option<&'static dyn Host> { None }

@@ -1,0 +1,18 @@
+[package]
+name = "andrulator-server"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+
+[[bin]]
+name = "andrulator"
+path = "src/main.rs"
+
+[dependencies]
+andrulator = { path = "../andrulator" }
+easyrt = { path = "/root/work/easy-os-easyrt" }
+
+[profile.release]
+panic = "abort"
+opt-level = 2
+lto = false

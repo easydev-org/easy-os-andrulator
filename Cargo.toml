@@ -1,0 +1,7 @@
+[workspace]
+resolver = "2"
+members = ["crates/andrulator", "crates/hosttest"]
+
+[profile.release]
+opt-level = 2
+panic = "abort"
