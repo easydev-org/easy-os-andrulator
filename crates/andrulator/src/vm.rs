@@ -61,21 +61,23 @@ impl Val {
         }
     }
     pub fn as_float(self) -> f32 {
+        // DEX registers are untyped: a float constant loaded by const/high16
+        // arrives as an Int holding the raw IEEE-754 bits, so reinterpret.
         match self {
             Val::Float(v) => v,
-            Val::Int(v) => v as f32,
-            Val::Long(v) => v as f32,
+            Val::Int(v) => f32::from_bits(v as u32),
+            Val::Long(v) => f32::from_bits(v as u32),
             Val::Double(v) => v as f32,
-            Val::Ref(r) => r as f32,
+            Val::Ref(r) => f32::from_bits(r),
         }
     }
     pub fn as_double(self) -> f64 {
         match self {
             Val::Double(v) => v,
             Val::Float(v) => v as f64,
-            Val::Int(v) => v as f64,
-            Val::Long(v) => v as f64,
-            Val::Ref(r) => r as f64,
+            Val::Int(v) => f64::from_bits(v as u32 as u64),
+            Val::Long(v) => f64::from_bits(v as u64),
+            Val::Ref(r) => f64::from_bits(r as u64),
         }
     }
     pub fn as_ref(self) -> Ref {
@@ -1242,50 +1244,33 @@ impl<'h> Vm<'h> {
                         Err(e) => return Err(e),
                     }
                 }
-                0x7b => { // neg-int vA, vB
+                0x7b..=0x8f => { // unary ops and primitive conversions (12x: A=low nibble, B=high nibble)
                     let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
-                    fr.regs[a] = Val::Int(fr.regs[b].as_int().wrapping_neg()); fr.pc = next(1);
-                }
-                0x7c => { // not-int
-                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
-                    fr.regs[a] = Val::Int(!fr.regs[b].as_int()); fr.pc = next(1);
-                }
-                0x7d => { // neg-long
-                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
-                    fr.regs[a] = Val::Long(fr.regs[b].as_long().wrapping_neg()); fr.pc = next(1);
-                }
-                0x7e => { // not-long
-                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
-                    fr.regs[a] = Val::Long(!fr.regs[b].as_long()); fr.pc = next(1);
-                }
-                0x7f => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = fr.regs[b]; fr.pc = next(1); }
-                0x80 => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Long(fr.regs[b].as_long()); fr.pc = next(1); } // neg-float
-                0x82 => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Int(!fr.regs[b].as_int()); fr.pc = next(1); } // not-long? keep
-                0x83 => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Float(-fr.regs[b].as_float()); fr.pc = next(1); } // neg-float
-                0x85 => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Float(-fr.regs[b].as_double() as f32); fr.pc = next(1); }
-                0x86 => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Double(-fr.regs[b].as_double()); fr.pc = next(1); } // neg-double
-                0x87 => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Long(fr.regs[b].as_int() as i64); fr.pc = next(1); }
-                0x88 => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Float(fr.regs[b].as_int() as f32); fr.pc = next(1); }
-                0x89 => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Double(fr.regs[b].as_int() as f64); fr.pc = next(1); }
-                0x8c => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Int(fr.regs[b].as_float() as i32); fr.pc = next(1); } // float-to-int
-                0x8d => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Int(fr.regs[b].as_float() as i32); fr.pc = next(1); }
-                0x8e => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Long(fr.regs[b].as_float() as i64); fr.pc = next(1); }
-                0x8f => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Long(fr.regs[b].as_double() as i64); fr.pc = next(1); }
-                0x81 => { // int-to-long
-                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
-                    fr.regs[a] = Val::Long(fr.regs[b].as_int() as i64); fr.pc = next(1);
-                }
-                0x84 => { // long-to-int
-                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
-                    fr.regs[a] = Val::Int(fr.regs[b].as_long() as i32); fr.pc = next(1);
-                }
-                0x8a => { // int-to-float
-                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
-                    fr.regs[a] = Val::Float(fr.regs[b].as_int() as f32); fr.pc = next(1);
-                }
-                0x8b => { // int-to-double
-                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
-                    fr.regs[a] = Val::Double(fr.regs[b].as_int() as f64); fr.pc = next(1);
+                    let x = fr.regs[b];
+                    let r = match op {
+                        0x7b => Val::Int(x.as_int().wrapping_neg()),
+                        0x7c => Val::Int(!x.as_int()),
+                        0x7d => Val::Long(x.as_long().wrapping_neg()),
+                        0x7e => Val::Long(!x.as_long()),
+                        0x7f => Val::Float(-x.as_float()),
+                        0x80 => Val::Double(-x.as_double()),
+                        0x81 => Val::Long(x.as_int() as i64),
+                        0x82 => Val::Float(x.as_int() as f32),
+                        0x83 => Val::Double(x.as_int() as f64),
+                        0x84 => Val::Int(x.as_long() as i32),
+                        0x85 => Val::Float(x.as_long() as f32),
+                        0x86 => Val::Double(x.as_long() as f64),
+                        0x87 => Val::Int(x.as_float() as i32),
+                        0x88 => Val::Long(x.as_float() as i64),
+                        0x89 => Val::Double(x.as_float() as f64),
+                        0x8a => Val::Int(x.as_double() as i32),
+                        0x8b => Val::Long(x.as_double() as i64),
+                        0x8c => Val::Float(x.as_double() as f32),
+                        0x8d => Val::Int(x.as_int() as i8 as i32),
+                        0x8e => Val::Int(x.as_int() as u16 as i32),
+                        _ => Val::Int(x.as_int() as i16 as i32),
+                    };
+                    fr.regs[a] = r; fr.pc = next(1);
                 }
                 0x90..=0x9a => { // binop vAA, vBB, vCC (int)
                     let a = aa as usize;

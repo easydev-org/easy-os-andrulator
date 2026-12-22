@@ -22,11 +22,16 @@ fn main() {
         }
         _ => { writeln!(f, "pub static STDLIB_DEX: &[u8] = &[];").unwrap(); }
     }
-    let extras: Vec<String> = std::env::var("ANDR_EXTRA_DEX").unwrap_or_default()
-        .split(':').filter(|s| !s.is_empty()).map(|s| {
-            let abs = std::fs::canonicalize(s).unwrap_or_else(|_| std::path::PathBuf::from(s));
-            abs.to_string_lossy().into_owned()
-        }).collect();
+    let in_region = std::env::var("ANDR_EXTRA_DEX_IN_REGION").map(|v| v == "1").unwrap_or(false);
+    let extras: Vec<String> = if in_region {
+        Vec::new()
+    } else {
+        std::env::var("ANDR_EXTRA_DEX").unwrap_or_default()
+            .split(':').filter(|s| !s.is_empty()).map(|s| {
+                let abs = std::fs::canonicalize(s).unwrap_or_else(|_| std::path::PathBuf::from(s));
+                abs.to_string_lossy().into_owned()
+            }).collect()
+    };
     if extras.is_empty() {
         writeln!(f, "pub static EXTRA_DEXS: &[&[u8]] = &[];").unwrap();
     } else {

@@ -64,7 +64,9 @@ ui/foundation graphics + View/RenderNode/Canvas/Choreographer APIs, activity
 lifecycle, input. @Composable + Composition/Recomposer + ComposeNode applier
 callback now work end-to-end on host and QEMU easyos
 (tests/phase4_compose/run_easyos.sh, PHASE4_ANDROID_PASS). Next: Compose UI
-ui/foundation DEX + android.view/Choreographer/RenderNode/Canvas. Compose compiler plugin (matching Maven artifact) compiles
+ui/foundation DEX closure loaded and exercising Modifier/Constraints/dp on
+QEMU easyos (tests/phase5_compose_ui/run_easyos.sh, PHASE5_ANDROID_PASS);
+next: actual layout + Canvas/ViewRootImpl rendering to framebuffer. Compose compiler plugin (matching Maven artifact) compiles
 @Composable; composition path reaches ComposerImpl.doCompose (ScatterMap
 observed-scope iteration still needs debugging).
 

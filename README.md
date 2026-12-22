@@ -76,5 +76,5 @@ VM installs APKs (manifest + resources.arsc + classes.dex), runs our Kotlin
 `android.*` framework, vendored kotlin-stdlib DEX and Compose runtime state
 APIs, and a real @Composable composition with applier callbacks on QEMU-booted
 easyos and prints PHASE1/PHASE2/PHASE3/PHASE4_ANDROID_PASS. See docs/PLAN.md
-and docs/FINDINGS.md; run tests/phase{0,1,2,3}/run_easyos.sh and
-tests/phase4_compose/run_easyos.sh.
+and docs/FINDINGS.md; run tests/phase{0,1,2,3}/run_easyos.sh,
+tests/phase4_compose/run_easyos.sh and tests/phase5_compose_ui/run_easyos.sh.

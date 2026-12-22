@@ -51,6 +51,35 @@ prints `PHASE0_ANDROID_PASS` from the Rust VM running Kotlin-compiled DEX.
     in code items are relative to the DEX that holds the method, not a global
     table.
 
+## Phase 5 milestone: Compose UI module closure runs on easyos (2026-12-22)
+
+* Vendored Compose UI/foundation closure DEX now loaded (12 DEXs total in the
+  Phase 5 run): kotlin-stdlib (1000 cls), compose runtime (622), androidx
+  collection (144), kotlinx-coroutines (870), app helper (1), ui-unit (49),
+  ui-geometry (19), ui-graphics (312), ui-text (488), ui-util (7), ui (1433),
+  foundation (2153). Sample: Modifier, Constraints.fixed(10,20), 8.dp.
+  Output on QEMU easyos: ui: modifier=Modifier c=Constraints(minWidth = 10,
+  maxWidth = 10, minHeight = 20, maxHeight = 20) d=8.dp, PHASE5_UI_PASS,
+  PHASE5_ANDROID_PASS, ANDROID_EASYOS_PASS.
+* Fixes found by Compose UI bytecode:
+  - Unary/conversion opcodes 0x7b..0x8f were mis-mapped (e.g. 0x82 is
+    int-to-float, 0x87 float-to-int, 0x8d int-to-byte); rewrote the whole
+    block per DEX spec.
+  - Float constants loaded by const/high16 into untyped registers must be
+    REINTERPRETED as IEEE-754 bits in Val::as_float/as_double (previously
+    numeric cast), fixing 16.dp -> Dp.Unspecified/NaN.
+  - Float/Double bit helpers: floatToRawIntBits/intBitsToFloat/isNaN/compare
+    and double variants.
+* easyos payload-size issue: with the Compose UI closure the embedded-DEX
+  server ELF reached 14 MB and spawn_suspended_chunks failed (kernel task
+  image limit 8 MiB -> task 1 exit/PANIC). Fixed by passing the DEX closure
+  in a SharedRegion named andru-db (launcher packs [n][offs][sizes]
+  [payloads] and grants it to the server; server parses DEXs from the mapped
+  region) and reducing the server static heap to 2 MiB with untyped-backed
+  SharedRegion growth arenas. Phase 5 runs with QEMU_MEM=768M.
+* Harness: tests/phase5_compose_ui/run_easyos.sh (build_apk.sh compiles B.kt
+  against ui-unit/ui-geometry/ui-graphics/ui-text/ui-util/ui jars).
+
 ## Phase 4 milestone: full @Composable composition with Applier (2026-12-22)
 
 * **Root cause of `Snapshot is not open` found:** `exec_method` placed args

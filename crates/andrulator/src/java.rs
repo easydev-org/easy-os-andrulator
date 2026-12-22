@@ -169,6 +169,11 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Float;", "floatValue", "()F", ACC_PUBLIC, native_float_value);
     vm.reg_method("Ljava/lang/Float;", "valueOf", "(F)Ljava/lang/Float;", ACC_PUBLIC | ACC_STATIC, native_float_value_of);
     vm.reg_method("Ljava/lang/Float;", "toString", "(F)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_float_to_string);
+    vm.reg_method("Ljava/lang/Float;", "floatToRawIntBits", "(F)I", ACC_PUBLIC | ACC_STATIC, native_float_to_bits);
+    vm.reg_method("Ljava/lang/Float;", "floatToIntBits", "(F)I", ACC_PUBLIC | ACC_STATIC, native_float_to_bits);
+    vm.reg_method("Ljava/lang/Float;", "intBitsToFloat", "(I)F", ACC_PUBLIC | ACC_STATIC, native_bits_to_float);
+    vm.reg_method("Ljava/lang/Float;", "isNaN", "(F)Z", ACC_PUBLIC | ACC_STATIC, native_float_is_nan);
+    vm.reg_method("Ljava/lang/Float;", "compare", "(FF)I", ACC_PUBLIC | ACC_STATIC, native_float_compare);
 
     vm.reg_class("Ljava/lang/Double;", Some("Ljava/lang/Number;"), &["Ljava/lang/Comparable;"], ACC_PUBLIC | ACC_FINAL);
     vm.reg_inst_field("Ljava/lang/Double;", "value", "D");
@@ -176,6 +181,11 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Double;", "doubleValue", "()D", ACC_PUBLIC, native_double_value);
     vm.reg_method("Ljava/lang/Double;", "valueOf", "(D)Ljava/lang/Double;", ACC_PUBLIC | ACC_STATIC, native_double_value_of);
     vm.reg_method("Ljava/lang/Double;", "toString", "(D)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_double_to_string);
+    vm.reg_method("Ljava/lang/Double;", "doubleToRawLongBits", "(D)J", ACC_PUBLIC | ACC_STATIC, native_double_to_bits);
+    vm.reg_method("Ljava/lang/Double;", "doubleToLongBits", "(D)J", ACC_PUBLIC | ACC_STATIC, native_double_to_bits);
+    vm.reg_method("Ljava/lang/Double;", "longBitsToDouble", "(J)D", ACC_PUBLIC | ACC_STATIC, native_bits_to_double);
+    vm.reg_method("Ljava/lang/Double;", "isNaN", "(D)Z", ACC_PUBLIC | ACC_STATIC, native_double_is_nan);
+    vm.reg_method("Ljava/lang/Double;", "compare", "(DD)I", ACC_PUBLIC | ACC_STATIC, native_double_compare);
 
     // java.lang.Class
     vm.reg_class("Ljava/lang/Class;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
@@ -1014,6 +1024,20 @@ fn native_float_value_of(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = vm.alloc_obj("Ljava/lang/Float;")?;
     vm.set_instance_field(r, "value", Val::Float(args[0].as_float()))?;
     Ok(Val::Ref(r))
+}
+fn native_float_to_bits(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(args[0].as_float().to_bits() as i32)) }
+fn native_bits_to_float(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Float(f32::from_bits(args[0].as_int() as u32))) }
+fn native_float_is_nan(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(if args[0].as_float().is_nan() { 1 } else { 0 })) }
+fn native_float_compare(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = args[0].as_float(); let b = args[1].as_float();
+    Ok(Val::Int(if a.is_nan() && b.is_nan() { 0 } else if a.is_nan() { 1 } else if b.is_nan() { -1 } else if a < b { -1 } else if a > b { 1 } else { 0 }))
+}
+fn native_double_to_bits(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Long(args[0].as_double().to_bits() as i64)) }
+fn native_bits_to_double(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Double(f64::from_bits(args[0].as_long() as u64))) }
+fn native_double_is_nan(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(if args[0].as_double().is_nan() { 1 } else { 0 })) }
+fn native_double_compare(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = args[0].as_double(); let b = args[1].as_double();
+    Ok(Val::Int(if a.is_nan() && b.is_nan() { 0 } else if a.is_nan() { 1 } else if b.is_nan() { -1 } else if a < b { -1 } else if a > b { 1 } else { 0 }))
 }
 fn native_float_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let s = alloc::format!("{}", args[0].as_float());

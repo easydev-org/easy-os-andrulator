@@ -26,20 +26,42 @@ use easyrt as e;
 mod embed { include!(concat!(env!("OUT_DIR"), "/embed.rs")); }
 
 struct Bump;
-static mut HEAP: [u8; 32 << 20] = [0; 32 << 20];
+// Small static heap; all Dex parsing/VM allocations come from untyped-backed
+// SharedRegion growth arenas via the allocator below.
+static mut HEAP: [u8; 2 << 20] = [0; 2 << 20];
 static NEXT: AtomicUsize = AtomicUsize::new(0);
+unsafe fn heap_grow() -> bool {
+    if ARENA_N >= 32 { return false; }
+    let pages: u64 = 4096;
+    let rgn = match e::region_create_scatter(pages) { Some(r) => r, None => return false };
+    let va = match e::region_map(rgn) { Some(v) => v, None => return false };
+    ARENA_LIST[ARENA_N] = (va as *mut u8, (pages as usize) * 4096);
+    ARENA_N += 1;
+    true
+}
+static mut ARENA_LIST: [(*mut u8, usize); 32] = [(core::ptr::null_mut(), 0); 32];
+static mut ARENA_N: usize = 0;
+static mut ARENA_CUR: usize = 0;
+static mut ARENA_OFF: usize = 0;
+
 unsafe impl core::alloc::GlobalAlloc for Bump {
     unsafe fn alloc(&self, layout: core::alloc::Layout) -> *mut u8 {
         let align = if layout.align() < 16 { 16 } else { layout.align() };
-        let base = core::ptr::addr_of_mut!(HEAP) as *mut u8;
+        let size = layout.size().max(1);
+        // Reference-counted heap growth: allocate from untyped-backed arenas.
         loop {
-            let cur = NEXT.load(Ordering::Relaxed);
-            let aligned = (cur + align - 1) & !(align - 1);
-            let end = aligned + layout.size().max(1);
-            if end > HEAP.len() { return core::ptr::null_mut(); }
-            if NEXT.compare_exchange(cur, end, Ordering::SeqCst, Ordering::Relaxed).is_ok() {
-                return base.add(aligned);
+            if ARENA_CUR < ARENA_N {
+                let (base, cap) = ARENA_LIST[ARENA_CUR];
+                let off = (ARENA_OFF + align - 1) & !(align - 1);
+                if off + size <= cap {
+                    ARENA_OFF = off + size;
+                    return base.add(off);
+                }
+                ARENA_CUR += 1;
+                ARENA_OFF = 0;
+                continue;
             }
+            if !heap_grow() { return core::ptr::null_mut(); }
         }
     }
     unsafe fn dealloc(&self, _p: *mut u8, _l: core::alloc::Layout) {}
@@ -167,17 +189,40 @@ fn main() -> ! {
     // 2b. vendored pure-language library DEX closure (third_party), loaded
     // between boot framework and app classes.
     // Vendored library DEX closure (third_party: kotlin-stdlib, compose runtime,
-    // androidx collection, kotlinx-coroutines).
+    // androidx collection, kotlinx-coroutines) travels in a SharedRegion named
+    // "andru-db" (too large to embed in the task ELF: easyos spawn limit is
+    // 8 MiB). Layout: [u32 ndex][u32 offsets...][u32 sizes...][payloads...].
     let mut dexs: Vec<Dex> = vec![boot];
-    for (i, raw) in embed::EXTRA_DEXS.iter().enumerate() {
-        if raw.is_empty() { continue; }
-        match Dex::parse(raw) {
-            Ok(d) => {
-                put("[andrulator] extra"); putn(i as u64); put(".dex classes="); putn(d.classes.len() as u64);
-                put(" methods="); putn(d.methods.len() as u64); put("\n");
-                dexs.push(d);
+    let mut db_loaded = false;
+    if let Some(slot) = e::cap_slot_named(e::CAP_REGION, b"andru-db") {
+        if let Some(va) = e::region_map(slot) {
+            let base = va as *const u8;
+            let rd32 = |o: usize| -> u32 { unsafe { core::ptr::read_unaligned(base.add(o) as *const u32) } };
+            let n = rd32(0) as usize;
+            put("[andrulator] db dexs="); putn(n as u64); put("\n");
+            db_loaded = true;
+            for i in 0..n {
+                let off = rd32(4 + i * 4) as usize;
+                let len = rd32(4 + n * 4 + i * 4) as usize;
+                let raw = unsafe { core::slice::from_raw_parts(base.add(off), len) };
+                match Dex::parse(raw) {
+                    Ok(d) => {
+                        put("[andrulator] extra"); putn(i as u64); put(".dex classes="); putn(d.classes.len() as u64);
+                        put(" methods="); putn(d.methods.len() as u64); put("\n");
+                        dexs.push(d);
+                    }
+                    Err(e) => fail(&e.0),
+                }
             }
-            Err(e) => fail(&e.0),
+        } else { fail("db region map failed"); }
+    }
+    if !db_loaded {
+        for raw in embed::EXTRA_DEXS.iter() {
+            if raw.is_empty() { continue; }
+            match Dex::parse(raw) {
+                Ok(d) => { dexs.push(d); }
+                Err(e) => fail(&e.0),
+            }
         }
     }
     let mut names: Vec<String> = apk.entries.iter()
@@ -212,13 +257,16 @@ fn main() -> ! {
             let lit = fb_lit(&host.fb);
             let hash = fb_hash(&host.fb);
             let rendered = host.fb.rendered;
+            let ui_pass = lines.iter().any(|l| l.contains("PHASE5_UI_PASS"));
             let compose_pass = lines.iter().any(|l| l.contains("PHASE4_COMPOSE_PASS"));
             let pass = compose_pass || lines.iter().any(|l| l.contains("PHASE1_ANDROID_PASS") || l.contains("PHASE1_STDLIB_PASS") || l.contains("PHASE3_COMPOSE_PASS"));
             put("[andrulator] view="); putn(host.fb.view_w.max(0) as u64); put("x"); putn(host.fb.view_h.max(0) as u64);
             put(" rendered="); putn(rendered as u64); put(" lit="); putn(lit as u64);
             put(" fb_hash="); putn(hash); put("\n");
-            if compose_pass || (pass && rendered && lit > 0) {
-                if compose_pass {
+            if ui_pass || compose_pass || (pass && rendered && lit > 0) {
+                if ui_pass {
+                    put("PHASE5_ANDROID_PASS\n");
+                } else if compose_pass {
                     put("PHASE4_ANDROID_PASS\n");
                 } else if lines.iter().any(|l| l.contains("PHASE3_COMPOSE_PASS")) {
                     put("PHASE3_ANDROID_PASS\n");
