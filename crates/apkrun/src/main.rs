@@ -82,6 +82,22 @@ fn main() {
         println!("dex {}: classes={} methods={}", n, parsed.classes.len(), parsed.methods.len());
         dexs.push(parsed);
     }
+    // optional extra DEX (e.g. vendored kotlin-stdlib) before app classes
+    if let Ok(extra) = std::env::var("ANDR_EXTRA_DEX") {
+        for p in extra.split(':') {
+            if p.is_empty() { continue; }
+            match std::fs::read(p) {
+                Ok(d) => match Dex::parse(&d) {
+                    Ok(parsed) => {
+                        println!("extra dex {}: classes={} methods={}", p, parsed.classes.len(), parsed.methods.len());
+                        dexs.insert(1, parsed);
+                    }
+                    Err(e) => { eprintln!("extra dex parse failed: {:?}", e); std::process::exit(1); }
+                },
+                Err(e) => { eprintln!("extra dex read failed: {}", e); std::process::exit(1); }
+            }
+        }
+    }
     // 4. run launcher activity
     let main_class = format!("L{};", activities.first().cloned().unwrap_or_else(|| format!("{}.MainActivity", package)).replace('.', "/"));
     println!("launching {}", main_class);
@@ -102,7 +118,7 @@ fn main() {
             println!("label={:?}", label);
             for l in &host.logs { println!("log {}", l); }
             println!("view {}x{} rendered={} lit_pixels={} fb_hash={:016x}", host.view_w, host.view_h, host.rendered, fb_lit(&host), fb_hash(&host));
-            let pass = host.logs.iter().any(|l| l.contains("PHASE1_ANDROID_PASS")) || host.logs.iter().any(|l| l.contains("PHASE0_ANDROID_PASS"));
+            let pass = host.logs.iter().any(|l| l.contains("PHASE1_ANDROID_PASS")) || host.logs.iter().any(|l| l.contains("PHASE0_ANDROID_PASS")) || host.logs.iter().any(|l| l.contains("PHASE1_STDLIB_PASS"));
             if pass && host.rendered && fb_lit(&host) > 0 { println!("PHASE1_HOST_PASS"); } else { println!("PHASE1_HOST_FAIL"); std::process::exit(1); }
         }
         Err(e) => {

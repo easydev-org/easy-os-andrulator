@@ -372,7 +372,15 @@ impl<'h> Vm<'h> {
     }
 
     pub fn reg_class(&mut self, desc: &str, superclass: Option<&str>, interfaces: &[&str], access: u32) {
-        if self.classes.contains_key(desc) { return; }
+        if let Some(c) = self.classes.get_mut(desc) {
+            // re-registration: merge new interfaces/access (builtin refinements)
+            for i in interfaces.iter() {
+                if !c.interfaces.iter().any(|x| x == i) { c.interfaces.push(String::from(*i)); }
+            }
+            if c.superclass.is_none() { c.superclass = superclass.map(String::from); }
+            c.access |= access;
+            return;
+        }
         let class = Class {
             desc: String::from(desc),
             superclass: superclass.map(String::from),
@@ -391,12 +399,25 @@ impl<'h> Vm<'h> {
     pub fn reg_method(&mut self, class: &str, name: &str, key: &str, access: u32, func: NativeFn) {
         let full = format!("{}{}", name, proto_key_of(name, key));
         let id = self.register_native(class, name, key, func);
+        if !self.classes.contains_key(class) {
+            // registration order is flexible: create a placeholder class entry
+            let c = Class {
+                desc: String::from(class), superclass: Some(String::from("Ljava/lang/Object;")),
+                interfaces: Vec::new(), dex_idx: None, access: 0,
+                inst_fields: Vec::new(), static_fields: Vec::new(), static_values: Vec::new(),
+                methods: BTreeMap::new(), initialized: true,
+            };
+            self.classes.insert(String::from(class), c);
+        }
         if let Some(c) = self.classes.get_mut(class) {
             c.methods.insert(full, MethodDef { key: String::new(), access, kind: MethodKind::Native(id) });
         }
     }
 
     pub fn reg_inst_field(&mut self, class: &str, name: &str, typ: &str) {
+        if !self.classes.contains_key(class) {
+            self.reg_class(class, Some("Ljava/lang/Object;"), &[], 0);
+        }
         if let Some(c) = self.classes.get_mut(class) {
             c.inst_fields.push((String::from(name), String::from(typ)));
         }
@@ -470,6 +491,10 @@ impl<'h> Vm<'h> {
     /// Is `sub` equal to or a subclass of `sup`?
     pub fn is_instance_of(&self, sub: &str, sup: &str) -> bool {
         if sub == sup { return true; }
+        if sub.starts_with('[') {
+            if sup == "Ljava/lang/Object;" || sup == "Ljava/lang/Cloneable;" || sup == "Ljava/io/Serializable;" { return true; }
+            return false;
+        }
         let mut cur = Some(String::from(sub));
         let mut depth = 0;
         while let Some(d) = cur {
@@ -727,7 +752,7 @@ impl<'h> Vm<'h> {
                     let a = aa as usize; let tidx = insns[(pc + 1) as usize] as usize;
                     let td = self.dexs[dex_idx].types.get(tidx).cloned()
                         .ok_or_else(|| VmError::Fatal(String::from("bad type idx")))?;
-                    let r = self.alloc_string(&td);
+                    let r = self.alloc_class_obj(&td)?;
                     fr.regs[a] = Val::Ref(r); fr.pc = next(2);
                 }
                 0x1d | 0x1e => { // monitor-enter/exit: single-threaded VM, no-op
@@ -1155,21 +1180,58 @@ impl<'h> Vm<'h> {
                     };
                     fr.regs[a] = Val::Long(r); fr.pc = next(2);
                 }
-                0xad | 0xae | 0xaf | 0xb0 | 0xb1 | 0xb2 | 0xb3 | 0xb4 | 0xb5 | 0xb6 | 0xb7 => { // binop/2addr int
+                0xa6..=0xac => { // float/double binop vAA, vBB, vCC: a6 add-f a7 sub-f a8 mul-f a9 div-f aa rem-f ab add-d ac sub-d
+                    let a = aa as usize;
+                    let w1 = insns[(pc + 1) as usize];
+                    let b = (w1 & 0xff) as usize; let c = (w1 >> 8) as usize;
+                    let r = match op {
+                        0xa6 => Val::Float(fr.regs[b].as_float() + fr.regs[c].as_float()),
+                        0xa7 => Val::Float(fr.regs[b].as_float() - fr.regs[c].as_float()),
+                        0xa8 => Val::Float(fr.regs[b].as_float() * fr.regs[c].as_float()),
+                        0xa9 => Val::Float(fr.regs[b].as_float() / fr.regs[c].as_float()),
+                        0xaa => Val::Float(fr.regs[b].as_float() % fr.regs[c].as_float()),
+                        0xab => Val::Double(fr.regs[b].as_double() + fr.regs[c].as_double()),
+                        _ => Val::Double(fr.regs[b].as_double() - fr.regs[c].as_double()),
+                    };
+                    fr.regs[a] = r; fr.pc = next(2);
+                }
+                0xad..=0xaf => { // double mul/div/rem: ad mul-d ae div-d af rem-d
+                    let a = aa as usize;
+                    let w1 = insns[(pc + 1) as usize];
+                    let b = (w1 & 0xff) as usize; let c = (w1 >> 8) as usize;
+                    let x = fr.regs[b].as_double(); let y = fr.regs[c].as_double();
+                    fr.regs[a] = Val::Double(match op { 0xad => x * y, 0xae => x / y, _ => x % y });
+                    fr.pc = next(2);
+                }
+                0xb0..=0xba => { // binop/2addr int: b0 add b1 sub b2 mul b3 div b4 rem b5 and b6 or b7 xor b8 shl b9 shr ba ushr
                     let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
                     let x = fr.regs[a].as_int(); let y = fr.regs[b].as_int();
                     let r = match op {
-                        0xad => x.wrapping_add(y), 0xae => x.wrapping_sub(y), 0xaf => x.wrapping_mul(y),
-                        0xb0 => if y == 0 { return Err(self.throw_exception("Ljava/lang/ArithmeticException;", "divide by zero")); } else { x.wrapping_div(y) },
-                        0xb1 => if y == 0 { return Err(self.throw_exception("Ljava/lang/ArithmeticException;", "divide by zero")); } else { x.wrapping_rem(y) },
-                        0xb2 => x & y, 0xb3 => x | y, 0xb4 => x ^ y,
-                        0xb5 => x.wrapping_shl((y & 31) as u32),
-                        0xb6 => x.wrapping_shr((y & 31) as u32),
-                        0xb7 => ((x as u32).wrapping_shr((y & 31) as u32)) as i32,
-                        _ => 0,
+                        0xb0 => x.wrapping_add(y), 0xb1 => x.wrapping_sub(y), 0xb2 => x.wrapping_mul(y),
+                        0xb3 => if y == 0 { return Err(self.throw_exception("Ljava/lang/ArithmeticException;", "divide by zero")); } else { x.wrapping_div(y) },
+                        0xb4 => if y == 0 { return Err(self.throw_exception("Ljava/lang/ArithmeticException;", "divide by zero")); } else { x.wrapping_rem(y) },
+                        0xb5 => x & y, 0xb6 => x | y, 0xb7 => x ^ y,
+                        0xb8 => x.wrapping_shl((y & 31) as u32),
+                        0xb9 => x.wrapping_shr((y & 31) as u32),
+                        _ => ((x as u32).wrapping_shr((y & 31) as u32)) as i32,
                     };
                     fr.regs[a] = Val::Int(r); fr.pc = next(1);
                 }
+                0xbb..=0xc5 => { // binop/2addr long: bb add bc sub bd mul be div bf rem c0 and c1 or c2 xor c3 shl c4 shr c5 ushr
+                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
+                    let x = fr.regs[a].as_long(); let y = fr.regs[b].as_long();
+                    let r = match op {
+                        0xbb => x.wrapping_add(y), 0xbc => x.wrapping_sub(y), 0xbd => x.wrapping_mul(y),
+                        0xbe => if y == 0 { return Err(self.throw_exception("Ljava/lang/ArithmeticException;", "divide by zero")); } else { x.wrapping_div(y) },
+                        0xbf => if y == 0 { return Err(self.throw_exception("Ljava/lang/ArithmeticException;", "divide by zero")); } else { x.wrapping_rem(y) },
+                        0xc0 => x & y, 0xc1 => x | y, 0xc2 => x ^ y,
+                        0xc3 => x.wrapping_shl((y & 63) as u32),
+                        0xc4 => x.wrapping_shr((y & 63) as u32),
+                        _ => ((x as u64).wrapping_shr((y & 63) as u32)) as i64,
+                    };
+                    fr.regs[a] = Val::Long(r); fr.pc = next(1);
+                }
+                0xc6..=0xd7 => { return Err(VmError::Fatal(format!("unimplemented opcode 0x{:02x} (2addr other) at pc={} in {}", op, pc, owner))); }
                 0xd8..=0xe2 => { // binop/lit8 vAA, vBB, #+CC (format 22b: AA is dest, BB low byte, CC high byte)
                     let a = aa as usize;
                     let w1 = insns[(pc + 1) as usize];
@@ -1245,6 +1307,22 @@ impl<'h> Vm<'h> {
         } else {
             VmError::Fatal(format!("{}: {}", desc, msg))
         }
+    }
+
+    /// Allocate a `java.lang.Class` object for the DEX descriptor `desc`.
+    pub fn alloc_class_obj(&mut self, desc: &str) -> Result<Ref, VmError> {
+        let sr = self.alloc_string(desc);
+        let r = self.alloc_obj("Ljava/lang/Class;")?;
+        self.set_instance_field(r, "name", Val::Ref(sr))?;
+        Ok(r)
+    }
+
+    /// DEX descriptor stored in a `java.lang.Class` object.
+    pub fn class_obj_desc(&self, r: Ref) -> Option<String> {
+        let o = self.obj(r).ok()?;
+        if o.class != "Ljava/lang/Class;" { return None; }
+        let slot = self.instance_field_slot("Ljava/lang/Class;", "name").ok()?;
+        match o.fields.get(slot) { Some(Val::Ref(sr)) => self.str_of(*sr).map(String::from), _ => None }
     }
 
     pub fn alloc_array(&mut self, desc: &str, n: usize, init: Val) -> Result<Ref, VmError> {

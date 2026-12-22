@@ -51,6 +51,33 @@ prints `PHASE0_ANDROID_PASS` from the Rust VM running Kotlin-compiled DEX.
     in code items are relative to the DEX that holds the method, not a global
     table.
 
+## Phase 1 stdlib milestone (2026-12-22)
+
+* Vendored `kotlin-stdlib.jar` as DEX (third_party, unmodified; built with d8
+  `--lib kotlin-stdlib.jar`, 1000 classes / 12063 methods, 2.2 MB) is loaded
+  between boot framework DEX and app DEX.
+* Kotlin framework/app compiled against real `kotlin-stdlib` with `-no-reflect`
+  (default stdlib mode): `listOf`, `sum()`, `joinToString()`, string templates
+  run through real stdlib bytecode.
+* Rust `java.*` builtins added: `Class` (name/getName/getSimpleName),
+  `CharSequence`/`Comparable`/`Iterable`/`Appendable`/`Serializable`/
+  `Cloneable` interfaces, `Number` + `Integer`/`Long`/`Boolean`/`Character`/
+  `Float`/`Double`, `String.valueOf` overloads, `List`/`Collection`/`Iterator`/
+  `Map`/`Entry`/`Set` interfaces, `ArrayList`/`ArrayList$Itr`/`Arrays.asList`/
+  `Arrays.copyOf`; `reg_class` now merges interfaces on re-registration and
+  `reg_method` auto-creates placeholder classes; `is_instance_of` handles array
+  types (`Object`/`Cloneable`/`Serializable`) and `const-class` builds a
+  `java.lang.Class` object with a `name` field.
+* New opcodes: float/double binary ops and all `binop/2addr` families
+  (`b0..ba` int, `bb..c5` long, incl. `add-int/2addr` which `sumOfInt` uses).
+* Evidence (host): `ANDROID_EXTRA_DEX=stdlib.dex apkrun ...` prints
+  `name=Hello from resources total=10 joined=1,2,3,4 len=7`, `PHASE1_STDLIB_PASS`,
+  `lit_pixels=3168`, `PHASE1_HOST_PASS`.
+* Evidence (QEMU/KVM easyos, 256M): `stdlib.dex classes=1000 methods=12063`,
+  `name=Hello from resources total=10 joined=1,2,3,4 len=7`,
+  `PHASE1_STDLIB_PASS`, `PHASE2_ANDROID_PASS`, `ANDROID_EASYOS_PASS`.
+* Test: `tests/phase2/run_easyos.sh` (builds stdlib DEX, APK, and boots easyos).
+
 ## Phase 1 progress (2026-12-22)
 
 * APK reader (`crates/apk`, pure Rust, no_std): ZIP central directory, stored +

@@ -54,7 +54,14 @@ APK install, native `.so`, multiple processes, JIT, full GC, input, audio.
 * Split PackageManager / ActivityManager / WindowManager / input service over
   easyos endpoints where useful.
 
-## Phase 2 — Jetpack Compose-class apps
+## Phase 2 — Jetpack Compose-class apps (IN PROGRESS)
+
+Progress: vendored kotlin-stdlib DEX runs our Kotlin framework/app on both the
+host harness and QEMU easyos (`tests/phase2/run_easyos.sh`,
+`PHASE2_ANDROID_PASS`).  `java.*` builtins now cover Object/String/StringBuilder/
+boxed primitives/collections/iterators/ArrayList/Arrays subset.  Next: Compose
+runtime/ui/foundation DEX dependency closure, RenderNode/Canvas/Choreographer/
+coroutine primitives, resources/layout.
 
 * Vendor androidx/Compose DEX (third_party) unchanged; implement the
   `android.*` and `java.*` surface they reach (RenderNode, Canvas, semantics,

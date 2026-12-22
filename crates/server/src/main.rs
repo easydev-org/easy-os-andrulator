@@ -164,8 +164,19 @@ fn main() -> ! {
         None => {}
     }
 
-    // 3. classes*.dex
+    // 2b. vendored pure-language library DEX (e.g. kotlin-stdlib), loaded
+    // between boot framework and app classes.
     let mut dexs: Vec<Dex> = vec![boot];
+    if !embed::STDLIB_DEX.is_empty() {
+        match Dex::parse(embed::STDLIB_DEX) {
+            Ok(d) => {
+                put("[andrulator] stdlib.dex classes="); putn(d.classes.len() as u64);
+                put(" methods="); putn(d.methods.len() as u64); put("\n");
+                dexs.push(d);
+            }
+            Err(e) => fail(&e.0),
+        }
+    }
     let mut names: Vec<String> = apk.entries.iter()
         .filter(|en| en.name.starts_with("classes") && en.name.ends_with(".dex"))
         .map(|en| en.name.clone()).collect();
@@ -198,12 +209,16 @@ fn main() -> ! {
             let lit = fb_lit(&host.fb);
             let hash = fb_hash(&host.fb);
             let rendered = host.fb.rendered;
-            let pass = lines.iter().any(|l| l.contains("PHASE1_ANDROID_PASS"));
+            let pass = lines.iter().any(|l| l.contains("PHASE1_ANDROID_PASS") || l.contains("PHASE1_STDLIB_PASS"));
             put("[andrulator] view="); putn(host.fb.view_w.max(0) as u64); put("x"); putn(host.fb.view_h.max(0) as u64);
             put(" rendered="); putn(rendered as u64); put(" lit="); putn(lit as u64);
             put(" fb_hash="); putn(hash); put("\n");
             if pass && rendered && lit > 0 {
-                put("PHASE1_ANDROID_PASS\n");
+                if lines.iter().any(|l| l.contains("PHASE1_STDLIB_PASS")) {
+                    put("PHASE2_ANDROID_PASS\n");
+                } else {
+                    put("PHASE1_ANDROID_PASS\n");
+                }
                 e::exit(0);
             } else {
                 put("PHASE1_ANDROID_FAIL\n");

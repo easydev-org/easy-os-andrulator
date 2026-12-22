@@ -15,5 +15,12 @@ fn main() {
     let app_abs = std::fs::canonicalize(&app).unwrap_or_else(|_| std::path::PathBuf::from(&app));
     writeln!(f, "pub static BOOT_DEX: &[u8] = include_bytes!({:?});", boot_abs.to_string_lossy()).unwrap();
     writeln!(f, "pub static APP_APK: &[u8] = include_bytes!({:?});", app_abs.to_string_lossy()).unwrap();
+    match std::env::var("ANDR_STDLIB_DEX") {
+        Ok(p) if !p.is_empty() => {
+            let abs = std::fs::canonicalize(&p).unwrap_or_else(|_| std::path::PathBuf::from(&p));
+            writeln!(f, "pub static STDLIB_DEX: &[u8] = include_bytes!({:?});", abs.to_string_lossy()).unwrap();
+        }
+        _ => { writeln!(f, "pub static STDLIB_DEX: &[u8] = &[];").unwrap(); }
+    }
     writeln!(f, "pub const MAIN_CLASS: &str = {:?};", mainc).unwrap();
 }
