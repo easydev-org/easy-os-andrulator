@@ -113,7 +113,7 @@ timeout "$TIMEOUT" qemu-system-x86_64 -machine microvm,accel=kvm -cpu host -smp 
   -nographic -no-reboot -global virtio-mmio.force-legacy=false \
   -kernel "$KERNEL" -initrd "$OUT/launch" > "$LOG" 2>&1 || true
 tr -d '\000\r' < "$LOG" | grep -av '^\[mk\]' | tail -20
-if tr -d '\000\r' < "$LOG" | grep -q "PHASE1_ANDROID_PASS"; then
+if tr -d '\000\r' < "$LOG" | grep -q "ANDROID_EASYOS_PASS"; then
   echo "ANDROID_EASYOS_PASS"
 else
   echo "ANDROID_EASYOS_FAIL"; exit 1

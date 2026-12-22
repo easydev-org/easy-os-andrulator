@@ -816,6 +816,64 @@ impl<'h> Vm<'h> {
                     let r = self.alloc_array(&td, n as usize, init)?;
                     fr.regs[a] = Val::Ref(r); fr.pc = next(2);
                 }
+                0x24 => { // filled-new-array {vC..}, type@BBBB
+                    let count = aa as usize;
+                    let tidx = insns[(pc + 1) as usize] as usize;
+                    let w2 = insns[(pc + 2) as usize];
+                    let c = (w2 & 0xf) as usize; let d = ((w2 >> 4) & 0xf) as usize;
+                    let e = ((w2 >> 8) & 0xf) as usize; let f = ((w2 >> 12) & 0xf) as usize;
+                    let regs = [c, d, e, f];
+                    let td = self.dexs[dex_idx].types.get(tidx).cloned()
+                        .ok_or_else(|| VmError::Fatal(String::from("bad type idx")))?;
+                    let elem = td.strip_prefix('[').unwrap_or("I");
+                    let init = Val::default_for(elem);
+                    let arr = self.alloc_array(&td, count, init)?;
+                    for k in 0..count.min(4) {
+                        let v = fr.regs[regs[k]];
+                        if let ObjData::Array(ref mut a) = self.obj_mut(arr)?.data { a[k] = v; }
+                    }
+                    fr.result = Val::Ref(arr); fr.pc = next(3);
+                }
+                0x25 => { // filled-new-array/range {vCCCC..}, type@BBBB
+                    let count = aa as usize;
+                    let tidx = insns[(pc + 1) as usize] as usize;
+                    let first = insns[(pc + 2) as usize] as usize;
+                    let td = self.dexs[dex_idx].types.get(tidx).cloned()
+                        .ok_or_else(|| VmError::Fatal(String::from("bad type idx")))?;
+                    let elem = td.strip_prefix('[').unwrap_or("I");
+                    let init = Val::default_for(elem);
+                    let arr = self.alloc_array(&td, count, init)?;
+                    for k in 0..count {
+                        let v = fr.regs[first + k];
+                        if let ObjData::Array(ref mut a) = self.obj_mut(arr)?.data { a[k] = v; }
+                    }
+                    fr.result = Val::Ref(arr); fr.pc = next(3);
+                }
+                0x26 => { // fill-array-data vAA, +BBBBBBBB
+                    let a = aa as usize;
+                    let arr = fr.regs[a].as_ref();
+                    let lo = insns[(pc + 1) as usize] as u32; let hi = insns[(pc + 2) as usize] as u32;
+                    let off = (lo | (hi << 16)) as i32;
+                    let data_pc = ((pc as i32) + off) as u32;
+                    // data pseudo-instruction: ident(0x0300), elem_width u16, size u32, data...
+                    let ident = insns[(data_pc + 1) as usize];
+                    let width = insns[(data_pc + 2) as usize];
+                    let size = (insns[(data_pc + 3) as usize] as u32) | ((insns[(data_pc + 4) as usize] as u32) << 16);
+                    let dstart = (data_pc + 5) as usize;
+                    let n = match &self.obj(arr)?.data { ObjData::Array(v) => v.len(), _ => return Err(VmError::Fatal(String::from("fill-array-data on non-array"))) };
+                    for i in 0..(size as usize).min(n) {
+                        let val = match width {
+                            1 => { let w = insns[dstart + i / 2]; let b = if i % 2 == 0 { w & 0xff } else { w >> 8 }; Val::Int(b as i8 as i32) }
+                            2 => { let w = insns[dstart + i]; Val::Int(w as i16 as i32) }
+                            4 => { let k = dstart + i * 2; let v = (insns[k] as u32) | ((insns[k + 1] as u32) << 16); Val::Int(v as i32) }
+                            8 => { let k = dstart + i * 4; let mut v = 0u64; for j in 0..4 { v |= (insns[k + j] as u64) << (16 * j); } Val::Long(v as i64) }
+                            _ => Val::Int(0),
+                        };
+                        if let ObjData::Array(ref mut a2) = self.obj_mut(arr)?.data { a2[i] = val; }
+                    }
+                    let _ = ident;
+                    fr.pc = (((data_pc + 5 + (size * width as u32 + 1) / 2 + 1) + 1) & !1) as u32;
+                }
                 0x27 => { // throw vAA
                     let r = fr.regs[aa as usize].as_ref();
                     return Err(VmError::Throw(r));
@@ -1231,7 +1289,34 @@ impl<'h> Vm<'h> {
                     };
                     fr.regs[a] = Val::Long(r); fr.pc = next(1);
                 }
-                0xc6..=0xd7 => { return Err(VmError::Fatal(format!("unimplemented opcode 0x{:02x} (2addr other) at pc={} in {}", op, pc, owner))); }
+                0xc6..=0xcf => { // binop/2addr float/double: c6 add-f c7 sub-f c8 mul-f c9 div-f ca rem-f cb add-d cc sub-d cd mul-d ce div-d cf rem-d
+                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
+                    let r = match op {
+                        0xc6 => Val::Float(fr.regs[a].as_float() + fr.regs[b].as_float()),
+                        0xc7 => Val::Float(fr.regs[a].as_float() - fr.regs[b].as_float()),
+                        0xc8 => Val::Float(fr.regs[a].as_float() * fr.regs[b].as_float()),
+                        0xc9 => Val::Float(fr.regs[a].as_float() / fr.regs[b].as_float()),
+                        0xca => Val::Float(fr.regs[a].as_float() % fr.regs[b].as_float()),
+                        0xcb => Val::Double(fr.regs[a].as_double() + fr.regs[b].as_double()),
+                        0xcc => Val::Double(fr.regs[a].as_double() - fr.regs[b].as_double()),
+                        0xcd => Val::Double(fr.regs[a].as_double() * fr.regs[b].as_double()),
+                        0xce => Val::Double(fr.regs[a].as_double() / fr.regs[b].as_double()),
+                        _ => Val::Double(fr.regs[a].as_double() % fr.regs[b].as_double()),
+                    };
+                    fr.regs[a] = r; fr.pc = next(1);
+                }
+                0xd0..=0xd7 => { // binop/lit16: d0 add-int d1 rsub-int d2 mul-int d3 div-int d4 rem-int d5 and-int d6 or-int d7 xor-int
+                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
+                    let y = insns[(pc + 1) as usize] as i16 as i32;
+                    let x = fr.regs[b].as_int();
+                    let r = match op {
+                        0xd0 => x.wrapping_add(y), 0xd1 => y.wrapping_sub(x), 0xd2 => x.wrapping_mul(y),
+                        0xd3 => if y == 0 { return Err(self.throw_exception("Ljava/lang/ArithmeticException;", "divide by zero")); } else { x.wrapping_div(y) },
+                        0xd4 => if y == 0 { return Err(self.throw_exception("Ljava/lang/ArithmeticException;", "divide by zero")); } else { x.wrapping_rem(y) },
+                        0xd5 => x & y, 0xd6 => x | y, _ => x ^ y,
+                    };
+                    fr.regs[a] = Val::Int(r); fr.pc = next(2);
+                }
                 0xd8..=0xe2 => { // binop/lit8 vAA, vBB, #+CC (format 22b: AA is dest, BB low byte, CC high byte)
                     let a = aa as usize;
                     let w1 = insns[(pc + 1) as usize];
@@ -1254,7 +1339,12 @@ impl<'h> Vm<'h> {
                     };
                     fr.regs[a] = Val::Int(r); fr.pc = next(2);
                 }
-                0xd8..=0xff => { return Err(VmError::Fatal(format!("unimplemented opcode 0x{:02x} at pc={} in {}", op, pc, owner))); }
+                0xe3..=0xf9 => { // binop/lit8 long/float/double variants (rare; kotlin rarely emits)
+                    let a = (aa & 0xf) as usize;
+                    return Err(VmError::Fatal(format!("unimplemented opcode 0x{:02x} (lit8 wide) at pc={} in {} a={}", op, pc, owner, a)));
+                }
+                0xfa | 0xfb | 0xfc | 0xfd => { return Err(VmError::Fatal(format!("unimplemented opcode 0x{:02x} (invoke-polymorphic/custom) at pc={} in {}", op, pc, owner))); }
+                0xfe | 0xff => { return Err(VmError::Fatal(format!("unimplemented opcode 0x{:02x} (const-method-*) at pc={} in {}", op, pc, owner))); }
                 _ => { return Err(VmError::Fatal(format!("unimplemented opcode 0x{:02x} at pc={} in {}", op, pc, owner))); }
             }
         }
