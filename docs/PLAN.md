@@ -61,7 +61,9 @@ coroutines vendored; mutableStateOf/SnapshotStateList sample runs on QEMU
 easyos (tests/phase3/run_easyos.sh, PHASE3_ANDROID_PASS). Next: @Composable
 compiler-plugin compatibility (kotlinc 2.0.21 plugin interface), compose
 ui/foundation graphics + View/RenderNode/Canvas/Choreographer APIs, activity
-lifecycle, input.
+lifecycle, input. Compose compiler plugin (matching Maven artifact) compiles
+@Composable; composition path reaches ComposerImpl.doCompose (ScatterMap
+observed-scope iteration still needs debugging).
 
 Progress: vendored kotlin-stdlib DEX runs our Kotlin framework/app on both the
 host harness and QEMU easyos (`tests/phase2/run_easyos.sh`,

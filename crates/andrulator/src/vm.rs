@@ -466,23 +466,46 @@ impl<'h> Vm<'h> {
     }
 
     pub fn find_method(&self, class_desc: &str, key: &str) -> Option<(String, &MethodDef)> {
+        // 1. walk the class hierarchy
         let mut cur = Some(String::from(class_desc));
         let mut depth = 0;
         while let Some(d) = cur {
             depth += 1;
             if depth > 64 { return None; }
-            let c = self.classes.get(&d)?;
+            let c = match self.classes.get(&d) { Some(c) => c, None => return None };
             if let Some(m) = c.methods.get(key) {
-                if let MethodKind::Dex { code: None, .. } = m.kind {
-                    if c.access & ACC_INTERFACE != 0 || m.access & ACC_ABSTRACT != 0 {
-                        // interface/abstract method: keep walking superclass only
-                        // after checking superinterfaces are not implemented here
-                    }
-                } else {
-                    return Some((d, m));
-                }
+                let usable = match &m.kind {
+                    MethodKind::Native(_) => true,
+                    MethodKind::Dex { code, .. } => code.is_some(),
+                };
+                if usable { return Some((d, m)); }
             }
             cur = c.superclass.clone();
+        }
+        // 2. walk implemented interfaces (default methods)
+        let mut stack: Vec<String> = Vec::new();
+        let mut cur = Some(String::from(class_desc));
+        let mut depth = 0;
+        while let Some(d) = cur {
+            depth += 1;
+            if depth > 64 { break; }
+            if let Some(c) = self.classes.get(&d) { stack.extend(c.interfaces.iter().cloned()); }
+            cur = self.classes.get(&d).and_then(|c| c.superclass.clone());
+        }
+        let mut visited = 0usize;
+        while let Some(i) = stack.pop() {
+            visited += 1;
+            if visited > 128 { break; }
+            if let Some(c) = self.classes.get(&i) {
+                if let Some(m) = c.methods.get(key) {
+                    let usable = match &m.kind {
+                        MethodKind::Native(_) => true,
+                        MethodKind::Dex { code, .. } => code.is_some(),
+                    };
+                    if usable { return Some((i, m)); }
+                }
+                for sup in c.interfaces.iter() { stack.push(sup.clone()); }
+            }
         }
         None
     }
@@ -496,8 +519,14 @@ impl<'h> Vm<'h> {
         if sub == sup { return true; }
         if sub.starts_with('[') {
             if sup == "Ljava/lang/Object;" || sup == "Ljava/lang/Cloneable;" || sup == "Ljava/io/Serializable;" { return true; }
+            if sub == sup { return true; }
+            // arrays of reference types are covariant; the VM does not track
+            // runtime array types per element class, so accept any [L...;
+            // to any [L...; (checks are conservative).
+            if sub.starts_with("[L") && sup.starts_with("[L") { return true; }
             return false;
         }
+        if sup.starts_with('[') { return false; }
         let mut cur = Some(String::from(sub));
         let mut depth = 0;
         while let Some(d) = cur {
@@ -856,25 +885,26 @@ impl<'h> Vm<'h> {
                     let arr = fr.regs[a].as_ref();
                     let lo = insns[(pc + 1) as usize] as u32; let hi = insns[(pc + 2) as usize] as u32;
                     let off = (lo | (hi << 16)) as i32;
-                    let data_pc = ((pc as i32) + off) as u32;
-                    // data pseudo-instruction: ident(0x0300), elem_width u16, size u32, data...
-                    let ident = insns[(data_pc + 1) as usize];
-                    let width = insns[(data_pc + 2) as usize];
-                    let size = (insns[(data_pc + 3) as usize] as u32) | ((insns[(data_pc + 4) as usize] as u32) << 16);
-                    let dstart = (data_pc + 5) as usize;
+                    let payload_pc = ((pc as i32) + off) as u32;
+                    // payload: ident(0x0300), width u16, size u32, data...
+                    let width = insns[(payload_pc + 1) as usize];
+                    let size = (insns[(payload_pc + 2) as usize] as u32) | ((insns[(payload_pc + 3) as usize] as u32) << 16);
+                    let dstart = (payload_pc + 4) as usize;
                     let n = match &self.obj(arr)?.data { ObjData::Array(v) => v.len(), _ => return Err(VmError::Fatal(String::from("fill-array-data on non-array"))) };
                     for i in 0..(size as usize).min(n) {
                         let val = match width {
-                            1 => { let w = insns[dstart + i / 2]; let b = if i % 2 == 0 { w & 0xff } else { w >> 8 }; Val::Int(b as i8 as i32) }
-                            2 => { let w = insns[dstart + i]; Val::Int(w as i16 as i32) }
+                            1 => { let w = insns[dstart + i / 2]; let b = if i % 2 == 0 { w & 0xff } else { w >> 8 }; Val::Int((b as i8) as i32) }
+                            2 => { let w = insns[dstart + i]; Val::Int((w as i16) as i32) }
                             4 => { let k = dstart + i * 2; let v = (insns[k] as u32) | ((insns[k + 1] as u32) << 16); Val::Int(v as i32) }
                             8 => { let k = dstart + i * 4; let mut v = 0u64; for j in 0..4 { v |= (insns[k + j] as u64) << (16 * j); } Val::Long(v as i64) }
                             _ => Val::Int(0),
                         };
                         if let ObjData::Array(ref mut a2) = self.obj_mut(arr)?.data { a2[i] = val; }
                     }
-                    let _ = ident;
-                    fr.pc = (((data_pc + 5 + (size * width as u32 + 1) / 2 + 1) + 1) & !1) as u32;
+                    // next instruction after payload, aligned to even code unit
+                    // The payload lives out-of-line (usually after the last
+                    // instruction); execution continues after the instruction.
+                    fr.pc = next(3);
                 }
                 0x27 => { // throw vAA
                     let r = fr.regs[aa as usize].as_ref();

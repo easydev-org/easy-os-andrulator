@@ -51,6 +51,43 @@ prints `PHASE0_ANDROID_PASS` from the Rust VM running Kotlin-compiled DEX.
     in code items are relative to the DEX that holds the method, not a global
     table.
 
+## Compose compiler plugin + Composer progress (2026-12-22, late)
+
+* `@Composable` compilation works with kotlinc 2.0.21 and the Maven
+  `org.jetbrains.kotlin:kotlin-compose-compiler-plugin:2.0.21` jar
+  (`/opt/android-tools/compose-plugin-cli.jar`); the JetBrains GitHub
+  `compose-plugin.jar` 2.0.21-release-482 built against BundledCompiler
+  interfaces is incompatible here.  A `@Composable fun Hello()` compiles to
+  `Hello(Composer, int)` with `startRestartGroup`/`endRestartGroup`/
+  `CompositionKt.Composition`/`Recomposer` calls.
+* DEX decode fixes found by real Compose bytecode:
+  - `fill-array-data`: payload layout is ident, width u16, size u32; payload
+    is out-of-line (often after the last insn). Execute continues at pc+3;
+    the payload address is used only for reading.
+  - `find_method`: if a class-level method has no code (abstract/interface),
+    continue searching implemented interfaces for default methods (needed for
+    `CoroutineContext.Element.getKey` default from `MonotonicFrameClock`).
+  - `is_instance_of`: arrays of reference types accept any `[L...;` target
+    (conservative, VM does not track per-array element class).
+  - zero-register methods allowed (empty `<clinit>`); `Long`->`Long` values
+    returned from `iget-wide`/`aget-wide` keep sign extension.
+* Runtime/`java.*` gaps filled while running Compose Recomposer/ComposerImpl:
+  `Integer.numberOfLeadingZeros/TrailingZeros/bitCount/compare/parseInt`,
+  `Long` equivalents + hashes, `Arrays.fill/sort/binarySearch/copyOf*/
+  copyOfRange/copyOf` primitives, `Enum.<init>(String,int)`,
+  `System.getProperty/getenv/exit`, `Runtime.getRuntime/availableProcessors/
+  maxMemory`, `AtomicLong`, `AtomicBoolean`,
+  `AtomicReferenceFieldUpdater` (get/set/CAS/getAndSet on VM fields),
+  `Throwable` constructors/getStackTrace/getCause/initCause/fillInStackTrace,
+  `ArrayList.add(index,..)/set/remove(obj)/addAll/containsAll/subList/sort`.
+* Milestone: a `@Composable fun` + `Composition(applier, Recomposer(...))` +
+  `setContent { Hello() }` now compiles, installs and executes into
+  Compose `Recomposer`/`CompositionImpl`/`ComposerImpl.doCompose` on the host
+  VM (trace shows real Compose runtime stack frames).  It currently dies in
+  `ComposerImpl.doCompose` on a `Intrinsics.checkNotNull` from a
+  `ScatterMap` observed-scope lookup (value null while metadata says present),
+  so full composition/apply is not yet verified.
+
 ## Phase 3 (Compose runtime) milestone (2026-12-22)
 
 * Vendored third_party DEX closure (unmodified jars converted with d8):

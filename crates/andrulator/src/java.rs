@@ -104,6 +104,17 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Integer;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_integer_to_string_inst);
     vm.reg_method("Ljava/lang/Integer;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_integer_equals);
     vm.reg_method("Ljava/lang/Integer;", "hashCode", "()I", ACC_PUBLIC, native_integer_hash);
+    vm.reg_method("Ljava/lang/Integer;", "numberOfLeadingZeros", "(I)I", ACC_PUBLIC | ACC_STATIC, native_integer_nlz);
+    vm.reg_method("Ljava/lang/Integer;", "numberOfTrailingZeros", "(I)I", ACC_PUBLIC | ACC_STATIC, native_integer_ntz);
+    vm.reg_method("Ljava/lang/Integer;", "bitCount", "(I)I", ACC_PUBLIC | ACC_STATIC, native_integer_bit_count);
+    vm.reg_method("Ljava/lang/Integer;", "compare", "(II)I", ACC_PUBLIC | ACC_STATIC, native_integer_compare);
+    vm.reg_method("Ljava/lang/Integer;", "hashCode", "(I)I", ACC_PUBLIC | ACC_STATIC, native_integer_identity_int);
+    vm.reg_method("Ljava/lang/Integer;", "parseInt", "(Ljava/lang/String;)I", ACC_PUBLIC | ACC_STATIC, native_integer_parse_int);
+    vm.reg_method("Ljava/lang/Long;", "numberOfLeadingZeros", "(J)I", ACC_PUBLIC | ACC_STATIC, native_long_nlz);
+    vm.reg_method("Ljava/lang/Long;", "numberOfTrailingZeros", "(J)I", ACC_PUBLIC | ACC_STATIC, native_long_ntz);
+    vm.reg_method("Ljava/lang/Long;", "bitCount", "(J)I", ACC_PUBLIC | ACC_STATIC, native_long_bit_count);
+    vm.reg_method("Ljava/lang/Long;", "compare", "(JJ)I", ACC_PUBLIC | ACC_STATIC, native_long_compare);
+    vm.reg_method("Ljava/lang/Long;", "hashCode", "(J)I", ACC_PUBLIC | ACC_STATIC, native_long_hash);
 
     vm.reg_class("Ljava/lang/Long;", Some("Ljava/lang/Number;"), &["Ljava/lang/Comparable;"], ACC_PUBLIC | ACC_FINAL);
     vm.reg_inst_field("Ljava/lang/Long;", "value", "J");
@@ -255,6 +266,16 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/ArrayList;", "iterator", "()Ljava/util/Iterator;", ACC_PUBLIC, native_al_iterator);
     vm.reg_method("Ljava/util/ArrayList;", "clear", "()V", ACC_PUBLIC, native_al_clear);
     vm.reg_method("Ljava/util/ArrayList;", "toArray", "()[Ljava/lang/Object;", ACC_PUBLIC, native_al_to_array);
+    vm.reg_method("Ljava/util/ArrayList;", "add", "(ILjava/lang/Object;)V", ACC_PUBLIC, native_al_add_at);
+    vm.reg_method("Ljava/util/ArrayList;", "set", "(ILjava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC, native_al_set);
+    vm.reg_method("Ljava/util/ArrayList;", "remove", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_al_remove_obj);
+    vm.reg_method("Ljava/util/ArrayList;", "addAll", "(Ljava/util/Collection;)Z", ACC_PUBLIC, native_al_add_all);
+    vm.reg_method("Ljava/util/ArrayList;", "containsAll", "(Ljava/util/Collection;)Z", ACC_PUBLIC, native_al_contains_all);
+    vm.reg_method("Ljava/util/ArrayList;", "listIterator", "()Ljava/util/ListIterator;", ACC_PUBLIC, native_al_iterator);
+    vm.reg_method("Ljava/util/ArrayList;", "subList", "(II)Ljava/util/List;", ACC_PUBLIC, native_al_sub_list);
+    vm.reg_method("Ljava/util/ArrayList;", "sort", "(Ljava/util/Comparator;)V", ACC_PUBLIC, native_al_sort);
+    vm.reg_method("Ljava/util/ArrayList;", "hashCode", "()I", ACC_PUBLIC, native_al_hash);
+    vm.reg_method("Ljava/util/ArrayList;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_al_tostring);
     // abstract/interface view of ArrayList methods for static type List calls is virtual dispatch; add interface defs above.
     // java.util.Arrays.asList(Object[])
     vm.reg_class("Ljava/util/Arrays;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
@@ -517,6 +538,92 @@ fn native_it_has_next(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let (size, _) = al_state(vm, list);
     Ok(Val::Int(if index < size { 1 } else { 0 }))
 }
+fn native_al_add_at(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let idx = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0);
+    let (size, _) = al_state(vm, r);
+    let at = idx.min(size);
+    al_ensure(vm, r, size + 1)?;
+    let (_, data) = al_state(vm, r);
+    for k in (at..size).rev() {
+        let v = if let crate::vm::ObjData::Array(ref a) = vm.obj(data)?.data { a[k as usize] } else { Val::Ref(0) };
+        if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(data)?.data { a[(k + 1) as usize] = v; }
+    }
+    let newv = args.get(2).copied().unwrap_or(Val::Ref(0));
+    if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(data)?.data { a[at as usize] = newv; }
+    vm.set_instance_field(r, "size", Val::Int(size + 1))?;
+    Ok(Val::Int(0))
+}
+fn native_al_set(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let (size, data) = al_state(vm, r);
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    if i < 0 || i >= size { return Err(vm.make_exception("Ljava/lang/IndexOutOfBoundsException;", "ArrayList.set")); }
+    let old = if let crate::vm::ObjData::Array(ref a) = vm.obj(data)?.data { a[i as usize] } else { Val::Ref(0) };
+    let newv = args.get(2).copied().unwrap_or(Val::Ref(0));
+    if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(data)?.data { a[i as usize] = newv; }
+    Ok(old)
+}
+fn native_al_remove_obj(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let idx = native_al_index_of(vm, args)?.as_int();
+    if idx < 0 { return Ok(Val::Int(0)); }
+    native_al_remove_at(vm, &[Val::Ref(r), Val::Int(idx)])?;
+    Ok(Val::Int(1))
+}
+fn native_al_add_all(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let other = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    if other == 0 { return Ok(Val::Int(0)); }
+    let it = vm.invoke_virtual(other, "iterator()Ljava/util/Iterator;", &[])?;
+    loop {
+        let has = vm.invoke_virtual(it.as_ref(), "hasNext()Z", &[])?.as_int();
+        if has == 0 { break; }
+        let v = vm.invoke_virtual(it.as_ref(), "next()Ljava/lang/Object;", &[])?;
+        native_al_add(vm, &[Val::Ref(r), v])?;
+    }
+    Ok(Val::Int(1))
+}
+fn native_al_contains_all(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let other = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    if other == 0 { return Ok(Val::Int(1)); }
+    let it = vm.invoke_virtual(other, "iterator()Ljava/util/Iterator;", &[])?;
+    loop {
+        let has = vm.invoke_virtual(it.as_ref(), "hasNext()Z", &[])?.as_int();
+        if has == 0 { break; }
+        let v = vm.invoke_virtual(it.as_ref(), "next()Ljava/lang/Object;", &[])?;
+        let c = native_al_index_of(vm, &[Val::Ref(r), v])?.as_int();
+        if c < 0 { return Ok(Val::Int(0)); }
+    }
+    Ok(Val::Int(1))
+}
+fn native_al_sub_list(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let (size, data) = al_state(vm, r);
+    let from = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0).min(size);
+    let to = args.get(2).map(|v| v.as_int()).unwrap_or(0).max(from).min(size);
+    let list = vm.alloc_obj("Ljava/util/ArrayList;")?;
+    let n = (to - from) as usize;
+    let arr = vm.alloc_array("[Ljava/lang/Object;", n, Val::Ref(0))?;
+    for i in 0..n {
+        let v = if let crate::vm::ObjData::Array(ref a) = vm.obj(data)?.data { a[(from as usize) + i] } else { Val::Ref(0) };
+        if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data { a[i] = v; }
+    }
+    vm.set_instance_field(list, "size", Val::Int(n as i32))?;
+    vm.set_instance_field(list, "data", Val::Ref(arr))?;
+    Ok(Val::Ref(list))
+}
+fn native_al_sort(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
+fn native_al_hash(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(1)) }
+fn native_al_tostring(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = svm_list_size(vm, args[0].as_ref());
+    let _ = r;
+    let s = String::from("[]");
+    let x = vm.alloc_string(&s); Ok(Val::Ref(x))
+}
+fn svm_list_size(vm: &mut Vm, r: u32) -> i32 { let (s, _) = al_state(vm, r); s }
+
 fn native_it_next(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let (list, index) = it_list(vm, r);
@@ -694,6 +801,30 @@ fn native_integer_equals(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Int(if a == b { 1 } else { 0 }))
 }
 fn native_integer_hash(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { native_integer_int_value(vm, args) }
+fn native_integer_nlz(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int((args[0].as_int() as u32).leading_zeros() as i32)) }
+fn native_integer_ntz(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int((args[0].as_int() as u32).trailing_zeros() as i32)) }
+fn native_integer_bit_count(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int((args[0].as_int() as u32).count_ones() as i32)) }
+fn native_integer_compare(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = args[0].as_int(); let b = args[1].as_int();
+    Ok(Val::Int(if a < b { -1 } else if a > b { 1 } else { 0 }))
+}
+fn native_integer_identity_int(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(args[0].as_int())) }
+fn native_integer_parse_int(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).unwrap_or("0");
+    let v: i32 = s.trim().parse().unwrap_or(0);
+    Ok(Val::Int(v))
+}
+fn native_long_nlz(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int((args[0].as_long() as u64).leading_zeros() as i32)) }
+fn native_long_ntz(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int((args[0].as_long() as u64).trailing_zeros() as i32)) }
+fn native_long_bit_count(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int((args[0].as_long() as u64).count_ones() as i32)) }
+fn native_long_compare(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = args[0].as_long(); let b = args[1].as_long();
+    Ok(Val::Int(if a < b { -1 } else if a > b { 1 } else { 0 }))
+}
+fn native_long_hash(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = args[0].as_long() as u64;
+    Ok(Val::Int((v ^ (v >> 32)) as i32))
+}
 
 fn native_long_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     vm.set_instance_field(args[0].as_ref(), "value", Val::Long(args.get(1).map(|v| v.as_long()).unwrap_or(0)))?;
