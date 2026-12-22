@@ -19,7 +19,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use andrulator::android::{fb_hash, fb_lit, FramebufferHost};
 use andrulator::dex::Dex;
-use andrulator::vm::{Host, Vm, VmError};
+use andrulator::vm::{Host, ResHost, Vm, VmError};
 use andrulator_apk::{parse_arsc, parse_axml, Apk, AxmlValue};
 use easyrt as e;
 

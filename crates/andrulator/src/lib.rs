@@ -13,6 +13,7 @@ extern crate alloc;
 pub mod dex;
 pub mod vm;
 pub mod java;
+pub mod javautil;
 pub mod android;
 
 pub use vm::{Host, Vm, VmError, Val, run_app};

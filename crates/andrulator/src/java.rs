@@ -17,6 +17,8 @@ pub const ACC_INTERFACE: u32 = 0x0200;
 pub const ACC_ABSTRACT: u32 = 0x0400;
 
 pub fn register_builtins(vm: &mut Vm) {
+    crate::javautil::register(vm);
+    crate::javautil::register_map_helpers(vm);
     // java.lang.Object
     vm.reg_class("Ljava/lang/Object;", None, &[], ACC_PUBLIC);
     vm.reg_method("Ljava/lang/Object;", "<init>", "()V", ACC_PUBLIC, native_noop);
