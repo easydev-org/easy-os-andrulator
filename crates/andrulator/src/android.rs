@@ -44,6 +44,7 @@ impl Host for FramebufferHost {
         self.rendered = true;
         true
     }
+    fn now_ms(&mut self) -> i64 { 0 }
     fn draw_rect(&mut self, _handle: i64, l: i32, t: i32, r: i32, b: i32) {
         let x0 = l.max(0) as usize;
         let y0 = t.max(0) as usize;

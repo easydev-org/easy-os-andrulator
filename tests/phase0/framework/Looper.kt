@@ -1,0 +1,48 @@
+package android.os
+
+/** Single-threaded message queue (Phase 1 subset, no kotlin stdlib). */
+class Looper {
+    class Message(val what: Int, val obj: Any?)
+    private var items: Array<Message?> = arrayOfNulls(16)
+    private var head: Int = 0
+    private var tail: Int = 0
+
+    fun post(m: Message) {
+        if (tail == items.size) {
+            if (head > 0) {
+                var i = head
+                var j = 0
+                while (i < tail) { items[j] = items[i]; i++; j++ }
+                tail = tail - head
+                head = 0
+            } else {
+                val bigger = arrayOfNulls<Message?>(items.size * 2)
+                var i = 0
+                while (i < items.size) { bigger[i] = items[i]; i++ }
+                items = bigger
+            }
+        }
+        items[tail] = m
+        tail++
+    }
+
+    fun poll(): Message? {
+        if (head == tail) return null
+        val m = items[head]
+        items[head] = null
+        head++
+        return m
+    }
+
+    fun loop(handler: Handler) {
+        while (true) {
+            val m = poll() ?: break
+            handler.handleMessage(m)
+        }
+    }
+
+    companion object {
+        private val main = Looper()
+        fun getMainLooper(): Looper = main
+    }
+}

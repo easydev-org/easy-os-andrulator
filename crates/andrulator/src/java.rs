@@ -39,13 +39,17 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Runnable;", "run", "()V", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
 
     // java.lang.NullPointerException, ClassCastException, ...
-    let excs: [&str; 6] = [
+    let excs: [&str; 10] = [
         "Ljava/lang/NullPointerException;",
         "Ljava/lang/ClassCastException;",
         "Ljava/lang/ArithmeticException;",
         "Ljava/lang/NegativeArraySizeException;",
         "Ljava/lang/IllegalArgumentException;",
         "Ljava/lang/RuntimeException;",
+        "Ljava/lang/IndexOutOfBoundsException;",
+        "Ljava/lang/IllegalStateException;",
+        "Ljava/lang/UnsupportedOperationException;",
+        "Landroid/content/res/Resources$NotFoundException;",
     ];
     for e in excs.iter() {
         let sup = if *e == "Ljava/lang/RuntimeException;" {
@@ -70,8 +74,12 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Math;", "min", "(II)I", ACC_PUBLIC | ACC_STATIC, native_math_min);
     vm.reg_method("Ljava/lang/Math;", "abs", "(I)I", ACC_PUBLIC | ACC_STATIC, native_math_abs);
 
-    // java.lang.StringBuilder (minimal Phase 0 subset)
+    // java.lang.StringBuilder
     vm.reg_class("Ljava/lang/StringBuilder;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_inst_field("Ljava/lang/StringBuilder;", "value", "Ljava/lang/String;");
+    vm.reg_method("Ljava/lang/StringBuilder;", "length", "()I", ACC_PUBLIC, native_sb_length);
+    vm.reg_method("Ljava/lang/StringBuilder;", "append", "(Ljava/lang/Object;)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_object);
+    vm.reg_method("Ljava/lang/StringBuilder;", "append", "(C)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_char);
     vm.reg_method("Ljava/lang/StringBuilder;", "<init>", "()V", ACC_PUBLIC, native_sb_new);
     vm.reg_method("Ljava/lang/StringBuilder;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_sb_new_with_string);
     vm.reg_method("Ljava/lang/StringBuilder;", "append", "(Ljava/lang/String;)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_string);
@@ -197,6 +205,33 @@ fn native_sb_append_int(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     sb_store(vm, r, &s)?;
     Ok(Val::Ref(r))
 }
+fn native_sb_length(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let s = sb_state(vm, r);
+    Ok(Val::Int(s.chars().count() as i32))
+}
+fn native_sb_append_object(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let mut s = sb_state(vm, r);
+    let o = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    if o == 0 { s.push_str("null"); }
+    else if let Some(x) = vm.str_of(o) { s.push_str(x); }
+    else {
+        // call receiver.toString() through the VM
+        let res = vm.invoke_virtual(o, "toString()Ljava/lang/String;", &[])?;
+        if let Some(x) = vm.str_of(res.as_ref()) { s.push_str(x); }
+    }
+    sb_store(vm, r, &s)?;
+    Ok(Val::Ref(r))
+}
+fn native_sb_append_char(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let mut s = sb_state(vm, r);
+    let c = args.get(1).map(|v| v.as_int()).unwrap_or(0) as u32;
+    if let Some(ch) = char::from_u32(c) { s.push(ch); }
+    sb_store(vm, r, &s)?;
+    Ok(Val::Ref(r))
+}
 fn native_sb_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let s = sb_state(vm, r);
@@ -234,6 +269,9 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/view/View;", "nativeCreateView", "(II)J", native_create_view);
     vm.register_native("Landroid/view/View;", "nativeRenderView", "(J)I", native_render_view);
     vm.register_native("Landroid/graphics/Canvas;", "nativeDrawRect", "(JIIII)V", native_draw_rect);
+    vm.register_native("Landroid/content/res/Resources;", "nativeGetString", "(I)Ljava/lang/String;", native_get_string);
+    vm.register_native("Landroid/content/res/Resources;", "nativeGetColor", "(I)I", native_get_color);
+    vm.register_native("Landroid/os/SystemClock;", "nativeUptimeMillis", "()J", native_uptime_ms);
 }
 
 fn native_log_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -264,6 +302,25 @@ fn native_draw_rect(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let b = args.get(5).map(|v| v.as_int()).unwrap_or(0);
     vm.host.draw_rect(h, l, t, r, b);
     Ok(Val::Int(0))
+}
+
+fn native_get_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // receiver is Resources; arg0 = resource id
+    let id = args.get(1).map(|v| v.as_int()).unwrap_or(0) as u32;
+    match vm.host.get_string(id) {
+        Some(s) => { let r = vm.alloc_string(&s); Ok(Val::Ref(r)) }
+        None => Err(vm.make_exception("Landroid/content/res/Resources$NotFoundException;", &alloc::format!("string resource {:#x} not found", id))),
+    }
+}
+fn native_get_color(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let id = args.get(1).map(|v| v.as_int()).unwrap_or(0) as u32;
+    match vm.host.get_color(id) {
+        Some(c) => Ok(Val::Int(c as i32)),
+        None => Err(vm.make_exception("Landroid/content/res/Resources$NotFoundException;", &alloc::format!("color resource {:#x} not found", id))),
+    }
+}
+fn native_uptime_ms(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    Ok(Val::Long(vm.host.now_ms()))
 }
 
 /// A host that discards output; useful for parser/VM unit tests.

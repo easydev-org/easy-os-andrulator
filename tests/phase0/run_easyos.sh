@@ -19,17 +19,19 @@ CFLAGS="-C panic=abort -C relocation-model=pic -C opt-level=2 -C debuginfo=0 -C 
 
 rm -rf "$OUT"; mkdir -p "$OUT"
 
-echo "[1/4] building boot/app DEX (kotlinc + d8)"
+echo "[1/4] building boot DEX + Phase 1 APK (kotlinc + d8 + aapt2)"
 OUT="$ROOT/tests/phase0/out" bash "$HERE/build_dex.sh" >/dev/null
+bash "$ROOT/tests/phase1/build_apk.sh" >/dev/null
 
 echo "[2/4] building andrulator server ($TGT)"
 mkdir -p "$OUT/src"
-cp -r "$ROOT/crates/andrulator" "$ROOT/crates/server" "$OUT/src/"
+cp -r "$ROOT/crates/andrulator" "$ROOT/crates/apk" "$ROOT/crates/server" "$OUT/src/"
+cp "$ROOT/crates/apk/Cargo.toml" "$OUT/src/apk/Cargo.toml"
 mkdir -p "$OUT/src/.cargo"
 cat > "$OUT/src/Cargo.toml" <<CEOF
 [workspace]
 resolver = "2"
-members = ["andrulator", "server"]
+members = ["andrulator", "apk", "server"]
 [profile.release]
 panic = "abort"
 opt-level = 2
@@ -49,6 +51,7 @@ path = "src/main.rs"
 
 [dependencies]
 andrulator = { path = "../andrulator" }
+andrulator-apk = { path = "../apk" }
 easyrt = { path = "$EASYRT" }
 
 [profile.release]
@@ -60,11 +63,10 @@ use std::io::Write;
 fn main() {
     let out = std::env::var("OUT_DIR").unwrap();
     let boot = std::fs::canonicalize("$ROOT/tests/phase0/out/boot.dex").unwrap();
-    let app = std::fs::canonicalize("$ROOT/tests/phase0/out/app.dex").unwrap();
+    let app = std::fs::canonicalize("$ROOT/tests/phase1/out/app-unsigned.apk").unwrap();
     let mut f = std::fs::File::create(format!("{}/embed.rs", out)).unwrap();
     writeln!(f, "pub static BOOT_DEX: &[u8] = include_bytes!({:?});", boot.to_string_lossy()).unwrap();
-    writeln!(f, "pub static APP_DEX: &[u8] = include_bytes!({:?});", app.to_string_lossy()).unwrap();
-    writeln!(f, "pub const MAIN_CLASS: &str = \"Lapp/MainActivity;\";").unwrap();
+    writeln!(f, "pub static APP_APK: &[u8] = include_bytes!({:?});", app.to_string_lossy()).unwrap();
 }
 BEOF
 cat > "$OUT/src/.cargo/config.toml" <<CEOF
@@ -111,7 +113,7 @@ timeout "$TIMEOUT" qemu-system-x86_64 -machine microvm,accel=kvm -cpu host -smp 
   -nographic -no-reboot -global virtio-mmio.force-legacy=false \
   -kernel "$KERNEL" -initrd "$OUT/launch" > "$LOG" 2>&1 || true
 tr -d '\000\r' < "$LOG" | grep -av '^\[mk\]' | tail -20
-if tr -d '\000\r' < "$LOG" | grep -q "PHASE0_ANDROID_PASS"; then
+if tr -d '\000\r' < "$LOG" | grep -q "PHASE1_ANDROID_PASS"; then
   echo "ANDROID_EASYOS_PASS"
 else
   echo "ANDROID_EASYOS_FAIL"; exit 1

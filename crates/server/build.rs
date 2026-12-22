@@ -3,10 +3,10 @@ use std::io::Write;
 fn main() {
     let out = std::env::var("OUT_DIR").unwrap();
     let boot = std::env::var("ANDR_BOOT_DEX").unwrap_or_else(|_| "tests/phase0/out/boot.dex".into());
-    let app = std::env::var("ANDR_APP_DEX").unwrap_or_else(|_| "tests/phase0/out/app.dex".into());
+    let app = std::env::var("ANDR_APP_APK").unwrap_or_else(|_| "tests/phase1/out/app-unsigned.apk".into());
     let mainc = std::env::var("ANDR_MAIN_CLASS").unwrap_or_else(|_| "Lapp/MainActivity;".into());
     println!("cargo:rerun-if-env-changed=ANDR_BOOT_DEX");
-    println!("cargo:rerun-if-env-changed=ANDR_APP_DEX");
+    println!("cargo:rerun-if-env-changed=ANDR_APP_APK");
     println!("cargo:rerun-if-env-changed=ANDR_MAIN_CLASS");
     println!("cargo:rerun-if-changed={}", boot);
     println!("cargo:rerun-if-changed={}", app);
@@ -14,6 +14,6 @@ fn main() {
     let boot_abs = std::fs::canonicalize(&boot).unwrap_or_else(|_| std::path::PathBuf::from(&boot));
     let app_abs = std::fs::canonicalize(&app).unwrap_or_else(|_| std::path::PathBuf::from(&app));
     writeln!(f, "pub static BOOT_DEX: &[u8] = include_bytes!({:?});", boot_abs.to_string_lossy()).unwrap();
-    writeln!(f, "pub static APP_DEX: &[u8] = include_bytes!({:?});", app_abs.to_string_lossy()).unwrap();
+    writeln!(f, "pub static APP_APK: &[u8] = include_bytes!({:?});", app_abs.to_string_lossy()).unwrap();
     writeln!(f, "pub const MAIN_CLASS: &str = {:?};", mainc).unwrap();
 }

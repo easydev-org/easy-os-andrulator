@@ -39,7 +39,7 @@ Tasks:
 Non-goals for Phase 0: Compose, resources.arsc/manifest binary parsing, real
 APK install, native `.so`, multiple processes, JIT, full GC, input, audio.
 
-## Phase 1 — real APK, lifecycle, resources, input
+## Phase 1 — real APK, lifecycle, resources, input (IN PROGRESS)
 
 * Binary `AndroidManifest.xml` and `resources.arsc` parsers; APK installer from
   imagefs; app data dirs and assets.

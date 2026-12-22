@@ -105,6 +105,12 @@ pub trait Host {
     fn create_view(&mut self, width: i32, height: i32) -> i64;
     fn render_view(&mut self, handle: i64) -> bool;
     fn draw_rect(&mut self, handle: i64, l: i32, t: i32, r: i32, b: i32);
+    /// String resource lookup from the installed APK's resources.arsc.
+    fn get_string(&mut self, _res_id: u32) -> Option<alloc::string::String> { None }
+    /// Color resource lookup (ARGB).
+    fn get_color(&mut self, _res_id: u32) -> Option<u32> { None }
+    /// Monotonic millisecond clock for message queues / uptime APIs.
+    fn now_ms(&mut self) -> i64 { 0 }
 }
 
 pub type NativeFn = fn(&mut Vm, &[Val]) -> Result<Val, VmError>;
@@ -116,6 +122,22 @@ impl Host for NullHost {
     fn create_view(&mut self, _w: i32, _h: i32) -> i64 { 1 }
     fn render_view(&mut self, _h: i64) -> bool { true }
     fn draw_rect(&mut self, _h: i64, _l: i32, _t: i32, _r: i32, _b: i32) {}
+}
+
+/// A `Host` wrapper that answers resource lookups from a parsed ResTable.
+pub struct ResHost<'a> {
+    pub inner: &'a mut dyn Host,
+    pub strings: BTreeMap<u32, String>,
+    pub colors: BTreeMap<u32, u32>,
+}
+impl<'a> Host for ResHost<'a> {
+    fn log(&mut self, tag: &str, msg: &str) { self.inner.log(tag, msg) }
+    fn create_view(&mut self, w: i32, h: i32) -> i64 { self.inner.create_view(w, h) }
+    fn render_view(&mut self, h: i64) -> bool { self.inner.render_view(h) }
+    fn draw_rect(&mut self, h: i64, l: i32, t: i32, r: i32, b: i32) { self.inner.draw_rect(h, l, t, r, b) }
+    fn get_string(&mut self, id: u32) -> Option<String> { self.strings.get(&id).cloned().or_else(|| self.inner.get_string(id)) }
+    fn get_color(&mut self, id: u32) -> Option<u32> { self.colors.get(&id).copied().or_else(|| self.inner.get_color(id)) }
+    fn now_ms(&mut self) -> i64 { self.inner.now_ms() }
 }
 
 pub struct NativeEntry {
@@ -453,6 +475,7 @@ impl<'h> Vm<'h> {
         while let Some(d) = cur {
             depth += 1;
             if depth > 64 { return false; }
+            if d == sup { return true; }
             let c = match self.classes.get(&d) { Some(c) => c, None => return false };
             if c.interfaces.iter().any(|i| i == sup || self.is_instance_of(i, sup)) { return true; }
             cur = c.superclass.clone();
@@ -707,6 +730,9 @@ impl<'h> Vm<'h> {
                     let r = self.alloc_string(&td);
                     fr.regs[a] = Val::Ref(r); fr.pc = next(2);
                 }
+                0x1d | 0x1e => { // monitor-enter/exit: single-threaded VM, no-op
+                    fr.pc = next(1);
+                }
                 0x1f => { // check-cast vAA, type@BBBB
                     let a = aa as usize;
                     let tidx = insns[(pc + 1) as usize] as usize;
@@ -716,6 +742,10 @@ impl<'h> Vm<'h> {
                         if r != NULL {
                             let cls = self.obj(r)?.class.clone();
                             if !self.is_instance_of(&cls, &td) {
+                                if self.trace {
+                                    let sup = self.classes.get(&cls).and_then(|c| c.superclass.clone());
+                                    self.log_lines.push(format!("castfail cls={} sup={:?} has={} td={} dex={}", cls, sup, self.classes.contains_key(&cls), td, dex_idx));
+                                }
                                 return Err(self.throw_exception("Ljava/lang/ClassCastException;", &format!("{} cannot be cast to {}", cls, td)));
                             }
                         }
@@ -778,17 +808,31 @@ impl<'h> Vm<'h> {
                     let off = (lo | (hi << 16)) as i32;
                     fr.pc = ((pc as i32) + off) as u32;
                 }
+                0x2d | 0x2e | 0x2f | 0x30 | 0x31 => { // cmpl-float/cmpg-float/cmpl-double/cmpg-double/cmp-long
+                    let a = aa as usize;
+                    let w1 = insns[(pc + 1) as usize];
+                    let b = (w1 & 0xff) as usize; let c = (w1 >> 8) as usize;
+                    let r: i32 = match op {
+                        0x2d => { let x = fr.regs[b].as_float(); let y = fr.regs[c].as_float(); if x.is_nan() || y.is_nan() { -1 } else if x < y { -1 } else if x > y { 1 } else { 0 } }
+                        0x2e => { let x = fr.regs[b].as_float(); let y = fr.regs[c].as_float(); if x.is_nan() || y.is_nan() { 1 } else if x < y { -1 } else if x > y { 1 } else { 0 } }
+                        0x2f => { let x = fr.regs[b].as_double(); let y = fr.regs[c].as_double(); if x.is_nan() || y.is_nan() { -1 } else if x < y { -1 } else if x > y { 1 } else { 0 } }
+                        0x30 => { let x = fr.regs[b].as_double(); let y = fr.regs[c].as_double(); if x.is_nan() || y.is_nan() { 1 } else if x < y { -1 } else if x > y { 1 } else { 0 } }
+                        _ => { let x = fr.regs[b].as_long(); let y = fr.regs[c].as_long(); if x < y { -1 } else if x > y { 1 } else { 0 } }
+                    };
+                    fr.regs[a] = Val::Int(r); fr.pc = next(2);
+                }
                 0x32 | 0x33 | 0x34 | 0x35 | 0x36 | 0x37 => { // if-eq/ne/lt/ge/gt/le vA,vB,+CCCC
                     let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
                     let off = insns[(pc + 1) as usize] as i16 as i32;
                     let x = fr.regs[a]; let y = fr.regs[b];
+                    let (xi, yi) = (x.as_int(), y.as_int());
                     let res = match op {
-                        0x32 => x.as_int() == y.as_int(),
-                        0x33 => x.as_int() != y.as_int(),
-                        0x34 => x.as_int() < y.as_int(),
-                        0x35 => x.as_int() >= y.as_int(),
-                        0x36 => x.as_int() > y.as_int(),
-                        0x37 => x.as_int() <= y.as_int(),
+                        0x32 => xi == yi,
+                        0x33 => xi != yi,
+                        0x34 => xi < yi,
+                        0x35 => xi >= yi,
+                        0x36 => xi > yi,
+                        0x37 => xi <= yi,
                         _ => false,
                     };
                     fr.pc = if res { ((pc as i32) + off) as u32 } else { next(2) };
@@ -1041,6 +1085,18 @@ impl<'h> Vm<'h> {
                     fr.regs[a] = Val::Long(!fr.regs[b].as_long()); fr.pc = next(1);
                 }
                 0x7f => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = fr.regs[b]; fr.pc = next(1); }
+                0x80 => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Long(fr.regs[b].as_long()); fr.pc = next(1); } // neg-float
+                0x82 => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Int(!fr.regs[b].as_int()); fr.pc = next(1); } // not-long? keep
+                0x83 => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Float(-fr.regs[b].as_float()); fr.pc = next(1); } // neg-float
+                0x85 => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Float(-fr.regs[b].as_double() as f32); fr.pc = next(1); }
+                0x86 => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Double(-fr.regs[b].as_double()); fr.pc = next(1); } // neg-double
+                0x87 => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Long(fr.regs[b].as_int() as i64); fr.pc = next(1); }
+                0x88 => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Float(fr.regs[b].as_int() as f32); fr.pc = next(1); }
+                0x89 => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Double(fr.regs[b].as_int() as f64); fr.pc = next(1); }
+                0x8c => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Int(fr.regs[b].as_float() as i32); fr.pc = next(1); } // float-to-int
+                0x8d => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Int(fr.regs[b].as_float() as i32); fr.pc = next(1); }
+                0x8e => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Long(fr.regs[b].as_float() as i64); fr.pc = next(1); }
+                0x8f => { let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize; fr.regs[a] = Val::Long(fr.regs[b].as_double() as i64); fr.pc = next(1); }
                 0x81 => { // int-to-long
                     let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
                     fr.regs[a] = Val::Long(fr.regs[b].as_int() as i64); fr.pc = next(1);
@@ -1114,9 +1170,11 @@ impl<'h> Vm<'h> {
                     };
                     fr.regs[a] = Val::Int(r); fr.pc = next(1);
                 }
-                0xd8..=0xe2 => { // binop/lit8 vAA, vBB, #+CC (format 22b; literal is high byte of word1)
-                    let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
-                    let y = ((insns[(pc + 1) as usize] >> 8) as u8) as i8 as i32;
+                0xd8..=0xe2 => { // binop/lit8 vAA, vBB, #+CC (format 22b: AA is dest, BB low byte, CC high byte)
+                    let a = aa as usize;
+                    let w1 = insns[(pc + 1) as usize];
+                    let b = (w1 & 0xff) as usize;
+                    let y = ((w1 >> 8) as u8) as i8 as i32;
                     let x = fr.regs[b].as_int();
                     let r = match op {
                         0xd8 => x.wrapping_add(y),
@@ -1164,6 +1222,21 @@ impl<'h> Vm<'h> {
         Ok(false)
     }
 
+    pub fn exc_message(&self, r: Ref) -> String {
+        if let Ok(o) = self.obj(r) {
+            if let Ok(m) = self.get_instance_field(r, "detailMessage") {
+                if let Some(s) = self.str_of(m.as_ref()) { return format!("{}: {}", o.class, s); }
+            }
+            return format!("{}", o.class);
+        }
+        String::from("?")
+    }
+
+    /// Build a Throwable-like object of class `desc` and return a VmError::Throw.
+    pub fn make_exception(&mut self, desc: &str, msg: &str) -> VmError {
+        self.throw_exception(desc, msg)
+    }
+
     fn throw_exception(&mut self, desc: &str, msg: &str) -> VmError {
         if let Ok(r) = self.alloc_obj(desc) {
             let m = self.alloc_string(msg);
@@ -1191,7 +1264,7 @@ impl<'h> Vm<'h> {
         }
         let raw = v[idx as usize];
         Ok(match op {
-            0x45 => match raw { Val::Long(x) => Val::Ref((x & 0xffff_ffff) as u32), Val::Ref(r) => Val::Ref(r), _ => raw },
+            0x45 => match raw { Val::Long(x) => Val::Long((x as i32) as i64), _ => raw },
             _ => raw,
         })
     }

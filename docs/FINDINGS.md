@@ -51,6 +51,40 @@ prints `PHASE0_ANDROID_PASS` from the Rust VM running Kotlin-compiled DEX.
     in code items are relative to the DEX that holds the method, not a global
     table.
 
+## Phase 1 progress (2026-12-22)
+
+* APK reader (`crates/apk`, pure Rust, no_std): ZIP central directory, stored +
+  DEFLATE (RFC 1951) inflate, CRC-32 verification, ZIP64 basic; Android binary
+  XML (`AndroidManifest.xml`: string pool UTF-8/UTF-16, start/end element,
+  attributes typed values, resource map); `resources.arsc`: package, type/key
+  string pools, TYPE chunks, dense entry offsets, string/color values.
+* Verified against a real `aapt2`-linked APK (`app.hello`): manifest package,
+  application label -> string resource, activity `.MainActivity`, color
+  `#ff884400`, string `Hello from resources`.
+* Host runner `apkrun`: installs APK (manifest+resources+classes.dex), loads
+  boot framework DEX, launches manifest activity.
+* Kotlin framework additions: `Resources`/`getString`/`getColor`,
+  `SystemClock.uptimeMillis`, `Looper`/`Looper.Message`/`Handler` message queue
+  (no kotlin stdlib: manual array queue), `Context`, `Intent`.
+* VM additions: monitor-enter/exit, cmpl/cmpg/cmp-long, float/conversion ops,
+  new exception classes, `Vm::exc_message`, trace hooks; `Host` gained
+  `get_string`/`get_color`/`now_ms`, plus `ResHost` wrapper.
+* Fixed DEX decoding bugs found by real Kotlin code:
+  - `binop/lit8` is format 22b: `AA` is dest, `BB` = low byte of word1 is src,
+    `CC` = high byte of word1 is the signed literal (previous nibble decode
+    made `add-int/lit8` write the wrong register; loop counters broke).
+  - `aget-wide` (0x45) must sign-extend the 32-bit low half back to i64 for
+    `iget-wide` to produce a correct `Long`.
+  - `is_instance_of` must test `d == sup` on each superclass ascent, not only
+    at entry (Kotlin anonymous class cast to `Handler` failed before).
+* Phase 1 e2e on QEMU/KVM easyos (256M): APK install -> manifest -> resources
+  -> dex -> VM -> Handler/Looper -> Renderer -> framebuffer:
+  `[andrulator] apk entries=3`, `manifest package=app.hello`,
+  `launcher=Lapp/hello/MainActivity;`, `resources strings=2 packages=1`,
+  `label=Hello Andrulator`, `classes.dex classes=2 methods=28`,
+  `PHASE1_ANDROID_PASS`, `view=96x52 rendered=1 lit=3168`,
+  `ANDROID_EASYOS_PASS`.
+
 ## Zebra: early notes from the AOSP-reuse oracle
 
 These observations come from the `unixulator` AOSP-reuse track and inform the

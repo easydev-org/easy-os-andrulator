@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 andrulator = { path = "../andrulator" }
+andrulator-apk = { path = "../apk" }
 easyrt = { path = "/root/work/easy-os-easyrt" }
 
 [profile.release]

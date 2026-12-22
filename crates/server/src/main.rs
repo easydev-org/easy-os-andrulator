@@ -1,9 +1,10 @@
 //! andrulator-server — easyos backend for the clean-room Android runtime.
 //!
-//! Runs as an easyos task: interprets the embedded boot framework DEX and app
-//! DEX with the Rust VM, services native hooks (Log, View, Canvas) on the
-//! easyos console, and prints `PHASE0_ANDROID_PASS` when the sample app
-//! completes its render + log path.  No linuxserver, no Linux syscalls.
+//! Runs as an easyos task: installs an embedded APK (binary manifest +
+//! resources.arsc + classes.dex) with our pure-Rust APK reader, loads our own
+//! Kotlin `android.*` boot framework DEX, interprets the app with the Rust DEX
+//! VM, services native hooks on the easyos console and prints
+//! `PHASE1_ANDROID_PASS`.  No linuxserver, no Linux syscalls.
 
 #![no_std]
 #![no_main]
@@ -11,18 +12,21 @@
 
 extern crate alloc;
 
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
 use core::sync::atomic::{AtomicUsize, Ordering};
+
 use andrulator::android::{fb_hash, fb_lit, FramebufferHost};
 use andrulator::dex::Dex;
-use andrulator::vm::{Host, Vm};
+use andrulator::vm::{Host, ResHost, Vm, VmError};
+use andrulator_apk::{parse_arsc, parse_axml, Apk, AxmlValue};
 use easyrt as e;
 
 mod embed { include!(concat!(env!("OUT_DIR"), "/embed.rs")); }
 
-// Bump allocator over a static BSS heap: the VM allocates its objects in the
-// Rust arena (no guest address space is involved), so no frames are needed.
 struct Bump;
-static mut HEAP: [u8; 16 << 20] = [0; 16 << 20];
+static mut HEAP: [u8; 32 << 20] = [0; 32 << 20];
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 unsafe impl core::alloc::GlobalAlloc for Bump {
     unsafe fn alloc(&self, layout: core::alloc::Layout) -> *mut u8 {
@@ -61,9 +65,10 @@ fn putn(mut v: u64) {
     e::console_write(&out[..n]);
 }
 
-/// Console + virtual framebuffer host for easyos.
 struct EasyHost {
     fb: FramebufferHost,
+    strings: alloc::collections::BTreeMap<u32, String>,
+    colors: alloc::collections::BTreeMap<u32, u32>,
 }
 
 impl Host for EasyHost {
@@ -78,53 +83,148 @@ impl Host for EasyHost {
     fn create_view(&mut self, w: i32, h: i32) -> i64 { self.fb.create_view(w, h) }
     fn render_view(&mut self, h: i64) -> bool { self.fb.render_view(h) }
     fn draw_rect(&mut self, h: i64, l: i32, t: i32, r: i32, b: i32) { self.fb.draw_rect(h, l, t, r, b) }
+    fn get_string(&mut self, id: u32) -> Option<String> { self.strings.get(&id).cloned() }
+    fn get_color(&mut self, id: u32) -> Option<u32> { self.colors.get(&id).copied() }
+}
+
+fn fail(msg: &str) -> ! {
+    put("[andrulator] ");
+    put(msg);
+    put("\nPHASE1_ANDROID_FAIL\n");
+    e::exit(1);
 }
 
 fn main() -> ! {
     put("[andrulator] easyos boot\n");
-    let boot = match Dex::parse(embed::BOOT_DEX) {
+    let boot_dex_data = embed::BOOT_DEX;
+    let boot = match Dex::parse(boot_dex_data) {
         Ok(d) => d,
-        Err(err) => { put("[andrulator] boot dex parse error: "); put(&err.0); put("\n"); e::exit(2); }
+        Err(err) => fail(&err.0),
     };
     put("[andrulator] boot.dex v"); put(&boot.version);
     put(" classes="); putn(boot.classes.len() as u64); put("\n");
-    let app = match Dex::parse(embed::APP_DEX) {
-        Ok(d) => d,
-        Err(err) => { put("[andrulator] app dex parse error: "); put(&err.0); put("\n"); e::exit(2); }
+
+    let apk = match Apk::parse(embed::APP_APK.to_vec()) {
+        Ok(a) => a,
+        Err(err) => fail(&err.0),
     };
-    put("[andrulator] app.dex v"); put(&app.version);
-    put(" classes="); putn(app.classes.len() as u64); put("\n");
-    let mut host = EasyHost { fb: FramebufferHost::new() };
-    let (result, lines) = {
-        let mut vm = Vm::new(&mut host, alloc::vec![boot, app]);
-        let r = vm.run_main_class(embed::MAIN_CLASS);
+    put("[andrulator] apk entries="); putn(apk.entries.len() as u64); put("\n");
+
+    // 1. manifest
+    let manifest = match apk.read("AndroidManifest.xml") { Ok(m) => m, Err(e) => fail(&e.0) };
+    let root = match parse_axml(&manifest) { Ok(r) => r, Err(e) => fail(&e.0) };
+    let package = match root.attr("package").map(|a| &a.value) {
+        Some(AxmlValue::String(s)) => s.clone(),
+        _ => String::from("app"),
+    };
+    put("[andrulator] manifest package="); put(&package); put("\n");
+    let app = match root.child("application") { Some(a) => a, None => fail("no <application>") };
+    let mut activity_name = String::from(".MainActivity");
+    if let Some(act) = app.children_named("activity").next() {
+        if let Some(AxmlValue::String(s)) = act.attr("name").map(|a| &a.value) { activity_name = s.clone(); }
+    }
+    let full = if activity_name.starts_with('.') {
+        alloc::format!("{}{}", package, activity_name)
+    } else if activity_name.contains('.') {
+        activity_name
+    } else {
+        alloc::format!("{}.{}", package, activity_name)
+    };
+    let main_class = alloc::format!("L{};", full.replace('.', "/"));
+    put("[andrulator] launcher="); put(&main_class); put("\n");
+
+    // 2. resources
+    let mut strings: alloc::collections::BTreeMap<u32, String> = alloc::collections::BTreeMap::new();
+    let mut colors: alloc::collections::BTreeMap<u32, u32> = alloc::collections::BTreeMap::new();
+    match apk.read("resources.arsc") {
+        Ok(arsc_data) => match parse_arsc(&arsc_data) {
+            Ok(arsc) => {
+                put("[andrulator] resources strings="); putn(arsc.strings.len() as u64);
+                put(" packages="); putn(arsc.packages.len() as u64); put("\n");
+                for p in arsc.packages.iter() {
+                    for (id, v) in p.entries.iter() {
+                        match v.res_type {
+                            0x03 => { if let Some(s) = arsc.get_string(*id) { strings.insert(*id, s); } }
+                            0x1c..=0x1f => { colors.insert(*id, v.data); }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            Err(e) => fail(&e.0),
+        },
+        Err(_) => {}
+    }
+    match app.attr("label").and_then(|a| match &a.value {
+        AxmlValue::Ref(id) => arsc_label(&apk, *id),
+        AxmlValue::String(s) => Some(s.clone()),
+        _ => None,
+    }) {
+        Some(l) => { put("[andrulator] label="); put(&l); put("\n"); }
+        None => {}
+    }
+
+    // 3. classes*.dex
+    let mut dexs: Vec<Dex> = vec![boot];
+    let mut names: Vec<String> = apk.entries.iter()
+        .filter(|en| en.name.starts_with("classes") && en.name.ends_with(".dex"))
+        .map(|en| en.name.clone()).collect();
+    names.sort();
+    for n in names.iter() {
+        match apk.read(n) {
+            Ok(d) => match Dex::parse(&d) {
+                Ok(parsed) => {
+                    put("[andrulator] "); put(n); put(" classes="); putn(parsed.classes.len() as u64);
+                    put(" methods="); putn(parsed.methods.len() as u64); put("\n");
+                    dexs.push(parsed);
+                }
+                Err(e) => fail(&e.0),
+            },
+            Err(e) => fail(&e.0),
+        }
+    }
+
+    // 4. run
+    let mut host = EasyHost { fb: FramebufferHost::new(), strings, colors };
+    let mut exc = String::new();
+    let (res, lines) = {
+        let mut vm = Vm::new(&mut host, dexs);
+        let r = vm.run_main_class(&main_class);
+        if let Err(VmError::Throw(ex)) = &r { exc = vm.exc_message(*ex); }
         (r, vm.log_lines)
     };
-    match result {
+    match res {
         Ok(()) => {
             let lit = fb_lit(&host.fb);
             let hash = fb_hash(&host.fb);
             let rendered = host.fb.rendered;
-            let pass = lines.iter().any(|l| l.contains("PHASE0_ANDROID_PASS"));
+            let pass = lines.iter().any(|l| l.contains("PHASE1_ANDROID_PASS"));
             put("[andrulator] view="); putn(host.fb.view_w.max(0) as u64); put("x"); putn(host.fb.view_h.max(0) as u64);
-            put(" rendered="); putn(rendered as u64);
-            put(" lit="); putn(lit as u64);
-            put(" fb_hash="); putn(hash);
-            put("\n");
+            put(" rendered="); putn(rendered as u64); put(" lit="); putn(lit as u64);
+            put(" fb_hash="); putn(hash); put("\n");
             if pass && rendered && lit > 0 {
-                put("PHASE0_ANDROID_PASS\n");
+                put("PHASE1_ANDROID_PASS\n");
                 e::exit(0);
             } else {
-                put("PHASE0_ANDROID_FAIL\n");
+                put("PHASE1_ANDROID_FAIL\n");
                 e::exit(1);
             }
         }
         Err(err) => {
-            put("[andrulator] vm error: "); put(&err.msg()); put("\n");
-            put("PHASE0_ANDROID_FAIL\n");
+            if exc.is_empty() { put("[andrulator] vm error: "); put(&err.msg()); put("\n"); }
+            else { put("[andrulator] vm exception: "); put(&exc); put("\n"); }
+            put("PHASE1_ANDROID_FAIL\n");
             e::exit(1);
         }
     }
+}
+
+/// Resolve an application label reference from resources.arsc (synced with
+/// data in Host; done before VM setup).
+fn arsc_label(apk: &Apk, id: u32) -> Option<String> {
+    let data = apk.read("resources.arsc").ok()?;
+    let arsc = parse_arsc(&data).ok()?;
+    arsc.get_string(id)
 }
 
 e::easy_entry!(main);
