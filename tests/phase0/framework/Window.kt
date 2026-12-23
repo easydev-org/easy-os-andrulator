@@ -7,7 +7,7 @@ import android.os.Looper
 open class Window {
     private var contentViewValue: View? = null
     private var decorViewValue: ViewGroup = FrameLayout()
-    private var callbackValue: WindowCallback? = null
+    private var callbackValue: Callback? = null
     var layoutWidth: Int = 96
     var layoutHeight: Int = 52
     private var statusBarColorValue: Int = 0
@@ -43,9 +43,10 @@ open class Window {
     fun setWindowAnimations(resId: Int) { }
     fun makeActive() { }
     fun takeSurface(cb: Any?) { }
-    fun setCallback(cb: WindowCallback?) { callbackValue = cb }
+    fun setCallback(cb: Callback?) { callbackValue = cb }
+    fun getCallback(): Callback? = callbackValue
 
-    interface WindowCallback
+    interface Callback
     class LayoutParams {
         var width: Int = -1
         var height: Int = -1

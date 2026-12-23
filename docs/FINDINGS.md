@@ -770,3 +770,75 @@ clean-room VM/class-library work; they are not requirements on the new design.
 * Re-verified: host phase7/8/9/10/11/13/14 all pass; QEMU easyos phase8
   (`lit=4992`), phase9 (`PHASE9_MULTI_APP_PASS`), phase14 (service task exit=0,
   `PHASE14_ANDROID_PASS`) pass.
+
+## Phase 15 milestone: auto-stub fallback + real-APK runner (2026-12-23)
+
+* Real APKs (F-Droid 2001001 = 25.7k classes / 146k methods in 3 DEX,
+  Fossify Clock 10 = 5.3k classes / 35k methods) now parse and run on the
+  host VM until an actual app-level exception instead of failing immediately on
+  a missing framework class.
+* VM auto-stub fallback (`crates/andrulator/src/vm.rs`):
+  - `ensure_class` synthesizes a stub `Class` (Object subclass, `auto_stub`)
+    for unknown `android.*`, `androidx.*`, `com.google.android.*`,
+    `com.android.*`, `dalvik.*`, `kotlinx.*`, `kotlin.reflect.*` descriptors
+    and records it in `stub_classes`.
+  - Generic method fallback (`generic_android_stub`) for unknown methods on
+    stub classes and on our `android.*` framework classes (framework DEX
+    classes still resolve their own abstract/interface methods); calls are
+    counted per `class.method(proto)ret` in `stub_methods`.
+  - Synthetic no-op constructors (`<init>`) and `<clinit>` on stub classes.
+  - Dynamic static fields (`INSTANCE`/`Companion` singletons, other names
+    default 0) and dynamic instance fields on stub objects, tracked in
+    `stub_static_fields` / `stub_inst_fields` (GC-traced and swept with the
+    owning object).
+  - `auto_stub` classes satisfy interface/class casts (`is_instance_of`), and
+    `Vm::stub_report()` prints stub class/method/field counts and the top
+    missing methods; `apkrun` prints the report on failure.
+* `java.*` fixes uncovered by the real APKs:
+  - `Object.<init>` is a real no-op native (it previously fell through to the
+    generic stub and allocated a fresh Object, breaking `check-cast` on every
+    newly constructed app object).
+  - `Object`-returning generic stubs return null (a fresh Object failed casts).
+  - `ThreadLocalRandom`/`Random` now use a SplitMix64 PRNG seeded from the
+    host clock (the constant 12345 made real apps' rejection-sampling loops
+    spin forever).
+  - `Boolean.TRUE/FALSE`, boxed MIN/MAX/SIZE/BYTES/TYPE, `Math.PI/E`,
+    `Collections.EMPTY_LIST/SET/MAP`, `Locale.*`, `BigInteger.ZERO/ONE`,
+    `android.os.Build.*` constants; `LinkedHashMap` constructors
+    `()V/(I)V/(IF)V/(IFZ)V/(Map)V`; `HashMap(Map)`; `Collection.removeAll/
+    retainAll/containsAll/addAll` and interface declarations; `ArrayList`/
+    queue operations (`LinkedBlockingQueue`, `ArrayBlockingQueue`,
+    `ConcurrentLinkedQueue`, `LinkedBlockingDeque`, `ArrayDeque` with
+    `offer/poll/peek/take/put`); `ThreadPoolExecutor` constructors + `submit`/
+    `shutdownNow`; `AbstractExecutorService`/`ExecutorService` methods;
+    `Collections` helpers (`emptyList/emptySet/emptyMap/singletonList/
+    singleton/unmodifiable*/sort/reverse/shuffle/reverseOrder/...`).
+  - `reg_class` now refines a placeholder class's `Object` superclass when a
+    later `reg_class` supplies a real one (fixes `CopyOnWriteArraySet`).
+* Framework (`tests/phase0/framework`): `Window.setCallback/getCallback` with
+  the real `Window.Callback` interface name (was `WindowCallback`);
+  `Activity` implements `Window.Callback` and sets itself as its window's
+  callback in `init` (AppCompat requires a non-null callback);
+  `TypedArray.hasValue/getValue` stubs.
+* New tools/tests:
+  - `tests/realapp/run_host.sh <app.apk>` runs any APK on the host VM with the
+    missing-API report.
+  - `tests/phase15_autostub` (`P15.kt`, `sdkstubs.kt`, `build_apk.sh`,
+    `run_host.sh`, `run_easyos.sh`): the app is compiled against a
+    compile-time-only `android.view.WindowMetrics` declaration absent from the
+    runtime, then instantiates it, calls unknown methods, reads a missing
+    static field, and subclasses it.
+* Evidence (host): `p15: density=0 max=0 bounds=true sub=42`,
+  `PHASE15_STUB_PASS`, `rendered=true lit_pixels=4992`, `PHASE15_HOST_PASS`.
+* Evidence (QEMU/KVM easyos, `QEMU_MEM=512M`): identical log,
+  `PHASE15_ANDROID_PASS`, `ANDROID_EASYOS_PASS`.
+* Real APK status (host, `ANDR_STEP_LIMIT=20000000`):
+  - Fossify Clock: runs `SplashActivity` through AppCompat setup and stops at
+    `IllegalArgumentException: AppCompat does not support the current theme
+    features` (the next real gap: theme/attribute resolution in
+    `obtainStyledAttributes`), with a stub report of 5 stub classes / 23
+    methods / 11 static fields.
+  - F-Droid: reaches the same early AppCompat/theme stage; needs the full
+    androidx Compose/Material3 closure and real layout inflation next.
+* Regression: host phase7 (lit=83), phase8, phase9, phase10, phase11,
+  phase13, phase14 all pass after the auto-stub changes.

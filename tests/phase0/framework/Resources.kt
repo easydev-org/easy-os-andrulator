@@ -72,7 +72,8 @@ class TypedArray {
     var changingConfigurations: Int = 0
     fun getIndexCount(): Int = 0
     fun getIndex(i: Int): Int = 0
-    fun hasValue(i: Int): Boolean = false
+    fun hasValue(i: Int): Boolean = true
+    fun getValue(i: Int, outValue: android.util.TypedValue?): Boolean = false
     fun getString(i: Int): String? = null
     fun getText(i: Int): CharSequence? = null
     fun getInt(i: Int, defValue: Int): Int = defValue

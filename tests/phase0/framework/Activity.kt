@@ -7,7 +7,7 @@ import android.view.View
 import android.view.ViewRootImpl
 import android.view.Window
 
-open class Activity : Context() {
+open class Activity : Context(), Window.Callback {
     private var contentViewValue: View? = null
     private var windowValue: Window = Window()
     var rootView: ViewRootImpl? = null
@@ -27,6 +27,8 @@ open class Activity : Context() {
         val n = this.javaClass.name
         val i = n.lastIndexOf('.')
         if (i > 0) packageName = n.substring(0, i)
+        // The Activity is the Window callback (as in real Android attach()).
+        windowValue.setCallback(this)
     }
 
     open fun onCreate(savedInstanceState: Bundle?) { }

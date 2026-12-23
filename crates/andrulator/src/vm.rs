@@ -242,6 +242,10 @@ pub struct Class {
     pub static_values: Vec<Val>,
     pub methods: BTreeMap<String, MethodDef>,
     pub initialized: bool,
+    /// True for classes synthesized on demand by the Phase 15 auto-stubber
+    /// (no DEX/builtin definition): they satisfy interface casts so real APKs
+    /// can proceed past missing framework classes.
+    pub auto_stub: bool,
 }
 
 pub struct MethodDef {
@@ -329,6 +333,14 @@ pub struct Vm<'h> {
     /// Statistics for the faster interpreter: total calls, inline-cache hits.
     pub ic_calls: u64,
     pub ic_hits: u64,
+    /// Phase 15: auto-stubbed API surface used by real APKs.
+    /// Stub classes created on demand (descriptors), stub method call counts
+    /// keyed by "class.method(proto)ret", static field reads keyed by
+    /// "class.field", and dynamic instance fields of stub objects.
+    pub stub_classes: Vec<String>,
+    pub stub_methods: BTreeMap<String, u64>,
+    pub stub_static_fields: BTreeMap<String, u64>,
+    pub stub_inst_fields: BTreeMap<(Ref, String), Val>,
 }
 
 fn desc_of_class_name(desc: &str) -> &str { desc }
@@ -344,6 +356,19 @@ const ACC_STATIC: u32 = 0x0008;
 const ACC_NATIVE: u32 = 0x0100;
 const ACC_ABSTRACT: u32 = 0x0400;
 const ACC_INTERFACE: u32 = 0x0200;
+
+/// Descriptors of framework APIs that may be auto-stubbed when a real APK
+/// references a class that is not present in the loaded DEX closures.
+pub fn is_stub_api_class(desc: &str) -> bool {
+    desc.starts_with("Landroid/")
+        || desc.starts_with("Landroidx/")
+        || desc.starts_with("Lcom/google/android/material/")
+        || desc.starts_with("Lcom/google/android/")
+        || desc.starts_with("Lcom/android/")
+        || desc.starts_with("Ldalvik/")
+        || desc.starts_with("Lkotlin/reflect/")
+        || desc.starts_with("Lkotlinx/")
+}
 
 impl<'h> Vm<'h> {
     pub fn new(host: &'h mut dyn Host, dexs: Vec<Dex>) -> Vm<'h> {
@@ -382,6 +407,10 @@ impl<'h> Vm<'h> {
             field_ref_cache: BTreeMap::new(),
             ic_calls: 0,
             ic_hits: 0,
+            stub_classes: Vec::new(),
+            stub_methods: BTreeMap::new(),
+            stub_static_fields: BTreeMap::new(),
+            stub_inst_fields: BTreeMap::new(),
         };
         crate::java::register_builtins(&mut vm);
         crate::java::register_android_natives(&mut vm);
@@ -399,6 +428,33 @@ impl<'h> Vm<'h> {
         // Native fallback stub: resolvable when the DEX class lacks the method.
         self.native_methods.insert(format!("{}.{}{}", class, name, suffix), id);
         id
+    }
+
+    /// Record a call that fell through to the generic API stub.
+    pub fn record_stub_call(&mut self, owner: &str, key: &str) {
+        let k = format!("{}.{}", owner, key);
+        let e = self.stub_methods.entry(k).or_insert(0);
+        *e += 1;
+    }
+
+    /// Human-readable missing-API report (top methods/classes by call count).
+    pub fn stub_report(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        if self.stub_classes.is_empty() && self.stub_methods.is_empty() { return out; }
+        out.push(format!("stub classes={} methods={} staticFields={}", self.stub_classes.len(), self.stub_methods.len(), self.stub_static_fields.len()));
+        let mut ms: Vec<(&String, &u64)> = self.stub_methods.iter().collect();
+        ms.sort_by(|a, b| b.1.cmp(a.1));
+        for (k, n) in ms.iter().take(30) {
+            out.push(format!("stub-call {} x{}", k, n));
+        }
+        if ms.len() > 30 { out.push(format!("stub-call ... {} more methods", ms.len() - 30)); }
+        let mut cs: Vec<&String> = self.stub_classes.iter().collect();
+        cs.sort();
+        let mut line = String::from("stub-classes");
+        for c in cs.iter().take(40) { line.push(' '); line.push_str(c); }
+        if cs.len() > 40 { line.push_str(&format!(" ...+{}", cs.len() - 40)); }
+        out.push(line);
+        out
     }
 
     pub fn native_id(&self, class: &str, name: &str, key: &str) -> Option<u32> {
@@ -504,7 +560,32 @@ impl<'h> Vm<'h> {
         }
         let (dex_idx, cd) = match found {
             Some(x) => x,
-            None => return Err(VmError::Fatal(format!("class not found: {}", desc))),
+            None => {
+                // Phase 15: real APKs reference a huge Android/AndroidX surface.
+                // Instead of failing with "class not found", synthesize a stub
+                // class (Object subclass, no methods) and record it for the
+                // missing-API report; unknown methods/fields on it fall back to
+                // generic_android_stub / dynamic stub fields.
+                if is_stub_api_class(desc) {
+                    let class = Class {
+                        desc: String::from(desc),
+                        superclass: Some(String::from("Ljava/lang/Object;")),
+                        interfaces: Vec::new(),
+                        dex_idx: None,
+                        access: 0x0001,
+                        inst_fields: Vec::new(),
+                        static_fields: Vec::new(),
+                        static_values: Vec::new(),
+                        methods: BTreeMap::new(),
+                        initialized: true,
+                        auto_stub: true,
+                    };
+                    self.classes.insert(String::from(desc), class);
+                    if self.stub_classes.len() < 20000 { self.stub_classes.push(String::from(desc)); }
+                    return Ok(());
+                }
+                return Err(VmError::Fatal(format!("class not found: {}", desc)));
+            }
         };
         let mut methods = BTreeMap::new();
         for em in cd.direct_methods.iter().chain(cd.virtual_methods.iter()) {
@@ -572,6 +653,7 @@ impl<'h> Vm<'h> {
             static_values,
             methods,
             initialized: false,
+            auto_stub: false,
         };
         self.classes.insert(String::from(desc), class);
         Ok(())
@@ -584,6 +666,13 @@ impl<'h> Vm<'h> {
                 if !c.interfaces.iter().any(|x| x == i) { c.interfaces.push(String::from(*i)); }
             }
             if c.superclass.is_none() { c.superclass = superclass.map(String::from); }
+            // A placeholder created by reg_method (superclass Object) may be
+            // refined by a later reg_class with a real superclass.
+            if let Some(sc) = superclass {
+                if c.superclass.as_deref() == Some("Ljava/lang/Object;") && sc != "Ljava/lang/Object;" {
+                    c.superclass = Some(String::from(sc));
+                }
+            }
             c.access |= access;
             return;
         }
@@ -598,6 +687,7 @@ impl<'h> Vm<'h> {
             static_values: Vec::new(),
             methods: BTreeMap::new(),
             initialized: true,
+            auto_stub: false,
         };
         self.classes.insert(String::from(desc), class);
     }
@@ -611,7 +701,7 @@ impl<'h> Vm<'h> {
                 desc: String::from(class), superclass: Some(String::from("Ljava/lang/Object;")),
                 interfaces: Vec::new(), dex_idx: None, access: 0,
                 inst_fields: Vec::new(), static_fields: Vec::new(), static_values: Vec::new(),
-                methods: BTreeMap::new(), initialized: true,
+                methods: BTreeMap::new(), initialized: true, auto_stub: false,
             };
             self.classes.insert(String::from(class), c);
         }
@@ -726,15 +816,23 @@ impl<'h> Vm<'h> {
             if self.native_methods.contains_key(&format!("{}.{}", d, key)) {
                 return Some((d.clone(), &NATIVE_STUB));
             }
-            if android_owner.is_none() && d.starts_with("Landroid/") {
-                android_owner = Some(d.clone());
+            // Generic API fallback: android.* framework classes (our Kotlin
+            // framework DEX + auto-stubs) always fall back for missing AOSP
+            // methods; third-party framework DEX classes (androidx.*, kotlinx.*,
+            // kotlin/reflect) only when they are auto-stubs, so real DEX
+            // abstract/interface methods keep their own resolution.
+            if android_owner.is_none() && is_stub_api_class(&d) {
+                let is_dex = self.classes.get(&d).map(|c| c.dex_idx.is_some()).unwrap_or(false);
+                if d.starts_with("Landroid/") || !is_dex { android_owner = Some(d.clone()); }
             }
             cur = self.classes.get(&d).and_then(|c| c.superclass.clone());
         }
         // 1c. generic Android API fallback: unknown methods on android.* classes (or
         // classes deriving from them) are answered with type-appropriate defaults.
+        // Synthetic constructors (`<init>`) are allowed too (no-op), so classes
+        // that only exist in AOSP with different constructors can be allocated.
         if let Some(d) = android_owner {
-            if !key.starts_with('<') {
+            if !key.starts_with('<') || key.starts_with("<init>") {
                 return Some((d, &NATIVE_STUB));
             }
         }
@@ -760,6 +858,12 @@ impl<'h> Vm<'h> {
                     };
                     if usable { return Some((i, m)); }
                 }
+                // Auto-stubbed framework interfaces (synthesized, no methods):
+                // any method call on an implementation falls back to the
+                // generic stub, like the android.* class fallback above.
+                if c.auto_stub && !key.starts_with('<') {
+                    return Some((i.clone(), &NATIVE_STUB));
+                }
                 for sup in c.interfaces.iter() { stack.push(sup.clone()); }
             }
         }
@@ -783,6 +887,12 @@ impl<'h> Vm<'h> {
             return false;
         }
         if sup.starts_with('[') { return false; }
+        // Auto-stubbed framework classes are synthesized with no supertypes;
+        // they satisfy any interface/class cast so real APKs proceed past
+        // missing framework classes.
+        if let Some(c0) = self.classes.get(sub) {
+            if c0.auto_stub { return true; }
+        }
         let mut cur = Some(String::from(sub));
         let mut depth = 0;
         while let Some(d) = cur {
@@ -790,6 +900,7 @@ impl<'h> Vm<'h> {
             if depth > 64 { return false; }
             if d == sup { return true; }
             let c = match self.classes.get(&d) { Some(c) => c, None => return false };
+            if c.auto_stub { return true; }
             if c.interfaces.iter().any(|i| i == sup || self.is_instance_of(i, sup)) { return true; }
             cur = c.superclass.clone();
         }
@@ -822,9 +933,35 @@ impl<'h> Vm<'h> {
         }
         // static field may be declared in a superclass
         if let Some(sup) = c.superclass.clone() {
-            return self.get_static_field(&sup, name);
+            if sup != "Ljava/lang/Object;" || is_stub_api_class(class) {
+                if let Ok(v) = self.get_static_field(&sup, name) { return Ok(v); }
+            }
+        }
+        if is_stub_api_class(class) {
+            // Dynamic static field on a stub class. Kotlin `object` singletons are
+            // accessed through the static INSTANCE / Companion fields.
+            let val = if name == "INSTANCE" {
+                let r = self.alloc_obj(class).unwrap_or(NULL);
+                Val::Ref(r)
+            } else if name == "Companion" {
+                let comp = format!("{}Companion;", &class[..class.len().saturating_sub(1)]);
+                let r = self.alloc_obj(&comp).unwrap_or(NULL);
+                Val::Ref(r)
+            } else { Val::Int(0) };
+            self.record_stub_field(class, name);
+            if let Some(c) = self.classes.get_mut(class) {
+                c.static_fields.push((String::from(name), String::from("Ljava/lang/Object;")));
+                c.static_values.push(val);
+            }
+            return Ok(val);
         }
         Err(VmError::Fatal(format!("static field {}.{} not found", class, name)))
+    }
+
+    pub fn record_stub_field(&mut self, class: &str, name: &str) {
+        let k = format!("{}.{}", class, name);
+        let e = self.stub_static_fields.entry(k).or_insert(0);
+        *e += 1;
     }
 
     pub fn set_static_field(&mut self, class: &str, name: &str, v: Val) -> Result<(), VmError> {
@@ -835,7 +972,17 @@ impl<'h> Vm<'h> {
             if n == name { c.static_values[i] = v; return Ok(()); }
         }
         if let Some(sup) = c.superclass.clone() {
-            return self.set_static_field(&sup, name, v);
+            if sup != "Ljava/lang/Object;" || is_stub_api_class(class) {
+                if self.set_static_field(&sup, name, v).is_ok() { return Ok(()); }
+            }
+        }
+        if is_stub_api_class(class) {
+            self.record_stub_field(class, name);
+            if let Some(c) = self.classes.get_mut(class) {
+                c.static_fields.push((String::from(name), String::from("Ljava/lang/Object;")));
+                c.static_values.push(v);
+            }
+            return Ok(());
         }
         Err(VmError::Fatal(format!("static field {}.{} not found", class, name)))
     }
@@ -943,7 +1090,11 @@ impl<'h> Vm<'h> {
                 // native fallback stub registered for an Android API method the DEX omits
                 match self.native_methods.get(&format!("{}.{}", owner, key)).copied() {
                     Some(id) => (0usize, 0u32, None, true, id),
-                    None if owner.starts_with("Landroid/") && !key.starts_with('<') => {
+                    None if is_stub_api_class(owner) && key.starts_with("<init>") && (owner.starts_with("Landroid/") || self.classes.get(owner).map(|c| c.dex_idx.is_none()).unwrap_or(false)) => {
+                        return Ok(Val::Int(0));
+                    }
+                    None if is_stub_api_class(owner) && !key.starts_with('<') && (owner.starts_with("Landroid/") || self.classes.get(owner).map(|c| c.dex_idx.is_none()).unwrap_or(false)) => {
+                        self.record_stub_call(owner, key);
                         return crate::java::generic_android_stub(self, owner, key, args);
                     }
                     None => return Err(VmError::Fatal(format!("method {}.{} not found", owner, key))),
@@ -959,7 +1110,8 @@ impl<'h> Vm<'h> {
             let nid = if native_id == u32::MAX {
                 match self.native_methods.get(&format!("{}.{}", owner, key)) {
                     Some(id) => *id,
-                    None if owner.starts_with("Landroid/") => return crate::java::generic_android_stub(self, owner, key, args),
+                    None if is_stub_api_class(owner) && key.starts_with('<') && (owner.starts_with("Landroid/") || self.classes.get(owner).map(|c| c.dex_idx.is_none()).unwrap_or(false)) => return Ok(Val::Int(0)),
+                    None if is_stub_api_class(owner) && (owner.starts_with("Landroid/") || self.classes.get(owner).map(|c| c.dex_idx.is_none()).unwrap_or(false)) => { self.record_stub_call(owner, key); return crate::java::generic_android_stub(self, owner, key, args); }
                     None => return Err(VmError::Fatal(format!("unresolved native fallback {}.{}", owner, key))),
                 }
             } else { native_id };
@@ -1061,6 +1213,12 @@ impl<'h> Vm<'h> {
             if let Val::Ref(r) = fr.result { if r != NULL { roots.push(r); } }
         }
         for r in self.gc_roots.iter() { roots.push(*r); }
+        // Dynamic stub fields keep their values alive (the key object is held
+        // by the field itself; entries of swept objects are dropped below).
+        for ((oref, _), v) in self.stub_inst_fields.iter() {
+            if let Val::Ref(r) = v { if *r != NULL { roots.push(*r); } }
+            let _ = oref;
+        }
         self.gc_mark(&roots, &mut mark);
         let mut live = 0usize;
         let mut freed = 0usize;
@@ -1071,6 +1229,15 @@ impl<'h> Vm<'h> {
                 self.objs[i] = Obj { class: String::new(), fields: Vec::new(), data: ObjData::None };
                 freed += 1;
             }
+        }
+        // Drop dynamic stub fields belonging to swept objects so a reused slot
+        // never inherits stale fields.
+        if !self.stub_inst_fields.is_empty() {
+            let objs = &self.objs;
+            self.stub_inst_fields.retain(|(oref, _), _| {
+                let idx = *oref as usize;
+                idx >= 1 && idx <= objs.len() && !objs[idx - 1].class.is_empty()
+            });
         }
         self.gc_cycles += 1;
         self.gc_live = live;
@@ -1458,8 +1625,14 @@ impl<'h> Vm<'h> {
                         return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("iget {}.{}", fclass, fname)));
                     }
                     let ocls = self.obj(objref)?.class.clone();
-                    let slot = self.resolve_field(&ocls, &fclass, &fname)?;
-                    let v = self.obj(objref)?.fields.get(slot).copied().unwrap_or(Val::Ref(0));
+                    let v = match self.resolve_field(&ocls, &fclass, &fname) {
+                        Ok(slot) => self.obj(objref)?.fields.get(slot).copied().unwrap_or(Val::Ref(0)),
+                        Err(e) => {
+                            if is_stub_api_class(&ocls) || is_stub_api_class(&fclass) {
+                                self.stub_inst_fields.get(&(objref, fname.clone())).copied().unwrap_or(Val::Int(0))
+                            } else { return Err(e); }
+                        }
+                    };
                     fr.regs[a] = v; fr.pc = next(2);
                 }
                 0x59..=0x5f => { // iput family: A = value reg (high nibble), B = object reg (low)
@@ -1472,8 +1645,14 @@ impl<'h> Vm<'h> {
                     }
                     let v = fr.regs[a];
                     let ocls = self.obj(objref)?.class.clone();
-                    let slot = self.resolve_field(&ocls, &fclass, &fname)?;
-                    if let Some(slotv) = self.obj_mut(objref)?.fields.get_mut(slot) { *slotv = v; }
+                    match self.resolve_field(&ocls, &fclass, &fname) {
+                        Ok(slot) => { if let Some(slotv) = self.obj_mut(objref)?.fields.get_mut(slot) { *slotv = v; } }
+                        Err(e) => {
+                            if is_stub_api_class(&ocls) || is_stub_api_class(&fclass) {
+                                self.stub_inst_fields.insert((objref, fname.clone()), v);
+                            } else { return Err(e); }
+                        }
+                    }
                     fr.pc = next(2);
                 }
                 0x60..=0x66 => { // sget family vAA, field@BBBB

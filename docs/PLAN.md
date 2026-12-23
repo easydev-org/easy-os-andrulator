@@ -220,3 +220,25 @@ server's ELF region (`andru-self`) with argv `svc:<component>`.
 
 Remaining: none of the original plan items; optional follow-ups: multi-threaded
 VM, more font glyphs/locales, richer JIT.
+
+## Phase 15 — auto-stub fallback for real APKs (DONE 2026-12-23)
+
+Unknown `android.*`/`androidx.*`/`com.google.android.*`/`kotlinx.*` classes
+are synthesized as stub classes with generic method/constructor/static-field/
+instance-field fallbacks, GC-safe dynamic fields, and a missing-API report;
+`java.*` gaps uncovered by real APKs were filled (PRNG, boxed constants,
+collections, executors, Object.<init>, Window.Callback/Activity).
+`tests/phase15_autostub` passes on host and QEMU/KVM easyos
+(`PHASE15_STUB_PASS`, `PHASE15_ANDROID_PASS`); `tests/realapp/run_host.sh`
+runs arbitrary APKs and prints the missing-API report.
+
+Real-APK status: F-Droid (25.7k classes) and Fossify Clock (5.3k classes) both
+parse and run until the AppCompat theme-feature check
+(`obtainStyledAttributes`/theme attributes), which is the next milestone.
+
+Remaining for real apps: theme/attribute + resource-table resolution and
+binary layout inflation (Phase 16), cooperative threading/executors
+(Phase 17), java.io/nio/regex/net/security (Phase 18), SQLite/Room + per-app
+files (Phase 19), androidx behaviour layer incl. RecyclerView/dialogs/
+animations (Phase 20), graphics/performance (Phase 21), F-Droid end-to-end
+(Phase 22).

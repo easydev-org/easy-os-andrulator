@@ -155,3 +155,12 @@ easyos task with its own address space and VM (spawned from the server ELF in
 the `andru-self` region, argv `svc:<component>`). `tests/phase14_services`
 passes on host and QEMU/KVM easyos (`PHASE14_HOST_PASS`,
 `PHASE14_ANDROID_PASS`, service task exit=0).
+
+### Phase 15: auto-stub fallback and real-APK runner
+
+Unknown `android.*`/`androidx.*` classes are auto-synthesized with generic
+method/constructor/static/instance-field fallbacks and a missing-API report;
+`java.*` gaps found by running real APKs were filled. `tests/realapp/run_host.sh`
+runs any APK on the host VM; `tests/phase15_autostub` passes on host and
+QEMU/KVM easyos (`PHASE15_STUB_PASS`, `PHASE15_ANDROID_PASS`). F-Droid and
+Fossify Clock now run to the AppCompat theme check.

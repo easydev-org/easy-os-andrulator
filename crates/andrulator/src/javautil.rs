@@ -315,6 +315,13 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/util/HashMap;", "<init>", "()V", ACC_PUBLIC, native_map_init);
     vm.reg_method("Ljava/util/HashMap;", "<init>", "(I)V", ACC_PUBLIC, native_map_init);
     vm.reg_method("Ljava/util/HashMap;", "<init>", "(IF)V", ACC_PUBLIC, native_map_init);
+    vm.reg_method("Ljava/util/HashMap;", "<init>", "(IFZ)V", ACC_PUBLIC, native_map_init);
+    vm.reg_method("Ljava/util/HashMap;", "<init>", "(Ljava/util/Map;)V", ACC_PUBLIC, native_map_init_map);
+    vm.reg_method("Ljava/util/LinkedHashMap;", "<init>", "()V", ACC_PUBLIC, native_map_init);
+    vm.reg_method("Ljava/util/LinkedHashMap;", "<init>", "(I)V", ACC_PUBLIC, native_map_init);
+    vm.reg_method("Ljava/util/LinkedHashMap;", "<init>", "(IF)V", ACC_PUBLIC, native_map_init);
+    vm.reg_method("Ljava/util/LinkedHashMap;", "<init>", "(IFZ)V", ACC_PUBLIC, native_map_init);
+    vm.reg_method("Ljava/util/LinkedHashMap;", "<init>", "(Ljava/util/Map;)V", ACC_PUBLIC, native_map_init_map);
     vm.reg_method("Ljava/util/HashMap;", "size", "()I", ACC_PUBLIC, native_map_size);
     vm.reg_method("Ljava/util/HashMap;", "isEmpty", "()Z", ACC_PUBLIC, native_map_is_empty);
     vm.reg_method("Ljava/util/HashMap;", "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC, native_map_put);
@@ -1161,6 +1168,12 @@ fn native_map_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     vm.set_instance_field(r, "size", Val::Int(0))?;
     Ok(Val::Int(0))
 }
+fn native_map_init_map(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    native_map_init(vm, args)?;
+    let src = args.get(1).copied().unwrap_or(Val::Ref(0));
+    if src.as_ref() != 0 { let _ = vm.invoke_virtual(args[0].as_ref(), "putAll(Ljava/util/Map;)V", &[src]); }
+    Ok(Val::Int(0))
+}
 fn native_map_size(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(map_size(vm, args[0].as_ref()))) }
 fn native_map_is_empty(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(if map_size(vm, args[0].as_ref()) == 0 { 1 } else { 0 })) }
 fn native_map_put(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -1307,6 +1320,7 @@ fn set_backing(vm: &Vm, r: u32) -> u32 {
     if let Ok(Val::Ref(b)) = vm.get_instance_field(r, "backing") { if b != 0 { return b; } }
     0
 }
+pub fn native_set_init_pub(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { native_set_init(vm, args) }
 fn native_set_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let m = vm.alloc_obj("Ljava/util/HashMap;")?;

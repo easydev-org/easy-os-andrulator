@@ -124,7 +124,7 @@ fn main() {
     host.sleep_hook = Some(apkrun_sleep);
     let trace = args.iter().any(|a| a == "--trace");
     let mut exc_msg = String::new();
-    let (res, lines) = {
+    let (res, lines, stub_report) = {
         let mut rh = ResHost { inner: &mut host, strings, colors };
         let mut vm = Vm::new(&mut rh, dexs);
         vm.package_name = package.clone();
@@ -134,7 +134,7 @@ fn main() {
         if let Ok(v) = std::env::var("ANDR_STEP_LIMIT") { if let Ok(n) = v.parse::<u64>() { vm.step_limit = n; } }
         let r = vm.run_main_class(&main_class);
         if let Err(andrulator::vm::VmError::Throw(ex)) = &r { exc_msg = vm.exc_message(*ex); }
-        (r, vm.log_lines)
+        (r, vm.log_lines.clone(), vm.stub_report())
     };
     for l in &lines { if trace || res.is_err() { eprintln!("{}", l); } }
     match res {
@@ -142,6 +142,11 @@ fn main() {
             println!("label={:?}", label);
             for l in &host.logs { println!("log {}", l); }
             println!("view {}x{} rendered={} lit_pixels={} fb_hash={:016x}", host.view_w, host.view_h, host.rendered, fb_lit(&host), fb_hash(&host));
+            let phase15 = host.logs.iter().any(|l| l.contains("PHASE15_STUB_PASS"));
+            if phase15 {
+                if host.rendered && fb_lit(&host) > 0 { println!("PHASE15_HOST_PASS"); } else { println!("PHASE15_HOST_FAIL"); std::process::exit(1); }
+                return;
+            }
             let phase14 = host.logs.iter().any(|l| l.contains("PHASE14_SERVICES_PASS"));
             if phase14 {
                 if host.rendered && fb_lit(&host) > 0 { println!("PHASE14_HOST_PASS"); } else { println!("PHASE14_HOST_FAIL"); std::process::exit(1); }
@@ -176,6 +181,7 @@ fn main() {
         }
         Err(e) => {
             if exc_msg.is_empty() { eprintln!("vm error: {}", e.msg()); } else { eprintln!("vm exception: {}", exc_msg); }
+            for l in stub_report.iter() { println!("{}", l); }
             std::process::exit(1);
         }
     }
