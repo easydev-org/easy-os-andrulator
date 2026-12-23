@@ -62,7 +62,18 @@ open class Paint {
     open fun setPathEffect(e: PathEffect?) { mPathEffect = e }
     open fun setXfermode(x: Any?) { mXfermode = x }
     open fun setBlendMode(m: BlendMode?) { }
-    open fun setTextSize(s: Float) { mTextSize = s }
+    external fun nativeMeasureText(text: String, size: Float): Float
+    external fun nativeTextMetrics(size: Float): FloatArray
+    external fun nativeBreakText(text: String, start: Int, end: Int, maxWidth: Float, size: Float, measuredWidth: FloatArray?): Int
+    private var metricsFor: Float = -1f
+    private fun refreshMetrics() {
+        if (metricsFor == mTextSize) return
+        metricsFor = mTextSize
+        val m = nativeTextMetrics(mTextSize)
+        if (m != null && m.size >= 3) { mAscent = -m[0]; mDescent = m[1] }
+        else { mAscent = -mTextSize * 0.8f; mDescent = mTextSize * 0.2f }
+    }
+    open fun setTextSize(s: Float) { mTextSize = s; metricsFor = -1f }
     open fun getTextSize(): Float = mTextSize
     open fun setTextScaleX(s: Float) { mTextScaleX = s }
     open fun getTextScaleX(): Float = mTextScaleX
@@ -95,18 +106,38 @@ open class Paint {
     open fun setDither(b: Boolean) { }
     open fun setFakeBoldText(b: Boolean) { }
     open fun clearShadowLayer() { }
-    open fun getFontMetricsInt(m: FontMetricsInt): Int { m.ascent = mAscent.toInt(); m.descent = mDescent.toInt(); return 0 }
-    open fun getFontMetricsInt(): FontMetricsInt { val m = FontMetricsInt(); m.ascent = mAscent.toInt(); m.descent = mDescent.toInt(); return m }
-    open fun getFontMetrics(m: FontMetrics): Float { m.ascent = mAscent; m.descent = mDescent; return 0f }
-    open fun breakText(text: String, start: Int, end: Int, maxWidth: Float, measuredWidth: FloatArray?): Int {
-        val n = (maxWidth / (mTextSize * 0.6f)).toInt().coerceAtLeast(1)
-        if (measuredWidth != null) measuredWidth[0] = n * mTextSize * 0.6f
-        return (end - start).coerceAtMost(n)
+    open fun getFontMetricsInt(m: FontMetricsInt): Int {
+        refreshMetrics()
+        m.ascent = mAscent.toInt(); m.descent = mDescent.toInt()
+        m.top = mAscent.toInt(); m.bottom = mDescent.toInt(); m.leading = 0
+        return 0
     }
-    open fun measureText(text: String, start: Int, end: Int): Float = (end - start) * mTextSize * 0.6f
-    open fun measureText(text: String): Float = text.length * mTextSize * 0.6f
-    open fun measureText(text: CharArray, index: Int, count: Int): Float = count * mTextSize * 0.6f
-    open fun getRunAdvance(text: CharArray, start: Int, end: Int, contextStart: Int, contextEnd: Int, isRtl: Boolean, offset: Int): Float = offset * mTextSize * 0.6f
+    open fun getFontMetricsInt(): FontMetricsInt {
+        val m = FontMetricsInt(); getFontMetricsInt(m); return m
+    }
+    open fun getFontMetrics(m: FontMetrics): Float {
+        refreshMetrics()
+        m.ascent = mAscent; m.descent = mDescent; m.top = mAscent; m.bottom = mDescent; m.leading = 0f
+        return 0f
+    }
+    open fun breakText(text: String, start: Int, end: Int, maxWidth: Float, measuredWidth: FloatArray?): Int {
+        return nativeBreakText(text, start, end, maxWidth, mTextSize, measuredWidth)
+    }
+    open fun breakText(text: CharArray, start: Int, length: Int, maxWidth: Float, measuredWidth: FloatArray?): Int {
+        return nativeBreakText(String(text, start, length), 0, length, maxWidth, mTextSize, measuredWidth)
+    }
+    open fun measureText(text: String, start: Int, end: Int): Float {
+        if (end <= start) return 0f
+        return nativeMeasureText(text.substring(start, end), mTextSize)
+    }
+    open fun measureText(text: String): Float = nativeMeasureText(text, mTextSize)
+    open fun measureText(text: CharSequence, start: Int, end: Int): Float = nativeMeasureText(text.subSequence(start, end).toString(), mTextSize)
+    open fun measureText(text: CharSequence): Float = nativeMeasureText(text.toString(), mTextSize)
+    open fun measureText(text: CharArray, index: Int, count: Int): Float = nativeMeasureText(String(text, index, count), mTextSize)
+    open fun getRunAdvance(text: CharArray, start: Int, end: Int, contextStart: Int, contextEnd: Int, isRtl: Boolean, offset: Int): Float {
+        if (offset <= start) return 0f
+        return nativeMeasureText(String(text, start, offset.coerceAtMost(end)), mTextSize)
+    }
     open fun getTextRunCursor(text: CharArray, contextStart: Int, contextEnd: Int, flags: Int, offset: Int, cursorOpt: Int, paint: Paint): Int = offset
 
     enum class Style { FILL, STROKE, FILL_AND_STROKE }
@@ -491,6 +522,7 @@ class Canvas {
     external fun nativeDrawCircleColor(handle: Long, cx: Int, cy: Int, radius: Int, color: Int)
     external fun nativeClearColor(handle: Long, color: Int)
     external fun nativeDrawText(handle: Long, x: Int, y: Int, color: Int, text: String)
+    external fun nativeDrawTextSized(handle: Long, x: Int, y: Int, color: Int, text: String, size: Float)
 
     fun drawRect(l: Int, t: Int, r: Int, b: Int, paint: Paint) { nativeDrawRectColor(handle, l, t, r, b, paint.getColor()) }
     fun drawRect(left: Float, top: Float, right: Float, bottom: Float, paint: Paint) {
@@ -553,14 +585,14 @@ class Canvas {
     fun drawColor(color: Int, mode: PorterDuff.Mode) { nativeClearColor(handle, color) }
     fun drawColor(color: Long) { nativeClearColor(handle, color.toInt()) }
     fun drawPaint(paint: Paint) { nativeClearColor(handle, paint.getColor()) }
-    fun drawText(text: String, x: Float, y: Float, paint: Paint) { nativeDrawText(handle, x.toInt(), y.toInt(), paint.getColor(), text) }
-    fun drawText(text: CharArray, index: Int, count: Int, x: Float, y: Float, paint: Paint) { nativeDrawText(handle, x.toInt(), y.toInt(), paint.getColor(), String(text, index, count)) }
-    fun drawText(text: CharSequence, start: Int, end: Int, x: Float, y: Float, paint: Paint) { nativeDrawText(handle, x.toInt(), y.toInt(), paint.getColor(), text.subSequence(start, end).toString()) }
+    fun drawText(text: String, x: Float, y: Float, paint: Paint) { nativeDrawTextSized(handle, x.toInt(), y.toInt(), paint.getColor(), text, paint.getTextSize()) }
+    fun drawText(text: CharArray, index: Int, count: Int, x: Float, y: Float, paint: Paint) { nativeDrawTextSized(handle, x.toInt(), y.toInt(), paint.getColor(), String(text, index, count), paint.getTextSize()) }
+    fun drawText(text: CharSequence, start: Int, end: Int, x: Float, y: Float, paint: Paint) { nativeDrawTextSized(handle, x.toInt(), y.toInt(), paint.getColor(), text.subSequence(start, end).toString(), paint.getTextSize()) }
     fun drawTextRun(text: CharArray, index: Int, count: Int, contextIndex: Int, contextCount: Int, x: Float, y: Float, isRtl: Boolean, paint: Paint) {
-        nativeDrawText(handle, x.toInt(), y.toInt(), paint.getColor(), String(text, index, count))
+        nativeDrawTextSized(handle, x.toInt(), y.toInt(), paint.getColor(), String(text, index, count), paint.getTextSize())
     }
     fun drawTextRun(text: CharSequence, start: Int, end: Int, contextStart: Int, contextEnd: Int, x: Float, y: Float, isRtl: Boolean, paint: Paint) {
-        nativeDrawText(handle, x.toInt(), y.toInt(), paint.getColor(), text.subSequence(start, end).toString())
+        nativeDrawTextSized(handle, x.toInt(), y.toInt(), paint.getColor(), text.subSequence(start, end).toString(), paint.getTextSize())
     }
     fun drawPicture(picture: Picture) { }
     fun drawRenderNode(node: android.graphics.RenderNode) { }

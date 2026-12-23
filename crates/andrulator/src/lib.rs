@@ -16,5 +16,6 @@ pub mod java;
 pub mod javautil;
 pub mod android;
 pub mod mathutil;
+pub mod font;
 
 pub use vm::{Host, Vm, VmError, Val, run_app};

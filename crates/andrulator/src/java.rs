@@ -2173,6 +2173,10 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/graphics/Canvas;", "nativeDrawCircleColor", "(JIIII)V", native_draw_circle_color);
     vm.register_native("Landroid/graphics/Canvas;", "nativeClearColor", "(JI)V", native_clear_color);
     vm.register_native("Landroid/graphics/Canvas;", "nativeDrawText", "(JIIILjava/lang/String;)V", native_draw_text);
+    vm.register_native("Landroid/graphics/Canvas;", "nativeDrawTextSized", "(JIIILjava/lang/String;F)V", native_draw_text_sized);
+    vm.register_native("Landroid/graphics/Paint;", "nativeMeasureText", "(Ljava/lang/String;F)F", native_measure_text);
+    vm.register_native("Landroid/graphics/Paint;", "nativeTextMetrics", "(F)[F", native_text_metrics);
+    vm.register_native("Landroid/graphics/Paint;", "nativeBreakText", "(Ljava/lang/String;IIFF[F)I", native_break_text);
     vm.register_native("Landroid/view/View;", "nativeSetFrame", "(JIIII)V", native_set_frame);
     vm.register_native("Landroid/view/View;", "nativeSetColor", "(JI)V", native_set_color);
     vm.register_native("Landroid/content/Context;", "createServiceObject", "(Ljava/lang/String;)Ljava/lang/Object;", native_create_service);
@@ -2292,8 +2296,49 @@ fn native_draw_text(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let y = args.get(3).map(|v| v.as_int()).unwrap_or(0);
     let c = args.get(4).map(|v| v.as_int()).unwrap_or(0) as u32;
     let text = vm.str_of(args.get(5).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
-    vm.host.draw_text(h, x, y, c, &text);
+    vm.host.draw_text(h, x, y, c, &text, 12.0);
     Ok(Val::Int(0))
+}
+fn native_draw_text_sized(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let h = args.get(1).map(|v| v.as_long()).unwrap_or(0);
+    let x = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    let y = args.get(3).map(|v| v.as_int()).unwrap_or(0);
+    let c = args.get(4).map(|v| v.as_int()).unwrap_or(0) as u32;
+    let text = vm.str_of(args.get(5).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let size = args.get(6).map(|v| v.as_float()).unwrap_or(12.0);
+    vm.host.draw_text(h, x, y, c, &text, size);
+    Ok(Val::Int(0))
+}
+fn native_measure_text(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // instance method on Paint: args[0]=this, args[1]=text, args[2]=size
+    let text = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let size = args.get(2).map(|v| v.as_float()).unwrap_or(12.0);
+    Ok(Val::Float(vm.host.measure_text(&text, size)))
+}
+fn native_text_metrics(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let size = args.get(1).map(|v| v.as_float()).unwrap_or(12.0);
+    let (asc, desc, lh) = vm.host.text_metrics(size);
+    let arr = vm.alloc_array("[F", 3, Val::Float(0.0))?;
+    if let crate::vm::ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data {
+        v[0] = Val::Float(asc); v[1] = Val::Float(desc); v[2] = Val::Float(lh);
+    }
+    Ok(Val::Ref(arr))
+}
+fn native_break_text(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // (text, start, end, maxWidth, size, measuredWidthOut)
+    let text = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let start = args.get(2).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let end = args.get(3).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let max_w = args.get(4).map(|v| v.as_float()).unwrap_or(0.0);
+    let size = args.get(5).map(|v| v.as_float()).unwrap_or(12.0);
+    let (n, w) = vm.host.break_text(&text, start, end, max_w, size);
+    let out = args.get(6).map(|v| v.as_ref()).unwrap_or(0);
+    if out != 0 {
+        if let crate::vm::ObjData::Array(ref mut v) = vm.obj_mut(out)?.data {
+            if !v.is_empty() { v[0] = Val::Float(w); }
+        }
+    }
+    Ok(Val::Int(n as i32))
 }
 fn native_clear_color(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let h = args.get(1).map(|v| v.as_long()).unwrap_or(0);

@@ -141,8 +141,30 @@ pub trait Host {
     fn set_frame(&mut self, _handle: i64, _l: i32, _t: i32, _r: i32, _b: i32) {}
     /// Set a view's background colour (drawn as part of the view's layer).
     fn set_color(&mut self, _handle: i64, _color: u32) {}
-    /// Draw a text run at baseline (x, y) with an ARGB colour.
-    fn draw_text(&mut self, _handle: i64, _x: i32, _y: i32, _color: u32, _text: &str) {}
+    /// Draw a text run at baseline (x, y) with an ARGB colour and text size.
+    fn draw_text(&mut self, _handle: i64, _x: i32, _y: i32, _color: u32, _text: &str, _size: f32) {}
+    /// Measure the advance width of a text run at `size` in pixels.
+    fn measure_text(&mut self, _text: &str, size: f32) -> f32 {
+        // Generic fallback when a host has no font: average glyph width.
+        _text.chars().count() as f32 * size * 0.6
+    }
+    /// Font metrics at `size`: (ascent positive, descent positive, line height).
+    fn text_metrics(&mut self, size: f32) -> (f32, f32, f32) {
+        (size * 0.8, size * 0.2, size * 1.2)
+    }
+    /// Index of the first character of `text[start..end]` whose prefix width
+    /// exceeds `max_width` (or end). Returns (count, prefix width).
+    fn break_text(&mut self, text: &str, start: usize, end: usize, max_width: f32, size: f32) -> (usize, f32) {
+        let mut w = 0.0f32;
+        let mut n = 0usize;
+        for ch in text.chars().skip(start).take(end.saturating_sub(start)) {
+            let cw = size * 0.6;
+            if w + cw > max_width && n > 0 { break; }
+            w += cw;
+            n += 1;
+        }
+        (n, w)
+    }
 }
 
 pub type NativeFn = fn(&mut Vm, &[Val]) -> Result<Val, VmError>;
@@ -182,7 +204,12 @@ impl<'a> Host for ResHost<'a> {
     fn clear_color(&mut self, h: i64, color: u32) { self.inner.clear_color(h, color) }
     fn set_frame(&mut self, h: i64, l: i32, t: i32, r: i32, b: i32) { self.inner.set_frame(h, l, t, r, b) }
     fn set_color(&mut self, h: i64, color: u32) { self.inner.set_color(h, color) }
-    fn draw_text(&mut self, h: i64, x: i32, y: i32, color: u32, text: &str) { self.inner.draw_text(h, x, y, color, text) }
+    fn draw_text(&mut self, h: i64, x: i32, y: i32, color: u32, text: &str, size: f32) { self.inner.draw_text(h, x, y, color, text, size) }
+    fn measure_text(&mut self, text: &str, size: f32) -> f32 { self.inner.measure_text(text, size) }
+    fn text_metrics(&mut self, size: f32) -> (f32, f32, f32) { self.inner.text_metrics(size) }
+    fn break_text(&mut self, text: &str, start: usize, end: usize, max_width: f32, size: f32) -> (usize, f32) {
+        self.inner.break_text(text, start, end, max_width, size)
+    }
 }
 
 /// Sentinel returned by `find_method` for native-fallback methods (see `Vm::native_methods`).
@@ -1743,8 +1770,7 @@ impl<'h> Vm<'h> {
             let intent = self.alloc_obj("Landroid/content/Intent;")?;
             let _ = self.invoke_virtual(intent, "<init>()V", &[]);
             let frames = self.invoke_static("Landroid/app/ActivityThread;", "main(Landroid/app/Activity;Landroid/content/Intent;I)I", &[Val::Ref(obj), Val::Ref(intent), Val::Int(60)]);
-            if let Err(VmError::Throw(_)) = frames { return frames.map(|_| ()); }
-            return Ok(());
+            return frames.map(|_| ());
         }
         let _ = self.invoke_virtual(obj, "onCreate(Landroid/os/Bundle;)V", &[Val::Ref(NULL)])?;
         Ok(())

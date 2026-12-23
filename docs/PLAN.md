@@ -147,3 +147,16 @@ same-app startActivity stack and cross-app startActivity scheduling.
 Remaining: richer ui-text (fonts/shaping), JIT/GC, native `.so`/Flutter
 decision, Service/WindowManager process separation, file-backed storage on
 easyos (prefs currently persist within a boot).
+
+## Phase 10 — real ui-text metrics and glyph rendering (DONE 2026-12-23)
+
+Pure-Rust TrueType parser + scanline anti-aliased rasterizer (DejaVuSans
+embedded), real `Paint.measureText`/`breakText`/font metrics,
+`StaticLayout`/`Layout` line wrapping from real advances, sized
+`Canvas.drawText`. `tests/phase10_text` passes on host and QEMU/KVM easyos
+(`PHASE10_TEXT_PASS`, `PHASE10_HOST_PASS`/`PHASE10_ANDROID_PASS`, lit=468);
+Phase 7 Compose render uses the real font (lit=83).
+
+Remaining: GC + baseline JIT/faster interpreter, Phase 3 native `.so`/Flutter
+decision record, Service/WindowManager process separation, file-backed storage
+on easyos.

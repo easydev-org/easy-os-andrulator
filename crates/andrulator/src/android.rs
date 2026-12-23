@@ -149,12 +149,58 @@ impl Host for FramebufferHost {
     fn clear_color(&mut self, _handle: i64, color: u32) {
         for p in self.pixels.iter_mut() { *p = color; }
     }
-    fn draw_text(&mut self, _handle: i64, x: i32, y: i32, color: u32, text: &str) {
-        // Tiny 5x7 bitmap glyph renderer so text is visible in the framebuffer.
-        let mut cx = x;
-        for ch in text.chars() {
-            draw_glyph(&mut self.pixels, cx, y - 7, ch, color);
-            cx += 6;
+    fn draw_text(&mut self, _handle: i64, x: i32, y: i32, color: u32, text: &str, size: f32) {
+        let size = if size <= 0.0 { 12.0 } else { size };
+        match crate::font::Font::new(crate::font::DEFAULT_TTF) {
+            Some(f) => f.draw_text(&mut self.pixels, FB_W, FB_H, x as f32, y as f32, color, text, size),
+            None => {
+                let mut cx = x;
+                for ch in text.chars() {
+                    draw_glyph(&mut self.pixels, cx, y - 7, ch, color);
+                    cx += 6;
+                }
+            }
+        }
+    }
+    fn measure_text(&mut self, text: &str, size: f32) -> f32 {
+        let size = if size <= 0.0 { 12.0 } else { size };
+        match crate::font::Font::new(crate::font::DEFAULT_TTF) {
+            Some(f) => f.measure(text, size),
+            None => text.chars().count() as f32 * size * 0.6,
+        }
+    }
+    fn text_metrics(&mut self, size: f32) -> (f32, f32, f32) {
+        let size = if size <= 0.0 { 12.0 } else { size };
+        match crate::font::Font::new(crate::font::DEFAULT_TTF) {
+            Some(f) => (f.ascent(size), f.descent(size), f.line_height(size)),
+            None => (size * 0.8, size * 0.2, size * 1.2),
+        }
+    }
+    fn break_text(&mut self, text: &str, start: usize, end: usize, max_width: f32, size: f32) -> (usize, f32) {
+        let size = if size <= 0.0 { 12.0 } else { size };
+        match crate::font::Font::new(crate::font::DEFAULT_TTF) {
+            Some(f) => {
+                let mut w = 0.0f32;
+                let mut n = 0usize;
+                for ch in text.chars().skip(start).take(end.saturating_sub(start)) {
+                    let cw = f.char_advance(ch, size);
+                    if w + cw > max_width && n > 0 { break; }
+                    w += cw;
+                    n += 1;
+                }
+                (n, w)
+            }
+            None => {
+                let mut w = 0.0f32;
+                let mut n = 0usize;
+                for _ in text.chars().skip(start).take(end.saturating_sub(start)) {
+                    let cw = size * 0.6;
+                    if w + cw > max_width && n > 0 { break; }
+                    w += cw;
+                    n += 1;
+                }
+                (n, w)
+            }
         }
     }
 }

@@ -129,7 +129,12 @@ impl Host for EasyHost {
     fn clear_color(&mut self, h: i64, color: u32) { self.fb.clear_color(h, color) }
     fn set_frame(&mut self, h: i64, l: i32, t: i32, r: i32, b: i32) { self.fb.set_frame(h, l, t, r, b) }
     fn set_color(&mut self, h: i64, color: u32) { self.fb.set_color(h, color) }
-    fn draw_text(&mut self, h: i64, x: i32, y: i32, color: u32, text: &str) { self.fb.draw_text(h, x, y, color, text) }
+    fn draw_text(&mut self, h: i64, x: i32, y: i32, color: u32, text: &str, size: f32) { self.fb.draw_text(h, x, y, color, text, size) }
+    fn measure_text(&mut self, text: &str, size: f32) -> f32 { self.fb.measure_text(text, size) }
+    fn text_metrics(&mut self, size: f32) -> (f32, f32, f32) { self.fb.text_metrics(size) }
+    fn break_text(&mut self, text: &str, start: usize, end: usize, max_width: f32, size: f32) -> (usize, f32) {
+        self.fb.break_text(text, start, end, max_width, size)
+    }
     fn get_string(&mut self, id: u32) -> Option<String> { self.strings.get(&id).cloned() }
     fn get_color(&mut self, id: u32) -> Option<u32> { self.colors.get(&id).copied() }
     fn now_ms(&mut self) -> i64 { e::clock_millis() as i64 }
@@ -551,12 +556,17 @@ fn main() -> ! {
             let render_pass = lines.iter().any(|l| l.contains("PHASE6_RENDER_PASS"));
             let phase7_pass = lines.iter().any(|l| l.contains("PHASE7_COMPOSE_PASS"));
             let phase8_pass = lines.iter().any(|l| l.contains("PHASE8_LIFECYCLE_PASS"));
+            let phase10_pass = lines.iter().any(|l| l.contains("PHASE10_TEXT_PASS"));
             let ui_pass = lines.iter().any(|l| l.contains("PHASE5_UI_PASS"));
             let compose_pass = lines.iter().any(|l| l.contains("PHASE4_COMPOSE_PASS"));
             let pass = compose_pass || lines.iter().any(|l| l.contains("PHASE1_ANDROID_PASS") || l.contains("PHASE1_STDLIB_PASS") || l.contains("PHASE3_COMPOSE_PASS"));
             put("[andrulator] view="); putn(host.fb.view_w.max(0) as u64); put("x"); putn(host.fb.view_h.max(0) as u64);
             put(" rendered="); putn(rendered as u64); put(" lit="); putn(lit as u64);
             put(" fb_hash="); putn(hash); put("\n");
+            if phase10_pass && rendered && lit > 0 {
+                put("PHASE10_ANDROID_PASS\n");
+                e::exit(0);
+            }
             if phase8_pass && rendered && lit > 0 {
                 put("PHASE8_ANDROID_PASS\n");
                 e::exit(0);

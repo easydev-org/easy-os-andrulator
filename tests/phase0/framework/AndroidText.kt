@@ -67,26 +67,120 @@ open class Layout(textValue: CharSequence, paintValue: TextPaint, widthValue: In
     var textValue: CharSequence = textValue
     var paintValue: TextPaint = paintValue
     var widthValue: Int = widthValue
+    // Line layout computed lazily from real font advances (wraps at width and
+    // at explicit newlines; hard-breaks over-long words).
+    private var linesStart: IntArray = IntArray(0)
+    private var linesEnd: IntArray = IntArray(0)
+    private var linesTop: IntArray = IntArray(0)
+    private var linesWidth: FloatArray = FloatArray(0)
+    private var lineSpacingMult: Float = 1f
+    private var lineSpacingAdd: Float = 0f
+    private var maxLinesValue: Int = Int.MAX_VALUE
+    private var metricsAscent: Int = 0
+    private var metricsDescent: Int = 0
+    private var metricsLineH: Int = 10
+    private var laidOut: Boolean = false
+
+    private fun ensureLayout() {
+        if (laidOut) return
+        laidOut = true
+        val m = paintValue.getFontMetricsInt()
+        metricsAscent = m.ascent
+        metricsDescent = m.descent
+        val lh = ((m.descent - m.ascent) * lineSpacingMult + lineSpacingAdd).toInt().coerceAtLeast(1)
+        metricsLineH = lh
+        val text = textValue.toString()
+        val n = text.length
+        val starts = ArrayList<Int>()
+        val ends = ArrayList<Int>()
+        val tops = ArrayList<Int>()
+        val widths = ArrayList<Float>()
+        var i = 0
+        var top = 0
+        if (n == 0) {
+            starts.add(0); ends.add(0); tops.add(0); widths.add(0f)
+        }
+        while (i < n && starts.size < maxLinesValue) {
+            // one paragraph up to '\n'
+            var paraEnd = i
+            while (paraEnd < n && text[paraEnd] != '\n') paraEnd++
+            var p = i
+            while (p < paraEnd && starts.size < maxLinesValue) {
+                val avail = if (widthValue > 0) widthValue.toFloat() else Float.MAX_VALUE
+                val cnt = paintValue.breakText(text, p, paraEnd, avail, null)
+                var e = p + (if (cnt <= 0) 1 else cnt)
+                if (e > paraEnd) e = paraEnd
+                // prefer breaking at the last space within the segment
+                if (e < paraEnd && text[e] != ' ' && e > p) {
+                    var sp = e
+                    while (sp > p && text[sp] != ' ') sp--
+                    if (sp > p) e = sp
+                }
+                val w = paintValue.measureText(text, p, e)
+                starts.add(p); ends.add(e); tops.add(top); widths.add(w)
+                top += lh
+                p = e
+                while (p < paraEnd && text[p] == ' ') p++
+            }
+            i = paraEnd
+            if (i < n && text[i] == '\n') i++
+            if (i == n && starts.size == 0) { starts.add(0); ends.add(0); tops.add(0); widths.add(0f) }
+        }
+        if (starts.size == 0) { starts.add(0); ends.add(0); tops.add(0); widths.add(0f) }
+        linesStart = starts.toIntArray()
+        linesEnd = ends.toIntArray()
+        linesTop = tops.toIntArray()
+        linesWidth = widths.toFloatArray()
+        heightValue = top.coerceAtLeast(lh)
+    }
     open fun getText(): CharSequence = textValue
     open fun getPaint(): TextPaint = paintValue
     open fun getWidth(): Int = widthValue
-    open fun getHeight(): Int = heightValue
-    open fun getLineCount(): Int = 1
-    open fun getLineTop(line: Int): Int = line * lineHeight()
-    open fun getLineBottom(line: Int): Int = (line + 1) * lineHeight()
-    open fun getLineBaseline(line: Int): Int = line * lineHeight() + 8
-    open fun getLineAscent(line: Int): Int = -8
-    open fun getLineDescent(line: Int): Int = 3
-    open fun getLineStart(line: Int): Int = 0
-    open fun getLineEnd(line: Int): Int = textValue.length
+    open fun getHeight(): Int { ensureLayout(); return heightValue }
+    open fun getLineCount(): Int { ensureLayout(); return linesStart.size }
+    open fun getLineTop(line: Int): Int { ensureLayout(); return if (line <= 0) 0 else if (line < linesTop.size) linesTop[line] else linesTop[linesTop.size - 1] + metricsLineH }
+    open fun getLineBottom(line: Int): Int { ensureLayout(); return getLineTop(line + 1) }
+    open fun getLineBaseline(line: Int): Int { ensureLayout(); return getLineTop(line) - metricsAscent }
+    open fun getLineAscent(line: Int): Int { ensureLayout(); return metricsAscent }
+    open fun getLineDescent(line: Int): Int { ensureLayout(); return metricsDescent }
+    open fun getLineStart(line: Int): Int { ensureLayout(); return if (line in 0 until linesStart.size) linesStart[line] else textValue.length }
+    open fun getLineEnd(line: Int): Int { ensureLayout(); return if (line in 0 until linesEnd.size) linesEnd[line] else textValue.length }
     open fun getLineLeft(line: Int): Float = 0f
-    open fun getLineRight(line: Int): Float = widthValue.toFloat()
-    open fun getLineWidth(line: Int): Float = widthValue.toFloat()
-    open fun getLineForOffset(offset: Int): Int = 0
-    open fun getLineForVertical(vertical: Int): Int = 0
-    open fun getPrimaryHorizontal(offset: Int): Float = offset * paintValue.getTextSize() * 0.6f
+    open fun getLineRight(line: Int): Float { ensureLayout(); return if (line in 0 until linesWidth.size) linesWidth[line] else 0f }
+    open fun getLineWidth(line: Int): Float { ensureLayout(); return if (line in 0 until linesWidth.size) linesWidth[line] else 0f }
+    open fun getLineMax(line: Int): Float = getLineWidth(line)
+    open fun getLineVisibleEnd(line: Int): Int = getLineEnd(line)
+    open fun getLineExtra(line: Int): Int = 0
+    open fun getLineForOffset(offset: Int): Int {
+        ensureLayout()
+        for (i in linesStart.indices) if (offset <= linesEnd[i]) return i
+        return linesStart.size - 1
+    }
+    open fun getLineForVertical(vertical: Int): Int {
+        ensureLayout()
+        for (i in linesTop.indices) if (vertical < linesTop[i] + metricsLineH) return i
+        return linesTop.size - 1
+    }
+    open fun getPrimaryHorizontal(offset: Int): Float {
+        val line = getLineForOffset(offset)
+        val s = getLineStart(line)
+        val e = getLineEnd(line)
+        if (offset <= s) return 0f
+        val text = textValue.toString()
+        return paintValue.measureText(text, s, offset.coerceAtMost(e))
+    }
     open fun getSecondaryHorizontal(offset: Int): Float = getPrimaryHorizontal(offset)
-    open fun getOffsetForHorizontal(line: Int, horiz: Float): Int = (horiz / (paintValue.getTextSize() * 0.6f)).toInt()
+    open fun getOffsetForHorizontal(line: Int, horiz: Float): Int {
+        val s = getLineStart(line)
+        val e = getLineEnd(line)
+        val text = textValue.toString()
+        var best = s
+        for (i in s..e) {
+            val w = paintValue.measureText(text, s, i)
+            if (w <= horiz) best = i else break
+        }
+        return best
+    }
     open fun getParagraphDirection(line: Int): Int = 1
     open fun getParagraphAlignment(line: Int): Alignment = Alignment.ALIGN_NORMAL
     open fun isRtlCharAt(offset: Int): Boolean = false
@@ -97,29 +191,28 @@ open class Layout(textValue: CharSequence, paintValue: TextPaint, widthValue: In
     open fun getSelectionPath(start: Int, end: Int, dest: android.graphics.Path?) { }
     open fun getRangeForRect(rect: android.graphics.RectF?, strategy: Any?, out: Array<Any>?): Unit { }
     open fun draw(canvas: Canvas) {
+        ensureLayout()
         val text = textValue.toString()
-        val p = Paint(); p.setColor(paintValue.getColor()); p.setTextSize(paintValue.getTextSize())
-        val lineH = lineHeight()
-        var i = 0
-        var line = 0
-        while (i < text.length) {
-            var j = i
-            val maxChars = (widthValue / (paintValue.getTextSize() * 0.6f)).toInt().coerceAtLeast(1)
-            while (j < text.length && j - i < maxChars && text[j] != '\n') j++
-            val seg = text.substring(i, j)
-            canvas.nativeDrawText(canvas.handle, 0, line * lineH + 8, paintValue.getColor(), seg)
-            i = j
-            if (i < text.length && text[i] == '\n') i++
-            line++
+        for (line in linesStart.indices) {
+            val s = linesStart[line]
+            val e = linesEnd[line]
+            if (e <= s) continue
+            val seg = text.substring(s, e)
+            val baseline = getLineBaseline(line)
+            canvas.nativeDrawTextSized(canvas.handle, 0, baseline, paintValue.getColor(), seg, paintValue.getTextSize())
         }
     }
-    private fun lineHeight(): Int = (paintValue.getTextSize() * 1.2f).toInt().coerceAtLeast(1)
+    internal fun setLineSpacingInternal(mult: Float, add: Float) {
+        lineSpacingMult = mult; lineSpacingAdd = add; laidOut = false
+    }
+    internal fun setMaxLinesInternal(m: Int) { maxLinesValue = m; laidOut = false }
+    private fun lineHeight(): Int { ensureLayout(); return metricsLineH }
 
     enum class Alignment { ALIGN_NORMAL, ALIGN_OPPOSITE, ALIGN_CENTER }
 
     companion object {
-        @JvmStatic fun getDesiredWidth(text: CharSequence, paint: TextPaint): Float = text.length * paint.getTextSize() * 0.6f
-        @JvmStatic fun getDesiredWidth(text: CharSequence, start: Int, end: Int, paint: TextPaint): Float = (end - start) * paint.getTextSize() * 0.6f
+        @JvmStatic fun getDesiredWidth(text: CharSequence, paint: TextPaint): Float = paint.measureText(text.toString())
+        @JvmStatic fun getDesiredWidth(text: CharSequence, start: Int, end: Int, paint: TextPaint): Float = paint.measureText(text, start, end)
     }
 }
 
@@ -141,15 +234,23 @@ class StaticLayout : Layout {
 
     constructor(source: CharSequence, paint: TextPaint, width: Int, align: Layout.Alignment, spacingMult: Float, spacingAdd: Float, includePad: Boolean) : super(source, paint, width) {
         alignment = align; this.spacingMult = spacingMult; this.spacingAdd = spacingAdd; this.includePad = includePad
+        applySpacing(spacingMult, spacingAdd)
     }
     constructor(source: CharSequence, start: Int, end: Int, paint: TextPaint, width: Int, align: Layout.Alignment, spacingMult: Float, spacingAdd: Float, includePad: Boolean) : super(source.subSequence(start, end), paint, width) {
         alignment = align; this.spacingMult = spacingMult; this.spacingAdd = spacingAdd; this.includePad = includePad
+        applySpacing(spacingMult, spacingAdd)
     }
     constructor(source: CharSequence, start: Int, end: Int, paint: TextPaint, width: Int, align: Layout.Alignment, spacingMult: Float, spacingAdd: Float, includePad: Boolean, ellipsize: Any?, ellipsizedWidth: Int) : super(source.subSequence(start, end), paint, width) {
         alignment = align; this.spacingMult = spacingMult; this.spacingAdd = spacingAdd; this.includePad = includePad
+        applySpacing(spacingMult, spacingAdd)
     }
     constructor(source: CharSequence, start: Int, end: Int, paint: TextPaint, width: Int, align: Layout.Alignment, spacingMult: Float, spacingAdd: Float, includePad: Boolean, ellipsize: TextUtils.TruncateAt?, ellipsizedWidth: Int, maxLines: Int) : super(source.subSequence(start, end), paint, width) {
         alignment = align; this.spacingMult = spacingMult; this.spacingAdd = spacingAdd; this.includePad = includePad; this.maxLines = maxLines
+        applySpacing(spacingMult, spacingAdd); setMaxLinesInternal(maxLines)
+    }
+    private fun applySpacing(mult: Float, add: Float) {
+        // Layout's private spacing knobs are set via a helper to avoid exposing fields.
+        setLineSpacingInternal(mult, add)
     }
     fun isFallbackLineSpacingEnabled(): Boolean = false
 
@@ -160,10 +261,10 @@ class StaticLayout : Layout {
         fun setLineBreakConfig(c: Any?): Builder { layout.lineBreakConfig = c; return this }
         fun setTextDirection(d: Any?): Builder { layout.textDirection = d; return this }
         fun setAlignment(a: Layout.Alignment): Builder { layout.alignment = a; return this }
-        fun setMaxLines(m: Int): Builder { layout.maxLines = m; return this }
+        fun setMaxLines(m: Int): Builder { layout.maxLines = m; layout.setMaxLinesInternal(m); return this }
         fun setEllipsize(e: Any?): Builder { layout.ellipsize = e; return this }
         fun setEllipsizedWidth(w: Int): Builder { layout.ellipsizedWidth = w; return this }
-        fun setLineSpacing(add: Float, mult: Float): Builder { layout.spacingAdd = add; layout.spacingMult = mult; return this }
+        fun setLineSpacing(add: Float, mult: Float): Builder { layout.spacingAdd = add; layout.spacingMult = mult; layout.setLineSpacingInternal(mult, add); return this }
         fun setIncludePad(b: Boolean): Builder { layout.includePad = b; return this }
         fun setBreakStrategy(s: Int): Builder { layout.breakStrategy = s; return this }
         fun setHyphenationFrequency(f: Int): Builder { layout.hyphenationFrequency = f; return this }

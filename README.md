@@ -114,3 +114,12 @@ them in fresh VMs: PackageManager registry, per-app runtime permissions
 (check/request), persistent per-app SharedPreferences across app restarts,
 notifications, ActivityManager task list, and cross-app `startActivity`
 (`PHASE9_MULTI_APP_PASS` on host and QEMU/KVM easyos, `PHASE9_ANDROID_PASS`).
+
+### Phase 10: real font metrics and glyph rendering
+
+Pure-Rust TrueType parser and scanline anti-aliased rasterizer with an embedded
+DejaVuSans font (`crates/andrulator/src/font.rs`), wired into `Paint`
+measure/break/metrics, `Layout`/`StaticLayout` line wrapping and
+`Canvas.drawText` with text size. `tests/phase10_text` passes on host and
+QEMU/KVM easyos (`PHASE10_TEXT_PASS`, lit=468); Compose `BasicText("Hi")` in
+Phase 7 now renders real glyphs (lit=83).

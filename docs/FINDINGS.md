@@ -526,3 +526,66 @@ clean-room VM/class-library work; they are not requirements on the new design.
   `[multi] prefs_ok=1 notif_ok=1 cross=1 prefs_entries=1`,
   `PHASE9_MULTI_APP_PASS`, `PHASE9_ANDROID_PASS`, `ANDROID_EASYOS_PASS`.
 * Regression: QEMU easyos phase7 (`lit=26`) and phase8 (`lit=4992`) re-verified.
+
+## Phase 10 milestone: real TrueType font metrics and glyph rasterization (2026-12-23)
+
+* New pure-Rust module `crates/andrulator/src/font.rs` (no external crates,
+  no HarfBuzz/freetype):
+  - TrueType sfnt table parser: `head`/`hhea`/`maxp`/`hmtx`/`loca`/`glyf`/
+    `cmap` (format 4 and 12), `unitsPerEm`, `ascender`/`descender`/`lineGap`,
+    per-glyph advance widths.
+  - Glyph outlines: simple glyphs (flags, delta x/y coordinates) and composite
+    glyphs (offset/scale/2x2 transform, recursive up to depth 6), quadratic
+    B-spline flattening (8 segments per curve), contours in pixel coordinates.
+  - Scanline rasterizer: 4 sub-scanlines per pixel row, analytic horizontal
+    coverage, non-zero winding rule, 8-bit coverage bitmap, alpha blend into
+    the ARGB framebuffer.
+  - `Font::measure` (proportional advances), `char_advance`, `ascent`,
+    `descent`, `line_height`, `rasterize`, `draw_text`.
+  - Embedded default font `crates/andrulator/assets/DejaVuSans.ttf` (759 KB,
+    free Bitstream Vera derivative) via `include_bytes!`; the easyos server
+    binary is now ~2.3 MB (well under the 8 MiB task image limit).
+* Host/VM:
+  - `Host::draw_text` now takes a text size; new `Host::measure_text`,
+    `Host::text_metrics`, `Host::break_text` with generic fallbacks and
+    forwarding through `ResHost` and `EasyHost`.
+  - `FramebufferHost` uses the real TTF rasterizer (the 5x7 bitmap font is now
+    only a fallback if the TTF fails to parse); implements real measure /
+    metrics / break.
+  - New natives: `Canvas.nativeDrawTextSized(JIIILjava/lang/String;F)V`,
+    `Paint.nativeMeasureText(Ljava/lang/String;F)F`,
+    `Paint.nativeTextMetrics(F)[F`,
+    `Paint.nativeBreakText(Ljava/lang/String;IIFF[F)I`.
+* Framework (`tests/phase0/framework`):
+  - `Paint`: real `measureText` (all overloads), `breakText`, `getFontMetrics`
+    / `getFontMetricsInt` (from `nativeTextMetrics`), `getRunAdvance`; text
+    size changes refresh metrics.
+  - `Canvas.drawText`/`drawTextRun` pass the paint text size to
+    `nativeDrawTextSized`.
+  - `Layout`/`StaticLayout`/`BoringLayout` rewritten around a lazy line layout:
+    line starts/ends from `Paint.breakText` at the layout width (word-wrap at
+    spaces, hard break for over-long words, explicit newlines), per-line
+    widths, tops, baselines/ascent/descent from font metrics, `getHeight`,
+    `getLineCount`, `getLineTop/Bottom/Baseline/Ascent/Descent/Start/End/Width`,
+    `getLineForOffset/Vertical`, `getPrimaryHorizontal`, `getOffsetForHorizontal`,
+    `getDesiredWidth`; `draw()` draws each wrapped line at its baseline with
+    the paint size; `StaticLayout.Builder`/ctors propagate line spacing and
+    maxLines.
+* Test: `tests/phase10_text` (`P10.kt`, `build_apk.sh`, `run_host.sh`,
+  `run_easyos.sh`).
+* Evidence (host, `tests/phase10_text/run_host.sh`):
+  `p10: measure Hi=16.476563 W=15.8203125 i=4.4453125 Hello=40.554688`,
+  `p10: metrics ascent=-14 descent=3 top=-14 bottom=3`,
+  `p10: breakText n=5 measured=40.554688 full=92.42969`,
+  `p10: layout lines=3 height=51 l0=0..5 l1=6..11 base0=14 base1=31`,
+  `p10: proportional=true n=5 layoutOk=true metricsOk=true`,
+  `p10: PHASE10_TEXT_PASS`, `rendered=true lit_pixels=468`, `PHASE10_HOST_PASS`.
+* Evidence (QEMU/KVM easyos, `QEMU_MEM=512M`): identical metrics/layout log,
+  `PHASE10_TEXT_PASS`, `rendered=1 lit=468`, `PHASE10_ANDROID_PASS`,
+  `ANDROID_EASYOS_PASS`.
+* Phase 7 regression: real Compose `BasicText("Hi")` now renders through the
+  TTF rasterizer: host `lit_pixels=83`, `PHASE7_HOST_PASS`; QEMU easyos
+  `lit=83`, `PHASE7_ANDROID_PASS`.
+* Also fixed `Vm::run_main_class` to propagate a thrown exception from
+  `ActivityThread.main` instead of silently returning `Ok` (caught while
+  debugging the Phase 10 test).
