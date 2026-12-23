@@ -557,12 +557,17 @@ fn main() -> ! {
             let phase7_pass = lines.iter().any(|l| l.contains("PHASE7_COMPOSE_PASS"));
             let phase8_pass = lines.iter().any(|l| l.contains("PHASE8_LIFECYCLE_PASS"));
             let phase10_pass = lines.iter().any(|l| l.contains("PHASE10_TEXT_PASS"));
+            let phase11_pass = lines.iter().any(|l| l.contains("PHASE11_GC_PASS"));
             let ui_pass = lines.iter().any(|l| l.contains("PHASE5_UI_PASS"));
             let compose_pass = lines.iter().any(|l| l.contains("PHASE4_COMPOSE_PASS"));
             let pass = compose_pass || lines.iter().any(|l| l.contains("PHASE1_ANDROID_PASS") || l.contains("PHASE1_STDLIB_PASS") || l.contains("PHASE3_COMPOSE_PASS"));
             put("[andrulator] view="); putn(host.fb.view_w.max(0) as u64); put("x"); putn(host.fb.view_h.max(0) as u64);
             put(" rendered="); putn(rendered as u64); put(" lit="); putn(lit as u64);
             put(" fb_hash="); putn(hash); put("\n");
+            if phase11_pass && rendered && lit > 0 {
+                put("PHASE11_ANDROID_PASS\n");
+                e::exit(0);
+            }
             if phase10_pass && rendered && lit > 0 {
                 put("PHASE10_ANDROID_PASS\n");
                 e::exit(0);

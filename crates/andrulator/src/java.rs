@@ -69,6 +69,8 @@ pub fn register_builtins(vm: &mut Vm) {
     // java.lang.System: out is absent; only pure static helpers Phase 0 needs.
     vm.reg_class("Ljava/lang/System;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     vm.reg_method("Ljava/lang/System;", "currentTimeMillis", "()J", ACC_PUBLIC | ACC_STATIC, native_current_time_millis);
+    vm.reg_method("Ljava/lang/System;", "gc", "()V", ACC_PUBLIC | ACC_STATIC, native_system_gc);
+    vm.reg_method("Ljava/lang/System;", "nanoTime", "()J", ACC_PUBLIC | ACC_STATIC, native_nano_time);
 
     // java.lang.Math
     vm.reg_class("Ljava/lang/Math;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
@@ -787,6 +789,23 @@ pub fn call_native(vm: &mut Vm, id: u32, args: &[Val]) -> Result<Val, VmError> {
 }
 
 fn native_noop(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
+fn native_gc_stats(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let vals = [vm.gc_cycles as i64, vm.gc_live as i64, vm.gc_free as i64, vm.gc_freed_total as i64, vm.objs.len() as i64];
+    let arr = vm.alloc_array("[J", vals.len(), Val::Long(0))?;
+    if let crate::vm::ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data {
+        for (i, x) in vals.iter().enumerate() { v[i] = Val::Long(*x); }
+    }
+    Ok(Val::Ref(arr))
+}
+fn native_system_gc(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    // Defer to the next interpreter safepoint, where the active frame's
+    // registers are visible as GC roots.
+    vm.gc_requested = true;
+    Ok(Val::Int(0))
+}
+fn native_nano_time(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    Ok(Val::Long(vm.host.now_ms().saturating_mul(1_000_000)))
+}
 fn native_exc_init_msg(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let _ = vm.set_instance_field(r, "detailMessage", args.get(1).copied().unwrap_or(Val::Ref(0)));
@@ -1748,8 +1767,8 @@ fn native_object_clone(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let data = match vm.obj(r)?.data { crate::vm::ObjData::Array(ref a) => crate::vm::ObjData::Array(a.clone()), _ => crate::vm::ObjData::None };
     let class = vm.obj(r)?.class.clone();
     let fields = vm.obj(r)?.fields.clone();
-    vm.objs.push(crate::vm::Obj { class, fields, data });
-    Ok(Val::Ref((vm.objs.len()) as u32))
+    let r = vm.alloc_raw(crate::vm::Obj { class, fields, data });
+    Ok(Val::Ref(r))
 }
 fn native_object_hash_code(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
@@ -2175,6 +2194,7 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/graphics/Canvas;", "nativeDrawText", "(JIIILjava/lang/String;)V", native_draw_text);
     vm.register_native("Landroid/graphics/Canvas;", "nativeDrawTextSized", "(JIIILjava/lang/String;F)V", native_draw_text_sized);
     vm.register_native("Landroid/graphics/Paint;", "nativeMeasureText", "(Ljava/lang/String;F)F", native_measure_text);
+    vm.register_native("Landroid/os/GcStats;", "nativeStats", "()[J", native_gc_stats);
     vm.register_native("Landroid/graphics/Paint;", "nativeTextMetrics", "(F)[F", native_text_metrics);
     vm.register_native("Landroid/graphics/Paint;", "nativeBreakText", "(Ljava/lang/String;IIFF[F)I", native_break_text);
     vm.register_native("Landroid/view/View;", "nativeSetFrame", "(JIIII)V", native_set_frame);

@@ -290,6 +290,23 @@ pub struct Vm<'h> {
     pub granted_permissions: Vec<String>,
     /// Activity started from another app (cross-app intent resolution).
     pub pending_activity: Option<String>,
+    /// Number of completed GC cycles and live objects at the last cycle.
+    pub gc_cycles: u64,
+    pub gc_live: usize,
+    /// Number of object slots currently free (reused on allocation).
+    pub gc_free: usize,
+    /// Object slots freed since the last GC cycle (allocation pressure).
+    pub gc_freed_total: u64,
+    /// Allocation threshold (live objects) before an automatic GC runs.
+    pub gc_threshold: usize,
+    /// Set when the guest called System.gc().
+    pub gc_requested: bool,
+    /// Extra GC roots pushed by native code while holding references only in
+    /// Rust locals (e.g. collection mutations). Saved/restored by GC.
+    pub gc_roots: Vec<Ref>,
+    /// Active interpreter frames (raw pointers into the Rust call stack);
+    /// their registers are strong roots for the duration of the call.
+    pub gc_frame_ptrs: Vec<*mut Frame>,
 }
 
 fn desc_of_class_name(desc: &str) -> &str { desc }
@@ -329,6 +346,14 @@ impl<'h> Vm<'h> {
             installed_apps: Vec::new(),
             granted_permissions: Vec::new(),
             pending_activity: None,
+            gc_cycles: 0,
+            gc_live: 0,
+            gc_free: 0,
+            gc_freed_total: 0,
+            gc_threshold: 200_000,
+            gc_requested: false,
+            gc_roots: Vec::new(),
+            gc_frame_ptrs: Vec::new(),
         };
         crate::java::register_builtins(&mut vm);
         crate::java::register_android_natives(&mut vm);
@@ -352,12 +377,30 @@ impl<'h> Vm<'h> {
 
     // ---- object helpers -------------------------------------------------
 
+    /// Allocate an object slot, reusing a freed slot when available.
+    fn push_obj(&mut self, o: Obj) -> Ref {
+        if self.gc_free > 0 {
+            if let Some(idx) = self.objs.iter().position(|x| x.class.is_empty()) {
+                self.objs[idx] = o;
+                self.gc_free -= 1;
+                return (idx + 1) as Ref;
+            }
+            self.gc_free = 0;
+        }
+        self.objs.push(o);
+        (self.objs.len()) as Ref
+    }
+
+    /// Allocate a fully-built object (used by Object.clone and builtins).
+    pub fn alloc_raw(&mut self, o: Obj) -> Ref {
+        self.push_obj(o)
+    }
+
     pub fn alloc_obj(&mut self, class_desc: &str) -> Result<Ref, VmError> {
         self.ensure_hierarchy(class_desc)?;
         let nfields = self.instance_field_count(class_desc)?;
         let o = Obj { class: String::from(class_desc), fields: vec![Val::Int(0); nfields], data: ObjData::None };
-        self.objs.push(o);
-        Ok(self.objs.len() as Ref)
+        Ok(self.push_obj(o))
     }
 
     pub fn alloc_string(&mut self, s: &str) -> Ref {
@@ -366,22 +409,25 @@ impl<'h> Vm<'h> {
             fields: Vec::new(),
             data: ObjData::Str(String::from(s)),
         };
-        self.objs.push(o);
-        self.objs.len() as Ref
+        self.push_obj(o)
     }
 
     pub fn obj(&self, r: Ref) -> Result<&Obj, VmError> {
         if r == NULL || r as usize > self.objs.len() {
             return Err(VmError::Fatal(format!("null/invalid reference {}", r)));
         }
-        Ok(&self.objs[(r - 1) as usize])
+        let o = &self.objs[(r - 1) as usize];
+        if o.class.is_empty() { return Err(VmError::Fatal(format!("dangling reference {}", r))); }
+        Ok(o)
     }
 
     pub fn obj_mut(&mut self, r: Ref) -> Result<&mut Obj, VmError> {
         if r == NULL || r as usize > self.objs.len() {
             return Err(VmError::Fatal(format!("null/invalid reference {}", r)));
         }
-        Ok(&mut self.objs[(r - 1) as usize])
+        let o = &mut self.objs[(r - 1) as usize];
+        if o.class.is_empty() { return Err(VmError::Fatal(format!("dangling reference {}", r))); }
+        Ok(o)
     }
 
     pub fn str_of(&self, r: Ref) -> Option<&str> {
@@ -888,13 +934,102 @@ impl<'h> Vm<'h> {
         }
     }
 
+    // ---- garbage collection --------------------------------------------
+    //
+    // Objects live in `objs` as a dense Vec indexed by Ref (1-based). A
+    // mark/sweep cycle starts from every strong root (class static fields,
+    // cached main thread, pending cross-app state, the currently executing
+    // frame registers/result tracked via `gc_active`, and native root pushes),
+    // marks reachable objects, then turns unreachable slots into empty
+    // tombstones (`class == ""`) that `push_obj` reuses. A ref to a tombstone
+    // is reported as a dangling-reference fatal error rather than silently
+    // reading a reused object.
+
+    /// Mark all objects reachable from `roots` into `mark` (index = Ref-1).
+    fn gc_mark(&self, roots: &[Ref], mark: &mut Vec<bool>) {
+        let mut work: Vec<Ref> = Vec::new();
+        for r in roots { if *r != NULL { work.push(*r); } }
+        // Native-held roots (collection loops etc.)
+        for r in self.gc_roots.iter() { if *r != NULL { work.push(*r); } }
+        while let Some(r) = work.pop() {
+            let idx = r as usize - 1;
+            if idx >= mark.len() || mark[idx] { continue; }
+            if self.objs[idx].class.is_empty() { continue; }
+            mark[idx] = true;
+            let o = &self.objs[idx];
+            for v in o.fields.iter() {
+                if let Val::Ref(rr) = v { if *rr != NULL { work.push(*rr); } }
+            }
+            if let ObjData::Array(a) = &o.data {
+                for v in a.iter() {
+                    if let Val::Ref(rr) = v { if *rr != NULL { work.push(*rr); } }
+                }
+            }
+        }
+    }
+
+    /// Run a full mark/sweep cycle. `frame_roots` are the live Val values of
+    /// the currently executing interpreter frames (including `this` and args).
+    pub fn gc_collect(&mut self) -> usize {
+        let n = self.objs.len();
+        let mut mark = vec![false; n];
+        let mut roots: Vec<Ref> = Vec::new();
+        for (_, c) in self.classes.iter() {
+            for v in c.static_values.iter() {
+                if let Val::Ref(r) = v { if *r != NULL { roots.push(*r); } }
+            }
+        }
+        if let Some(r) = self.main_thread { roots.push(r); }
+        for fp in self.gc_frame_ptrs.iter() {
+            let fr = unsafe { &**fp };
+            for v in fr.regs.iter() {
+                if let Val::Ref(r) = v { if *r != NULL { roots.push(*r); } }
+            }
+            if let Val::Ref(r) = fr.result { if r != NULL { roots.push(r); } }
+        }
+        for r in self.gc_roots.iter() { roots.push(*r); }
+        self.gc_mark(&roots, &mut mark);
+        let mut live = 0usize;
+        let mut freed = 0usize;
+        for i in 0..n {
+            if self.objs[i].class.is_empty() { continue; }
+            if mark[i] { live += 1; }
+            else {
+                self.objs[i] = Obj { class: String::new(), fields: Vec::new(), data: ObjData::None };
+                freed += 1;
+            }
+        }
+        self.gc_cycles += 1;
+        self.gc_live = live;
+        self.gc_free = freed;
+        self.gc_freed_total += freed as u64;
+        // Grow the threshold with the live set so GC cost stays amortised O(1).
+        let next = (live * 2).max(100_000);
+        self.gc_threshold = next;
+        freed
+    }
+
     fn run_code(&mut self, dex_idx: usize, owner: &str, code: &CodeItem, proto: &Proto, fr: &mut Frame) -> Result<(), VmError> {
+        self.gc_frame_ptrs.push(fr as *mut Frame);
+        let r = self.run_code_inner(dex_idx, owner, code, proto, fr);
+        self.gc_frame_ptrs.pop();
+        r
+    }
+
+    fn run_code_inner(&mut self, dex_idx: usize, owner: &str, code: &CodeItem, proto: &Proto, fr: &mut Frame) -> Result<(), VmError> {
         let insns = &code.insns;
         let len = insns.len() as u32;
         loop {
             if fr.pc >= len { return Err(VmError::Fatal(String::from("pc out of bounds"))); }
             self.steps += 1;
             if self.steps > self.step_limit { return Err(VmError::Fatal(String::from("step limit exceeded"))); }
+            // Run a collection when the live allocation pressure exceeds the
+            // adaptive threshold (or the guest called System.gc()). The
+            // current frame's registers are strong roots while it runs.
+            if self.gc_requested || self.objs.len().saturating_sub(self.gc_free) > self.gc_threshold {
+                self.gc_requested = false;
+                let _ = self.gc_collect();
+            }
             let pc = fr.pc;
             let w0 = insns[pc as usize];
             let op = (w0 & 0xff) as u8;
@@ -1706,8 +1841,7 @@ impl<'h> Vm<'h> {
 
     pub fn alloc_array(&mut self, desc: &str, n: usize, init: Val) -> Result<Ref, VmError> {
         let o = Obj { class: String::from(desc), fields: Vec::new(), data: ObjData::Array(vec![init; n]) };
-        self.objs.push(o);
-        Ok(self.objs.len() as Ref)
+        Ok(self.push_obj(o))
     }
 
     fn array_get(&self, arr: Ref, idx: i32, op: u8) -> Result<Val, VmError> {

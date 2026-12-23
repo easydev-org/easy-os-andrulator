@@ -589,3 +589,40 @@ clean-room VM/class-library work; they are not requirements on the new design.
 * Also fixed `Vm::run_main_class` to propagate a thrown exception from
   `ActivityThread.main` instead of silently returning `Ok` (caught while
   debugging the Phase 10 test).
+
+## Phase 11 milestone: VM garbage collector (2026-12-23)
+
+* Object heap (`Vm.objs`) is now a mark/sweep managed heap with slot reuse:
+  - `gc_collect()` marks from all strong roots: class static fields, the
+    cached main thread, every active interpreter frame's registers and result
+    (frames register themselves in `gc_frame_ptrs` while `run_code` executes,
+    a safepoint design that keeps the existing recursive interpreter), plus
+    explicit native roots (`gc_roots`).
+  - Sweep turns unreachable objects into tombstones (`class == ""`); `push_obj`
+    reuses tombstone slots so heap memory stays bounded. A reference to a
+    tombstone raises a `dangling reference` fatal error instead of silently
+    reading a reused object.
+  - Automatic collection runs at the interpreter safepoint when the live heap
+    exceeds an adaptive threshold (`max(2*live, 100_000)`, amortised O(1)), or
+    when the guest calls `System.gc()` (deferred to the next safepoint).
+  - `Object.clone` and all builtin allocations go through the same slot
+    allocator; `System.nanoTime()` added alongside `System.gc()`.
+  - Diagnostics: `android.os.GcStats` (`cycles/live/free/freedTotal/
+    heapObjects`) backed by a single `nativeStats()[J` hook (avoids the
+    same-signature native-name collision that made three separate `()I` hooks
+    overwrite each other).
+* Test: `tests/phase11_gc` (`P11.kt`, `build_apk.sh`, `run_host.sh`,
+  `run_easyos.sh`): allocates ~16k short-lived objects/arrays, retains a
+  linked list of 50 nodes plus an array of 20 nodes, forces `System.gc()`,
+  allocates a second garbage wave and verifies retained values, cycle counts,
+  reclamation and slot reuse.
+* Evidence (host):
+  `p11: pre-gc cycles=0 live=0 free=0 heap=16062`,
+  `p11: cycles=0->1->2 afterGarbage=16062 live1=189 free1=16383 live2=187 freedTotal=40390 count=50 sum=1225 arrSum=20300`,
+  `p11: retainedOk=true gcRan=true reclaimed=true listAlive=true`,
+  `p11: PHASE11_GC_PASS`, `rendered=true lit_pixels=4992`, `PHASE11_HOST_PASS`.
+* Evidence (QEMU/KVM easyos, `QEMU_MEM=512M`): identical GC log,
+  `PHASE11_GC_PASS`, `rendered=1 lit=4992`, `PHASE11_ANDROID_PASS`,
+  `ANDROID_EASYOS_PASS`.
+* Regression: host phase7/8/9/10 all pass; QEMU easyos phase8 (`lit=4992`) and
+  phase10 (`lit=468`) re-verified.

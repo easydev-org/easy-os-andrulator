@@ -142,6 +142,11 @@ fn main() {
             println!("label={:?}", label);
             for l in &host.logs { println!("log {}", l); }
             println!("view {}x{} rendered={} lit_pixels={} fb_hash={:016x}", host.view_w, host.view_h, host.rendered, fb_lit(&host), fb_hash(&host));
+            let phase11 = host.logs.iter().any(|l| l.contains("PHASE11_GC_PASS"));
+            if phase11 {
+                if host.rendered && fb_lit(&host) > 0 { println!("PHASE11_HOST_PASS"); } else { println!("PHASE11_HOST_FAIL"); std::process::exit(1); }
+                return;
+            }
             let phase10 = host.logs.iter().any(|l| l.contains("PHASE10_TEXT_PASS"));
             if phase10 {
                 if host.rendered && fb_lit(&host) > 0 { println!("PHASE10_HOST_PASS"); } else { println!("PHASE10_HOST_FAIL"); std::process::exit(1); }

@@ -172,3 +172,15 @@ easyos runtime model. Apps that depend on native libraries remain out of scope
 unless a future clean-room Rust implementation of the required native engine
 is built; AOSP binaries are used only as a read-only behavioral oracle on the
 separate linuxserver track.
+
+## Phase 11 — VM garbage collector (DONE 2026-12-23)
+
+Mark/sweep collector with active-frame safepoint roots, tombstones + slot
+reuse, adaptive threshold and `System.gc()`; `android.os.GcStats` diagnostics.
+`tests/phase11_gc` passes on host and QEMU/KVM easyos (`PHASE11_GC_PASS`,
+lit=4992): 16k garbage objects reclaimed, 50+20 retained objects intact,
+40k slots freed/reused.
+
+Remaining: baseline JIT / faster interpreter, Service/WindowManager process
+separation, file-backed storage on easyos (prefs currently persist within a
+boot).

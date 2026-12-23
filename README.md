@@ -123,3 +123,10 @@ measure/break/metrics, `Layout`/`StaticLayout` line wrapping and
 `Canvas.drawText` with text size. `tests/phase10_text` passes on host and
 QEMU/KVM easyos (`PHASE10_TEXT_PASS`, lit=468); Compose `BasicText("Hi")` in
 Phase 7 now renders real glyphs (lit=83).
+
+### Phase 11: VM garbage collector
+
+Mark/sweep GC with safepoint frame roots, tombstone slot reuse, adaptive
+threshold and `System.gc()`; `android.os.GcStats` exposes cycle/live/free
+counters. `tests/phase11_gc` passes on host and QEMU/KVM easyos
+(`PHASE11_GC_PASS`, lit=4992).
