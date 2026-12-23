@@ -48,6 +48,87 @@ open class Resources {
     fun getDisplayMetrics(): DisplayMetrics = metrics
     fun getConfiguration(): Configuration = config
     fun getColor(id: Int, theme: Theme?): Int = resolveColor(id, theme)
+    fun getColorStateList(id: Int, theme: Theme?): ColorStateList = ColorStateList(intArrayOf(resolveColor(id, theme)))
+    fun getDrawable(i: Int): android.graphics.drawable.Drawable? = getDrawable(i, null)
+    fun getDrawable(i: Int, theme: Theme?): android.graphics.drawable.Drawable? {
+        var id = i
+        // Follow resource references (aliases) to the concrete drawable entry.
+        val t0 = try { nativeResolveType(id) } catch (e: Throwable) { 0 }
+        if (t0 == 1) {
+            val tn0 = nativeGetTypeName(id)
+            if (tn0 == "drawable" || tn0 == "mipmap") {
+                val d = nativeResolveData(id)
+                if (d != 0) id = d
+            }
+        }
+        val type = nativeGetTypeName(id)
+        val entry = nativeGetEntryName(id)
+        if (type == "drawable" || type == "mipmap") {
+            val raw = try { nativeInflateXml(id) } catch (e: Throwable) { null }
+            if (raw != null && raw.length > 0) {
+                val root = raw.substringBefore('\n').split('\u0001').getOrNull(1) ?: ""
+                return when (root) {
+                    "vector" -> { val vd = android.graphics.drawable.VectorDrawable(); vd.sourceResId = id; vd }
+                    "layer-list", "level-list" -> { buildLayerList(raw) }
+                    "shape" -> android.graphics.drawable.GradientDrawable()
+                    "ripple" -> android.graphics.drawable.RippleDrawable()
+                    "selector", "animated-selector" -> android.graphics.drawable.StateListDrawable()
+                    "inset" -> android.graphics.drawable.InsetDrawable()
+                    "scale" -> android.graphics.drawable.ScaleDrawable()
+                    "rotate" -> android.graphics.drawable.RotateDrawable()
+                    "clip" -> android.graphics.drawable.ClipDrawable()
+                    "adaptive-icon" -> android.graphics.drawable.Drawable()
+                    "animation-list" -> android.graphics.drawable.Drawable()
+                    "" -> android.graphics.drawable.Drawable()
+                    else -> android.graphics.drawable.Drawable()
+                }
+            }
+            return android.graphics.drawable.Drawable()
+        }
+        return null
+    }
+    private fun buildLayerList(raw: String): android.graphics.drawable.LayerDrawable {
+        val ld = android.graphics.drawable.LayerDrawable()
+        // parse the line-based tree: layers are direct children at depth 1
+        val lines = raw.split('\n')
+        for (line in lines) {
+            val parts = line.split('\u0001')
+            if (parts.size < 2) continue
+            val depth = parts[0].toIntOrNull() ?: -1
+            val name = parts[1]
+            if (depth != 1) continue
+            var id = 0
+            var childDrawable: Int = 0
+            if (parts.size >= 3) {
+                for (kv in parts[2].split('\u0002')) {
+                    val eq = kv.indexOf('=')
+                    if (eq <= 0) continue
+                    val k = kv.substring(0, eq); val v = kv.substring(eq + 1)
+                    if (k == "\u0040id" || k == "16842960") {
+                        id = if (v.startsWith("@")) v.substring(1).toIntOrNull() ?: 0 else v.toIntOrNull() ?: 0
+                    }
+                }
+            }
+            if (name == "item") {
+                val child = android.graphics.drawable.ColorDrawable()
+                // parse nested drawable child if present (e.g. shape/vector)
+                ld.addLayer(child, id)
+            }
+        }
+        return ld
+    }
+    private fun bytesContains(b: ByteArray, s: String): Boolean {
+        val pat = s.toByteArray()
+        var i = 0
+        while (i + pat.size <= b.size) {
+            var ok = true
+            var j = 0
+            while (j < pat.size) { if (b[i + j] != pat[j]) { ok = false; break }; j++ }
+            if (ok) return true
+            i++
+        }
+        return false
+    }
     fun resolveColor(id: Int, theme: Theme?): Int {
         var type = nativeResolveType(id)
         var data = nativeResolveData(id)
@@ -136,6 +217,13 @@ open class Resources {
         val b = nativeGetFile(id) ?: return null
         return java.io.ByteArrayInputStream(b)
     }
+    fun getLayout(layoutId: Int): XmlResourceParser = getXml(layoutId)
+    fun getXml(resId: Int): XmlResourceParser {
+        val p = XmlResourceParserImpl()
+        p.open(this, resId)
+        return p
+    }
+    external fun nativeInflateXml(resId: Int): String?
     fun newTheme(): Theme = Theme(this)
     fun getValue(id: Int, outValue: android.util.TypedValue, resolveRefs: Boolean) {
         outValue.type = nativeResolveType(id)
@@ -186,14 +274,59 @@ open class Resources {
             }
             if (parent != 0) mergeStyle(parent, false, depth + 1)
         }
+        /**
+         * Resolve a theme attribute value, optionally following resource
+         * references (@string/...) and attribute references (?attr/...).
+         * This mirrors AssetManager/Theme.resolveAttribute with resolveRefs.
+         */
+        private fun resolveValue(raw: TypedValue, out: TypedValue, resolveRefs: Boolean, depth: Int) {
+            var type = raw.type
+            var data = raw.data
+            var resid = raw.resourceId
+            var str = raw.string?.toString()
+            var cur = raw
+            var d = depth
+            while (resolveRefs && d < 24) {
+                if (type == 1 && data != 0) {
+                    val id = data
+                    val nt = res.nativeResolveType(id)
+                    val nd = res.nativeResolveData(id)
+                    if (nt == 0) break
+                    type = nt; data = nd; resid = id
+                    str = if (nt == 3) res.nativeResolveString(id) else null
+                    d++
+                    continue
+                }
+                if (type == 2 && data != 0) {
+                    val next = attrs[data]
+                    if (next == null) break
+                    cur = next
+                    type = cur.type; data = cur.data; resid = cur.resourceId; str = cur.string?.toString()
+                    d++
+                    continue
+                }
+                break
+            }
+            out.type = type; out.data = data; out.resourceId = resid
+            out.string = str
+        }
         fun resolveAttribute(id: Int, outValue: TypedValue, resolveRefs: Boolean): Boolean {
             val tv = attrs.get(id) ?: return false
-            outValue.type = tv.type; outValue.data = tv.data; outValue.resourceId = tv.resourceId
-            outValue.string = tv.string?.toString()
+            resolveValue(tv, outValue, resolveRefs, 0)
             return true
         }
-        fun resolveAttrValue(attr: Int): TypedValue? = attrs.get(attr)
-        fun getAttributeValue(attr: Int): TypedValue? = attrs.get(attr)
+        fun resolveAttrValue(attr: Int): TypedValue? {
+            val tv = attrs.get(attr) ?: return null
+            val out = TypedValue()
+            resolveValue(tv, out, true, 0)
+            return out
+        }
+        fun getAttributeValue(attr: Int): TypedValue? {
+            val tv = attrs.get(attr) ?: return null
+            val out = TypedValue()
+            resolveValue(tv, out, true, 0)
+            return out
+        }
         fun obtainStyledAttributes(attrs: IntArray): TypedArray {
             val ta = TypedArray()
             ta.initTheme(this, attrs)
@@ -217,6 +350,7 @@ open class Resources {
         fun resolveAttribute(attr: Int, tv: TypedValue, resolveRefs: Boolean, defaultValue: TypedValue): Boolean {
             if (resolveAttribute(attr, tv, resolveRefs)) return true
             tv.type = defaultValue.type; tv.data = defaultValue.data; tv.string = defaultValue.string
+            tv.resourceId = defaultValue.resourceId
             return false
         }
         fun hasAttribute(attr: Int): Boolean = attrs.containsKey(attr)
@@ -304,9 +438,9 @@ class TypedArray {
         length = n
         types = IntArray(n); datas = IntArray(n); strings = arrayOfNulls(n); resourceIds = IntArray(n); values = arrayOfNulls(n)
         // 1) explicit attributes from the XML AttributeSet
-        if (set is android.view.AttributeSetImpl) {
+        if (set is android.view.AttributeSetImpl || set is android.content.res.XmlResourceParserImpl) {
             for (i in 0 until n) {
-                val a = set.getAttr(attrs[i])
+                val a = if (set is android.view.AttributeSetImpl) set.getAttr(attrs[i]) else (set as android.content.res.XmlResourceParserImpl).getAttr(attrs[i])
                 if (a != null) {
                     val tv = TypedValue()
                     if (a.type == 1) { tv.type = 1; tv.data = a.data; tv.resourceId = a.data }
@@ -418,4 +552,10 @@ open class ColorStateList(private val colors: IntArray) {
         @JvmStatic fun valueOf(color: Int): ColorStateList = ColorStateList(intArrayOf(color))
     }
 }
-class XmlResourceParser
+interface XmlResourceParser : org.xmlpull.v1.XmlPullParser, android.util.AttributeSet {
+    override fun getPositionDescription(): String?
+    override fun getAttributeCount(): Int
+    override fun getAttributeName(index: Int): String?
+    override fun getAttributeValue(index: Int): String?
+    override fun getAttributeValue(namespace: String?, name: String?): String?
+}

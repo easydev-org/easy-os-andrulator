@@ -29,6 +29,7 @@ open class Activity : Context(), Window.Callback {
         if (i > 0) packageName = n.substring(0, i)
         // The Activity is the Window callback (as in real Android attach()).
         windowValue.setCallback(this)
+        applicationContext = ActivityThread.currentApplication()
     }
 
     open fun onCreate(savedInstanceState: Bundle?) { }
@@ -66,11 +67,39 @@ open class Activity : Context(), Window.Callback {
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT))
             val decor = windowValue.getDecorView() as android.view.ViewGroup
+            applyThemeWindowBackground(decor)
             decor.addView(along)
             contentRoot = along
             root = along
         }
         return root!!
+    }
+    private fun applyThemeWindowBackground(decor: android.view.View) {
+        try {
+            val theme = getTheme()
+            val tv = android.util.TypedValue()
+            // android:windowBackground / android:colorBackground
+            var c = 0
+            if (theme.resolveAttribute(0x01010054, tv, true)) {
+                c = colorFromTyped(tv)
+            }
+            if (c == 0 && theme.resolveAttribute(0x01010031, tv, true)) {
+                c = colorFromTyped(tv)
+            }
+            if (c != 0) decor.setBackgroundColor(c)
+        } catch (e: Throwable) { }
+    }
+    private fun colorFromTyped(tv: android.util.TypedValue): Int {
+        if (tv.type in 0x1c..0x1f) return tv.data
+        if (tv.type == 0x1c || tv.type == 0x1d || tv.type == 0x1e || tv.type == 0x1f) return tv.data
+        val id = if (tv.resourceId != 0) tv.resourceId else if (tv.type == 1) tv.data else 0
+        if (id != 0) {
+            val t = try { resources.nativeResolveType(id) } catch (e: Throwable) { 0 }
+            if (t in 0x1c..0x1f) return try { resources.nativeResolveData(id) } catch (e: Throwable) { 0 }
+            val d = try { resources.nativeResolveData(id) } catch (e: Throwable) { 0 }
+            if (t == 1 && d != 0) return try { resources.getColor(d, getTheme()) } catch (e: Throwable) { 0 }
+        }
+        return 0
     }
     open fun setContentView(v: View) {
         contentViewValue = v
@@ -130,7 +159,14 @@ open class Activity : Context(), Window.Callback {
     fun registerWithWindowManager() {
         val wm = windowManagerInstance()
         ensureContentRoot()
-        val root = rootView
+        var root = rootView
+        if (root == null) {
+            // WindowManager.addView creates the ViewRootImpl before the activity
+            // is resumed, so frame traversal starts as soon as there is content.
+            root = ViewRootImpl(96, 52)
+            root.setView(windowValue.getDecorView())
+            rootView = root
+        }
         wm.setFocusedRoot(root)
         wm.addView(getWindow().getDecorView())
     }
@@ -193,7 +229,7 @@ open class Activity : Context(), Window.Callback {
     }
     open fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) { }
     fun shouldShowRequestPermissionRationale(permission: String): Boolean = false
-    fun getApplication(): Application = Application()
+    fun getApplication(): Application = ActivityThread.currentApplication()
     fun isChangingConfigurations(): Boolean = false
     fun getFragmentManager(): Any? = null
     fun getSupportFragmentManager(): Any? = null
@@ -209,7 +245,7 @@ open class ComponentActivity : Activity()
 open class FragmentActivity : ComponentActivity()
 open class AppCompatActivity : FragmentActivity()
 
-class Application : Context() {
+open class Application : Context() {
     open fun onCreate() { }
     open fun onTerminate() { }
     fun registerActivityLifecycleCallbacks(cb: Any?) { }

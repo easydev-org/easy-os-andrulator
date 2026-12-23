@@ -127,6 +127,12 @@ open class Context {
     fun getFilesDir(): Any? = java.io.File(getFilesDirPath())
     fun getCacheDir(): Any? = java.io.File(getCacheDirPath())
     fun getExternalFilesDir(type: String?): Any? = java.io.File(getFilesDirPath())
+    fun getExternalFilesDirs(type: String?): Array<Any?> = arrayOf(getExternalFilesDir(type))
+    fun getExternalCacheDir(): Any? = java.io.File(getCacheDirPath())
+    fun getExternalCacheDirs(): Array<Any?> = arrayOf(getExternalCacheDir())
+    fun getExternalMediaDirs(): Array<Any?> = arrayOf(getExternalFilesDir(null))
+    fun getCodeCacheDir(): Any? = java.io.File(getCacheDirPath())
+    fun getNoBackupFilesDir(): Any? = java.io.File(getFilesDirPath())
     fun getSharedPreferences(name: String, mode: Int): SharedPreferences = SharedPreferences(packageName, name)
 
     // ---- services ---------------------------------------------------------
@@ -198,6 +204,9 @@ open class Context {
     fun isDeviceProtectedStorage(): Boolean = false
     private var themeValue: android.content.res.Resources.Theme? = null
     private var themeResId: Int = 0
+    open fun getDrawable(resid: Int): android.graphics.drawable.Drawable? = resources.getDrawable(resid, getTheme())
+    open fun getColor(resid: Int): Int = resources.getColor(resid, getTheme())
+    open fun getColorStateList(resid: Int): android.content.res.ColorStateList? = resources.getColorStateList(resid, getTheme())
     open fun getTheme(): android.content.res.Resources.Theme {
         var t = themeValue
         if (t == null) {

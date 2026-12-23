@@ -234,9 +234,6 @@ fn encode_layout(root: &andrulator_apk::AxmlElement) -> String {
         out.push('\u{1}');
         let mut first = true;
         for a in el.attrs.iter() {
-            let key = if a.res_id != 0 { alloc::format!("{}", a.res_id) }
-                else if a.name == "layout" || a.name == "id" || a.name == "style" || a.name == "class" { alloc::format!("@{}", a.name) }
-                else { continue; };
             let val = match &a.value {
                 andrulator_apk::AxmlValue::String(s) => alloc::format!("{}", esc(s)),
                 andrulator_apk::AxmlValue::Ref(id) => alloc::format!("@{}", id),
@@ -245,9 +242,16 @@ fn encode_layout(root: &andrulator_apk::AxmlElement) -> String {
                 andrulator_apk::AxmlValue::Float(f) => alloc::format!("{}", f),
                 andrulator_apk::AxmlValue::Null => String::new(),
             };
-            if !first { out.push('\u{2}'); }
-            first = false;
-            out.push_str(&alloc::format!("{}={}", key, val));
+            if a.res_id != 0 {
+                if !first { out.push('\u{2}'); }
+                first = false;
+                out.push_str(&alloc::format!("{}={}", a.res_id, val));
+            }
+            if !a.name.is_empty() {
+                if !first { out.push('\u{2}'); }
+                first = false;
+                out.push_str(&alloc::format!("@{}={}", a.name, val));
+            }
         }
         out.push('\n');
         for c in el.children.iter() { walk(c, depth + 1, out); }
@@ -295,7 +299,7 @@ fn fill_res_data(res: &mut andrulator::android::ResData, apk: &Apk, arsc: &andru
                 res.values.insert(*id, (t, d, s.clone()));
                 if e.res_type == andrulator_apk::TYPE_STRING && s.starts_with("res/") {
                     if let Ok(bytes) = apk.read(&s) {
-                        if tname == "layout" || s.contains("/layout") {
+                        if bytes.len() >= 8 && bytes[0] == 3 && bytes[1] == 0 {
                             if let Ok(lroot) = andrulator_apk::parse_axml(&bytes) {
                                 res.layouts.insert(*id, encode_layout(&lroot));
                             }

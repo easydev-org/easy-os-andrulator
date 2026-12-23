@@ -58,6 +58,9 @@ open class ActivityThread {
     fun startActivityWith(caller: Activity?, intent: Intent, target: Activity): Boolean {
         val prev = getTopActivity()
         if (prev != null && prev !== target) { prev.markLifecycle("pause"); prev.onPause() }
+        // The new activity's window/decor is attached before onCreate, just like attach().
+        target.setThemeFromManifest()
+        target.registerWithWindowManager()
         target.setIntent(intent)
         activities.add(target)
         taskStack.add(target.javaClass.name)
@@ -65,6 +68,8 @@ open class ActivityThread {
         deliverCreate(target)
         deliverStart(target)
         deliverResume(target)
+        val root = target.rootView
+        if (root != null) root.dispatchWindowFocusChanged(true)
         target.onWindowFocusChanged(true)
         target.onAttachedToWindow()
         return true
@@ -192,7 +197,25 @@ open class ActivityThread {
         /** Host hook for cross-app intents: maps an Intent to a new Activity instance. */
         var crossAppResolver: ((Intent) -> Activity?)? = null
         @JvmStatic fun setResolver(r: ((Intent) -> Activity?)?) { crossAppResolver = r }
-        @JvmStatic fun reset() { current = null }
+        @JvmStatic fun reset() { current = null; applicationInstance = null }
+        private var applicationInstance: Application? = null
+        @JvmStatic external fun nativeGetApplicationClass(): String
+        @JvmStatic fun currentApplication(): Application {
+            var a = applicationInstance
+            if (a != null) return a
+            val cls = try { nativeGetApplicationClass() } catch (e: Throwable) { "" }
+            if (cls.isNotEmpty()) {
+                try {
+                    val obj = Class.forName(cls).newInstance()
+                    if (obj is Application) { a = obj }
+                } catch (e: Throwable) { }
+            }
+            if (a == null) a = Application()
+            val top = current?.let { it.getTopActivity() }
+            if (top != null) a.packageName = top.packageName
+            applicationInstance = a
+            return a
+        }
         @JvmStatic external fun nativeStartActivity(component: String, intent: String): String?
         @JvmStatic external fun nativeStartService(component: String, intent: String): String?
         @JvmStatic external fun nativeStopService(component: String): String?

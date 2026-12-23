@@ -37,9 +37,6 @@ fn encode_layout(root: &andrulator_apk::AxmlElement) -> String {
         out.push('\u{1}');
         let mut first = true;
         for a in el.attrs.iter() {
-            let key = if a.res_id != 0 { format!("{}", a.res_id) }
-                else if a.name == "layout" || a.name == "id" || a.name == "style" || a.name == "class" { format!("@{}", a.name) }
-                else { continue; };
             let val = match &a.value {
                 andrulator_apk::AxmlValue::String(s) => format!("{}", esc(s)),
                 andrulator_apk::AxmlValue::Ref(id) => format!("@{}", id),
@@ -48,9 +45,19 @@ fn encode_layout(root: &andrulator_apk::AxmlElement) -> String {
                 andrulator_apk::AxmlValue::Float(f) => format!("{}", f),
                 andrulator_apk::AxmlValue::Null => String::new(),
             };
-            if !first { out.push('\u{2}'); }
-            first = false;
-            out.push_str(&format!("{}={}", key, val));
+            // numeric key for attribute resource ids (used by TypedArray /
+            // android:* and app:* attributes)
+            if a.res_id != 0 {
+                if !first { out.push('\u{2}'); }
+                first = false;
+                out.push_str(&format!("{}={}", a.res_id, val));
+            }
+            // named key for every attribute (used by getAttributeValue(ns, name))
+            if !a.name.is_empty() {
+                if !first { out.push('\u{2}'); }
+                first = false;
+                out.push_str(&format!("@{}={}", a.name, val));
+            }
         }
         out.push('\n');
         for c in el.children.iter() { walk(c, depth + 1, out); }
@@ -98,7 +105,11 @@ fn fill_res_data(res: &mut andrulator::android::ResData, apk: &Apk, arsc: &andru
                 res.values.insert(*id, (t, d, s.clone()));
                 if e.res_type == andrulator_apk::TYPE_STRING && s.starts_with("res/") {
                     if let Ok(bytes) = apk.read(&s) {
-                        if tname == "layout" || s.contains("/layout") {
+                        // Parse every Android binary XML (layouts, menus, xml,
+                        // vector/animated drawables, ...) through the same
+                        // structure so LayoutInflater and XmlResourceParser can
+                        // both read it.
+                        if bytes.len() >= 8 && bytes[0] == 3 && bytes[1] == 0 {
                             if let Ok(lroot) = andrulator_apk::parse_axml(&bytes) {
                                 res.layouts.insert(*id, encode_layout(&lroot));
                             }
@@ -183,13 +194,48 @@ fn main() {
         _ => None,
     });
     println!("application label: {:?}", label);
-    // activities
+    // application class (android:name on <application>)
+    let mut application_class = String::new();
+    for at in app.attrs.iter() {
+        if at.res_id == 0x01010003 || at.name == "name" {
+            if let AxmlValue::String(s) = &at.value { application_class = s.clone(); }
+        }
+    }
+    // activities: prefer the MAIN/LAUNCHER activity as the entry point,
+    // keeping the manifest declaration order for the remainder.
     let mut activities: Vec<String> = Vec::new();
+    let mut launcher: Option<String> = None;
     for act in app.children_named("activity") {
         let name = act.attr("name").and_then(|a| match &a.value { AxmlValue::String(s) => Some(s.clone()), _ => None }).unwrap_or_default();
         let full = if name.starts_with('.') { format!("{}{}", package, name) } else if name.contains('.') { name } else { format!("{}.{}", package, name) };
-        println!("activity: {} exported={:?}", full, act.attr("exported").map(|a| format!("{:?}", a.value)));
+        let mut is_launcher = false;
+        for f in act.children_named("intent-filter") {
+            let has_main = f.children_named("action").any(|a| a.attr("name").map(|v| matches!(&v.value, AxmlValue::String(s) if s == "android.intent.action.MAIN")).unwrap_or(false));
+            let has_launcher = f.children_named("category").any(|c| c.attr("name").map(|v| matches!(&v.value, AxmlValue::String(s) if s == "android.intent.category.LAUNCHER")).unwrap_or(false));
+            if has_main && has_launcher { is_launcher = true; }
+        }
+        println!("activity: {} exported={:?} launcher={}", full, act.attr("exported").map(|a| format!("{:?}", a.value)), is_launcher);
+        if is_launcher && launcher.is_none() { launcher = Some(full.clone()); }
         activities.push(full);
+    }
+    // activity-alias entries with MAIN/LAUNCHER point at a target activity;
+    // the target is the actual entry point (the alias is only a launcher shortcut).
+    for alias in app.children_named("activity-alias") {
+        let mut is_launcher = false;
+        for f in alias.children_named("intent-filter") {
+            let has_main = f.children_named("action").any(|a| a.attr("name").map(|v| matches!(&v.value, AxmlValue::String(s) if s == "android.intent.action.MAIN")).unwrap_or(false));
+            let has_launcher = f.children_named("category").any(|c| c.attr("name").map(|v| matches!(&v.value, AxmlValue::String(s) if s == "android.intent.category.LAUNCHER")).unwrap_or(false));
+            if has_main && has_launcher { is_launcher = true; }
+        }
+        if is_launcher {
+            if let Some(t) = alias.attr("targetActivity").and_then(|a| match &a.value { AxmlValue::String(s) => Some(s.clone()), _ => None }) {
+                let full = if t.starts_with('.') { format!("{}{}", package, t) } else if t.contains('.') { t } else { format!("{}.{}", package, t) };
+                launcher = Some(full);
+            }
+        }
+    }
+    if let Some(l) = &launcher {
+        if let Some(pos) = activities.iter().position(|a| a == l) { activities.remove(pos); activities.insert(0, l.clone()); }
     }
     // resolve resource maps for the Host
     let mut strings = std::collections::BTreeMap::new();
@@ -230,7 +276,10 @@ fn main() {
         }
     }
     // 4. run launcher activity
-    let main_class = format!("L{};", activities.first().cloned().unwrap_or_else(|| format!("{}.MainActivity", package)).replace('.', "/"));
+    let main_class = match std::env::var("ANDR_ACTIVITY") {
+        Ok(a) if !a.is_empty() => format!("L{};", a.replace('.', "/")),
+        _ => format!("L{};", activities.first().cloned().unwrap_or_else(|| format!("{}.MainActivity", package)).replace('.', "/")),
+    };
     println!("launching {}", main_class);
     let mut host = FramebufferHost::new();
     apkrun_init_clock();
@@ -252,6 +301,7 @@ fn main() {
         let mut rh = ResHost { inner: &mut host, strings, colors };
         let mut vm = Vm::new(&mut rh, dexs);
         vm.package_name = package.clone();
+        vm.application_class = application_class.clone();
         vm.activities = activities.clone();
         vm.trace = trace;
         if let Ok(m) = std::env::var("ANDR_TRACE_MATCH") { vm.trace_match = Some(m); }
@@ -306,9 +356,16 @@ fn main() {
             let compose_only = host.logs.iter().any(|l| l.contains("PHASE4_COMPOSE_PASS")) || host.logs.iter().any(|l| l.contains("PHASE3_COMPOSE_PASS"));
             if phase7 {
                 if host.rendered && fb_lit(&host) > 0 { println!("PHASE7_HOST_PASS"); } else { println!("PHASE7_HOST_FAIL"); std::process::exit(1); }
-            } else if pass && (compose_only || (host.rendered && fb_lit(&host) > 0)) { println!("PHASE1_HOST_PASS"); } else { println!("PHASE1_HOST_FAIL"); std::process::exit(1); }
+            } else if pass && (compose_only || (host.rendered && fb_lit(&host) > 0)) { println!("PHASE1_HOST_PASS"); }
+            else if std::env::var("ANDR_REALAPP").is_ok() || !host.logs.iter().any(|l| l.contains("PHASE")) {
+                // Real-world APKs have no phase marker: report whether the
+                // activity actually rendered pixels.
+                if host.rendered && fb_lit(&host) > 0 { println!("REALAPP_RENDER_PASS"); }
+                else { println!("REALAPP_RENDER_FAIL"); std::process::exit(1); }
+            } else { println!("PHASE1_HOST_FAIL"); std::process::exit(1); }
         }
         Err(e) => {
+            if std::env::var("ANDR_SHOW_LOGS").is_ok() { for l in &host.logs { println!("log {}", l); } for l in &lines { if l.starts_with("[") { println!("vmlog {}", l); } } }
             if exc_msg.is_empty() { eprintln!("vm error: {}", e.msg()); } else { eprintln!("vm exception: {}", exc_msg); }
             for l in stub_report.iter() { println!("{}", l); }
             std::process::exit(1);

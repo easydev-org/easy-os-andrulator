@@ -314,6 +314,8 @@ pub struct Vm<'h> {
     pub trace_match: Option<String>,
     /// Installed app package name (set by the host before running the activity).
     pub package_name: String,
+    /// Declared Application class name (manifest android:name).
+    pub application_class: String,
     /// Declared activity class names (from the manifest).
     pub activities: Vec<String>,
     /// Whether ActivityThread drives the activity lifecycle (default true).
@@ -412,6 +414,7 @@ impl<'h> Vm<'h> {
             main_thread: None,
             trace_match: None,
             package_name: String::from("app.hello"),
+            application_class: String::new(),
             activities: Vec::new(),
             driver_enabled: true,
             installed_apps: Vec::new(),

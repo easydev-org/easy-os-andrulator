@@ -246,15 +246,12 @@ open class AttributeSetImpl(val node: LayoutNode) : AttributeSet {
     override fun getStyleAttribute(): Int = 0
     override fun getClassAttribute(): String? = null
     override fun getPositionDescription(): String? = null
-    fun getAttr(attrId: Int): AttrValue? {
+    fun getAttr(attrId: Int): android.util.AttrValue? {
         val v = node.attrs[attrId] ?: return null
-        val a = AttrValue()
-        if (v.startsWith("@")) { a.type = 1; a.data = v.substring(1).toIntOrNull() ?: 0 }
-        else if (v.startsWith("?")) { a.type = 2; a.data = v.substring(1).toIntOrNull() ?: 0 }
-        else if (v.startsWith("#")) { a.type = 0x1c; a.data = parseHexColor(v) }
-        else if (v == "true" || v == "false") { a.type = 0x12; a.data = if (v == "true") 1 else 0 }
-        else { a.type = 3; a.string = v }
-        return a
+        if (v.startsWith("#")) {
+            val a = android.util.AttrValue(); a.type = 0x1c; a.data = parseHexColor(v); return a
+        }
+        return android.util.AttrValue.of(v)
     }
     private fun parseHexColor(s: String): Int {
         val h = s.substring(1)
@@ -266,7 +263,6 @@ open class AttributeSetImpl(val node: LayoutNode) : AttributeSet {
             }
         } catch (e: Throwable) { 0 }
     }
-    class AttrValue { var type: Int = 0; var data: Int = 0; var string: String? = null }
 }
 
 /** Inflates layout XML resources (parsed by the host) into a View tree. */
@@ -336,11 +332,13 @@ open class LayoutInflater(val context: Context?) {
     private fun createViewFromNode(node: LayoutNode, parent: ViewGroup?): View? {
         val name = node.name
         if (name == "merge") {
-            // <merge>: create children directly into the parent
+            // <merge>: inflate children directly into the parent. Return the
+            // parent itself; if the parent is temporarily a placeholder we must
+            // not add the parent as its own child.
             if (parent != null) {
                 for (c in node.children) {
                     val cv = createViewFromNode(c, parent)
-                    if (cv != null) parent.addView(cv)
+                    if (cv != null && cv !== parent) parent.addView(cv)
                 }
             }
             return parent
@@ -355,11 +353,11 @@ open class LayoutInflater(val context: Context?) {
             val v = createViewFromNode(sub, parent)
             // <include android:id="..."> overrides the root view's id
             val idAttr = node.attrs[XmlAttrs.ID]
-            if (v != null && idAttr != null) {
+            if (v != null && v !== parent && idAttr != null) {
                 val idv = idAttr.substring(1).toIntOrNull() ?: idAttr.toIntOrNull() ?: 0
                 if (idv != 0) v.setId(idv)
             }
-            return v
+            return if (v === parent) null else v
         }
         if (name == "requestFocus" || name == "tag") return null
         val ctx = context
@@ -398,8 +396,21 @@ open class LayoutInflater(val context: Context?) {
         if (ar.has(XmlAttrs.ALPHA)) view.setAlpha(ar.float(XmlAttrs.ALPHA, 1f))
         if (ar.has(XmlAttrs.TAG)) view.setTag(ar.str(XmlAttrs.TAG))
         if (ar.has(XmlAttrs.CONTENT_DESCRIPTION)) view.setContentDescription(ar.str(XmlAttrs.CONTENT_DESCRIPTION))
-        // layout params
-        val lp = generateLayoutParamsFor(parent, name, ar)
+        // layout params: custom ViewGroups (e.g. CoordinatorLayout) create
+        // their own subclass through generateLayoutParams(AttributeSet); framework
+        // widgets use the standard layout-params mapping below.
+        var lp: ViewGroup.LayoutParams? = null
+        if (parent != null) {
+            val pn = parent.javaClass.name
+            val isFrameworkParent = pn.startsWith("android.widget.") || pn.startsWith("android.view.") || pn.startsWith("android.app.")
+            if (!isFrameworkParent) {
+                try {
+                    val aset = AttributeSetImpl(node)
+                    lp = parent.generateLayoutParams(aset)
+                } catch (e: Throwable) { lp = null }
+            }
+        }
+        if (lp == null) lp = generateLayoutParamsFor(parent, name, ar)
         if (lp != null) view.setLayoutParams(lp)
         // children
         if (view is ViewGroup) {
@@ -496,18 +507,21 @@ open class LayoutInflater(val context: Context?) {
         val ar = LayoutAttrResolver(context, node)
         // Fully-qualified names: try to load directly.
         if (name.contains('.')) {
-            if (name.startsWith("android.widget.") || name.startsWith("android.view.") || name.startsWith("android.app.") ||
-                name.startsWith("androidx.") || name.startsWith("com.google.android.")) {
+            if (name.startsWith("android.widget.") || name.startsWith("android.view.") || name.startsWith("android.app.")) {
                 return createFrameworkView(name, context, ar)
             }
-            // custom view: try reflection constructor (Context, AttributeSet)
+            // Custom / app-DEX classes (including androidx.* / material defined in
+            // the APK) are instantiated through their real (Context, AttributeSet)
+            // or (Context) constructor first, so casts in app code succeed.
             try {
                 val cls = Class.forName(name)
-                val ctor = cls.getConstructor(Context::class.java, AttributeSet::class.java)
-                val obj = ctor.newInstance(context, attrs)
-                if (obj is View) return obj
+                var ctor = try { cls.getConstructor(Context::class.java, AttributeSet::class.java) } catch (e: Throwable) { null }
+                if (ctor == null) ctor = try { cls.getConstructor(Context::class.java) } catch (e: Throwable) { null }
+                if (ctor != null) {
+                    val obj = if (ctor.getParameterTypes().size >= 2) ctor.newInstance(context, attrs) else ctor.newInstance(context)
+                    if (obj is View) return obj
+                }
             } catch (e: Throwable) { }
-            // framework DEX class that could not be instantiated: map by suffix
             if (name.startsWith("androidx.") || name.startsWith("com.google.android.") || name.startsWith("android.support.")) {
                 return createFrameworkView(name, context, ar)
             }
@@ -557,7 +571,7 @@ open class LayoutInflater(val context: Context?) {
             return iv
         }
         if (name == "android.widget.LinearLayout") {
-            val ll = LinearLayout(context)
+            val ll = android.widget.LinearLayout(context)
             val o = ar.str(XmlAttrs.ORIENTATION)
             if (o == "horizontal" || o == "0") ll.setOrientation(LinearLayout.HORIZONTAL) else ll.setOrientation(LinearLayout.VERTICAL)
             if (ar.has(XmlAttrs.GRAVITY)) ll.setGravity(parseGravity(ar.str(XmlAttrs.GRAVITY)))
@@ -565,7 +579,7 @@ open class LayoutInflater(val context: Context?) {
             return ll
         }
         if (name == "android.widget.FrameLayout") {
-            return FrameLayout(context)
+            return android.widget.FrameLayout(context)
         }
         if (name == "android.widget.ScrollView") {
             val sv = ScrollView()
@@ -638,5 +652,27 @@ open class GenericWidget(val typeName: String) : ViewGroup() {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
         setMeasuredDimension(if (width > 0) width else w, if (height > 0) height else h)
+    }
+}
+
+/** Real MenuInflater: parses menu XML through the framework XmlResourceParser. */
+open class MenuInflater(val context: Context?) {
+    constructor() : this(null)
+    open fun inflate(menuRes: Int, menu: android.view.Menu) {
+        val res = context?.resources ?: return
+        val parser = res.getLayout(menuRes)
+        try {
+            var event = parser.getEventType()
+            var depth = 0
+            while (event != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                if (event == org.xmlpull.v1.XmlPullParser.START_TAG && parser.getName() == "item") {
+                    val title = parser.getAttributeValue(null, "title")
+                    val idStr = parser.getAttributeValue(null, "id")
+                    val mid = idStr?.let { if (it.startsWith("@")) it.substring(1).toIntOrNull() ?: 0 else it.toIntOrNull() ?: 0 } ?: 0
+                    menu.add(title)
+                }
+                event = parser.next()
+            }
+        } finally { parser.close() }
     }
 }

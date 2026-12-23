@@ -104,8 +104,10 @@ impl Host for FramebufferHost {
         self.logs.push(alloc::format!("{}:{}", tag, msg));
     }
     fn create_view(&mut self, width: i32, height: i32) -> i64 {
-        self.view_w = width;
-        self.view_h = height;
+        // Views are commonly created first with 0x0 and then sized by layout();
+        // do not reset the display size back to zero for those.
+        if width > 0 { self.view_w = width; }
+        if height > 0 { self.view_h = height; }
         1
     }
     fn render_view(&mut self, _handle: i64) -> bool {
@@ -199,6 +201,17 @@ impl Host for FramebufferHost {
     }
     fn clear_color(&mut self, _handle: i64, color: u32) {
         for p in self.pixels.iter_mut() { *p = color; }
+    }
+    fn set_frame(&mut self, _handle: i64, _l: i32, _t: i32, r: i32, b: i32) {
+        // Host framebuffer is a single window: record the largest layout
+        // bounds so root-view dimensions are reported after traversal.
+        if r > 0 && r > self.view_w { self.view_w = r; }
+        if b > 0 && b > self.view_h { self.view_h = b; }
+    }
+    fn set_color(&mut self, _handle: i64, color: u32) {
+        if color != 0 {
+            for p in self.pixels.iter_mut() { *p = color; }
+        }
     }
     fn draw_text(&mut self, _handle: i64, x: i32, y: i32, color: u32, text: &str, size: f32) {
         let size = if size <= 0.0 { 12.0 } else { size };

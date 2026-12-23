@@ -64,9 +64,6 @@ open class GestureDetector {
     }
 }
 
-open class MenuInflater {
-    constructor()
-}
 
 open class OnReceiveContentListener {
     constructor()

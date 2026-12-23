@@ -23,6 +23,33 @@ pub fn register(vm: &mut Vm) {
     vm.reg_class("Ljava/io/File;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;", "Ljava/lang/Comparable;"], ACC_PUBLIC);
     vm.reg_inst_field("Ljava/io/File;", "path", "Ljava/lang/String;");
     vm.reg_method("Ljava/io/File;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_file_init);
+    vm.reg_method("Ljava/io/File;", "<init>", "(Ljava/lang/String;Ljava/lang/String;)V", ACC_PUBLIC, native_file_init2);
+    vm.reg_method("Ljava/io/File;", "<init>", "(Ljava/io/File;Ljava/lang/String;)V", ACC_PUBLIC, native_file_init_parent);
+    vm.reg_method("Ljava/io/File;", "exists", "()Z", ACC_PUBLIC, native_file_false);
+    vm.reg_method("Ljava/io/File;", "isFile", "()Z", ACC_PUBLIC, native_file_false);
+    vm.reg_method("Ljava/io/File;", "isDirectory", "()Z", ACC_PUBLIC, native_file_false);
+    vm.reg_method("Ljava/io/File;", "canRead", "()Z", ACC_PUBLIC, native_file_false);
+    vm.reg_method("Ljava/io/File;", "canWrite", "()Z", ACC_PUBLIC, native_file_false);
+    vm.reg_method("Ljava/io/File;", "length", "()J", ACC_PUBLIC, native_long_zero);
+    vm.reg_method("Ljava/io/File;", "lastModified", "()J", ACC_PUBLIC, native_long_zero);
+    vm.reg_method("Ljava/io/File;", "mkdir", "()Z", ACC_PUBLIC, native_file_false);
+    vm.reg_method("Ljava/io/File;", "mkdirs", "()Z", ACC_PUBLIC, native_file_false);
+    vm.reg_method("Ljava/io/File;", "delete", "()Z", ACC_PUBLIC, native_file_false);
+    vm.reg_method("Ljava/io/File;", "createNewFile", "()Z", ACC_PUBLIC, native_file_false);
+    vm.reg_method("Ljava/io/File;", "getPath", "()Ljava/lang/String;", ACC_PUBLIC, native_file_get_path);
+    vm.reg_method("Ljava/io/File;", "getAbsolutePath", "()Ljava/lang/String;", ACC_PUBLIC, native_file_get_path);
+    vm.reg_method("Ljava/io/File;", "getCanonicalPath", "()Ljava/lang/String;", ACC_PUBLIC, native_file_get_path);
+    vm.reg_method("Ljava/io/File;", "getName", "()Ljava/lang/String;", ACC_PUBLIC, native_file_get_name);
+    vm.reg_method("Ljava/io/File;", "getParent", "()Ljava/lang/String;", ACC_PUBLIC, native_file_get_parent);
+    vm.reg_method("Ljava/io/File;", "getParentFile", "()Ljava/io/File;", ACC_PUBLIC, native_file_get_parent_file);
+    vm.reg_method("Ljava/io/File;", "getAbsoluteFile", "()Ljava/io/File;", ACC_PUBLIC, native_identity_self);
+    vm.reg_method("Ljava/io/File;", "getCanonicalFile", "()Ljava/io/File;", ACC_PUBLIC, native_identity_self);
+    vm.reg_method("Ljava/io/File;", "listFiles", "()[Ljava/io/File;", ACC_PUBLIC, native_file_list_files);
+    vm.reg_method("Ljava/io/File;", "list", "()[Ljava/lang/String;", ACC_PUBLIC, native_file_list);
+    vm.reg_method("Ljava/io/File;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_file_get_path);
+    vm.reg_method("Ljava/io/File;", "hashCode", "()I", ACC_PUBLIC, native_file_hash);
+    vm.reg_method("Ljava/io/File;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_file_equals);
+    vm.reg_method("Ljava/io/File;", "isAbsolute", "()Z", ACC_PUBLIC, native_file_true);
     vm.reg_class("Ljava/lang/Runtime;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     vm.reg_method("Ljava/lang/Runtime;", "getRuntime", "()Ljava/lang/Runtime;", ACC_PUBLIC | ACC_STATIC, native_new_runtime);
     vm.reg_method("Ljava/lang/Runtime;", "availableProcessors", "()I", ACC_PUBLIC, native_available_processors);
@@ -117,6 +144,16 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Enum;", "compareTo", "(Ljava/lang/Object;)I", ACC_PUBLIC, native_enum_compare_to_obj);
 
     // ---- java.lang.Byte/Short/Void/ClassLoader/Thread/ThreadLocal/System extras ----
+    vm.reg_class("Ljava/lang/ClassLoader;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/lang/ClassLoader;", "getSystemClassLoader", "()Ljava/lang/ClassLoader;", ACC_PUBLIC | ACC_STATIC, native_new_classloader);
+    vm.reg_method("Ljava/lang/ClassLoader;", "getSystemResource", "(Ljava/lang/String;)Ljava/net/URL;", ACC_PUBLIC | ACC_STATIC, native_null_ref);
+    vm.reg_method("Ljava/lang/ClassLoader;", "getSystemResources", "(Ljava/lang/String;)Ljava/util/Enumeration;", ACC_PUBLIC | ACC_STATIC, native_empty_enumeration);
+    vm.reg_method("Ljava/lang/ClassLoader;", "getResource", "(Ljava/lang/String;)Ljava/net/URL;", ACC_PUBLIC, native_null_ref);
+    vm.reg_method("Ljava/lang/ClassLoader;", "getResources", "(Ljava/lang/String;)Ljava/util/Enumeration;", ACC_PUBLIC, native_empty_enumeration);
+    vm.reg_method("Ljava/lang/ClassLoader;", "getResourceAsStream", "(Ljava/lang/String;)Ljava/io/InputStream;", ACC_PUBLIC, native_null_ref);
+    vm.reg_class("Ljava/util/EmptyEnumeration;", Some("Ljava/lang/Object;"), &["Ljava/util/Enumeration;"], ACC_PUBLIC);
+    vm.reg_method("Ljava/util/EmptyEnumeration;", "hasMoreElements", "()Z", ACC_PUBLIC, native_false2);
+    vm.reg_method("Ljava/util/EmptyEnumeration;", "nextElement", "()Ljava/lang/Object;", ACC_PUBLIC, native_null_ref);
     vm.reg_class("Ljava/lang/Byte;", Some("Ljava/lang/Number;"), &["Ljava/lang/Comparable;"], ACC_PUBLIC | ACC_FINAL);
     vm.reg_inst_field("Ljava/lang/Byte;", "value", "B");
     vm.reg_method("Ljava/lang/Byte;", "valueOf", "(B)Ljava/lang/Byte;", ACC_PUBLIC | ACC_STATIC, native_byte_value_of);
@@ -141,6 +178,12 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/ThreadLocal;", "set", "(Ljava/lang/Object;)V", ACC_PUBLIC, native_tl_set);
     vm.reg_method("Ljava/lang/ThreadLocal;", "remove", "()V", ACC_PUBLIC, native_tl_remove);
     vm.reg_method("Ljava/lang/ThreadLocal;", "withInitial", "(Ljava/util/function/Supplier;)Ljava/lang/ThreadLocal;", ACC_PUBLIC | ACC_STATIC, native_tl_with_initial);
+    vm.reg_class("Ljava/lang/InheritableThreadLocal;", Some("Ljava/lang/ThreadLocal;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/lang/InheritableThreadLocal;", "<init>", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/lang/InheritableThreadLocal;", "childValue", "(Ljava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC, native_identity_arg1);
+    vm.reg_method("Ljava/lang/InheritableThreadLocal;", "get", "()Ljava/lang/Object;", ACC_PUBLIC, native_tl_get);
+    vm.reg_method("Ljava/lang/InheritableThreadLocal;", "set", "(Ljava/lang/Object;)V", ACC_PUBLIC, native_tl_set);
+    vm.reg_method("Ljava/lang/InheritableThreadLocal;", "remove", "()V", ACC_PUBLIC, native_tl_remove);
 
     vm.reg_class("Ljava/lang/Thread;", Some("Ljava/lang/Object;"), &["Ljava/lang/Runnable;"], ACC_PUBLIC);
     vm.reg_inst_field("Ljava/lang/Thread;", "target", "Ljava/lang/Runnable;");
@@ -177,14 +220,24 @@ pub fn register(vm: &mut Vm) {
     vm.reg_class("Ljava/lang/ThreadGroup;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     vm.reg_class("Ljava/util/concurrent/atomic/AtomicReferenceArray;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     // CopyOnWrite variants, Weak sets, enums helpers
-    vm.reg_class("Ljava/util/EnumMap;", Some("Ljava/util/AbstractMap;"), &["Ljava/util/Map;"], ACC_PUBLIC);
-    vm.reg_method("Ljava/util/EnumMap;", "<init>", "(Ljava/lang/Class;)V", ACC_PUBLIC, native_noop);
-    vm.reg_class("Ljava/util/EnumSet;", Some("Ljava/util/AbstractSet;"), &["Ljava/util/Set;"], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_class("Ljava/util/EnumMap;", Some("Ljava/util/HashMap;"), &["Ljava/util/Map;"], ACC_PUBLIC);
+    vm.reg_inst_field("Ljava/util/EnumMap;", "size", "I");
+    vm.reg_inst_field("Ljava/util/EnumMap;", "data", "[Ljava/lang/Object;");
+    vm.reg_inst_field("Ljava/util/EnumMap;", "keyType", "Ljava/lang/Class;");
+    vm.reg_method("Ljava/util/EnumMap;", "<init>", "(Ljava/lang/Class;)V", ACC_PUBLIC, native_enummap_init);
+    vm.reg_method("Ljava/util/EnumMap;", "<init>", "(Ljava/util/Map;)V", ACC_PUBLIC, native_enummap_init_map);
+    vm.reg_method("Ljava/util/EnumMap;", "<init>", "(Ljava/util/EnumMap;)V", ACC_PUBLIC, native_enummap_init_map);
+    vm.reg_class("Ljava/util/EnumSet;", Some("Ljava/util/HashSet;"), &["Ljava/util/Set;"], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_inst_field("Ljava/util/EnumSet;", "size", "I");
+    vm.reg_inst_field("Ljava/util/EnumSet;", "data", "[Ljava/lang/Object;");
+    vm.reg_method("Ljava/util/EnumSet;", "<init>", "()V", ACC_PUBLIC, native_enummap_init_plain);
     vm.reg_class("Ljava/util/concurrent/CopyOnWriteArrayList;", Some("Ljava/util/ArrayList;"), &["Ljava/util/List;"], ACC_PUBLIC);
     vm.reg_class("Ljava/util/concurrent/atomic/AtomicLongArray;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     vm.reg_class("Ljava/util/concurrent/atomic/AtomicIntegerArray;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     vm.reg_class("Ljava/util/regex/Matcher;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     vm.reg_class("Ljava/util/BitSet;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_inst_field("Ljava/util/BitSet;", "bits", "[J");
+    vm.reg_inst_field("Ljava/util/BitSet;", "len", "I");
     vm.reg_method("Ljava/util/BitSet;", "<init>", "()V", ACC_PUBLIC, native_bitset_init);
     vm.reg_method("Ljava/util/BitSet;", "<init>", "(I)V", ACC_PUBLIC, native_bitset_init);
     vm.reg_method("Ljava/util/BitSet;", "set", "(I)V", ACC_PUBLIC, native_bitset_set);
@@ -667,6 +720,16 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/util/regex/Matcher;", "replaceAll", "(Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC, native_matcher_replace_all);
     vm.reg_method("Ljava/util/regex/Matcher;", "start", "()I", ACC_PUBLIC, native_zero2);
     vm.reg_method("Ljava/util/regex/Matcher;", "end", "()I", ACC_PUBLIC, native_zero2);
+    // java.time minimal (DayOfWeek, WeekFields) used by Fossify/AndroidX.
+    vm.reg_class("Ljava/time/DayOfWeek;", Some("Ljava/lang/Enum;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_inst_field("Ljava/time/DayOfWeek;", "value", "I");
+    vm.reg_class("Ljava/time/temporal/WeekFields;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_inst_field("Ljava/time/temporal/WeekFields;", "firstDayOfWeek", "Ljava/time/DayOfWeek;");
+    vm.reg_method("Ljava/time/temporal/WeekFields;", "of", "(Ljava/util/Locale;)Ljava/time/temporal/WeekFields;", ACC_PUBLIC | ACC_STATIC, native_weekfields_of);
+    vm.reg_method("Ljava/time/temporal/WeekFields;", "getFirstDayOfWeek", "()Ljava/time/DayOfWeek;", ACC_PUBLIC, native_weekfields_first_day);
+    vm.reg_method("Ljava/time/DayOfWeek;", "getValue", "()I", ACC_PUBLIC, native_dayofweek_value);
+    vm.reg_method("Ljava/time/DayOfWeek;", "of", "(I)Ljava/time/DayOfWeek;", ACC_PUBLIC | ACC_STATIC, native_dayofweek_of);
+    vm.reg_method("Ljava/time/DayOfWeek;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_dayofweek_name);
     vm.reg_class("Ljava/time/Duration;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;"], ACC_PUBLIC | ACC_FINAL);
     vm.reg_inst_field("Ljava/time/Duration;", "seconds", "J");
     vm.reg_inst_field("Ljava/time/Duration;", "nanos", "I");
@@ -805,6 +868,65 @@ fn native_println(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 fn native_file_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     vm.set_instance_field(args[0].as_ref(), "path", args.get(1).copied().unwrap_or(Val::Ref(0)))?; Ok(Val::Int(0))
 }
+fn file_path_str(vm: &mut Vm, r: u32) -> String {
+    match vm.get_instance_field(r, "path") { Ok(Val::Ref(p)) if p != 0 => vm.str_of(p).map(String::from).unwrap_or_default(), _ => String::new() }
+}
+fn native_file_init2(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let b = vm.str_of(args.get(2).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let p = if a.is_empty() { b } else if a.ends_with('/') { format!("{}{}", a, b) } else { format!("{}/{}", a, b) };
+    let s = vm.alloc_string(&p);
+    vm.set_instance_field(args[0].as_ref(), "path", Val::Ref(s))?; Ok(Val::Int(0))
+}
+fn native_file_init_parent(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = file_path_str(vm, args.get(1).map(|v| v.as_ref()).unwrap_or(0));
+    let b = vm.str_of(args.get(2).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let p = if a.is_empty() { b } else if a.ends_with('/') { format!("{}{}", a, b) } else { format!("{}/{}", a, b) };
+    let s = vm.alloc_string(&p);
+    vm.set_instance_field(args[0].as_ref(), "path", Val::Ref(s))?; Ok(Val::Int(0))
+}
+fn native_file_true(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(1)) }
+fn native_file_false(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
+fn native_long_zero(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Long(0)) }
+fn native_file_get_path(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    match vm.get_instance_field(args[0].as_ref(), "path") { Ok(Val::Ref(p)) if p != 0 => Ok(Val::Ref(p)), _ => { let s = vm.alloc_string(""); Ok(Val::Ref(s)) } }
+}
+fn native_file_get_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let p = file_path_str(vm, args[0].as_ref());
+    let name = match p.rfind('/') { Some(i) => &p[i + 1..], None => p.as_str() };
+    let s = vm.alloc_string(name); Ok(Val::Ref(s))
+}
+fn native_file_get_parent(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let p = file_path_str(vm, args[0].as_ref());
+    match p.rfind('/') { Some(i) => { let s = vm.alloc_string(&p[..i]); Ok(Val::Ref(s)) }, None => Ok(Val::Ref(0)) }
+}
+fn native_file_get_parent_file(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let p = file_path_str(vm, args[0].as_ref());
+    let parent = match p.rfind('/') { Some(i) => String::from(&p[..i]), None => return Ok(Val::Ref(0)) };
+    let f = vm.alloc_obj("Ljava/io/File;")?;
+    let s = vm.alloc_string(&parent);
+    vm.set_instance_field(f, "path", Val::Ref(s))?;
+    Ok(Val::Ref(f))
+}
+fn native_file_list_files(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let r = vm.alloc_array("[Ljava/io/File;", 0, Val::Ref(0))?; Ok(Val::Ref(r))
+}
+fn native_file_list(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let r = vm.alloc_array("[Ljava/lang/String;", 0, Val::Ref(0))?; Ok(Val::Ref(r))
+}
+fn native_file_hash(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let p = file_path_str(vm, args[0].as_ref());
+    let mut h: i32 = 0;
+    for c in p.chars() { h = h.wrapping_mul(31).wrapping_add(c as i32); }
+    Ok(Val::Int(h))
+}
+fn native_file_equals(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = file_path_str(vm, args[0].as_ref());
+    let ob = args.get(1).copied().unwrap_or(Val::Ref(0)).as_ref();
+    if ob == 0 { return Ok(Val::Int(0)); }
+    let b = file_path_str(vm, ob);
+    Ok(Val::Int(if a == b { 1 } else { 0 }))
+}
 fn native_throwable_message(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     match vm.get_instance_field(args[0].as_ref(), "detailMessage")? { Val::Ref(r) => Ok(Val::Ref(r)), _ => Ok(Val::Ref(0)) }
 }
@@ -916,10 +1038,10 @@ fn native_tl_get(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let set = match vm.get_instance_field(r, "set")? { Val::Int(v) => v != 0, _ => false };
     if !set {
-        let v = vm.alloc_obj("Ljava/lang/Object;")?;
-        vm.set_instance_field(r, "value", Val::Ref(v))?;
+        let v = vm.invoke_virtual(r, "initialValue()Ljava/lang/Object;", &[]).unwrap_or(Val::Ref(0));
+        vm.set_instance_field(r, "value", v)?;
         vm.set_instance_field(r, "set", Val::Int(1))?;
-        return Ok(Val::Ref(v));
+        return Ok(v);
     }
     match vm.get_instance_field(r, "value")? { Val::Ref(v) => Ok(Val::Ref(v)), _ => Ok(Val::Ref(0)) }
 }
@@ -936,6 +1058,9 @@ fn native_tl_remove(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_tl_with_initial(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = vm.alloc_obj("Ljava/lang/ThreadLocal;")?;
+    let sup = args.get(0).copied().unwrap_or(Val::Ref(0));
+    vm.set_instance_field(r, "value", sup)?;
+    vm.set_instance_field(r, "set", Val::Int(0))?;
     Ok(Val::Ref(r))
 }
 
@@ -1714,6 +1839,7 @@ pub fn native_map_clear_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { na
 pub fn native_map_key_set_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { native_map_key_set(vm, a) }
 pub fn native_map_values_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { native_map_values(vm, a) }
 pub fn native_map_entry_set_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { native_map_entry_set(vm, a) }
+pub fn native_map_put_all_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { native_map_put_all(vm, a) }
 
 
 fn native_minus_one(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(-1)) }
@@ -1828,6 +1954,33 @@ fn native_matcher_replace_all(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     let input = match vm.get_instance_field(args[0].as_ref(), "input") { Ok(Val::Ref(s)) => vm.str_of(s).map(String::from).unwrap_or_default(), _ => String::new() };
     let sr = vm.alloc_string(&input); Ok(Val::Ref(sr))
 }
+fn native_dayofweek_make(vm: &mut Vm, value: i32) -> Result<Val, VmError> {
+    let v = ((value - 1).rem_euclid(7)) + 1;
+    vm.ensure_hierarchy("Ljava/time/DayOfWeek;")?;
+    let o = vm.alloc_obj("Ljava/time/DayOfWeek;")?;
+    vm.set_instance_field(o, "value", Val::Int(v))?;
+    Ok(Val::Ref(o))
+}
+fn native_dayofweek_of(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    native_dayofweek_make(vm, args.get(0).map(|v| v.as_int()).unwrap_or(1))
+}
+fn native_weekfields_of(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    vm.ensure_hierarchy("Ljava/time/temporal/WeekFields;")?;
+    let o = vm.alloc_obj("Ljava/time/temporal/WeekFields;")?;
+    let dow = native_dayofweek_make(vm, 1)?;
+    vm.set_instance_field(o, "firstDayOfWeek", dow)?;
+    Ok(Val::Ref(o))
+}
+fn native_weekfields_first_day(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    match vm.get_instance_field(args[0].as_ref(), "firstDayOfWeek") {
+        Ok(v @ Val::Ref(r)) if r != 0 => Ok(v),
+        _ => native_dayofweek_make(vm, 1),
+    }
+}
+fn native_dayofweek_value(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Int(v)) => Ok(Val::Int(v)), _ => Ok(Val::Int(1)) }
+}
+fn native_dayofweek_name(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(0)) }
 fn native_duration_of_millis(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = vm.alloc_obj("Ljava/time/Duration;")?;
     vm.set_instance_field(r, "seconds", Val::Long(args[0].as_long()))?;
@@ -1994,11 +2147,35 @@ fn native_hashset_to_array(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 
 fn native_identity(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(*args.last().unwrap_or(&Val::Ref(0))) }
 fn native_empty_string(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { let r = vm.alloc_string(""); Ok(Val::Ref(r)) }
+fn native_new_classloader(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let r = vm.alloc_obj("Ljava/lang/ClassLoader;")?; Ok(Val::Ref(r))
+}
+fn native_empty_enumeration(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let r = vm.alloc_obj("Ljava/util/EmptyEnumeration;")?; Ok(Val::Ref(r))
+}
+fn native_enummap_init_plain(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let k = vm.alloc_array("[Ljava/lang/Object;", 8, Val::Ref(0))?;
+    vm.set_instance_field(r, "data", Val::Ref(k))?;
+    vm.set_instance_field(r, "size", Val::Int(0))?;
+    Ok(Val::Int(0))
+}
+fn native_enummap_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    native_enummap_init_plain(vm, args)?;
+    let kt = args.get(1).copied().unwrap_or(Val::Ref(0));
+    vm.set_instance_field(args[0].as_ref(), "keyType", kt)?;
+    Ok(Val::Int(0))
+}
+fn native_enummap_init_map(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    native_enummap_init_plain(vm, args)?;
+    let src = args.get(1).copied().unwrap_or(Val::Ref(0));
+    if src.as_ref() != 0 { let _ = vm.invoke_virtual(args[0].as_ref(), "putAll(Ljava/util/Map;)V", &[src]); }
+    Ok(Val::Int(0))
+}
 fn native_bitset_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let n = args.get(1).map(|v| v.as_int()).unwrap_or(0);
-    vm.reg_inst_field("Ljava/util/BitSet;", "bits", "[J"); let _ = n;
-    vm.reg_inst_field("Ljava/util/BitSet;", "len", "I");
+    let _ = n;
     vm.set_instance_field(r, "len", Val::Int(0))?;
     let arr = vm.alloc_array("[J", 2, Val::Long(0))?;
     vm.set_instance_field(r, "bits", Val::Ref(arr))?;

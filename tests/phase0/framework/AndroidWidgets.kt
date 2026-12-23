@@ -7,6 +7,22 @@ import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
 
+
+/** android.widget layouts are the same real ViewGroups as android.view.*. */
+open class FrameLayout : android.view.FrameLayout {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+}
+
+open class LinearLayout : android.view.LinearLayout {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+}
+
 /** A real TextView: text, size, color, gravity, checked state, drawing. */
 open class TextView : View {
     private var textValue: CharSequence = ""
@@ -234,7 +250,7 @@ open class RatingBar : ProgressBar {
     open fun setOnRatingBarChangeListener(l: Any?) { }
 }
 
-open class ScrollView : android.view.FrameLayout {
+open class ScrollView : FrameLayout {
     private var fillViewportValue: Boolean = false
     var scrollYValue: Int = 0
     constructor() : super()
@@ -266,7 +282,7 @@ open class ScrollView : android.view.FrameLayout {
     open fun pageScroll(direction: Int): Boolean = true
 }
 
-open class HorizontalScrollView : android.view.FrameLayout {
+open class HorizontalScrollView : FrameLayout {
     constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)

@@ -107,7 +107,23 @@ object Base64 {
 }
 
 object Xml {
-    @JvmStatic fun newPullParser(): Any = Any()
+    @JvmStatic fun newPullParser(): org.xmlpull.v1.XmlPullParser = android.content.res.XmlResourceParserImpl()
     @JvmStatic fun newStringReader(content: String): Any = Any()
-    @JvmStatic fun asAttributeSet(parser: Any): AttributeSet = object : AttributeSet {}
+    @JvmStatic fun asAttributeSet(parser: org.xmlpull.v1.XmlPullParser): AttributeSet = parser as? AttributeSet ?: object : AttributeSet {}
+}
+
+class AttrValue {
+    var type: Int = 0
+    var data: Int = 0
+    var string: String? = null
+    companion object {
+        @JvmStatic fun of(v: String): AttrValue {
+            val a = AttrValue()
+            if (v.startsWith("@")) { a.type = 1; a.data = v.substring(1).toIntOrNull() ?: 0 }
+            else if (v.startsWith("?")) { a.type = 2; a.data = v.substring(1).toIntOrNull() ?: 0 }
+            else if (v == "true" || v == "false") { a.type = 0x12; a.data = if (v == "true") 1 else 0 }
+            else { a.type = 3; a.string = v }
+            return a
+        }
+    }
 }

@@ -34,6 +34,8 @@ open class View : ViewParent {
     private var mLayoutParams: ViewGroup.LayoutParams? = null
     var parentRef: ViewParent? = null
     var context: Context? = null
+    open fun getResources(): android.content.res.Resources? = context?.resources
+    open fun getPackageName(): String = context?.packageName ?: "app.hello"
     var attached: Boolean = false
     private var vto: ViewTreeObserver? = null
     private var attachListeners: ArrayList<OnAttachStateChangeListener> = ArrayList()
@@ -344,8 +346,10 @@ open class View : ViewParent {
 
     open fun measure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         onMeasure(widthMeasureSpec, heightMeasureSpec)
-        if (measuredWidth == 0) measuredWidth = View.MeasureSpec.getSize(widthMeasureSpec)
-        if (measuredHeight == 0) measuredHeight = View.MeasureSpec.getSize(heightMeasureSpec)
+        if (View.MeasureSpec.getMode(widthMeasureSpec) == View.MeasureSpec.EXACTLY ||
+            measuredWidth == 0) measuredWidth = View.MeasureSpec.getSize(widthMeasureSpec)
+        if (View.MeasureSpec.getMode(heightMeasureSpec) == View.MeasureSpec.EXACTLY ||
+            measuredHeight == 0) measuredHeight = View.MeasureSpec.getSize(heightMeasureSpec)
     }
 
     open fun layout(left: Int, top: Int, right: Int, bottom: Int) {
@@ -521,6 +525,10 @@ open class ViewGroup : View {
 
     override fun measure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         onMeasure(widthMeasureSpec, heightMeasureSpec)
+        if (View.MeasureSpec.getMode(widthMeasureSpec) == View.MeasureSpec.EXACTLY ||
+            measuredWidth == 0) measuredWidth = View.MeasureSpec.getSize(widthMeasureSpec)
+        if (View.MeasureSpec.getMode(heightMeasureSpec) == View.MeasureSpec.EXACTLY ||
+            measuredHeight == 0) measuredHeight = View.MeasureSpec.getSize(heightMeasureSpec)
         for (i in 0 until getChildCount()) {
             val c = getChildAt(i) ?: continue
             val lw = c.measuredWidth
