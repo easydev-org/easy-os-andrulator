@@ -24,6 +24,7 @@ open class Context {
         @JvmField val DOWNLOAD_SERVICE = "download"
         @JvmField val UI_MODE_SERVICE = "uimode"
         @JvmField val DEVICE_POLICY_SERVICE = "device_policy"
+        @JvmField val AUTOFILL_SERVICE = "autofill"
     }
 
     // Kotlin properties compile to the Java-style getters (getResources, getPackageName,
@@ -52,6 +53,7 @@ open class Context {
             simple.endsWith("LayoutInflater") -> LAYOUT_INFLATER_SERVICE
             simple.endsWith("InputMethodManager") -> INPUT_METHOD_SERVICE
             simple.endsWith("DisplayManager") -> DISPLAY_SERVICE
+            simple.endsWith("AutofillManager") -> AUTOFILL_SERVICE
             else -> null
         }
         if (mapped != null) return getSystemService(mapped)
@@ -64,6 +66,7 @@ open class Context {
     }
 
     open fun getSystemService(name: String): Any? = when (name) {
+        AUTOFILL_SERVICE -> ensureService("Landroid/view/autofill/AutofillManager;")
         ACCESSIBILITY_SERVICE -> ensureService("Landroid/view/accessibility/AccessibilityManager;")
         WINDOW_SERVICE -> ensureService("Landroid/view/WindowManager;")
         LAYOUT_INFLATER_SERVICE -> ensureService("Landroid/view/LayoutInflater;")

@@ -5,9 +5,10 @@ import android.graphics.Paint
 import android.graphics.Typeface
 
 open class TextPaint : Paint {
-    var bgColor: Int = 0
-    var underlineColor: Int = 0
-    var drawableState: IntArray = IntArray(0)
+    @JvmField var bgColor: Int = 0
+    @JvmField var underlineColor: Int = 0
+    @JvmField var drawableState: IntArray = IntArray(0)
+    @JvmField var density: Float = 1.0f
     constructor() : super()
     constructor(flags: Int) : super()
     constructor(p: Paint) : super(p)
@@ -147,6 +148,9 @@ class StaticLayout : Layout {
     constructor(source: CharSequence, start: Int, end: Int, paint: TextPaint, width: Int, align: Layout.Alignment, spacingMult: Float, spacingAdd: Float, includePad: Boolean, ellipsize: Any?, ellipsizedWidth: Int) : super(source.subSequence(start, end), paint, width) {
         alignment = align; this.spacingMult = spacingMult; this.spacingAdd = spacingAdd; this.includePad = includePad
     }
+    constructor(source: CharSequence, start: Int, end: Int, paint: TextPaint, width: Int, align: Layout.Alignment, spacingMult: Float, spacingAdd: Float, includePad: Boolean, ellipsize: TextUtils.TruncateAt?, ellipsizedWidth: Int, maxLines: Int) : super(source.subSequence(start, end), paint, width) {
+        alignment = align; this.spacingMult = spacingMult; this.spacingAdd = spacingAdd; this.includePad = includePad; this.maxLines = maxLines
+    }
     fun isFallbackLineSpacingEnabled(): Boolean = false
 
     class Builder(source: CharSequence, paint: TextPaint, width: Int) {
@@ -176,6 +180,13 @@ open class BoringLayout : Layout {
     constructor(source: CharSequence, paint: TextPaint, width: Int, align: Layout.Alignment, spacingMult: Float, spacingAdd: Float, metrics: BoringLayout.Metrics?, includePad: Boolean) : super(source, paint, width) {
         this.metrics = metrics
     }
+    constructor(source: CharSequence, paint: TextPaint, width: Int, align: Layout.Alignment, spacingMult: Float, spacingAdd: Float, metrics: BoringLayout.Metrics?, includePad: Boolean, ellipsize: TextUtils.TruncateAt?, ellipsizedWidth: Int) : super(source, paint, width) {
+        this.metrics = metrics
+    }
+    constructor(source: CharSequence, paint: TextPaint, width: Int, align: Layout.Alignment, spacingMult: Float, spacingAdd: Float, metrics: BoringLayout.Metrics?, includePad: Boolean, ellipsize: TextUtils.TruncateAt?, ellipsizedWidth: Int, useFallbackLineSpacing: Boolean) : super(source, paint, width) {
+        this.metrics = metrics
+    }
+    fun isFallbackLineSpacingEnabled(flag: Boolean): Boolean = false
     fun isBoring(text: CharSequence, paint: TextPaint): Boolean = true
     fun isFallbackLineSpacingEnabled(): Boolean = false
     class Metrics {

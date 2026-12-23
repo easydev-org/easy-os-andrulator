@@ -85,6 +85,10 @@ pub fn register(vm: &mut Vm) {
     vm.reg_class("Ljava/lang/StackTraceElement;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     vm.reg_class("Ljava/lang/ref/Reference;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
     vm.reg_class("Ljava/lang/ref/ReferenceQueue;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/lang/ref/ReferenceQueue;", "<init>", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/lang/ref/ReferenceQueue;", "poll", "()Ljava/lang/ref/Reference;", ACC_PUBLIC, native_null_ref);
+    vm.reg_method("Ljava/lang/ref/ReferenceQueue;", "remove", "()Ljava/lang/ref/Reference;", ACC_PUBLIC, native_null_ref);
+    vm.reg_method("Ljava/lang/ref/ReferenceQueue;", "remove", "(J)Ljava/lang/ref/Reference;", ACC_PUBLIC, native_null_ref);
     vm.reg_class("Ljava/lang/CloneNotSupportedException;", Some("Ljava/lang/Exception;"), &[], ACC_PUBLIC);
     // ---- functional interfaces ----
     for (d, mf, k) in [
@@ -156,6 +160,91 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Thread;", "getId", "()J", ACC_PUBLIC, native_thread_get_id);
     vm.reg_method("Ljava/lang/Thread;", "sleep", "(J)V", ACC_PUBLIC | ACC_STATIC, native_noop);
     vm.reg_method("Ljava/lang/Thread;", "yield", "()V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/lang/Thread;", "setDaemon", "(Z)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/lang/Thread;", "isDaemon", "()Z", ACC_PUBLIC, native_false2);
+    vm.reg_method("Ljava/lang/Thread;", "setPriority", "(I)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/lang/Thread;", "getPriority", "()I", ACC_PUBLIC, native_thread_priority);
+    vm.reg_method("Ljava/lang/Thread;", "setContextClassLoader", "(Ljava/lang/ClassLoader;)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/lang/Thread;", "getContextClassLoader", "()Ljava/lang/ClassLoader;", ACC_PUBLIC, native_null_ref);
+    vm.reg_method("Ljava/lang/Thread;", "setUncaughtExceptionHandler", "(Ljava/lang/Thread$UncaughtExceptionHandler;)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/lang/Thread;", "getUncaughtExceptionHandler", "()Ljava/lang/Thread$UncaughtExceptionHandler;", ACC_PUBLIC, native_thread_default_handler);
+    vm.reg_method("Ljava/lang/Thread;", "getDefaultUncaughtExceptionHandler", "()Ljava/lang/Thread$UncaughtExceptionHandler;", ACC_PUBLIC | ACC_STATIC, native_thread_default_handler);
+    vm.reg_method("Ljava/lang/Thread;", "setDefaultUncaughtExceptionHandler", "(Ljava/lang/Thread$UncaughtExceptionHandler;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_class("Ljava/lang/ThreadGroup;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/util/concurrent/atomic/AtomicReferenceArray;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    // CopyOnWrite variants, Weak sets, enums helpers
+    vm.reg_class("Ljava/util/EnumMap;", Some("Ljava/util/AbstractMap;"), &["Ljava/util/Map;"], ACC_PUBLIC);
+    vm.reg_method("Ljava/util/EnumMap;", "<init>", "(Ljava/lang/Class;)V", ACC_PUBLIC, native_noop);
+    vm.reg_class("Ljava/util/EnumSet;", Some("Ljava/util/AbstractSet;"), &["Ljava/util/Set;"], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_class("Ljava/util/concurrent/CopyOnWriteArrayList;", Some("Ljava/util/ArrayList;"), &["Ljava/util/List;"], ACC_PUBLIC);
+    vm.reg_class("Ljava/util/concurrent/atomic/AtomicLongArray;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/util/concurrent/atomic/AtomicIntegerArray;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/util/regex/Matcher;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/util/BitSet;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/util/BitSet;", "<init>", "()V", ACC_PUBLIC, native_bitset_init);
+    vm.reg_method("Ljava/util/BitSet;", "<init>", "(I)V", ACC_PUBLIC, native_bitset_init);
+    vm.reg_method("Ljava/util/BitSet;", "set", "(I)V", ACC_PUBLIC, native_bitset_set);
+    vm.reg_method("Ljava/util/BitSet;", "set", "(II)V", ACC_PUBLIC, native_bitset_set_range);
+    vm.reg_method("Ljava/util/BitSet;", "set", "(IIZ)V", ACC_PUBLIC, native_bitset_set_range_value);
+    vm.reg_method("Ljava/util/BitSet;", "clear", "(I)V", ACC_PUBLIC, native_bitset_clear);
+    vm.reg_method("Ljava/util/BitSet;", "clear", "()V", ACC_PUBLIC, native_bitset_clear_all);
+    vm.reg_method("Ljava/util/BitSet;", "clear", "(II)V", ACC_PUBLIC, native_bitset_clear_range);
+    vm.reg_method("Ljava/util/BitSet;", "get", "(I)Z", ACC_PUBLIC, native_bitset_get);
+    vm.reg_method("Ljava/util/BitSet;", "get", "(II)Ljava/util/BitSet;", ACC_PUBLIC, native_bitset_get_range);
+    vm.reg_method("Ljava/util/BitSet;", "flip", "(I)V", ACC_PUBLIC, native_bitset_flip);
+    vm.reg_method("Ljava/util/BitSet;", "flip", "(II)V", ACC_PUBLIC, native_bitset_flip_range);
+    vm.reg_method("Ljava/util/BitSet;", "cardinality", "()I", ACC_PUBLIC, native_bitset_cardinality);
+    vm.reg_method("Ljava/util/BitSet;", "isEmpty", "()Z", ACC_PUBLIC, native_bitset_is_empty);
+    vm.reg_method("Ljava/util/BitSet;", "nextSetBit", "(I)I", ACC_PUBLIC, native_bitset_next_set);
+    vm.reg_method("Ljava/util/BitSet;", "nextClearBit", "(I)I", ACC_PUBLIC, native_bitset_next_clear);
+    vm.reg_method("Ljava/util/BitSet;", "previousSetBit", "(I)I", ACC_PUBLIC, native_bitset_prev_set);
+    vm.reg_method("Ljava/util/BitSet;", "length", "()I", ACC_PUBLIC, native_bitset_length);
+    vm.reg_method("Ljava/util/BitSet;", "size", "()I", ACC_PUBLIC, native_bitset_size);
+    vm.reg_method("Ljava/util/BitSet;", "and", "(Ljava/util/BitSet;)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/BitSet;", "or", "(Ljava/util/BitSet;)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/BitSet;", "xor", "(Ljava/util/BitSet;)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/BitSet;", "andNot", "(Ljava/util/BitSet;)V", ACC_PUBLIC, native_noop);
+    vm.reg_class("Ljava/util/StringJoiner;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_method("Ljava/util/StringJoiner;", "<init>", "(Ljava/lang/CharSequence;)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/StringJoiner;", "<init>", "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;Ljava/lang/CharSequence;)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/StringJoiner;", "add", "(Ljava/lang/CharSequence;)Ljava/util/StringJoiner;", ACC_PUBLIC, native_identity);
+    vm.reg_method("Ljava/util/StringJoiner;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_empty_string);
+    vm.reg_class("Ljava/util/Optional;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_method("Ljava/util/Optional;", "empty", "()Ljava/util/Optional;", ACC_PUBLIC | ACC_STATIC, native_optional_empty);
+    vm.reg_method("Ljava/util/Optional;", "of", "(Ljava/lang/Object;)Ljava/util/Optional;", ACC_PUBLIC | ACC_STATIC, native_optional_of);
+    vm.reg_method("Ljava/util/Optional;", "ofNullable", "(Ljava/lang/Object;)Ljava/util/Optional;", ACC_PUBLIC | ACC_STATIC, native_optional_of);
+    vm.reg_method("Ljava/util/Optional;", "isPresent", "()Z", ACC_PUBLIC, native_optional_is_present);
+    vm.reg_method("Ljava/util/Optional;", "isEmpty", "()Z", ACC_PUBLIC, native_optional_is_empty);
+    vm.reg_method("Ljava/util/Optional;", "get", "()Ljava/lang/Object;", ACC_PUBLIC, native_optional_get);
+    vm.reg_method("Ljava/util/Optional;", "orElse", "(Ljava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC, native_optional_or_else);
+    vm.reg_class("Ljava/util/OptionalInt;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_class("Ljava/util/OptionalLong;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_class("Ljava/util/OptionalDouble;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_class("Ljava/util/Objects;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_method("Ljava/util/Objects;", "requireNonNull", "(Ljava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC | ACC_STATIC, native_objects_require_non_null);
+    vm.reg_method("Ljava/util/Objects;", "requireNonNull", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;", ACC_PUBLIC | ACC_STATIC, native_objects_require_non_null);
+    vm.reg_method("Ljava/util/Objects;", "requireNonNullElse", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC | ACC_STATIC, native_objects_require_non_null_else);
+    vm.reg_method("Ljava/util/Objects;", "equals", "(Ljava/lang/Object;Ljava/lang/Object;)Z", ACC_PUBLIC | ACC_STATIC, native_objects_equals);
+    vm.reg_method("Ljava/util/Objects;", "hashCode", "(Ljava/lang/Object;)I", ACC_PUBLIC | ACC_STATIC, native_objects_hash);
+    vm.reg_method("Ljava/util/Objects;", "hash", "([Ljava/lang/Object;)I", ACC_PUBLIC | ACC_STATIC, native_objects_hash_arr);
+    vm.reg_method("Ljava/util/Objects;", "toString", "(Ljava/lang/Object;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_objects_to_string);
+    vm.reg_method("Ljava/util/Objects;", "toString", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_objects_to_string2);
+    vm.reg_method("Ljava/util/Objects;", "isNull", "(Ljava/lang/Object;)Z", ACC_PUBLIC | ACC_STATIC, native_objects_is_null);
+    vm.reg_method("Ljava/util/Objects;", "nonNull", "(Ljava/lang/Object;)Z", ACC_PUBLIC | ACC_STATIC, native_objects_non_null);
+    vm.reg_class("Ljava/util/UUID;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_method("Ljava/util/UUID;", "randomUUID", "()Ljava/util/UUID;", ACC_PUBLIC | ACC_STATIC, native_uuid_random);
+    vm.reg_method("Ljava/util/UUID;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_uuid_to_string);
+
+    vm.reg_inst_field("Ljava/lang/ThreadGroup;", "name", "Ljava/lang/String;");
+    vm.reg_method("Ljava/lang/ThreadGroup;", "<init>", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/lang/ThreadGroup;", "uncaughtException", "(Ljava/lang/Thread;Ljava/lang/Throwable;)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/lang/ThreadGroup;", "getName", "()Ljava/lang/String;", ACC_PUBLIC, native_thread_get_name);
+    vm.reg_method("Ljava/lang/Thread;", "checkAccess", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/lang/Thread;", "isAlive", "()Z", ACC_PUBLIC, native_false2);
+    vm.reg_method("Ljava/lang/Thread;", "getState", "()Ljava/lang/Thread$State;", ACC_PUBLIC, native_null_ref);
+    vm.reg_method("Ljava/lang/Thread;", "setName", "(Ljava/lang/String;)V", ACC_PUBLIC, native_thread_set_name);
+    vm.reg_class("Ljava/lang/Thread$UncaughtExceptionHandler;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_class("Ljava/lang/Thread$State;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
 
     vm.reg_class("Ljava/lang/ref/WeakReference;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     vm.reg_inst_field("Ljava/lang/ref/WeakReference;", "referent", "Ljava/lang/Object;");
@@ -186,6 +275,37 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/util/Collections;", "singletonList", "(Ljava/lang/Object;)Ljava/util/List;", ACC_PUBLIC | ACC_STATIC, native_singleton_list);
     vm.reg_method("Ljava/util/Collections;", "unmodifiableList", "(Ljava/util/List;)Ljava/util/List;", ACC_PUBLIC | ACC_STATIC, native_identity_arg1);
     vm.reg_method("Ljava/util/Collections;", "synchronizedList", "(Ljava/util/List;)Ljava/util/List;", ACC_PUBLIC | ACC_STATIC, native_identity_arg1);
+    vm.reg_method("Ljava/util/Collections;", "synchronizedMap", "(Ljava/util/Map;)Ljava/util/Map;", ACC_PUBLIC | ACC_STATIC, native_identity_arg1);
+    vm.reg_method("Ljava/util/Collections;", "synchronizedSet", "(Ljava/util/Set;)Ljava/util/Set;", ACC_PUBLIC | ACC_STATIC, native_identity_arg1);
+    vm.reg_method("Ljava/util/Collections;", "unmodifiableMap", "(Ljava/util/Map;)Ljava/util/Map;", ACC_PUBLIC | ACC_STATIC, native_identity_arg1);
+    vm.reg_method("Ljava/util/Collections;", "unmodifiableSet", "(Ljava/util/Set;)Ljava/util/Set;", ACC_PUBLIC | ACC_STATIC, native_identity_arg1);
+    vm.reg_method("Ljava/util/Collections;", "unmodifiableCollection", "(Ljava/util/Collection;)Ljava/util/Collection;", ACC_PUBLIC | ACC_STATIC, native_identity_arg1);
+    vm.reg_method("Ljava/util/Collections;", "newSetFromMap", "(Ljava/util/Map;)Ljava/util/Set;", ACC_PUBLIC | ACC_STATIC, native_new_set_from_map);
+    vm.reg_method("Ljava/util/Collections;", "newIdentityHashMap", "(I)Ljava/util/IdentityHashMap;", ACC_PUBLIC | ACC_STATIC, native_new_identity_map);
+    vm.reg_method("Ljava/util/Collections;", "singleton", "(Ljava/lang/Object;)Ljava/util/Set;", ACC_PUBLIC | ACC_STATIC, native_singleton_list);
+    vm.reg_method("Ljava/util/Collections;", "singletonMap", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/util/Map;", ACC_PUBLIC | ACC_STATIC, native_singleton_map);
+    vm.reg_method("Ljava/util/Collections;", "emptyIterator", "()Ljava/util/Iterator;", ACC_PUBLIC | ACC_STATIC, native_empty_iterator);
+    vm.reg_method("Ljava/util/Collections;", "emptyListIterator", "()Ljava/util/ListIterator;", ACC_PUBLIC | ACC_STATIC, native_empty_iterator);
+    vm.reg_method("Ljava/util/Collections;", "reverse", "(Ljava/util/List;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/util/Collections;", "reverseOrder", "()Ljava/util/Comparator;", ACC_PUBLIC | ACC_STATIC, native_null_ref);
+    vm.reg_method("Ljava/util/Collections;", "sort", "(Ljava/util/List;Ljava/util/Comparator;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/util/Collections;", "sort", "(Ljava/util/List;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/util/Collections;", "binarySearch", "(Ljava/util/List;Ljava/lang/Object;Ljava/util/Comparator;)I", ACC_PUBLIC | ACC_STATIC, native_zero2);
+    vm.reg_method("Ljava/util/Collections;", "max", "(Ljava/util/Collection;Ljava/util/Comparator;)Ljava/lang/Object;", ACC_PUBLIC | ACC_STATIC, native_null_ref);
+    vm.reg_method("Ljava/util/Collections;", "min", "(Ljava/util/Collection;Ljava/util/Comparator;)Ljava/lang/Object;", ACC_PUBLIC | ACC_STATIC, native_null_ref);
+    vm.reg_method("Ljava/util/Collections;", "copy", "(Ljava/util/List;Ljava/util/List;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/util/Collections;", "fill", "(Ljava/util/List;Ljava/lang/Object;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/util/Collections;", "shuffle", "(Ljava/util/List;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/util/Collections;", "addAll", "(Ljava/util/Collection;[Ljava/lang/Object;)Z", ACC_PUBLIC | ACC_STATIC, native_native_false);
+    vm.reg_method("Ljava/util/Collections;", "nCopies", "(ILjava/lang/Object;)Ljava/util/List;", ACC_PUBLIC | ACC_STATIC, native_ncopies);
+    vm.reg_method("Ljava/util/Collections;", "disjoint", "(Ljava/util/Collection;Ljava/util/Collection;)Z", ACC_PUBLIC | ACC_STATIC, native_zero2);
+    vm.reg_method("Ljava/util/Collections;", "frequency", "(Ljava/util/Collection;Ljava/lang/Object;)I", ACC_PUBLIC | ACC_STATIC, native_zero2);
+    for m in ["checkedList", "checkedMap", "checkedSet", "checkedCollection", "checkedSortedSet", "checkedSortedMap"] {
+        let _ = m;
+    }
+    vm.reg_method("Ljava/util/Collections;", "checkedList", "(Ljava/util/List;Ljava/lang/Class;)Ljava/util/List;", ACC_PUBLIC | ACC_STATIC, native_identity_arg1);
+    vm.reg_method("Ljava/util/Collections;", "checkedMap", "(Ljava/util/Map;Ljava/lang/Class;Ljava/lang/Class;)Ljava/util/Map;", ACC_PUBLIC | ACC_STATIC, native_identity_arg1);
+    vm.reg_method("Ljava/util/Collections;", "checkedSet", "(Ljava/util/Set;Ljava/lang/Class;)Ljava/util/Set;", ACC_PUBLIC | ACC_STATIC, native_identity_arg1);
 
     // ---- java.util.HashMap / LinkedHashMap / HashSet / LinkedHashSet ----
     vm.reg_class("Ljava/util/HashMap;", Some("Ljava/lang/Object;"), &["Ljava/util/Map;", "Ljava/io/Serializable;", "Ljava/lang/Cloneable;"], ACC_PUBLIC);
@@ -214,8 +334,12 @@ pub fn register(vm: &mut Vm) {
 
     vm.reg_class("Ljava/util/HashSet;", Some("Ljava/lang/Object;"), &["Ljava/util/Set;", "Ljava/io/Serializable;", "Ljava/lang/Cloneable;"], ACC_PUBLIC);
     vm.reg_inst_field("Ljava/util/HashSet;", "map", "Ljava/util/HashMap;");
+    vm.reg_inst_field("Ljava/util/HashSet;", "backing", "Ljava/util/HashMap;");
     vm.reg_method("Ljava/util/HashSet;", "<init>", "()V", ACC_PUBLIC, native_set_init);
     vm.reg_method("Ljava/util/HashSet;", "<init>", "(I)V", ACC_PUBLIC, native_set_init);
+    vm.reg_method("Ljava/util/HashSet;", "<init>", "(Ljava/util/Collection;)V", ACC_PUBLIC, native_set_init);
+    vm.reg_method("Ljava/util/HashSet;", "toArray", "()[Ljava/lang/Object;", ACC_PUBLIC, native_set_to_array);
+    vm.reg_method("Ljava/util/HashSet;", "clear", "()V", ACC_PUBLIC, native_set_clear);
     vm.reg_method("Ljava/util/HashSet;", "add", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_set_add);
     vm.reg_method("Ljava/util/HashSet;", "contains", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_set_contains);
     vm.reg_method("Ljava/util/HashSet;", "remove", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_set_remove);
@@ -223,6 +347,7 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/util/HashSet;", "isEmpty", "()Z", ACC_PUBLIC, native_set_is_empty);
     vm.reg_method("Ljava/util/HashSet;", "iterator", "()Ljava/util/Iterator;", ACC_PUBLIC, native_set_iterator);
     vm.reg_class("Ljava/util/LinkedHashSet;", Some("Ljava/util/HashSet;"), &["Ljava/util/Set;"], ACC_PUBLIC);
+    vm.reg_class("Ljava/util/LinkedHashMap;", Some("Ljava/util/HashMap;"), &["Ljava/util/Map;"], ACC_PUBLIC);
     // ArrayList implements RandomAccess marker; comparator defaults
     vm.reg_class("Ljava/util/RandomAccess;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_method("Ljava/util/List;", "sort", "(Ljava/util/Comparator;)V", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
@@ -561,6 +686,25 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_class("Ljava/lang/ref/SoftReference;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
 
     // java.util.WeakHashMap: delegates to HashMap-like storage on the same fields
+    vm.reg_class("Ljava/util/ServiceLoader;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_method("Ljava/util/ServiceLoader;", "load", "(Ljava/lang/Class;)Ljava/util/ServiceLoader;", ACC_PUBLIC | ACC_STATIC, native_serviceloader_load);
+    vm.reg_method("Ljava/util/ServiceLoader;", "load", "(Ljava/lang/Class;Ljava/lang/ClassLoader;)Ljava/util/ServiceLoader;", ACC_PUBLIC | ACC_STATIC, native_serviceloader_load);
+    vm.reg_method("Ljava/util/ServiceLoader;", "iterator", "()Ljava/util/Iterator;", ACC_PUBLIC, native_serviceloader_iterator);
+    vm.reg_method("Ljava/util/ServiceLoader;", "stream", "()Ljava/util/stream/Stream;", ACC_PUBLIC, native_null_ref);
+    vm.reg_method("Ljava/util/ServiceLoader;", "reload", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_class("Ljava/util/IdentityHashMap;", Some("Ljava/util/HashMap;"), &["Ljava/util/Map;"], ACC_PUBLIC);
+    vm.reg_method("Ljava/util/IdentityHashMap;", "<init>", "()V", ACC_PUBLIC, native_map_init);
+    vm.reg_method("Ljava/util/IdentityHashMap;", "<init>", "(I)V", ACC_PUBLIC, native_map_init);
+    vm.reg_method("Ljava/util/IdentityHashMap;", "size", "()I", ACC_PUBLIC, native_map_size);
+    vm.reg_method("Ljava/util/IdentityHashMap;", "isEmpty", "()Z", ACC_PUBLIC, native_map_is_empty);
+    vm.reg_method("Ljava/util/IdentityHashMap;", "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC, native_map_put);
+    vm.reg_method("Ljava/util/IdentityHashMap;", "get", "(Ljava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC, native_map_get);
+    vm.reg_method("Ljava/util/IdentityHashMap;", "containsKey", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_map_contains_key);
+    vm.reg_method("Ljava/util/IdentityHashMap;", "remove", "(Ljava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC, native_map_remove);
+    vm.reg_method("Ljava/util/IdentityHashMap;", "clear", "()V", ACC_PUBLIC, native_map_clear);
+    vm.reg_method("Ljava/util/IdentityHashMap;", "keySet", "()Ljava/util/Set;", ACC_PUBLIC, native_map_key_set);
+    vm.reg_method("Ljava/util/IdentityHashMap;", "values", "()Ljava/util/Collection;", ACC_PUBLIC, native_map_values);
+    vm.reg_method("Ljava/util/IdentityHashMap;", "entrySet", "()Ljava/util/Set;", ACC_PUBLIC, native_map_entry_set);
     vm.reg_class("Ljava/util/WeakHashMap;", Some("Ljava/util/HashMap;"), &["Ljava/util/Map;"], ACC_PUBLIC);
     vm.reg_method("Ljava/util/WeakHashMap;", "<init>", "()V", ACC_PUBLIC, native_map_init);
     vm.reg_method("Ljava/util/WeakHashMap;", "<init>", "(I)V", ACC_PUBLIC, native_map_init);
@@ -1087,14 +1231,8 @@ fn native_map_clear(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_map_key_set(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
-    let (keys, _, size) = map_arrays(vm, r);
     let set = vm.alloc_obj("Ljava/util/HashSet;")?;
-    let nm = vm.alloc_obj("Ljava/util/HashMap;")?;
-    vm.set_instance_field(nm, "keys", Val::Ref(keys))?;
-    let nv = vm.alloc_array("[Ljava/lang/Object;", size.max(1) as usize, Val::Int(1))?;
-    vm.set_instance_field(nm, "vals", Val::Ref(nv))?;
-    vm.set_instance_field(nm, "size", Val::Int(size))?;
-    vm.set_instance_field(set, "map", Val::Ref(nm))?;
+    vm.set_instance_field(set, "backing", Val::Ref(r))?;
     Ok(Val::Ref(set))
 }
 fn native_map_values(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -1162,21 +1300,44 @@ fn native_map_compute_if_absent(vm: &mut Vm, args: &[Val]) -> Result<Val, VmErro
 
 // ---- HashSet ----
 fn set_map(vm: &mut Vm, r: u32) -> Result<u32, VmError> {
+    if let Ok(Val::Ref(b)) = vm.get_instance_field(r, "backing") { if b != 0 { return Ok(b); } }
     match vm.get_instance_field(r, "map")? { Val::Ref(m) => Ok(m), _ => Ok(0) }
+}
+fn set_backing(vm: &Vm, r: u32) -> u32 {
+    if let Ok(Val::Ref(b)) = vm.get_instance_field(r, "backing") { if b != 0 { return b; } }
+    0
 }
 fn native_set_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let m = vm.alloc_obj("Ljava/util/HashMap;")?;
     vm.invoke_virtual(m, "<init>()V", &[])?;
     vm.set_instance_field(r, "map", Val::Ref(m))?;
+    if let Some(c) = args.get(1) { if c.as_ref() != 0 && vm.class_of(c.as_ref()).map(|k| k != "Ljava/lang/Object;").unwrap_or(false) {
+        let _ = vm.invoke_virtual(r, "addAll(Ljava/util/Collection;)Z", &[*c]);
+    } }
     Ok(Val::Int(0))
+}
+fn native_set_clear(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let m = set_map(vm, args[0].as_ref())?;
+    vm.set_instance_field(m, "size", Val::Int(0))?;
+    Ok(Val::Int(0))
+}
+fn native_set_to_array(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let m = set_map(vm, args[0].as_ref())?;
+    let (keys, _, size) = map_arrays(vm, m);
+    let out = vm.alloc_array("[Ljava/lang/Object;", size.max(0) as usize, Val::Ref(0))?;
+    let vals: Vec<Val> = if keys != 0 { match vm.obj(keys)?.data { ObjData::Array(ref a) => a.clone(), _ => Vec::new() } } else { Vec::new() };
+    for i in 0..(size as usize).min(vals.len()) { if let ObjData::Array(ref mut a) = vm.obj_mut(out)?.data { a[i] = vals[i]; } }
+    Ok(Val::Ref(out))
 }
 fn native_set_add(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let m = set_map(vm, r)?;
     let k = args.get(1).copied().unwrap_or(Val::Ref(0));
     if map_find(vm, m, k).is_some() { return Ok(Val::Int(0)); }
-    vm.invoke_virtual(m, "put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", &[k, Val::Ref(r)])?;
+    let view = set_backing(vm, r) != 0;
+    let val = if view { k } else { Val::Ref(r) };
+    vm.invoke_virtual(m, "put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", &[k, val])?;
     Ok(Val::Int(1))
 }
 fn native_set_contains(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -1200,10 +1361,7 @@ fn native_set_is_empty(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_set_iterator(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let m = set_map(vm, args[0].as_ref())?;
-    let ks = vm.invoke_virtual(m, "keySet()Ljava/util/Set;", &[])?;
-    // keySet returns a set whose map has keys; build an array iterator over its keys
-    let hm = set_map(vm, ks.as_ref())?;
-    let (keys, _, size) = map_arrays(vm, hm);
+    let (keys, _, size) = map_arrays(vm, m);
     let it = vm.alloc_obj("Ljava/util/HashMap$KeyIterator;")?;
     vm.set_instance_field(it, "keys", Val::Ref(keys))?;
     vm.set_instance_field(it, "size", Val::Int(size))?;
@@ -1671,4 +1829,312 @@ fn native_arrays_as_list2(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     }
     vm.set_instance_field(list, "data", Val::Ref(data))?;
     Ok(Val::Ref(list))
+}
+
+fn native_thread_priority(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(5)) }
+
+fn native_new_set_from_map(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = vm.alloc_obj("Ljava/util/HashSet;")?;
+    let _ = vm.invoke_virtual(r, "<init>()V", &[]);
+    let _ = args;
+    Ok(Val::Ref(r))
+}
+fn native_new_identity_map(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = vm.alloc_obj("Ljava/util/IdentityHashMap;")?;
+    let _ = vm.invoke_virtual(r, "<init>(I)V", &[]);
+    let _ = args;
+    Ok(Val::Ref(r))
+}
+fn native_singleton_map(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let m = vm.alloc_obj("Ljava/util/HashMap;")?;
+    let _ = vm.invoke_virtual(m, "<init>()V", &[]);
+    let _ = vm.invoke_virtual(m, "put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", &[args.get(0).copied().unwrap_or(Val::Ref(0)), args.get(1).copied().unwrap_or(Val::Ref(0))]);
+    Ok(Val::Ref(m))
+}
+fn native_hashset_init(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let r = _args[0].as_ref();
+    let m = vm.alloc_obj("Ljava/util/HashMap;")?;
+    let _ = vm.invoke_virtual(m, "<init>()V", &[]);
+    vm.set_instance_field(r, "map", Val::Ref(m))?;
+    Ok(Val::Int(0))
+}
+fn native_hashset_add(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref(); let k = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let m = match vm.get_instance_field(r, "map") { Ok(Val::Ref(m)) => m, _ => 0 };
+    if m == 0 { return Ok(Val::Int(0)); }
+    let prev = vm.invoke_virtual(m, "put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", &[k, k])?;
+    Ok(Val::Int(if prev.as_ref() == 0 { 1 } else { 0 }))
+}
+fn native_hashset_contains(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref(); let k = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let m = match vm.get_instance_field(r, "map") { Ok(Val::Ref(m)) => m, _ => 0 };
+    if m == 0 { return Ok(Val::Int(0)); }
+    let v = vm.invoke_virtual(m, "containsKey(Ljava/lang/Object;)Z", &[k])?;
+    Ok(Val::Int(if v.as_int() != 0 { 1 } else { 0 }))
+}
+fn native_hashset_size(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let m = match vm.get_instance_field(r, "map") { Ok(Val::Ref(m)) => m, _ => 0 };
+    if m == 0 { return Ok(Val::Int(0)); }
+    vm.invoke_virtual(m, "size()I", &[])
+}
+fn native_hashset_remove(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref(); let k = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let m = match vm.get_instance_field(r, "map") { Ok(Val::Ref(m)) => m, _ => 0 };
+    if m == 0 { return Ok(Val::Int(0)); }
+    let v = vm.invoke_virtual(m, "remove(Ljava/lang/Object;)Ljava/lang/Object;", &[k])?;
+    Ok(Val::Int(if v.as_ref() != 0 { 1 } else { 0 }))
+}
+fn native_hashset_clear(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let m = match vm.get_instance_field(r, "map") { Ok(Val::Ref(m)) => m, _ => 0 };
+    if m != 0 { let _ = vm.invoke_virtual(m, "clear()V", &[]); }
+    Ok(Val::Int(0))
+}
+fn native_hashset_iterator(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let m = match vm.get_instance_field(r, "map") { Ok(Val::Ref(m)) => m, _ => 0 };
+    // hashmap keySet is a HashSet-less view: build list of keys into ArrayList
+    let l = vm.alloc_obj("Ljava/util/ArrayList;")?;
+    let _ = vm.invoke_virtual(l, "<init>()V", &[]);
+    if m != 0 {
+        let size = vm.invoke_virtual(m, "size()I", &[]).map(|v| v.as_int()).unwrap_or(0);
+        for i in 0..size {
+            // HashMap stores keys array in fields keys/vals/size
+            let keys = match vm.get_instance_field(m, "keys") { Ok(Val::Ref(a)) => a, _ => 0 };
+            if keys != 0 { if let crate::vm::ObjData::Array(ref arr) = vm.obj(keys)?.data { if (i as usize) < arr.len() { let _ = vm.invoke_virtual(l, "add(Ljava/lang/Object;)Z", &[arr[i as usize]]); } } }
+        }
+    }
+    let it = vm.alloc_obj("Ljava/util/ArrayList$Itr;")?;
+    vm.set_instance_field(it, "list", Val::Ref(l))?;
+    vm.set_instance_field(it, "index", Val::Int(0))?;
+    Ok(Val::Ref(it))
+}
+fn native_empty_iterator(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let l = vm.alloc_obj("Ljava/util/ArrayList;")?;
+    let _ = vm.invoke_virtual(l, "<init>()V", &[]);
+    let it = vm.alloc_obj("Ljava/util/ArrayList$Itr;")?;
+    vm.set_instance_field(it, "list", Val::Ref(l))?;
+    vm.set_instance_field(it, "index", Val::Int(0))?;
+    Ok(Val::Ref(it))
+}
+fn native_ncopies(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let n = args[0].as_int().max(0);
+    let l = vm.alloc_obj("Ljava/util/ArrayList;")?;
+    let _ = vm.invoke_virtual(l, "<init>()V", &[]);
+    for _ in 0..n { let _ = vm.invoke_virtual(l, "add(Ljava/lang/Object;)Z", &[args.get(1).copied().unwrap_or(Val::Ref(0))]); }
+    Ok(Val::Ref(l))
+}
+fn native_native_false(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
+
+fn native_serviceloader_load(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let r = vm.alloc_obj("Ljava/util/ServiceLoader;")?; Ok(Val::Ref(r))
+}
+fn native_serviceloader_iterator(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let l = vm.alloc_obj("Ljava/util/ArrayList;")?;
+    let _ = vm.invoke_virtual(l, "<init>()V", &[]);
+    let it = vm.alloc_obj("Ljava/util/ArrayList$Itr;")?;
+    vm.set_instance_field(it, "list", Val::Ref(l))?;
+    vm.set_instance_field(it, "index", Val::Int(0))?;
+    Ok(Val::Ref(it))
+}
+
+fn native_thread_default_handler(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let r = vm.alloc_obj("Ljava/lang/ThreadGroup;")?;
+    let nm = vm.alloc_string("main");
+    let _ = vm.set_instance_field(r, "name", Val::Ref(nm));
+    Ok(Val::Ref(r))
+}
+
+fn native_hashset_is_empty(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let n = native_hashset_size(vm, args)?.as_int();
+    Ok(Val::Int(if n == 0 { 1 } else { 0 }))
+}
+
+fn native_hashset_to_array(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let it = native_hashset_iterator(vm, args)?;
+    let l = match vm.get_instance_field(it.as_ref(), "list") { Ok(Val::Ref(l)) => l, _ => 0 };
+    if l == 0 { let a = vm.alloc_array("[Ljava/lang/Object;", 0, Val::Ref(0))?; return Ok(Val::Ref(a)); }
+    let size = match vm.get_instance_field(l, "size") { Ok(Val::Int(n)) => n, _ => 0 } as usize;
+    let data = match vm.get_instance_field(l, "data") { Ok(Val::Ref(d)) => d, _ => 0 };
+    let out = vm.alloc_array("[Ljava/lang/Object;", size, Val::Ref(0))?;
+    if data != 0 { let vals: Vec<Val> = match vm.obj(data)?.data { crate::vm::ObjData::Array(ref a) => a.clone(), _ => Vec::new() }; for i in 0..size.min(vals.len()) { if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(out)?.data { a[i] = vals[i]; } } }
+    Ok(Val::Ref(out))
+}
+
+fn native_identity(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(*args.last().unwrap_or(&Val::Ref(0))) }
+fn native_empty_string(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { let r = vm.alloc_string(""); Ok(Val::Ref(r)) }
+fn native_bitset_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let n = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    vm.reg_inst_field("Ljava/util/BitSet;", "bits", "[J"); let _ = n;
+    vm.reg_inst_field("Ljava/util/BitSet;", "len", "I");
+    vm.set_instance_field(r, "len", Val::Int(0))?;
+    let arr = vm.alloc_array("[J", 2, Val::Long(0))?;
+    vm.set_instance_field(r, "bits", Val::Ref(arr))?;
+    Ok(Val::Int(0))
+}
+fn bitset_ensure(vm: &mut Vm, r: u32, bit: i32) -> Result<u32, VmError> {
+    if bit < 0 { return Ok(0); }
+    let need = (bit as usize) / 64 + 1;
+    let data = match vm.get_instance_field(r, "bits") { Ok(Val::Ref(a)) => a, _ => 0 };
+    if data == 0 { return Ok(0); }
+    let cap = match vm.obj(data)?.data { crate::vm::ObjData::Array(ref a) => a.len(), _ => 0 };
+    if need > cap {
+        let ncap = need.next_power_of_two().max(2);
+        let narr = vm.alloc_array("[J", ncap, Val::Long(0))?;
+        for i in 0..cap { let v = match vm.obj(data)?.data { crate::vm::ObjData::Array(ref a) => a[i], _ => Val::Long(0) }; if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(narr)?.data { a[i] = v; } }
+        vm.set_instance_field(r, "bits", Val::Ref(narr))?;
+        return Ok(narr);
+    }
+    Ok(data)
+}
+fn bitset_pop(vm: &mut Vm, args: &[Val], bit: i32, on: bool) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let data = bitset_ensure(vm, r, bit)?;
+    if data == 0 { return Ok(Val::Int(0)); }
+    let w = (bit as usize) / 64; let b = (bit as usize) % 64;
+    let mut word = match vm.obj(data)?.data { crate::vm::ObjData::Array(ref a) => a[w].as_long(), _ => 0 } as u64;
+    if on { word |= 1u64 << b; } else { word &= !(1u64 << b); }
+    if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(data)?.data { a[w] = Val::Long(word as i64); }
+    Ok(Val::Int(0))
+}
+fn native_bitset_set(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { bitset_pop(vm, args, args.get(1).map(|v| v.as_int()).unwrap_or(0), true) }
+fn native_bitset_clear(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { bitset_pop(vm, args, args.get(1).map(|v| v.as_int()).unwrap_or(0), false) }
+fn native_bitset_set_range(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let from = args.get(1).map(|v| v.as_int()).unwrap_or(0); let to = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    for b in from..to { let _ = native_bitset_set(vm, &[args[0], Val::Int(b)]); }
+    Ok(Val::Int(0))
+}
+fn native_bitset_set_range_value(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let on = args.get(3).map(|v| v.as_int()).unwrap_or(1) != 0;
+    let from = args.get(1).map(|v| v.as_int()).unwrap_or(0); let to = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    for b in from..to { let _ = bitset_pop(vm, &args[..1], b, on); }
+    Ok(Val::Int(0))
+}
+fn native_bitset_clear_all(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let data = match vm.get_instance_field(r, "bits") { Ok(Val::Ref(a)) => a, _ => 0 };
+    if data != 0 { let n = match vm.obj(data)?.data { crate::vm::ObjData::Array(ref a) => a.len(), _ => 0 }; if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(data)?.data { for i in 0..n { a[i] = Val::Long(0); } } }
+    Ok(Val::Int(0))
+}
+fn native_bitset_clear_range(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let from = args.get(1).map(|v| v.as_int()).unwrap_or(0); let to = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    for b in from..to { let _ = bitset_pop(vm, &args[..1], b, false); }
+    Ok(Val::Int(0))
+}
+fn bitset_get_bit(vm: &Vm, r: u32, bit: i32) -> bool {
+    if bit < 0 { return false; }
+    let data = match vm.get_instance_field(r, "bits") { Ok(Val::Ref(a)) => a, _ => 0 };
+    if data == 0 { return false; }
+    let w = (bit as usize) / 64; let b = (bit as usize) % 64;
+    if let Ok(o) = vm.obj(data) { if let crate::vm::ObjData::Array(ref a) = o.data { if w < a.len() { return ((a[w].as_long() as u64) >> b) & 1 != 0; } } }
+    false
+}
+fn native_bitset_get(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref(); let bit = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    Ok(Val::Int(if bitset_get_bit(vm, r, bit) { 1 } else { 0 }))
+}
+fn native_bitset_get_range(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref(); let from = args.get(1).map(|v| v.as_int()).unwrap_or(0); let to = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    let n = vm.alloc_obj("Ljava/util/BitSet;")?;
+    let _ = native_bitset_init(vm, &[Val::Ref(n)]);
+    for b in from..to { if bitset_get_bit(vm, r, b) { let _ = native_bitset_set(vm, &[Val::Ref(n), Val::Int(b)]); } }
+    Ok(Val::Ref(n))
+}
+fn native_bitset_flip(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref(); let bit = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let cur = bitset_get_bit(vm, r, bit);
+    bitset_pop(vm, args, bit, !cur)
+}
+fn native_bitset_flip_range(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref(); let from = args.get(1).map(|v| v.as_int()).unwrap_or(0); let to = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    for b in from..to { let cur = bitset_get_bit(vm, r, b); let _ = bitset_pop(vm, &args[..1], b, !cur); }
+    Ok(Val::Int(0))
+}
+fn bitset_max_bit(vm: &Vm, r: u32) -> i32 {
+    let data = match vm.get_instance_field(r, "bits") { Ok(Val::Ref(a)) => a, _ => 0 };
+    if data == 0 { return -1; }
+    let vals: Vec<u64> = match vm.obj(data) { Ok(o) => match &o.data { crate::vm::ObjData::Array(ref a) => a.iter().map(|v| v.as_long() as u64).collect(), _ => Vec::new() }, Err(_) => Vec::new() };
+    for (wi, w) in vals.iter().enumerate().rev() { if *w != 0 { for b in (0..64).rev() { if (*w >> b) & 1 != 0 { return (wi * 64 + b) as i32; } } } }
+    -1
+}
+fn native_bitset_cardinality(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let data = match vm.get_instance_field(r, "bits") { Ok(Val::Ref(a)) => a, _ => 0 };
+    let mut c = 0i32;
+    if data != 0 { if let Ok(o) = vm.obj(data) { if let crate::vm::ObjData::Array(ref a) = o.data { for v in a { c += (v.as_long() as u64).count_ones() as i32; } } } }
+    Ok(Val::Int(c))
+}
+fn native_bitset_is_empty(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(if bitset_max_bit(vm, args[0].as_ref()) < 0 { 1 } else { 0 })) }
+fn native_bitset_next_set(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref(); let mut b = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0);
+    let max = bitset_max_bit(vm, r);
+    while b <= max { if bitset_get_bit(vm, r, b) { return Ok(Val::Int(b)); } b += 1; }
+    Ok(Val::Int(-1))
+}
+fn native_bitset_next_clear(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref(); let mut b = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0);
+    while bitset_get_bit(vm, r, b) { b += 1; }
+    Ok(Val::Int(b))
+}
+fn native_bitset_prev_set(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref(); let mut b = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    if b < 0 { return Ok(Val::Int(-1)); }
+    let max = bitset_max_bit(vm, r); if b > max { b = max; }
+    while b >= 0 { if bitset_get_bit(vm, r, b) { return Ok(Val::Int(b)); } b -= 1; }
+    Ok(Val::Int(-1))
+}
+fn native_bitset_length(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(bitset_max_bit(vm, args[0].as_ref()) + 1)) }
+fn native_bitset_size(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let data = match vm.get_instance_field(args[0].as_ref(), "bits") { Ok(Val::Ref(a)) => a, _ => 0 };
+    let n = if data != 0 { match vm.obj(data)?.data { crate::vm::ObjData::Array(ref a) => a.len() as i32, _ => 0 } } else { 0 };
+    Ok(Val::Int(n * 64))
+}
+fn native_optional_empty(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let r = vm.alloc_obj("Ljava/util/Optional;")?; Ok(Val::Ref(r))
+}
+fn native_optional_of(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = vm.alloc_obj("Ljava/util/Optional;")?;
+    vm.reg_inst_field("Ljava/util/Optional;", "value", "Ljava/lang/Object;");
+    vm.set_instance_field(r, "value", args.get(0).copied().unwrap_or(Val::Ref(0)))?;
+    Ok(Val::Ref(r))
+}
+fn native_optional_get(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    match vm.get_instance_field(args[0].as_ref(), "value") { Ok(v) => Ok(v), Err(_) => Ok(Val::Ref(0)) }
+}
+fn native_optional_is_present(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = native_optional_get(vm, args)?; Ok(Val::Int(if v.as_ref() != 0 { 1 } else { 0 }))
+}
+fn native_optional_is_empty(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = native_optional_is_present(vm, args)?; Ok(Val::Int(if v.as_int() == 0 { 1 } else { 0 }))
+}
+fn native_optional_or_else(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = native_optional_get(vm, args)?;
+    if v.as_ref() != 0 { Ok(v) } else { Ok(args.get(1).copied().unwrap_or(Val::Ref(0))) }
+}
+fn native_objects_require_non_null(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let o = args.get(0).copied().unwrap_or(Val::Ref(0));
+    if o.as_ref() == 0 { return Err(vm.make_exception("Ljava/lang/NullPointerException;", "requireNonNull")); }
+    Ok(o)
+}
+fn native_objects_require_non_null_else(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let o = args.get(0).copied().unwrap_or(Val::Ref(0));
+    if o.as_ref() != 0 { Ok(o) } else { Ok(args.get(1).copied().unwrap_or(Val::Ref(0))) }
+}
+fn native_objects_to_string2(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let o = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
+    if o == 0 { return Ok(args.get(1).copied().unwrap_or(Val::Ref(0))); }
+    native_objects_to_string(vm, args)
+}
+fn native_objects_is_null(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(if args.get(0).map(|v| v.as_ref()).unwrap_or(0) == 0 { 1 } else { 0 })) }
+fn native_objects_non_null(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(if args.get(0).map(|v| v.as_ref()).unwrap_or(0) != 0 { 1 } else { 0 })) }
+fn native_uuid_random(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let r = vm.alloc_obj("Ljava/util/UUID;")?;
+    let s = vm.alloc_string("00000000-0000-0000-0000-000000000000");
+    vm.reg_inst_field("Ljava/util/UUID;", "text", "Ljava/lang/String;"); let _ = s; let _ = r;
+    Ok(Val::Ref(r))
+}
+fn native_uuid_to_string(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let r = vm.alloc_string("00000000-0000-0000-0000-000000000000"); Ok(Val::Ref(r))
 }

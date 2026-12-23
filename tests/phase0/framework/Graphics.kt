@@ -30,6 +30,7 @@ open class Paint {
     private var mStrikeThru: Boolean = false
 
     constructor() { }
+    constructor(flags: Int) { }
     constructor(p: Paint) {
         mColor = p.getColor(); mStrokeWidth = p.getStrokeWidth(); mStyle = p.getStyle(); mAlpha = p.getAlpha()
         mAntiAlias = p.isAntiAlias(); mStrokeCap = p.getStrokeCap(); mStrokeJoin = p.getStrokeJoin()
@@ -458,6 +459,10 @@ class PointF {
 }
 
 class Region {
+    constructor() { }
+    constructor(l: Int, t: Int, r: Int, b: Int) { }
+    constructor(rect: Rect) { }
+    constructor(region: Region) { }
     enum class Op { DIFFERENCE, INTERSECT, UNION, XOR, REVERSE_DIFFERENCE, REPLACE }
     fun set(l: Int, t: Int, r: Int, b: Int): Boolean = true
     fun set(rect: Rect): Boolean = true

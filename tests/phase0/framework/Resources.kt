@@ -40,6 +40,14 @@ class Resources {
 }
 
 class Configuration {
+    constructor() { }
+    constructor(other: Configuration) {
+        densityDpi = other.densityDpi; screenWidthDp = other.screenWidthDp; screenHeightDp = other.screenHeightDp
+        smallestScreenWidthDp = other.smallestScreenWidthDp; fontScale = other.fontScale
+        fontWeightAdjustment = other.fontWeightAdjustment; orientation = other.orientation
+        uiMode = other.uiMode; screenLayout = other.screenLayout; keyboardHidden = other.keyboardHidden
+        hardKeyboardHidden = other.hardKeyboardHidden; locales = other.locales
+    }
     var densityDpi: Int = 160
     var screenWidthDp: Int = 1080
     var screenHeightDp: Int = 1920

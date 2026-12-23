@@ -525,6 +525,31 @@ impl<'h> Vm<'h> {
         Err(VmError::Fatal(format!("field {} not found in {}", name, desc)))
     }
 
+    /// Resolve an instance field by declaring class (DEX field references name
+    /// the declaring class). A subclass may declare a field with the same name;
+    /// we must start the lookup from the declaring class and add the offset of
+    /// the subclass's own fields.
+    pub fn instance_field_slot_from(&self, obj_class: &str, declaring_class: &str, name: &str) -> Result<usize, VmError> {
+        let mut base = 0usize;
+        let mut cur = Some(String::from(obj_class));
+        let mut depth = 0;
+        while let Some(d) = cur {
+            depth += 1;
+            if depth > 64 { return Err(VmError::Fatal(String::from("class hierarchy too deep"))); }
+            let c = self.classes.get(&d).ok_or_else(|| VmError::Fatal(format!("class not found: {}", d)))?;
+            if d == declaring_class {
+                for (i, (n, _)) in c.inst_fields.iter().enumerate() {
+                    if n == name { return Ok(base + i); }
+                }
+                break;
+            }
+            base += c.inst_fields.len();
+            cur = c.superclass.clone();
+        }
+        // Fallback: name-based lookup from the object's class (covers mismatched refs).
+        self.instance_field_slot(obj_class, name)
+    }
+
     pub fn find_method(&self, class_desc: &str, key: &str) -> Option<(String, &MethodDef)> {
         // Arrays are instances of java.lang.Object (clone, equals, hashCode, toString).
         if class_desc.starts_with('[') {
@@ -549,13 +574,24 @@ impl<'h> Vm<'h> {
         // 1b. native fallback stubs (only after the DEX hierarchy has no implementation)
         let mut cur = Some(String::from(class_desc));
         let mut depth = 0;
+        let mut android_owner: Option<String> = None;
         while let Some(d) = cur {
             depth += 1;
             if depth > 64 { break; }
             if self.native_methods.contains_key(&format!("{}.{}", d, key)) {
                 return Some((d.clone(), &NATIVE_STUB));
             }
+            if android_owner.is_none() && d.starts_with("Landroid/") {
+                android_owner = Some(d.clone());
+            }
             cur = self.classes.get(&d).and_then(|c| c.superclass.clone());
+        }
+        // 1c. generic Android API fallback: unknown methods on android.* classes (or
+        // classes deriving from them) are answered with type-appropriate defaults.
+        if let Some(d) = android_owner {
+            if !key.starts_with('<') {
+                return Some((d, &NATIVE_STUB));
+            }
         }
         // 2. walk implemented interfaces (default methods)
         let mut stack: Vec<String> = Vec::new();
@@ -718,6 +754,9 @@ impl<'h> Vm<'h> {
                 // native fallback stub registered for an Android API method the DEX omits
                 match self.native_methods.get(&format!("{}.{}", owner, key)).copied() {
                     Some(id) => (0usize, 0u32, None, true, id),
+                    None if owner.starts_with("Landroid/") && !key.starts_with('<') => {
+                        return crate::java::generic_android_stub(self, owner, key, args);
+                    }
                     None => return Err(VmError::Fatal(format!("method {}.{} not found", owner, key))),
                 }
             }
@@ -731,6 +770,7 @@ impl<'h> Vm<'h> {
             let nid = if native_id == u32::MAX {
                 match self.native_methods.get(&format!("{}.{}", owner, key)) {
                     Some(id) => *id,
+                    None if owner.starts_with("Landroid/") => return crate::java::generic_android_stub(self, owner, key, args),
                     None => return Err(VmError::Fatal(format!("unresolved native fallback {}.{}", owner, key))),
                 }
             } else { native_id };
@@ -949,19 +989,20 @@ impl<'h> Vm<'h> {
                     let r = self.alloc_array(&td, n as usize, init)?;
                     fr.regs[a] = Val::Ref(r); fr.pc = next(2);
                 }
-                0x24 => { // filled-new-array {vC..}, type@BBBB
-                    let count = aa as usize;
+                0x24 => { // filled-new-array {vC..vG}, type@BBBB (format 35c)
+                    let count = ((aa >> 4) & 0xf) as usize;
+                    let g = (aa & 0xf) as usize;
                     let tidx = insns[(pc + 1) as usize] as usize;
                     let w2 = insns[(pc + 2) as usize];
                     let c = (w2 & 0xf) as usize; let d = ((w2 >> 4) & 0xf) as usize;
                     let e = ((w2 >> 8) & 0xf) as usize; let f = ((w2 >> 12) & 0xf) as usize;
-                    let regs = [c, d, e, f];
+                    let regs = [c, d, e, f, g];
                     let td = self.dexs[dex_idx].types.get(tidx).cloned()
                         .ok_or_else(|| VmError::Fatal(String::from("bad type idx")))?;
                     let elem = td.strip_prefix('[').unwrap_or("I");
                     let init = Val::default_for(elem);
                     let arr = self.alloc_array(&td, count, init)?;
-                    for k in 0..count.min(4) {
+                    for k in 0..count.min(5) {
                         let v = fr.regs[regs[k]];
                         if let ObjData::Array(ref mut a) = self.obj_mut(arr)?.data { a[k] = v; }
                     }
@@ -1141,7 +1182,9 @@ impl<'h> Vm<'h> {
                     if objref == NULL {
                         return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("iget {}.{}", fid.class, fid.name)));
                     }
-                    let v = self.get_instance_field(objref, &fid.name)?;
+                    let ocls = self.obj(objref)?.class.clone();
+                    let slot = self.instance_field_slot_from(&ocls, &fid.class, &fid.name)?;
+                    let v = self.obj(objref)?.fields.get(slot).copied().unwrap_or(Val::Ref(0));
                     fr.regs[a] = v; fr.pc = next(2);
                 }
                 0x59..=0x5f => { // iput family: A = value reg (high nibble), B = object reg (low)
@@ -1154,7 +1197,10 @@ impl<'h> Vm<'h> {
                         return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("iput {}.{}", fid.class, fid.name)));
                     }
                     let v = fr.regs[a];
-                    self.set_instance_field(objref, &fid.name, v)?; fr.pc = next(2);
+                    let ocls = self.obj(objref)?.class.clone();
+                    let slot = self.instance_field_slot_from(&ocls, &fid.class, &fid.name)?;
+                    if let Some(slotv) = self.obj_mut(objref)?.fields.get_mut(slot) { *slotv = v; }
+                    fr.pc = next(2);
                 }
                 0x60..=0x66 => { // sget family vAA, field@BBBB
                     let a = aa as usize;
