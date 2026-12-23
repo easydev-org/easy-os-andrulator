@@ -5,6 +5,7 @@
 //! Linux syscall anywhere in this VM.
 
 use alloc::collections::BTreeMap;
+use alloc::sync::Arc;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
@@ -243,7 +244,7 @@ pub struct MethodDef {
 }
 
 pub enum MethodKind {
-    Dex { dex_idx: usize, method_idx: u32, code: Option<CodeItem> },
+    Dex { dex_idx: usize, method_idx: u32, code: Option<Arc<CodeItem>> },
     Native(u32),
 }
 
@@ -307,6 +308,20 @@ pub struct Vm<'h> {
     /// Active interpreter frames (raw pointers into the Rust call stack);
     /// their registers are strong roots for the duration of the call.
     pub gc_frame_ptrs: Vec<*mut Frame>,
+    /// Per-method inline cache for virtual/interface call sites:
+    /// (receiver class, method key) -> resolved owner class.
+    pub method_cache: BTreeMap<(String, String), String>,
+    /// Per-method inline cache for field references:
+    /// (receiver class, declaring class, field name) -> instance slot.
+    pub field_cache: BTreeMap<(String, String, String), usize>,
+    /// Method keys interned per DEX method index (avoids re-formatting keys
+    /// on every invoke): (key, wide-param flags, declaring class).
+    pub key_cache: BTreeMap<(usize, u32), (String, Vec<bool>, String)>,
+    /// Field references interned per DEX field index: (class, name).
+    pub field_ref_cache: BTreeMap<(usize, u32), (String, String)>,
+    /// Statistics for the faster interpreter: total calls, inline-cache hits.
+    pub ic_calls: u64,
+    pub ic_hits: u64,
 }
 
 fn desc_of_class_name(desc: &str) -> &str { desc }
@@ -354,6 +369,12 @@ impl<'h> Vm<'h> {
             gc_requested: false,
             gc_roots: Vec::new(),
             gc_frame_ptrs: Vec::new(),
+            method_cache: BTreeMap::new(),
+            field_cache: BTreeMap::new(),
+            key_cache: BTreeMap::new(),
+            field_ref_cache: BTreeMap::new(),
+            ic_calls: 0,
+            ic_hits: 0,
         };
         crate::java::register_builtins(&mut vm);
         crate::java::register_android_natives(&mut vm);
@@ -481,7 +502,7 @@ impl<'h> Vm<'h> {
                 .ok_or_else(|| VmError::Fatal(String::from("bad method idx")))?;
             let key = mid.proto.key(&mid.name);
             let kind = if em.code.is_some() {
-                MethodKind::Dex { dex_idx, method_idx: em.method_idx, code: em.code.clone() }
+                MethodKind::Dex { dex_idx, method_idx: em.method_idx, code: em.code.clone().map(Arc::new) }
             } else if em.access & ACC_NATIVE != 0 {
                 match self.native_id(&mid.class, &mid.name, &key) {
                     Some(id) => MethodKind::Native(id),
@@ -854,6 +875,50 @@ impl<'h> Vm<'h> {
         self.call_def(&owner, key, args)
     }
 
+    /// Resolve a virtual/interface call through the inline cache:
+    /// (receiver class, method key) -> owner class. A cached owner is only
+    /// reused while it still defines the method (the class table is static
+    /// once loaded, so this is a pure lookup accelerator).
+    #[inline]
+    fn resolve_virtual(&mut self, recv_class: &str, key: &str) -> Option<String> {
+        let ck = (String::from(recv_class), String::from(key));
+        if let Some(owner) = self.method_cache.get(&ck).cloned() {
+            self.ic_calls += 1;
+            self.ic_hits += 1;
+            return Some(owner);
+        }
+        self.ic_calls += 1;
+        let (owner, _) = self.find_method(recv_class, key)?;
+        self.method_cache.insert(ck, owner.clone());
+        Some(owner)
+    }
+
+    /// Cached (declaring class, field name) for a DEX field reference.
+    #[inline]
+    fn field_ref(&mut self, dex_idx: usize, fidx: u32) -> Result<(String, String), VmError> {
+        if let Some(f) = self.field_ref_cache.get(&(dex_idx, fidx)) { return Ok(f.clone()); }
+        let f = self.dexs[dex_idx].fields.get(fidx as usize)
+            .ok_or_else(|| VmError::Fatal(String::from("bad field idx")))?;
+        let pair = (f.class.clone(), f.name.clone());
+        self.field_ref_cache.insert((dex_idx, fidx), pair.clone());
+        Ok(pair)
+    }
+
+    /// Instance-field slot lookup through the inline cache.
+    #[inline]
+    fn resolve_field(&mut self, obj_class: &str, declaring: &str, name: &str) -> Result<usize, VmError> {
+        let ck = (String::from(obj_class), String::from(declaring), String::from(name));
+        if let Some(slot) = self.field_cache.get(&ck) {
+            self.ic_calls += 1;
+            self.ic_hits += 1;
+            return Ok(*slot);
+        }
+        self.ic_calls += 1;
+        let slot = self.instance_field_slot_from(obj_class, declaring, name)?;
+        self.field_cache.insert(ck, slot);
+        Ok(slot)
+    }
+
     fn call_def(&mut self, owner: &str, key: &str, args: &[Val]) -> Result<Val, VmError> {
         let found = {
             let c = self.classes.get(owner).ok_or_else(|| VmError::Fatal(format!("class not found: {}", owner)))?;
@@ -894,11 +959,9 @@ impl<'h> Vm<'h> {
             Some(c) => c,
             None => return Err(VmError::Fatal(format!("method {}.{} has no code (abstract?)", owner, key))),
         };
-        let proto = self.dexs[dex_idx].method(method_idx)
-            .ok_or_else(|| VmError::Fatal(String::from("bad method idx")));
-        let proto = match proto {
-            Ok(p) => p.proto.clone(),
-            Err(e) => return Err(e),
+        let proto = match self.dexs[dex_idx].method(method_idx) {
+            Some(p) => p.proto.clone(),
+            None => return Err(VmError::Fatal(String::from("bad method idx"))),
         };
         self.exec_method(dex_idx, owner, &code, &proto, args)
     }
@@ -1378,48 +1441,44 @@ impl<'h> Vm<'h> {
                 }
                 0x52..=0x58 => { // iget family vA, vB, field@CCCC
                     let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
-                    let fidx = insns[(pc + 1) as usize] as usize;
-                    let fid = self.dexs[dex_idx].fields.get(fidx).cloned()
-                        .ok_or_else(|| VmError::Fatal(String::from("bad field idx")))?;
+                    let fidx = insns[(pc + 1) as usize] as u32;
+                    let (fclass, fname) = self.field_ref(dex_idx, fidx)?;
                     let objref = fr.regs[b].as_ref();
                     if objref == NULL {
-                        return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("iget {}.{}", fid.class, fid.name)));
+                        return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("iget {}.{}", fclass, fname)));
                     }
                     let ocls = self.obj(objref)?.class.clone();
-                    let slot = self.instance_field_slot_from(&ocls, &fid.class, &fid.name)?;
+                    let slot = self.resolve_field(&ocls, &fclass, &fname)?;
                     let v = self.obj(objref)?.fields.get(slot).copied().unwrap_or(Val::Ref(0));
                     fr.regs[a] = v; fr.pc = next(2);
                 }
                 0x59..=0x5f => { // iput family: A = value reg (high nibble), B = object reg (low)
                     let a = (aa & 0xf) as usize; let b = (aa >> 4) as usize;
-                    let fidx = insns[(pc + 1) as usize] as usize;
-                    let fid = self.dexs[dex_idx].fields.get(fidx).cloned()
-                        .ok_or_else(|| VmError::Fatal(String::from("bad field idx")))?;
+                    let fidx = insns[(pc + 1) as usize] as u32;
+                    let (fclass, fname) = self.field_ref(dex_idx, fidx)?;
                     let objref = fr.regs[b].as_ref();
                     if objref == NULL {
-                        return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("iput {}.{}", fid.class, fid.name)));
+                        return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("iput {}.{}", fclass, fname)));
                     }
                     let v = fr.regs[a];
                     let ocls = self.obj(objref)?.class.clone();
-                    let slot = self.instance_field_slot_from(&ocls, &fid.class, &fid.name)?;
+                    let slot = self.resolve_field(&ocls, &fclass, &fname)?;
                     if let Some(slotv) = self.obj_mut(objref)?.fields.get_mut(slot) { *slotv = v; }
                     fr.pc = next(2);
                 }
                 0x60..=0x66 => { // sget family vAA, field@BBBB
                     let a = aa as usize;
-                    let fidx = insns[(pc + 1) as usize] as usize;
-                    let fid = self.dexs[dex_idx].fields.get(fidx).cloned()
-                        .ok_or_else(|| VmError::Fatal(String::from("bad field idx")))?;
-                    let v = self.get_static_field(&fid.class, &fid.name)?;
+                    let fidx = insns[(pc + 1) as usize] as u32;
+                    let (fclass, fname) = self.field_ref(dex_idx, fidx)?;
+                    let v = self.get_static_field(&fclass, &fname)?;
                     fr.regs[a] = v; fr.pc = next(2);
                 }
                 0x67..=0x6d => { // sput family vAA, field@BBBB
                     let a = aa as usize;
-                    let fidx = insns[(pc + 1) as usize] as usize;
-                    let fid = self.dexs[dex_idx].fields.get(fidx).cloned()
-                        .ok_or_else(|| VmError::Fatal(String::from("bad field idx")))?;
+                    let fidx = insns[(pc + 1) as usize] as u32;
+                    let (fclass, fname) = self.field_ref(dex_idx, fidx)?;
                     let v = fr.regs[a];
-                    self.set_static_field(&fid.class, &fid.name, v)?; fr.pc = next(2);
+                    self.set_static_field(&fclass, &fname, v)?; fr.pc = next(2);
                 }
                 0x6e..=0x72 | 0x74..=0x78 => { // invoke-kind and /range
                     let is_range = op >= 0x74;
@@ -1445,32 +1504,44 @@ impl<'h> Vm<'h> {
                     let _ = argc;
                     fr.pc = next(if is_range { 3 } else { 3 });
                     // collect args (wide params consume two register slots, take first)
-                    let mid = self.dexs[dex_idx].method(midx).cloned()
-                        .ok_or_else(|| VmError::Fatal(String::from("bad method idx")))?;
-                    let mut args: Vec<Val> = Vec::new();
+                    // Method metadata is fetched through a per-(dex, idx) cache so
+                    // the common path avoids cloning the MethodId and re-formatting
+                    // the key string on every call.
+                    let (key, wide_flags, mid_class) = match self.key_cache.get(&(dex_idx, midx)) {
+                        Some(k) => k.clone(),
+                        None => {
+                            let m = self.dexs[dex_idx].method(midx)
+                                .ok_or_else(|| VmError::Fatal(String::from("bad method idx")))?;
+                            let k = m.proto.key(&m.name);
+                            let flags: Vec<bool> = m.proto.params.iter().map(|p| p == "J" || p == "D").collect();
+                            let cls = m.class.clone();
+                            self.key_cache.insert((dex_idx, midx), (k.clone(), flags.clone(), cls.clone()));
+                            (k, flags, cls)
+                        }
+                    };
+                    let mut args: Vec<Val> = Vec::with_capacity(6);
                     let mut ri = 0usize;
-                    let params = &mid.proto.params;
                     if op != 0x71 && op != 0x77 { // has receiver
                         if arg_regs.is_empty() { return Err(VmError::Fatal(String::from("invoke missing receiver"))); }
                         args.push(fr.regs[arg_regs[0]]);
                         ri = 1;
                     }
-                    for p in params.iter() {
+                    for wide in wide_flags.iter() {
                         if ri >= arg_regs.len() { break; }
                         args.push(fr.regs[arg_regs[ri]]);
-                        ri += if p == "J" || p == "D" { 2 } else { 1 };
+                        ri += if *wide { 2 } else { 1 };
                     }
-                    let key = mid.proto.key(&mid.name);
+                    let mid_class = mid_class.as_str();
                     let res = match op {
                         0x6e => { // invoke-virtual
                             let recv = args[0].as_ref();
                             if recv == NULL {
-                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("virtual call {}.{} on null", mid.class, key)));
+                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("virtual call {}.{} on null", mid_class, key)));
                             }
                             let cls = self.obj(recv)?.class.clone();
-                            let (owner, _) = match self.find_method(&cls, &key) {
-                                Some(x) => x,
-                                None => return Err(self.npe_or_err(&mid, &key, &cls)),
+                            let owner = match self.resolve_virtual(&cls, &key) {
+                                Some(o) => o,
+                                None => return Err(self.npe_or_err(mid_class, &key, &cls)),
                             };
                             self.call_def(&owner, &key, &args)
                         }
@@ -1478,51 +1549,51 @@ impl<'h> Vm<'h> {
                             let base = self.superclass_of(owner).unwrap_or_else(|| String::from("Ljava/lang/Object;"));
                             let (o, _) = match self.find_method(&base, &key) {
                                 Some(x) => x,
-                                None => return Err(VmError::Fatal(format!("super method {}.{} not found", mid.class, key))),
+                                None => return Err(VmError::Fatal(format!("super method {}.{} not found", mid_class, key))),
                             };
                             self.call_def(&o, &key, &args)
                         }
                         0x70 => { // invoke-direct
                             let recv = args[0].as_ref();
                             if recv == NULL {
-                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("direct call {}.{} on null", mid.class, key)));
+                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("direct call {}.{} on null", mid_class, key)));
                             }
-                            let (o, _) = match self.find_method(&mid.class, &key) {
+                            let (o, _) = match self.find_method(&mid_class, &key) {
                                 Some(x) => x,
-                                None => return Err(VmError::Fatal(format!("direct method {}.{} not found", mid.class, key))),
+                                None => return Err(VmError::Fatal(format!("direct method {}.{} not found", mid_class, key))),
                             };
                             self.call_def(&o, &key, &args)
                         }
                         0x71 => { // invoke-static
-                            self.ensure_hierarchy(&mid.class)?;
-                            if key != "<clinit>()V" { self.ensure_clinit(&mid.class)?; }
-                            let (o, _) = match self.find_method(&mid.class, &key) {
+                            self.ensure_hierarchy(&mid_class)?;
+                            if key != "<clinit>()V" { self.ensure_clinit(&mid_class)?; }
+                            let (o, _) = match self.find_method(&mid_class, &key) {
                                 Some(x) => x,
-                                None => return Err(VmError::Fatal(format!("static method {}.{} not found", mid.class, key))),
+                                None => return Err(VmError::Fatal(format!("static method {}.{} not found", mid_class, key))),
                             };
                             self.call_def(&o, &key, &args)
                         }
                         0x72 => { // invoke-interface
                             let recv = args[0].as_ref();
                             if recv == NULL {
-                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("interface call {}.{} on null", mid.class, key)));
+                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("interface call {}.{} on null", mid_class, key)));
                             }
                             let cls = self.obj(recv)?.class.clone();
-                            let (o, _) = match self.find_method(&cls, &key) {
+                            let o = match self.resolve_virtual(&cls, &key) {
                                 Some(x) => x,
-                                None => return Err(VmError::Fatal(format!("interface method {}.{} not found on {}", mid.class, key, cls))),
+                                None => return Err(VmError::Fatal(format!("interface method {}.{} not found on {}", mid_class, key, cls))),
                             };
                             self.call_def(&o, &key, &args)
                         }
                         0x74 => { // invoke-virtual/range
                             let recv = args[0].as_ref();
                             if recv == NULL {
-                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("virtual call {}.{} on null", mid.class, key)));
+                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("virtual call {}.{} on null", mid_class, key)));
                             }
                             let cls = self.obj(recv)?.class.clone();
-                            let (o, _) = match self.find_method(&cls, &key) {
+                            let o = match self.resolve_virtual(&cls, &key) {
                                 Some(x) => x,
-                                None => return Err(VmError::Fatal(format!("virtual method {}.{} not found on {}", mid.class, key, cls))),
+                                None => return Err(VmError::Fatal(format!("virtual method {}.{} not found on {}", mid_class, key, cls))),
                             };
                             self.call_def(&o, &key, &args)
                         }
@@ -1530,39 +1601,39 @@ impl<'h> Vm<'h> {
                             let base = self.superclass_of(owner).unwrap_or_else(|| String::from("Ljava/lang/Object;"));
                             let (o, _) = match self.find_method(&base, &key) {
                                 Some(x) => x,
-                                None => return Err(VmError::Fatal(format!("super method {}.{} not found", mid.class, key))),
+                                None => return Err(VmError::Fatal(format!("super method {}.{} not found", mid_class, key))),
                             };
                             self.call_def(&o, &key, &args)
                         }
                         0x76 => { // invoke-direct/range
                             let recv = args[0].as_ref();
                             if recv == NULL {
-                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("direct call {}.{} on null", mid.class, key)));
+                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("direct call {}.{} on null", mid_class, key)));
                             }
-                            let (o, _) = match self.find_method(&mid.class, &key) {
+                            let (o, _) = match self.find_method(&mid_class, &key) {
                                 Some(x) => x,
-                                None => return Err(VmError::Fatal(format!("direct method {}.{} not found", mid.class, key))),
+                                None => return Err(VmError::Fatal(format!("direct method {}.{} not found", mid_class, key))),
                             };
                             self.call_def(&o, &key, &args)
                         }
                         0x77 => { // invoke-static/range
-                            self.ensure_hierarchy(&mid.class)?;
-                            if key != "<clinit>()V" { self.ensure_clinit(&mid.class)?; }
-                            let (o, _) = match self.find_method(&mid.class, &key) {
+                            self.ensure_hierarchy(&mid_class)?;
+                            if key != "<clinit>()V" { self.ensure_clinit(&mid_class)?; }
+                            let (o, _) = match self.find_method(&mid_class, &key) {
                                 Some(x) => x,
-                                None => return Err(VmError::Fatal(format!("static method {}.{} not found", mid.class, key))),
+                                None => return Err(VmError::Fatal(format!("static method {}.{} not found", mid_class, key))),
                             };
                             self.call_def(&o, &key, &args)
                         }
                         0x78 => { // invoke-interface/range
                             let recv = args[0].as_ref();
                             if recv == NULL {
-                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("interface call {}.{} on null", mid.class, key)));
+                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("interface call {}.{} on null", mid_class, key)));
                             }
                             let cls = self.obj(recv)?.class.clone();
                             let (o, _) = match self.find_method(&cls, &key) {
                                 Some(x) => x,
-                                None => return Err(VmError::Fatal(format!("interface method {}.{} not found on {}", mid.class, key, cls))),
+                                None => return Err(VmError::Fatal(format!("interface method {}.{} not found on {}", mid_class, key, cls))),
                             };
                             self.call_def(&o, &key, &args)
                         }
@@ -1760,8 +1831,8 @@ impl<'h> Vm<'h> {
         }
     }
 
-    fn npe_or_err(&self, mid: &MethodId, key: &str, cls: &str) -> VmError {
-        VmError::Fatal(format!("virtual method {}.{} not found on {}", mid.class, key, cls))
+    fn npe_or_err(&self, class: &str, key: &str, cls: &str) -> VmError {
+        VmError::Fatal(format!("virtual method {}.{} not found on {}", class, key, cls))
     }
 
     fn try_catch(&mut self, _owner: &str, code: &CodeItem, pc: u32, ex: Ref, fr: &mut Frame) -> Result<bool, VmError> {

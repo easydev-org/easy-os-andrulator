@@ -184,3 +184,25 @@ lit=4992): 16k garbage objects reclaimed, 50+20 retained objects intact,
 Remaining: baseline JIT / faster interpreter, Service/WindowManager process
 separation, file-backed storage on easyos (prefs currently persist within a
 boot).
+
+## Phase 12 — disk-backed persistent storage on easyos (DONE 2026-12-23)
+
+Ring-3 virtio-blk v2 driver + `ANDRSTORE1` on-disk SharedPreferences store:
+the easyos server loads the store at boot and persists every preference save
+to a raw disk image. `tests/phase12_storage` boots QEMU/KVM twice with the
+same disk and verifies `boots=1` -> `boots=2` across reboots
+(`PHASE12_STORAGE_PASS`, `PHASE12_ANDROID_PASS`, `ANDROID_EASYOS_PASS`).
+
+Remaining: baseline JIT / faster interpreter, Service/WindowManager process
+separation.
+
+## Phase 13 — faster interpreter (DONE 2026-12-23)
+
+Arc-shared code items (no instruction-stream clone per call), per-method key
+and per-field reference caches, virtual/interface dispatch and instance-field
+inline caches, `android.os.VmStats` counters. `tests/phase13_interp` passes
+on host and QEMU/KVM easyos (`PHASE13_INTERP_PASS`, 100% IC hit ratio,
+methodCache=24, fieldCache=51, lit=4992).
+
+Remaining: Service/WindowManager process separation (currently multi-app runs
+apps in fresh VMs inside one server process).

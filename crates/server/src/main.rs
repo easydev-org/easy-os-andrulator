@@ -24,6 +24,7 @@ use andrulator_apk::{parse_arsc, parse_axml, Apk, AxmlValue};
 use easyrt as e;
 
 mod embed { include!(concat!(env!("OUT_DIR"), "/embed.rs")); }
+mod store;
 
 struct Bump;
 // Small static heap; all Dex parsing/VM allocations come from untyped-backed
@@ -152,8 +153,8 @@ impl Host for EasyHost {
         true
     }
     fn prefs_load(&mut self, pkg: &str, name: &str) -> Option<String> {
-        // Persistent store kept in a static map so prefs survive across VM runs
-        // (app restarts) within the same system boot, separated per package.
+        // Persistent store: in-memory table (loaded from the virtio-blk disk at
+        // boot) shared across VM runs, separated per package.
         unsafe {
             for (p, n, d) in PREFS.iter() { if p == pkg && n == name { return Some(d.clone()); } }
         }
@@ -161,12 +162,15 @@ impl Host for EasyHost {
     }
     fn prefs_save(&mut self, pkg: &str, name: &str, data: &str) -> bool {
         unsafe {
+            let mut found = false;
             for (p, n, d) in PREFS.iter_mut() {
-                if p == pkg && n == name { *d = String::from(data); return true; }
+                if p == pkg && n == name { *d = String::from(data); found = true; break; }
             }
-            PREFS.push((String::from(pkg), String::from(name), String::from(data)));
+            if !found { PREFS.push((String::from(pkg), String::from(name), String::from(data))); }
+            let ok = store::save_all(&PREFS);
+            if ok { STORE_WRITES += 1; }
+            ok
         }
-        true
     }
     fn start_app(&mut self, comp: &str, intent: &str) -> Option<String> {
         unsafe { CROSS_REQ.push((String::from(comp), String::from(intent))); }
@@ -177,6 +181,7 @@ impl Host for EasyHost {
 static mut PREFS: Vec<(String, String, String)> = Vec::new();
 static mut CROSS_REQ: Vec<(String, String)> = Vec::new();
 static mut NOTIFS: Vec<(String, String)> = Vec::new();
+static mut STORE_WRITES: u64 = 0;
 
 
 // ---------------- Phase 9: multi-app mode on easyos ----------------
@@ -362,6 +367,16 @@ fn fail(msg: &str) -> ! {
 
 fn main() -> ! {
     put("[andrulator] easyos boot\n");
+    unsafe {
+        let mut loaded: Vec<(String, String, String)> = Vec::new();
+        if store::load_all(&mut loaded) {
+            put("[andrulator] store: loaded "); putn(loaded.len() as u64);
+            put(" prefs from disk (capacity="); putn(store::capacity()); put(" sectors)\n");
+            PREFS = loaded;
+        } else {
+            put("[andrulator] store: no valid store on disk (blank/unavailable)\n");
+        }
+    }
     if !embed::APP2_APK.is_empty() {
         put("[andrulator] multi-app mode\n");
         let stack_size: usize = 4 << 20;
@@ -558,12 +573,26 @@ fn main() -> ! {
             let phase8_pass = lines.iter().any(|l| l.contains("PHASE8_LIFECYCLE_PASS"));
             let phase10_pass = lines.iter().any(|l| l.contains("PHASE10_TEXT_PASS"));
             let phase11_pass = lines.iter().any(|l| l.contains("PHASE11_GC_PASS"));
+            let phase12_pass = lines.iter().any(|l| l.contains("PHASE12_STORAGE_PASS"));
+            let phase13_pass = lines.iter().any(|l| l.contains("PHASE13_INTERP_PASS"));
             let ui_pass = lines.iter().any(|l| l.contains("PHASE5_UI_PASS"));
             let compose_pass = lines.iter().any(|l| l.contains("PHASE4_COMPOSE_PASS"));
             let pass = compose_pass || lines.iter().any(|l| l.contains("PHASE1_ANDROID_PASS") || l.contains("PHASE1_STDLIB_PASS") || l.contains("PHASE3_COMPOSE_PASS"));
             put("[andrulator] view="); putn(host.fb.view_w.max(0) as u64); put("x"); putn(host.fb.view_h.max(0) as u64);
             put(" rendered="); putn(rendered as u64); put(" lit="); putn(lit as u64);
             put(" fb_hash="); putn(hash); put("\n");
+            if phase13_pass && rendered && lit > 0 {
+                put("PHASE13_ANDROID_PASS\n");
+                e::exit(0);
+            }
+            if phase12_pass && rendered && lit > 0 {
+                put("PHASE12_ANDROID_PASS\n");
+                e::exit(0);
+            }
+            if lines.iter().any(|l| l.contains("PHASE12_FIRST_BOOT")) && rendered && lit > 0 {
+                put("PHASE12_FIRST_BOOT_OK\n");
+                e::exit(0);
+            }
             if phase11_pass && rendered && lit > 0 {
                 put("PHASE11_ANDROID_PASS\n");
                 e::exit(0);

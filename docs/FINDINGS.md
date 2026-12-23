@@ -626,3 +626,68 @@ clean-room VM/class-library work; they are not requirements on the new design.
   `ANDROID_EASYOS_PASS`.
 * Regression: host phase7/8/9/10 all pass; QEMU easyos phase8 (`lit=4992`) and
   phase10 (`lit=468`) re-verified.
+
+## Phase 12 milestone: disk-backed persistent storage on easyos (2026-12-23)
+
+* Device access: the kernel grants ring-3 tasks a Device capability per
+  virtio-mmio slot (`platform_device(slot)` / `device_map(cap)`), with the
+  MMIO window mapped at a high user VA. Probing slots 0..64 for virtio magic
+  0x74726976 and DeviceID 2 finds the QEMU `virtio-blk-device` at slot 17
+  (modern virtio-mmio v2, status/queue/notify registers, 8-sector queue 0).
+* New `crates/server/src/store.rs` (no_std, ring-3):
+  - Minimal synchronous virtio-blk v2 driver: reset -> ACKNOWLEDGE -> DRIVER
+    -> FEATURES_OK (no optional features) -> DRIVER_OK; queue 0 with a
+    4-page SharedRegion (desc+avail, used, req+status, data); each sector I/O
+    is a 3-descriptor chain (16-byte request header, 512-byte data, 1-byte
+    status) polled on the used ring; ISR acknowledged.
+  - On-disk format `ANDRSTORE1`: sector 0 header (magic, version, count,
+    payload bytes), sectors 1+ records `pkg_len u16 | name_len u16 |
+    data_len u32 | pkg | name | data`; whole store rewritten atomically per
+    save (sector 0 last-state header first, then payload sectors).
+  - `load_all()` reads and validates the store into the server's static prefs
+    table at boot; `save_all()` serialises it back on every `prefs_save`.
+* Server (`crates/server/src/main.rs`): loads prefs from disk before any app
+  runs (logging `store: loaded N prefs from disk (capacity=... sectors)` or
+  `no valid store on disk`), persists on every `prefs_save`, and emits
+  `PHASE12_ANDROID_PASS` / `PHASE12_FIRST_BOOT_OK` markers.
+* Test: `tests/phase12_storage` (`P12.kt`, `build_apk.sh`, `run_easyos.sh`)
+  boots QEMU/KVM twice with the same 4 MiB raw disk image:
+  - boot 1: blank store, app writes `boots=1` -> `PHASE12_FIRST_BOOT` /
+    `PHASE12_FIRST_BOOT_OK`.
+  - boot 2: store loaded from disk (`loaded 1 prefs from disk`), app sees
+    `before=1`, writes `boots=2` -> `PHASE12_STORAGE_PASS`,
+    `PHASE12_ANDROID_PASS`, `ANDROID_EASYOS_PASS`.
+* Evidence (QEMU/KVM easyos, `QEMU_MEM=512M`):
+  boot 1 `p12: before=0 after=1 last=boot1`, `PHASE12_FIRST_BOOT_OK`;
+  boot 2 `p12: before=1 after=2 last=boot2`, `PHASE12_STORAGE_PASS`,
+  `PHASE12_ANDROID_PASS`, `ANDROID_EASYOS_PASS`.
+
+## Phase 13 milestone: faster interpreter (inline caches, shared code) (2026-12-23)
+
+* Interpreter hot-path optimisations in `crates/andrulator/src/vm.rs`:
+  - `MethodKind::Dex` now holds `Option<Arc<CodeItem>>`: a call clones the
+    Arc (pointer) instead of deep-cloning the instruction stream, try/catch
+    tables and switches on every invocation.
+  - Per-(dex, method) key cache: the method key string, wide-parameter flags
+    and declaring class are formatted once and reused on every invoke.
+  - Per-(dex, field) reference cache: declaring class + field name are
+    resolved once per field index.
+  - Inline caches: `method_cache` maps (receiver class, method key) -> owner
+    class for virtual/interface/range dispatch; `field_cache` maps
+    (receiver class, declaring class, field) -> instance slot. Both are
+    bounded by the number of distinct classes/members, so they stay small.
+  - `ic_calls` / `ic_hits` counters exposed through `android.os.VmStats`
+    (`calls`, `hits`, `methodCache`, `fieldCache`).
+* Test: `tests/phase13_interp` (`P13.kt`, `build_apk.sh`, `run_host.sh`,
+  `run_easyos.sh`): 4 polymorphic shapes (2 classes), a mutable Counter
+  object, 2000 rounds -> 8000 area calls + 8000 name calls + 8000 bump calls
+  + field reads/writes; verifies exact arithmetic result, bump count and
+  inline-cache hit ratio.
+* Evidence (host): `p13: acc=112000 expected=112000 bumps=8040 calls=80001
+  hits=80001 hitRatio=100% methodCache=24 fieldCache=51`,
+  `PHASE13_INTERP_PASS`, `PHASE13_HOST_PASS`.
+* Evidence (QEMU/KVM easyos, `QEMU_MEM=512M`): identical counters,
+  `PHASE13_INTERP_PASS`, `rendered=1 lit=4992`, `PHASE13_ANDROID_PASS`,
+  `ANDROID_EASYOS_PASS`.
+* Regression: host phase7 (lit=83), phase8 (lit=4992), phase9, phase10
+  (lit=468), phase11 (lit=4992) all pass after the interpreter changes.

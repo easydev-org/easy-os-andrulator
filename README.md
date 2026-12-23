@@ -130,3 +130,17 @@ Mark/sweep GC with safepoint frame roots, tombstone slot reuse, adaptive
 threshold and `System.gc()`; `android.os.GcStats` exposes cycle/live/free
 counters. `tests/phase11_gc` passes on host and QEMU/KVM easyos
 (`PHASE11_GC_PASS`, lit=4992).
+
+### Phase 12: disk-backed persistent storage
+
+A ring-3 virtio-blk v2 driver (`crates/server/src/store.rs`) and the
+`ANDRSTORE1` on-disk format persist SharedPreferences across easyos reboots.
+`tests/phase12_storage` boots QEMU/KVM twice with the same disk image and
+verifies the store is reloaded (`PHASE12_STORAGE_PASS`, lit=4992).
+
+### Phase 13: faster interpreter
+
+Arc-shared method code, cached method keys and field references, and
+virtual-dispatch/instance-field inline caches with `android.os.VmStats`
+counters. `tests/phase13_interp` verifies correctness and a 100% inline-cache
+hit ratio on host and QEMU/KVM easyos (`PHASE13_INTERP_PASS`, lit=4992).

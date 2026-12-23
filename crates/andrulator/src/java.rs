@@ -789,6 +789,14 @@ pub fn call_native(vm: &mut Vm, id: u32, args: &[Val]) -> Result<Val, VmError> {
 }
 
 fn native_noop(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
+fn native_vm_stats(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let vals = [vm.ic_calls as i64, vm.ic_hits as i64, vm.method_cache.len() as i64, vm.field_cache.len() as i64];
+    let arr = vm.alloc_array("[J", vals.len(), Val::Long(0))?;
+    if let crate::vm::ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data {
+        for (i, x) in vals.iter().enumerate() { v[i] = Val::Long(*x); }
+    }
+    Ok(Val::Ref(arr))
+}
 fn native_gc_stats(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let vals = [vm.gc_cycles as i64, vm.gc_live as i64, vm.gc_free as i64, vm.gc_freed_total as i64, vm.objs.len() as i64];
     let arr = vm.alloc_array("[J", vals.len(), Val::Long(0))?;
@@ -2195,6 +2203,7 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/graphics/Canvas;", "nativeDrawTextSized", "(JIIILjava/lang/String;F)V", native_draw_text_sized);
     vm.register_native("Landroid/graphics/Paint;", "nativeMeasureText", "(Ljava/lang/String;F)F", native_measure_text);
     vm.register_native("Landroid/os/GcStats;", "nativeStats", "()[J", native_gc_stats);
+    vm.register_native("Landroid/os/VmStats;", "nativeStats", "()[J", native_vm_stats);
     vm.register_native("Landroid/graphics/Paint;", "nativeTextMetrics", "(F)[F", native_text_metrics);
     vm.register_native("Landroid/graphics/Paint;", "nativeBreakText", "(Ljava/lang/String;IIFF[F)I", native_break_text);
     vm.register_native("Landroid/view/View;", "nativeSetFrame", "(JIIII)V", native_set_frame);
