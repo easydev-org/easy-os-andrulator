@@ -151,6 +151,32 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/ClassLoader;", "getResource", "(Ljava/lang/String;)Ljava/net/URL;", ACC_PUBLIC, native_null_ref);
     vm.reg_method("Ljava/lang/ClassLoader;", "getResources", "(Ljava/lang/String;)Ljava/util/Enumeration;", ACC_PUBLIC, native_empty_enumeration);
     vm.reg_method("Ljava/lang/ClassLoader;", "getResourceAsStream", "(Ljava/lang/String;)Ljava/io/InputStream;", ACC_PUBLIC, native_null_ref);
+    // ---- java.text: SimpleDateFormat / DecimalFormat / ParsePosition ----
+    vm.reg_class("Ljava/text/Format;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_method("Ljava/text/Format;", "format", "(Ljava/lang/Object;)Ljava/lang/String;", ACC_PUBLIC, native_format_format_obj);
+    vm.reg_class("Ljava/text/DateFormat;", Some("Ljava/text/Format;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_inst_field("Ljava/text/DateFormat;", "pattern", "Ljava/lang/String;");
+    vm.reg_method("Ljava/text/DateFormat;", "format", "(Ljava/util/Date;)Ljava/lang/String;", ACC_PUBLIC, native_sdf_format);
+    vm.reg_method("Ljava/text/DateFormat;", "parse", "(Ljava/lang/String;)Ljava/util/Date;", ACC_PUBLIC, native_sdf_parse);
+    vm.reg_method("Ljava/text/DateFormat;", "parse", "(Ljava/lang/String;Ljava/text/ParsePosition;)Ljava/util/Date;", ACC_PUBLIC, native_sdf_parse_pos);
+    vm.reg_method("Ljava/text/DateFormat;", "setTimeZone", "(Ljava/util/TimeZone;)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/text/DateFormat;", "setLenient", "(Z)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/text/DateFormat;", "isLenient", "()Z", ACC_PUBLIC, native_true2);
+    vm.reg_class("Ljava/text/ParsePosition;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_inst_field("Ljava/text/ParsePosition;", "index", "I");
+    vm.reg_method("Ljava/text/ParsePosition;", "<init>", "(I)V", ACC_PUBLIC, native_pp_init);
+    vm.reg_method("Ljava/text/ParsePosition;", "getIndex", "()I", ACC_PUBLIC, native_pp_get);
+    vm.reg_method("Ljava/text/ParsePosition;", "setIndex", "(I)V", ACC_PUBLIC, native_pp_set);
+    vm.reg_class("Ljava/text/NumberFormat;", Some("Ljava/text/Format;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_method("Ljava/text/NumberFormat;", "format", "(J)Ljava/lang/String;", ACC_PUBLIC, native_nf_format_long);
+    vm.reg_method("Ljava/text/NumberFormat;", "format", "(D)Ljava/lang/String;", ACC_PUBLIC, native_nf_format_double);
+    vm.reg_class("Ljava/text/DecimalFormat;", Some("Ljava/text/NumberFormat;"), &[], ACC_PUBLIC);
+    vm.reg_inst_field("Ljava/text/DecimalFormat;", "pattern", "Ljava/lang/String;");
+    vm.reg_method("Ljava/text/DecimalFormat;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_df_init);
+    vm.reg_class("Ljava/text/SimpleDateFormat;", Some("Ljava/text/DateFormat;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/text/SimpleDateFormat;", "<init>", "()V", ACC_PUBLIC, native_df_init);
+    vm.reg_method("Ljava/text/SimpleDateFormat;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_df_init);
+    vm.reg_method("Ljava/text/SimpleDateFormat;", "<init>", "(Ljava/lang/String;Ljava/util/Locale;)V", ACC_PUBLIC, native_df_init);
     vm.reg_class("Ljava/util/EmptyEnumeration;", Some("Ljava/lang/Object;"), &["Ljava/util/Enumeration;"], ACC_PUBLIC);
     vm.reg_method("Ljava/util/EmptyEnumeration;", "hasMoreElements", "()Z", ACC_PUBLIC, native_false2);
     vm.reg_method("Ljava/util/EmptyEnumeration;", "nextElement", "()Ljava/lang/Object;", ACC_PUBLIC, native_null_ref);
@@ -761,6 +787,8 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
 
     // java.util.WeakHashMap: delegates to HashMap-like storage on the same fields
     vm.reg_class("Ljava/util/ServiceLoader;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_inst_field("Ljava/util/ServiceLoader;", "iface", "Ljava/lang/String;");
+    vm.reg_inst_field("Ljava/util/ServiceLoader;", "providers", "Ljava/util/ArrayList;");
     vm.reg_method("Ljava/util/ServiceLoader;", "load", "(Ljava/lang/Class;)Ljava/util/ServiceLoader;", ACC_PUBLIC | ACC_STATIC, native_serviceloader_load);
     vm.reg_method("Ljava/util/ServiceLoader;", "load", "(Ljava/lang/Class;Ljava/lang/ClassLoader;)Ljava/util/ServiceLoader;", ACC_PUBLIC | ACC_STATIC, native_serviceloader_load);
     vm.reg_method("Ljava/util/ServiceLoader;", "iterator", "()Ljava/util/Iterator;", ACC_PUBLIC, native_serviceloader_iterator);
@@ -948,7 +976,6 @@ fn native_empty_annotations(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> 
 }
 fn native_null_ref(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(0)) }
 fn native_false2(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
-fn native_true2(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(1)) }
 fn native_zero2(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
 fn native_new_executor(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let r = vm.alloc_obj("Ljava/util/concurrent/ThreadPoolExecutor;")?; Ok(Val::Ref(r))
@@ -2110,12 +2137,38 @@ fn native_ncopies(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_native_false(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
 
-fn native_serviceloader_load(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
-    let r = vm.alloc_obj("Ljava/util/ServiceLoader;")?; Ok(Val::Ref(r))
-}
-fn native_serviceloader_iterator(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+fn serviceloader_build(vm: &mut Vm, iface_desc: &str) -> Result<u32, VmError> {
+    // Convert "Lpkg/Foo;" -> "pkg.Foo" to look up META-INF/services/<iface>.
+    let mut iface = String::from(iface_desc);
+    if iface.starts_with('L') && iface.ends_with(';') { iface = String::from(&iface[1..iface.len()-1]); }
+    iface = iface.replace('/', ".");
+    let providers = vm.host.service_providers(&iface);
     let l = vm.alloc_obj("Ljava/util/ArrayList;")?;
     let _ = vm.invoke_virtual(l, "<init>()V", &[]);
+    for p in providers {
+        let desc = alloc::format!("L{};", p.replace('.', "/"));
+        if let Ok(obj) = vm.alloc_obj(&desc) {
+            let _ = vm.invoke_virtual(obj, "<init>()V", &[]);
+            let _ = vm.invoke_virtual(l, "add(Ljava/lang/Object;)Z", &[Val::Ref(obj)]);
+        }
+    }
+    Ok(l)
+}
+fn native_serviceloader_load(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let iface_desc = vm.class_obj_desc(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).unwrap_or_default();
+    let r = vm.alloc_obj("Ljava/util/ServiceLoader;")?;
+    let list = serviceloader_build(vm, &iface_desc)?;
+    vm.set_instance_field(r, "providers", Val::Ref(list))?;
+    let s = vm.alloc_string(&iface_desc);
+    vm.set_instance_field(r, "iface", Val::Ref(s))?;
+    Ok(Val::Ref(r))
+}
+fn native_serviceloader_iterator(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let sl = args[0].as_ref();
+    let l = match vm.get_instance_field(sl, "providers") { Ok(Val::Ref(l)) if l != 0 => l, _ => {
+        let iface = match vm.get_instance_field(sl, "iface") { Ok(Val::Ref(s)) => vm.str_of(s).map(String::from).unwrap_or_default(), _ => String::new() };
+        serviceloader_build(vm, &iface)?
+    } };
     let it = vm.alloc_obj("Ljava/util/ArrayList$Itr;")?;
     vm.set_instance_field(it, "list", Val::Ref(l))?;
     vm.set_instance_field(it, "index", Val::Int(0))?;
@@ -2149,6 +2202,139 @@ fn native_identity(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(*arg
 fn native_empty_string(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { let r = vm.alloc_string(""); Ok(Val::Ref(r)) }
 fn native_new_classloader(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let r = vm.alloc_obj("Ljava/lang/ClassLoader;")?; Ok(Val::Ref(r))
+}
+fn native_true2(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(1)) }
+fn native_pp_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    vm.set_instance_field(args[0].as_ref(), "index", Val::Int(i))?; Ok(Val::Int(0))
+}
+fn native_pp_get(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    match vm.get_instance_field(args[0].as_ref(), "index") { Ok(Val::Int(i)) => Ok(Val::Int(i)), _ => Ok(Val::Int(0)) }
+}
+fn native_pp_set(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    vm.set_instance_field(args[0].as_ref(), "index", Val::Int(i))?; Ok(Val::Int(0))
+}
+fn native_df_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let pat = args.get(1).copied().filter(|v| v.as_ref() != 0).unwrap_or_else(|| { let r = vm.alloc_string(""); Val::Ref(r) });
+    let _ = vm.set_instance_field(args[0].as_ref(), "pattern", pat); Ok(Val::Int(0))
+}
+fn fmt_pattern(vm: &Vm, r: u32) -> String {
+    match vm.get_instance_field(r, "pattern") { Ok(Val::Ref(p)) if p != 0 => vm.str_of(p).map(String::from).unwrap_or_default(), _ => String::new() }
+}
+fn pad2(v: i32) -> String { if v < 10 { alloc::format!("0{}", v) } else { alloc::format!("{}", v) } }
+fn civil_from_days(z: i64) -> (i32, i32, i32) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe/1460 + doe/36524 - doe/146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365*yoe + yoe/4 - yoe/100);
+    let mp = (5*doy + 2) / 153;
+    let d = doy - (153*mp + 2)/5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    ((y + if m <= 2 { 1 } else { 0 }) as i32, m as i32, d as i32)
+}
+fn format_date_ms(pattern: &str, ms: i64) -> String {
+    let total_secs = ms.div_euclid(1000);
+    let days = total_secs.div_euclid(86400);
+    let secs = total_secs.rem_euclid(86400);
+    let (y, mo, d) = civil_from_days(days);
+    let hh = (secs / 3600) as i32; let mi = ((secs % 3600) / 60) as i32; let ss = (secs % 60) as i32;
+    const MONTHS: [&str; 12] = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+    const WEEKDAYS: [&str; 7] = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+    let mut out = String::new();
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let mut n = 1;
+        while i + n < chars.len() && chars[i + n] == c { n += 1; }
+        match c {
+            'y' => {
+                if n == 2 { out.push_str(&alloc::format!("{:02}", y % 100)); }
+                else { let s = alloc::format!("{}", y); for _ in s.len()..n { out.push('0'); } out.push_str(&s); }
+            }
+            'M' => { if n >= 2 { out.push_str(&pad2(mo)); } else { out.push_str(MONTHS[(mo - 1) as usize]); } }
+            'd' => { out.push_str(&pad2(d)); }
+            'H' => { out.push_str(&pad2(hh)); }
+            'h' => { let h12 = if hh % 12 == 0 { 12 } else { hh % 12 }; out.push_str(&pad2(h12)); }
+            'm' => { out.push_str(&pad2(mi)); }
+            's' => { out.push_str(&pad2(ss)); }
+            'S' => { let frac = ms.rem_euclid(1000); if n >= 3 { out.push_str(&alloc::format!("{:03}", frac)); } else { out.push_str(&pad2((frac / 10) as i32)); } }
+            'a' => { out.push_str(if hh < 12 { "AM" } else { "PM" }); }
+            'E' => { let wd = (days + 4).rem_euclid(7) as usize; out.push_str(WEEKDAYS[wd]); }
+            '\'' => {
+                i += 1;
+                while i < chars.len() && chars[i] != '\'' { out.push(chars[i]); i += 1; }
+                if i < chars.len() { i += 1; continue; }
+                continue;
+            }
+            _ => { for _ in 0..n { out.push(c); } }
+        }
+        i += n;
+    }
+    out
+}
+fn native_sdf_format(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let date = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let ms = if date.as_ref() != 0 {
+        match vm.invoke_virtual(date.as_ref(), "getTime()J", &[]) { Ok(v) => v.as_long(), Err(_) => 0 }
+    } else { 0 };
+    let pat = fmt_pattern(vm, r);
+    let s = format_date_ms(&pat, ms);
+    let out = vm.alloc_string(&s); Ok(Val::Ref(out))
+}
+fn parse_date_simple(text: &str) -> i64 {
+    let nums: Vec<i64> = text.split(|c: char| !c.is_ascii_digit() && c != '-')
+        .filter(|s| !s.is_empty()).filter_map(|s| s.parse::<i64>().ok()).collect();
+    if nums.len() >= 3 {
+        let (y, mo, d) = (nums[0], nums[1], nums[2]);
+        let (h, mi, s) = if nums.len() >= 6 { (nums[3], nums[4], nums[5]) } else if nums.len() >= 5 { (nums[3], nums[4], 0) } else { (0, 0, 0) };
+        return days_from_civil(y as i32, mo as i32, d as i32) * 86400_000 + (h * 3600 + mi * 60 + s) * 1000;
+    }
+    0
+}
+fn days_from_civil(y: i32, m: i32, d: i32) -> i64 {
+    let y = y as i64 - if m <= 2 { 1 } else { 0 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = if m > 2 { m - 3 } else { m + 9 } as i64;
+    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+fn native_sdf_parse(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let text = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let ms = parse_date_simple(&text);
+    let d = vm.alloc_obj("Ljava/util/Date;")?;
+    let _ = vm.invoke_virtual(d, "<init>(J)V", &[Val::Long(ms)]);
+    Ok(Val::Ref(d))
+}
+fn native_sdf_parse_pos(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let text = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let ms = parse_date_simple(&text);
+    if let Some(pp) = args.get(2).map(|v| v.as_ref()) { let _ = vm.set_instance_field(pp, "index", Val::Int(1)); }
+    let d = vm.alloc_obj("Ljava/util/Date;")?;
+    let _ = vm.invoke_virtual(d, "<init>(J)V", &[Val::Long(ms)]);
+    Ok(Val::Ref(d))
+}
+fn native_nf_format_long(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = args.get(1).map(|x| x.as_long()).unwrap_or(0);
+    let s = alloc::format!("{}", v);
+    let r = vm.alloc_string(&s); Ok(Val::Ref(r))
+}
+fn native_nf_format_double(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = args.get(1).map(|x| x.as_double()).unwrap_or(0.0);
+    let s = alloc::format!("{}", v);
+    let r = vm.alloc_string(&s); Ok(Val::Ref(r))
+}
+fn native_format_format_obj(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let o = args.get(1).copied().unwrap_or(Val::Ref(0));
+    if o.as_ref() == 0 { let r = vm.alloc_string("null"); return Ok(Val::Ref(r)); }
+    let s = match vm.invoke_virtual(o.as_ref(), "toString()Ljava/lang/String;", &[]) { Ok(Val::Ref(r)) if r != 0 => vm.str_of(r).map(String::from).unwrap_or_default(), _ => String::new() };
+    let r = vm.alloc_string(&s); Ok(Val::Ref(r))
 }
 fn native_empty_enumeration(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let r = vm.alloc_obj("Ljava/util/EmptyEnumeration;")?; Ok(Val::Ref(r))

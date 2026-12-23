@@ -150,6 +150,8 @@ pub trait Host {
     fn res_layout(&mut self, _id: u32) -> Option<String> { None }
     /// Initial theme style resource id from the app manifest.
     fn theme_res_id(&mut self) -> u32 { 0 }
+    /// ServiceLoader providers from META-INF/services/<interface>.
+    fn service_providers(&mut self, _interface: &str) -> Vec<String> { Vec::new() }
     /// Draw a filled rect with an ARGB colour on a view/framebuffer handle.
     fn draw_rect_color(&mut self, handle: i64, l: i32, t: i32, r: i32, b: i32, color: u32) {
         let _ = color; self.draw_rect(handle, l, t, r, b);
@@ -229,6 +231,7 @@ impl<'a> Host for ResHost<'a> {
     fn res_file(&mut self, id: u32) -> Option<Vec<u8>> { self.inner.res_file(id) }
     fn res_layout(&mut self, id: u32) -> Option<String> { self.inner.res_layout(id) }
     fn theme_res_id(&mut self) -> u32 { self.inner.theme_res_id() }
+    fn service_providers(&mut self, interface: &str) -> Vec<String> { self.inner.service_providers(interface) }
     fn draw_rect_color(&mut self, h: i64, l: i32, t: i32, r: i32, b: i32, color: u32) { self.inner.draw_rect_color(h, l, t, r, b, color) }
     fn draw_circle_color(&mut self, h: i64, cx: i32, cy: i32, rad: i32, color: u32) { self.inner.draw_circle_color(h, cx, cy, rad, color) }
     fn clear_color(&mut self, h: i64, color: u32) { self.inner.clear_color(h, color) }

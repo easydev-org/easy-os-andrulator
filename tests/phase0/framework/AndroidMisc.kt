@@ -9,11 +9,16 @@ class CancellationSignal {
 }
 
 open class Handler {
-    var looper: Looper
+    private var looperField: Looper
     private var callback: Callback? = null
-    constructor() { looper = Looper.getMainLooper() }
-    constructor(l: Looper) { looper = l }
-    constructor(l: Looper, cb: Callback?) { looper = l; callback = cb }
+    constructor() { looperField = Looper.getMainLooper() }
+    constructor(cb: Callback?) { looperField = Looper.getMainLooper(); callback = cb }
+    constructor(l: Looper) { looperField = l }
+    constructor(l: Looper, cb: Callback?) { looperField = l; callback = cb }
+    constructor(l: Looper, cb: Callback?, async: Boolean) { looperField = l; callback = cb }
+    fun getLooper(): Looper = looperField
+    fun getImpl(): Any? = this
+    fun getMessageName(msg: Looper.Message?): String? = msg?.let { "Message(" + it.what + ")" }
     interface Callback { fun handleMessage(msg: Looper.Message): Boolean }
     open fun handleMessage(msg: Looper.Message) { }
     internal fun dispatchMessage(msg: Looper.Message): Boolean {
@@ -24,19 +29,19 @@ open class Handler {
     fun sendMessage(msg: Looper.Message): Boolean {
         msg.target = this
         msg.whenMillis = Looper.now()
-        looper.enqueue(msg)
+        looperField.enqueue(msg)
         return true
     }
     fun sendMessageDelayed(msg: Looper.Message, delayMillis: Long): Boolean {
         msg.target = this
         msg.whenMillis = Looper.now() + delayMillis
-        looper.enqueue(msg)
+        looperField.enqueue(msg)
         return true
     }
     fun sendMessageAtTime(msg: Looper.Message, uptimeMillis: Long): Boolean {
         msg.target = this
         msg.whenMillis = uptimeMillis
-        looper.enqueue(msg)
+        looperField.enqueue(msg)
         return true
     }
     fun post(r: Runnable): Boolean {
@@ -44,7 +49,7 @@ open class Handler {
         m.callback = r
         m.target = this
         m.whenMillis = Looper.now()
-        looper.enqueue(m)
+        looperField.enqueue(m)
         return true
     }
     fun postDelayed(r: Runnable, delayMillis: Long): Boolean {
@@ -52,7 +57,7 @@ open class Handler {
         m.callback = r
         m.target = this
         m.whenMillis = Looper.now() + delayMillis
-        looper.enqueue(m)
+        looperField.enqueue(m)
         return true
     }
     fun postAtTime(r: Runnable, uptimeMillis: Long): Boolean {
@@ -60,7 +65,7 @@ open class Handler {
         m.callback = r
         m.target = this
         m.whenMillis = uptimeMillis
-        looper.enqueue(m)
+        looperField.enqueue(m)
         return true
     }
     fun postAtFrontOfQueue(r: Runnable): Boolean { return post(r) }

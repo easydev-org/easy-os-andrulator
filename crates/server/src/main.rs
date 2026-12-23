@@ -146,6 +146,9 @@ impl Host for EasyHost {
     fn res_file(&mut self, id: u32) -> Option<Vec<u8>> { self.fb.res.files.get(&id).cloned() }
     fn res_layout(&mut self, id: u32) -> Option<String> { self.fb.res.layouts.get(&id).cloned() }
     fn theme_res_id(&mut self) -> u32 { self.fb.res.theme_id }
+    fn service_providers(&mut self, interface: &str) -> Vec<String> {
+        self.fb.res.services.get(interface).cloned().unwrap_or_default()
+    }
     fn get_color(&mut self, id: u32) -> Option<u32> { self.colors.get(&id).copied() }
     fn now_ms(&mut self) -> i64 { e::clock_millis() as i64 }
     fn sleep_ms(&mut self, ms: i64) {
@@ -329,6 +332,21 @@ fn fill_res_data(res: &mut andrulator::android::ResData, apk: &Apk, arsc: &andru
         }
     }
     res.theme_id = theme;
+    // ServiceLoader provider configuration from META-INF/services/<interface>.
+    for e in apk.entries.iter() {
+        if let Some(iface) = e.name.strip_prefix("META-INF/services/") {
+            if iface.is_empty() { continue; }
+            if let Ok(bytes) = apk.read(&e.name) {
+                let text = core::str::from_utf8(&bytes).unwrap_or("");
+                let mut list: Vec<alloc::string::String> = Vec::new();
+                for line in text.lines() {
+                    let l = line.split('#').next().unwrap_or("").trim();
+                    if !l.is_empty() { list.push(alloc::string::String::from(l)); }
+                }
+                res.services.insert(alloc::string::String::from(iface), list);
+            }
+        }
+    }
 }
 
 fn summarize(apk: &Apk) -> AppSummary {

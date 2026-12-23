@@ -93,6 +93,8 @@ pub struct ResData {
     pub layouts: alloc::collections::BTreeMap<u32, String>,
     /// manifest theme style id.
     pub theme_id: u32,
+    /// META-INF/services entries: interface name -> provider class names.
+    pub services: alloc::collections::BTreeMap<String, Vec<String>>,
 }
 
 impl ResData {
@@ -165,6 +167,9 @@ impl Host for FramebufferHost {
     fn res_file(&mut self, id: u32) -> Option<Vec<u8>> { self.res.files.get(&id).cloned() }
     fn res_layout(&mut self, id: u32) -> Option<String> { self.res.layouts.get(&id).cloned() }
     fn theme_res_id(&mut self) -> u32 { self.res.theme_id }
+    fn service_providers(&mut self, interface: &str) -> Vec<String> {
+        self.res.services.get(interface).cloned().unwrap_or_default()
+    }
     fn start_service(&mut self, comp: &str, intent: &str) -> Option<String> {
         self.service_requests.push((alloc::string::String::from(comp), alloc::string::String::from(intent)));
         Some(alloc::format!("started:{}", comp))

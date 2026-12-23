@@ -29,6 +29,7 @@ open class Activity : Context(), Window.Callback {
         if (i > 0) packageName = n.substring(0, i)
         // The Activity is the Window callback (as in real Android attach()).
         windowValue.setCallback(this)
+        windowValue.attachContext(this)
         applicationContext = ActivityThread.currentApplication()
     }
 

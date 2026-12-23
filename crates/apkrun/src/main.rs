@@ -139,6 +139,21 @@ fn fill_res_data(res: &mut andrulator::android::ResData, apk: &Apk, arsc: &andru
         }
     }
     res.theme_id = theme;
+    // ServiceLoader provider configuration from META-INF/services/<interface>.
+    for e in apk.entries.iter() {
+        if let Some(iface) = e.name.strip_prefix("META-INF/services/") {
+            if iface.is_empty() { continue; }
+            if let Ok(bytes) = apk.read(&e.name) {
+                let text = core::str::from_utf8(&bytes).unwrap_or("");
+                let mut list: Vec<String> = Vec::new();
+                for line in text.lines() {
+                    let l = line.split('#').next().unwrap_or("").trim();
+                    if !l.is_empty() { list.push(String::from(l)); }
+                }
+                res.services.insert(String::from(iface), list);
+            }
+        }
+    }
 }
 
 fn arg_str(root: &andrulator_apk::AxmlElement, path: &[&str]) -> Option<String> {

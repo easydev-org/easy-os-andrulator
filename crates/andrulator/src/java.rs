@@ -72,6 +72,28 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/System;", "gc", "()V", ACC_PUBLIC | ACC_STATIC, native_system_gc);
     vm.reg_method("Ljava/lang/System;", "nanoTime", "()J", ACC_PUBLIC | ACC_STATIC, native_nano_time);
     vm.reg_class("Ljava/lang/SecurityManager;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/security/AccessController;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/security/AccessController;", "doPrivileged", "(Ljava/security/PrivilegedAction;)Ljava/lang/Object;", ACC_PUBLIC | ACC_STATIC, native_do_privileged);
+    vm.reg_method("Ljava/security/AccessController;", "doPrivileged", "(Ljava/security/PrivilegedExceptionAction;)Ljava/lang/Object;", ACC_PUBLIC | ACC_STATIC, native_do_privileged);
+    vm.reg_method("Ljava/security/AccessController;", "getStackAccessControlContext", "()Ljava/security/AccessControlContext;", ACC_PUBLIC | ACC_STATIC, jv_null_ref);
+    vm.reg_method("Ljava/security/AccessController;", "checkPermission", "(Ljava/security/Permission;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/security/AccessController;", "checkPermission", "(Ljava/security/Permission;Ljava/lang/Object;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_class("Ljava/security/PrivilegedAction;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_method("Ljava/security/PrivilegedAction;", "run", "()Ljava/lang/Object;", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
+    vm.reg_class("Ljava/security/PrivilegedExceptionAction;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_method("Ljava/security/PrivilegedExceptionAction;", "run", "()Ljava/lang/Object;", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
+    vm.reg_class("Ljava/security/AccessControlContext;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/security/Permission;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_inst_field("Ljava/security/Permission;", "name", "Ljava/lang/String;");
+    vm.reg_method("Ljava/security/Permission;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_pkg_init_name);
+    vm.reg_method("Ljava/security/Permission;", "getName", "()Ljava/lang/String;", ACC_PUBLIC, native_package_name);
+    vm.reg_method("Ljava/security/Permission;", "implies", "(Ljava/security/Permission;)Z", ACC_PUBLIC, native_zero);
+    vm.reg_class("Ljava/security/BasicPermission;", Some("Ljava/security/Permission;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/security/BasicPermission;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_pkg_init_name);
+    vm.reg_class("Ljava/lang/RuntimePermission;", Some("Ljava/security/BasicPermission;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_method("Ljava/lang/RuntimePermission;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_pkg_init_name);
+    vm.reg_method("Ljava/lang/RuntimePermission;", "<init>", "(Ljava/lang/String;Ljava/lang/String;)V", ACC_PUBLIC, native_pkg_init_name);
+    vm.reg_class("Ljava/lang/SecurityException;", Some("Ljava/lang/RuntimeException;"), &[], ACC_PUBLIC);
     vm.reg_method("Ljava/lang/SecurityManager;", "<init>", "()V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/lang/SecurityManager;", "checkPermission", "(Ljava/security/Permission;)V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/lang/SecurityManager;", "checkRead", "(Ljava/lang/String;)V", ACC_PUBLIC, native_noop);
@@ -321,7 +343,7 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Class;", "isPrimitive", "()Z", ACC_PUBLIC, native_zero);
     vm.reg_method("Ljava/lang/Class;", "isArray", "()Z", ACC_PUBLIC, native_class_is_array);
     vm.reg_method("Ljava/lang/Class;", "getComponentType", "()Ljava/lang/Class;", ACC_PUBLIC, native_class_component_type);
-    vm.reg_method("Ljava/lang/Class;", "getClassLoader", "()Ljava/lang/ClassLoader;", ACC_PUBLIC, jv_null_ref);
+    vm.reg_method("Ljava/lang/Class;", "getClassLoader", "()Ljava/lang/ClassLoader;", ACC_PUBLIC, native_class_get_classloader);
     vm.reg_method("Ljava/lang/Class;", "getPackage", "()Ljava/lang/Package;", ACC_PUBLIC, native_class_get_package);
     vm.reg_method("Ljava/lang/Class;", "getEnclosingMethod", "()Ljava/lang/reflect/Method;", ACC_PUBLIC, jv_null_ref);
     vm.reg_method("Ljava/lang/Class;", "getEnclosingConstructor", "()Ljava/lang/reflect/Constructor;", ACC_PUBLIC, jv_null_ref);
@@ -1128,6 +1150,20 @@ fn native_class_get_simple_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmErro
     let base = d.rsplit('/').next().unwrap_or("").trim_end_matches(';');
     let r = vm.alloc_string(base);
     Ok(Val::Ref(r))
+}
+fn native_class_get_classloader(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    vm.reg_static_field("Ljava/lang/ClassLoader;", "systemLoader", "Ljava/lang/ClassLoader;");
+    if let Ok(Val::Ref(r)) = vm.get_static_field("Ljava/lang/ClassLoader;", "systemLoader") {
+        if r != 0 { return Ok(Val::Ref(r)); }
+    }
+    let r = vm.alloc_obj("Ljava/lang/ClassLoader;")?;
+    vm.set_static_field("Ljava/lang/ClassLoader;", "systemLoader", Val::Ref(r))?;
+    Ok(Val::Ref(r))
+}
+fn native_pkg_init_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let nm = args.get(1).copied().unwrap_or(Val::Ref(0));
+    vm.set_instance_field(args[0].as_ref(), "name", nm)?;
+    Ok(Val::Int(0))
 }
 fn native_package_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
@@ -3129,6 +3165,11 @@ fn native_res_find_identifier(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     let id = vm.host.res_find(&typ, &entry).unwrap_or(0);
     Ok(Val::Int(id as i32))
 }
+fn native_do_privileged(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let action = args.get(0).copied().unwrap_or(Val::Ref(0));
+    if action.as_ref() == 0 { return Ok(Val::Ref(0)); }
+    vm.invoke_virtual(action.as_ref(), "run()Ljava/lang/Object;", &[])
+}
 fn native_get_security_manager(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(0)) }
 fn native_system_getenv(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { let r = vm.alloc_string(""); Ok(Val::Ref(r)) }
 fn native_system_get_property(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -4002,7 +4043,7 @@ fn native_method_invoke(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     } else { Vec::new() };
     let static_key = key.clone();
     if target == 0 {
-        return vm.invoke_static(&dc, &static_key, &[]);
+        return vm.invoke_static(&dc, &static_key, &cargs);
     }
     // If the method is known to be static, use invoke_static; otherwise virtual.
     let is_static = vm.class_info(&dc).map(|c| {

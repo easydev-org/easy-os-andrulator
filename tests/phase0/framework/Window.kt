@@ -18,6 +18,7 @@ open class Window {
         decorViewValue.addView(view)
     }
     fun setContentView(view: View, params: ViewGroup.LayoutParams?) { setContentView(view) }
+    fun attachContext(c: Context) { decorViewValue.context = c }
     fun getDecorViewGroup(): ViewGroup = decorViewValue
     fun setDecorView(d: ViewGroup) { decorViewValue = d }
     fun getDecorView(): View = decorViewValue
