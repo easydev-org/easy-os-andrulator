@@ -144,3 +144,14 @@ Arc-shared method code, cached method keys and field references, and
 virtual-dispatch/instance-field inline caches with `android.os.VmStats`
 counters. `tests/phase13_interp` verifies correctness and a 100% inline-cache
 hit ratio on host and QEMU/KVM easyos (`PHASE13_INTERP_PASS`, lit=4992).
+
+### Phase 14: Service lifecycle, WindowManager, per-service processes
+
+Real `android.app.Service`/`IntentService` lifecycle + binding, `ServiceConnection`,
+`startService`/`bindService`/`stopService` (same-package in-process, cross-package
+dispatched to the host), and a shared `WindowManager` tracking focused windows
+and attached decor views. On easyos a cross-package service runs in its own
+easyos task with its own address space and VM (spawned from the server ELF in
+the `andru-self` region, argv `svc:<component>`). `tests/phase14_services`
+passes on host and QEMU/KVM easyos (`PHASE14_HOST_PASS`,
+`PHASE14_ANDROID_PASS`, service task exit=0).

@@ -142,6 +142,11 @@ fn main() {
             println!("label={:?}", label);
             for l in &host.logs { println!("log {}", l); }
             println!("view {}x{} rendered={} lit_pixels={} fb_hash={:016x}", host.view_w, host.view_h, host.rendered, fb_lit(&host), fb_hash(&host));
+            let phase14 = host.logs.iter().any(|l| l.contains("PHASE14_SERVICES_PASS"));
+            if phase14 {
+                if host.rendered && fb_lit(&host) > 0 { println!("PHASE14_HOST_PASS"); } else { println!("PHASE14_HOST_FAIL"); std::process::exit(1); }
+                return;
+            }
             let phase13 = host.logs.iter().any(|l| l.contains("PHASE13_INTERP_PASS"));
             if phase13 {
                 if host.rendered && fb_lit(&host) > 0 { println!("PHASE13_HOST_PASS"); } else { println!("PHASE13_HOST_FAIL"); std::process::exit(1); }
@@ -205,7 +210,7 @@ fn registry_entry(pkg: &str, label: &str, acts: &[String], perms: &[String]) -> 
     format!("{}|{}|1.0|{}|{}", pkg, label, acts.join(","), perms.join(","))
 }
 
-fn run_one_app(boot_path: &str, apk: &Apk, pkg: &str, acts: &[String], registry: &[String], prefs: &mut Vec<(String, String, String)>, notifications: &mut Vec<(String, String)>, cross: &mut Vec<(String, String)>, trace: bool) -> Result<Vec<String>, String> {
+fn run_one_app(boot_path: &str, apk: &Apk, pkg: &str, acts: &[String], registry: &[String], prefs: &mut Vec<(String, String, String)>, notifications: &mut Vec<(String, String)>, cross: &mut Vec<(String, String)>, service_reqs: &mut Vec<(String, String)>, trace: bool) -> Result<Vec<String>, String> {
     let manifest = apk.read("AndroidManifest.xml").expect("manifest");
     let root = parse_axml(&manifest).expect("manifest");
     let app = root.child("application").expect("application");
@@ -260,6 +265,7 @@ fn run_one_app(boot_path: &str, apk: &Apk, pkg: &str, acts: &[String], registry:
     *prefs = host.prefs.clone();
     notifications.extend(host.notifications.iter().cloned());
     cross.extend(host.cross_requests.iter().cloned());
+    service_reqs.extend(host.service_requests.iter().cloned());
     match res {
         Ok(()) => Ok(host.logs.clone()),
         Err(e) => Err(if exc_msg.is_empty() { e.msg() } else { exc_msg }),
@@ -277,15 +283,22 @@ fn run_multi(boot_path: &str, apk1_path: &str, apk2_path: &str, passes: usize) -
     let mut prefs: Vec<(String, String, String)> = Vec::new();
     let mut notifications: Vec<(String, String)> = Vec::new();
     let mut cross: Vec<(String, String)> = Vec::new();
+    let mut service_reqs: Vec<(String, String)> = Vec::new();
+    let mut p14_pass = false;
     for pass in 1..=passes {
-        match run_one_app(boot_path, &apk1, &p1, &a1, &registry, &mut prefs, &mut notifications, &mut cross, trace) {
-            Ok(logs) => { println!("[multi] pass {} app {} logs={}", pass, p1, logs.len()); for l in logs.iter() { println!("  {}", l); } }
+        match run_one_app(boot_path, &apk1, &p1, &a1, &registry, &mut prefs, &mut notifications, &mut cross, &mut service_reqs, trace) {
+            Ok(logs) => {
+                println!("[multi] pass {} app {} logs={}", pass, p1, logs.len());
+                for l in logs.iter() { println!("  {}", l); if l.contains("PHASE14_SERVICES_PASS") { p14_pass = true; } }
+            }
             Err(e) => { eprintln!("[multi] pass {} app {} failed: {}", pass, p1, e); return 1; }
         }
     }
     // If app1 scheduled app2, run app2 in its own package context.
-    if cross.iter().any(|(c, _)| c.starts_with(&format!("{}/", p2)) || c.starts_with(&format!("{}.", p2)) || *c == p2) {
-        match run_one_app(boot_path, &apk2, &p2, &a2, &registry, &mut prefs, &mut notifications, &mut cross, trace) {
+    if p14_pass {
+        println!("[multi] services scheduled: {:?}", service_reqs);
+    } else if cross.iter().any(|(c, _)| c.starts_with(&format!("{}/", p2)) || c.starts_with(&format!("{}.", p2)) || *c == p2) {
+        match run_one_app(boot_path, &apk2, &p2, &a2, &registry, &mut prefs, &mut notifications, &mut cross, &mut service_reqs, trace) {
             Ok(logs) => { println!("[multi] app {} logs={}", p2, logs.len()); for l in logs.iter() { println!("  {}", l); } }
             Err(e) => { eprintln!("[multi] app {} failed: {}", p2, e); return 1; }
         }
@@ -293,5 +306,8 @@ fn run_multi(boot_path: &str, apk1_path: &str, apk2_path: &str, passes: usize) -
     println!("[multi] prefs entries={} notifications={} cross={:?}", prefs.len(), notifications.len(), cross);
     let pass_ok = prefs.iter().any(|(p, n, d)| p == &p1 && n == "state" && d.contains("launch=2"));
     let notif_ok = notifications.iter().any(|(p, t)| p == &p1 && t.contains("hello"));
-    if pass_ok && notif_ok { println!("PHASE9_MULTI_APP_PASS"); 0 } else { println!("PHASE9_MULTI_APP_FAIL"); 1 }
+    if p14_pass {
+        let cross_ok = service_reqs.iter().any(|(c, _)| c.contains("app.beta/.WorkerService"));
+        if cross_ok { println!("PHASE14_HOST_PASS"); 0 } else { println!("PHASE14_HOST_FAIL"); 1 }
+    } else if pass_ok && notif_ok { println!("PHASE9_MULTI_APP_PASS"); 0 } else { println!("PHASE9_MULTI_APP_FAIL"); 1 }
 }

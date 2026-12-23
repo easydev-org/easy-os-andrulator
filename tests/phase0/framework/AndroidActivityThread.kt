@@ -37,6 +37,9 @@ open class ActivityThread {
         activities.add(activity)
         taskStack.add(activity.javaClass.name)
         if (intent != null) startedBy.add(intent)
+        // WindowManager attaches the decor view to the display before the
+        // activity is created (like WindowManagerGlobal.addView in real Android).
+        activity.registerWithWindowManager()
         deliverCreate(activity)
         deliverStart(activity)
         deliverResume(activity)
@@ -190,6 +193,8 @@ open class ActivityThread {
         @JvmStatic fun setResolver(r: ((Intent) -> Activity?)?) { crossAppResolver = r }
         @JvmStatic fun reset() { current = null }
         @JvmStatic external fun nativeStartActivity(component: String, intent: String): String?
+        @JvmStatic external fun nativeStartService(component: String, intent: String): String?
+        @JvmStatic external fun nativeStopService(component: String): String?
         @JvmStatic fun currentActivityThread(): ActivityThread {
             var c = current
             if (c == null) { c = ActivityThread(); current = c }

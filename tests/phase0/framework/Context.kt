@@ -5,6 +5,12 @@ import android.os.Bundle
 
 open class Context {
     companion object {
+        private var wmInstance: android.view.WindowManager? = null
+        @JvmStatic fun windowManagerInstance(): android.view.WindowManager {
+            var w = wmInstance
+            if (w == null) { w = android.view.WindowManager(); wmInstance = w }
+            return w
+        }
         @JvmField val MODE_PRIVATE = 0
         @JvmField val MODE_APPEND = 32768
         @JvmField val ACCESSIBILITY_SERVICE = "accessibility"
@@ -71,7 +77,7 @@ open class Context {
     open fun getSystemService(name: String): Any? = when (name) {
         AUTOFILL_SERVICE -> ensureService("Landroid/view/autofill/AutofillManager;")
         ACCESSIBILITY_SERVICE -> ensureService("Landroid/view/accessibility/AccessibilityManager;")
-        WINDOW_SERVICE -> ensureService("Landroid/view/WindowManager;")
+        WINDOW_SERVICE -> windowManagerInstance()
         LAYOUT_INFLATER_SERVICE -> ensureService("Landroid/view/LayoutInflater;")
         INPUT_METHOD_SERVICE -> ensureService("Landroid/view/inputmethod/InputMethodManager;")
         DISPLAY_SERVICE -> ensureService("Landroid/hardware/display/DisplayManager;")
@@ -121,6 +127,71 @@ open class Context {
     fun getCacheDir(): Any? = java.io.File(getCacheDirPath())
     fun getExternalFilesDir(type: String?): Any? = java.io.File(getFilesDirPath())
     fun getSharedPreferences(name: String, mode: Int): SharedPreferences = SharedPreferences(packageName, name)
+
+    // ---- services ---------------------------------------------------------
+    private val services: ArrayList<android.app.Service> = ArrayList()
+    private val serviceIds: ArrayList<String> = ArrayList()
+
+    open fun startService(service: Intent): Any? {
+        val comp = service.getComponent() ?: service.getAction() ?: return null
+        val cls = componentClass(comp)
+        // 1) same-process service class in the DEX: instantiate + run lifecycle.
+        //    A component in another package is a different process -> host.
+        val samePkg = cls != null && (cls.startsWith(packageName + ".") || cls == packageName)
+        if (cls != null && samePkg) {
+            val existing = findService(cls)
+            if (existing != null) {
+                existing.runStart(service, 0, serviceIds.size + 1)
+                return existing
+            }
+            val svc = try { Class.forName(cls).newInstance() as? android.app.Service } catch (e: Throwable) { null }
+            if (svc != null) {
+                svc.attachBaseContext(this)
+                services.add(svc); serviceIds.add(cls)
+                svc.runCreate()
+                svc.runStart(service, 0, serviceIds.size)
+                return svc
+            }
+        }
+        // 2) cross-process / cross-app service: ask the host to schedule it in
+        //    its own package process (isolated VM/data dir).
+        return android.app.ActivityThread.nativeStartService(comp, service.toString())
+    }
+    open fun startForegroundService(service: Intent): Any? = startService(service)
+    open fun stopService(service: Intent): Boolean {
+        val comp = service.getComponent() ?: service.getAction() ?: return false
+        val cls = componentClass(comp)
+        if (cls != null && (cls.startsWith(packageName + ".") || cls == packageName)) {
+            val svc = findService(cls)
+            if (svc != null) { svc.runDestroy(); services.remove(svc); serviceIds.remove(cls); return true }
+        }
+        val r = android.app.ActivityThread.nativeStopService(comp)
+        return r != null
+    }
+    open fun bindService(service: Intent, conn: android.content.ServiceConnection, flags: Int): Boolean {
+        val comp = service.getComponent() ?: service.getAction() ?: return false
+        val cls = componentClass(comp)
+        val svc = (if (cls != null) findService(cls) else null) ?: (startService(service) as? android.app.Service) ?: return false
+        val binder = svc.runBind(service) ?: android.app.LocalBinder(svc)
+        conn.onServiceConnected(svc.javaClass.name, binder)
+        return true
+    }
+    open fun unbindService(conn: android.content.ServiceConnection) { conn.onServiceDisconnected(null) }
+    open fun getRunningServices(): ArrayList<android.app.Service> = services
+    private fun findService(cls: String): android.app.Service? {
+        for (i in services.indices) if (serviceIds[i] == cls) return services[i]
+        return null
+    }
+    private fun componentClass(comp: String): String? {
+        if (comp.contains('/')) {
+            val pkg = comp.substringBefore('/')
+            val rel = comp.substringAfter('/')
+            val full = if (rel.startsWith('.')) pkg + rel else rel
+            return full
+        }
+        if (comp.contains('.')) return comp
+        return null
+    }
     fun getObbDir(): Any? = null
     fun createDeviceProtectedStorageContext(): Context = this
     fun isDeviceProtectedStorage(): Boolean = false

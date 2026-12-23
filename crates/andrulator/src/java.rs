@@ -2249,6 +2249,8 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/content/SharedPreferences;", "nativeSave", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z", native_prefs_save);
     vm.register_native("Landroid/app/NotificationManager;", "nativeNotify", "(Ljava/lang/String;Ljava/lang/String;)Z", native_notify);
     vm.register_native("Landroid/app/ActivityThread;", "nativeStartActivity", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", native_start_activity);
+    vm.register_native("Landroid/app/ActivityThread;", "nativeStartService", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", native_start_service);
+    vm.register_native("Landroid/app/ActivityThread;", "nativeStopService", "(Ljava/lang/String;)Ljava/lang/String;", native_stop_service);
 }
 
 fn native_log_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -2481,6 +2483,21 @@ fn native_start_activity(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let intent = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
     let res = vm.host.start_app(&comp, &intent);
     match res {
+        Some(s) => { let r = vm.alloc_string(&s); Ok(Val::Ref(r)) }
+        None => Ok(Val::Ref(0)),
+    }
+}
+fn native_start_service(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let comp = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let intent = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    match vm.host.start_service(&comp, &intent) {
+        Some(s) => { let r = vm.alloc_string(&s); Ok(Val::Ref(r)) }
+        None => Ok(Val::Ref(0)),
+    }
+}
+fn native_stop_service(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let comp = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    match vm.host.stop_service(&comp) {
         Some(s) => { let r = vm.alloc_string(&s); Ok(Val::Ref(r)) }
         None => Ok(Val::Ref(0)),
     }

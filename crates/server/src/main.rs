@@ -19,7 +19,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use andrulator::android::{fb_hash, fb_lit, FramebufferHost};
 use andrulator::dex::Dex;
-use andrulator::vm::{Host, Vm, VmError};
+use andrulator::vm::{Host, Val, Vm, VmError};
 use andrulator_apk::{parse_arsc, parse_axml, Apk, AxmlValue};
 use easyrt as e;
 
@@ -176,10 +176,21 @@ impl Host for EasyHost {
         unsafe { CROSS_REQ.push((String::from(comp), String::from(intent))); }
         Some(alloc::format!("scheduled:{}", comp))
     }
+    fn start_service(&mut self, comp: &str, intent: &str) -> Option<String> {
+        unsafe { SVC_REQ.push((String::from(comp), String::from(intent))); }
+        put("[andrulator] service request "); put(comp); put("\n");
+        Some(alloc::format!("started:{}", comp))
+    }
+    fn stop_service(&mut self, comp: &str) -> Option<String> {
+        unsafe { SVC_STOP.push(String::from(comp)); }
+        Some(alloc::format!("stopped:{}", comp))
+    }
 }
 
 static mut PREFS: Vec<(String, String, String)> = Vec::new();
 static mut CROSS_REQ: Vec<(String, String)> = Vec::new();
+static mut SVC_REQ: Vec<(String, String)> = Vec::new();
+static mut SVC_STOP: Vec<String> = Vec::new();
 static mut NOTIFS: Vec<(String, String)> = Vec::new();
 static mut STORE_WRITES: u64 = 0;
 
@@ -190,11 +201,12 @@ struct AppSummary {
     label: String,
     activities: Vec<String>,
     perms: Vec<String>,
+    services: Vec<String>,
 }
 
 fn summarize(apk: &Apk) -> AppSummary {
     let manifest = apk.read("AndroidManifest.xml").unwrap_or_default();
-    let root = match parse_axml(&manifest) { Ok(r) => r, Err(_) => return AppSummary { package: String::from("app"), label: String::from("app"), activities: Vec::new(), perms: Vec::new() } };
+    let root = match parse_axml(&manifest) { Ok(r) => r, Err(_) => return AppSummary { package: String::from("app"), label: String::from("app"), activities: Vec::new(), perms: Vec::new(), services: Vec::new() } };
     let package = match root.attr("package").map(|a| &a.value) { Some(AxmlValue::String(s)) => s.clone(), _ => String::from("app") };
     let app = root.child("application");
     let label = app.and_then(|a| a.attr("label")).and_then(|a| match &a.value {
@@ -215,7 +227,16 @@ fn summarize(apk: &Apk) -> AppSummary {
     for p in root.children_named("uses-permission") {
         if let Some(AxmlValue::String(n)) = p.attr("name").map(|a| &a.value) { perms.push(n.clone()); }
     }
-    AppSummary { package, label, activities, perms }
+    let mut services = Vec::new();
+    if let Some(app) = app {
+        for svc in app.children_named("service") {
+            if let Some(AxmlValue::String(n)) = svc.attr("name").map(|a| &a.value) {
+                let full = if n.starts_with('.') { alloc::format!("{}{}", package, n) } else if n.contains('.') { n.clone() } else { alloc::format!("{}.{}", package, n) };
+                services.push(full);
+            }
+        }
+    }
+    AppSummary { package, label, activities, perms, services }
 }
 
 fn reg_entry(s: &AppSummary) -> String {
@@ -284,6 +305,150 @@ fn server_run_app(apk_data: &[u8], summary: &AppSummary, pass: u64) -> Result<Ve
     r
 }
 
+/// Map the `andru-db` SharedRegion and return its DEX payloads.
+fn map_extra_dexs() -> Vec<Vec<u8>> {
+    let mut extras: Vec<Vec<u8>> = Vec::new();
+    if let Some(slot) = e::cap_slot_named(e::CAP_REGION, b"andru-db") {
+        if let Some(va) = e::region_map(slot) {
+            let base = va as *const u8;
+            let rd32 = |o: usize| -> u32 { unsafe { core::ptr::read_unaligned(base.add(o) as *const u32) } };
+            let n = rd32(0) as usize;
+            for i in 0..n {
+                let off = rd32(4 + i * 4) as usize;
+                let len = rd32(4 + n * 4 + i * 4) as usize;
+                let raw = unsafe { core::slice::from_raw_parts(base.add(off), len) };
+                extras.push(raw.to_vec());
+            }
+        }
+    }
+    extras
+}
+
+/// Spawn a separate easyos task (own address space, stack and VM) that hosts
+/// the service component `comp`. The child runs this same server ELF with
+/// argv[0] = "svc:<component>"; it gets its own copy of the DEX library region.
+fn spawn_service_task(comp: &str) -> Option<usize> {
+    let self_slot = match e::cap_slot_named(e::CAP_REGION, b"andru-self") { Some(s) => s, None => { put("[svc] no andru-self cap\n"); return None; } };
+    let self_va = match e::region_map(self_slot) { Some(v) => v, None => { put("[svc] self map failed\n"); return None; } };
+    let self_pages = e::region_pages(self_slot);
+    let self_len = unsafe {
+        let p = self_va as *const u64;
+        core::ptr::read_volatile(p) as usize
+    };
+    put("[svc] self_len="); putn(self_len as u64); put(" pages="); putn(self_pages as u64); put("\n");
+    if self_len == 0 || self_len > self_pages * 4096 { return None; }
+    let image = unsafe { core::slice::from_raw_parts((self_va as *const u8).add(8), self_len) };
+    let tid = match e::spawn_suspended_chunks(image, 1) { Some(t) => t, None => { put("[svc] spawn failed\n"); return None; } };
+    // Give the service task its own grant of the DEX library region.
+    if let Some(dbslot) = e::cap_slot_named(e::CAP_REGION, b"andru-db") {
+        let _ = e::cap_copy_named(dbslot, tid, e::CAP_READ | e::CAP_WRITE, b"andru-db");
+    }
+    let mut arg = Vec::new();
+    arg.extend_from_slice(b"svc:");
+    arg.extend_from_slice(comp.as_bytes());
+    if let Some(sp) = e::build_startup_page(&[arg.as_slice()], &[], &[]) {
+        let _ = e::map_into(tid, sp, e::STARTUP_VA);
+    }
+    if !e::start_task(tid) { put("[svc] start failed\n"); return None; }
+    put("[svc] spawned tid="); putn(tid as u64); put("\n");
+    Some(tid)
+}
+
+/// Service-host mode: run a single `android.app.Service` component in this task.
+/// Invokes onCreate -> onStartCommand and prints the service's log lines.
+fn run_service_entry(comp_raw: &str) -> ! {
+    put("[svc] task start comp="); put(comp_raw); put("\n");
+    // Normalise "pkg/.Class" or "pkg/Class" into a fully-qualified class name.
+    let mut comp_buf = String::new();
+    let comp: &str = if let Some(slash) = comp_raw.find('/') {
+        let pkg = &comp_raw[..slash];
+        let rel = &comp_raw[slash + 1..];
+        if rel.starts_with('.') { comp_buf = alloc::format!("{}{}", pkg, rel); }
+        else if rel.contains('.') { comp_buf = String::from(rel); }
+        else { comp_buf = alloc::format!("{}.{}", pkg, rel); }
+        comp_buf.as_str()
+    } else { comp_raw };
+    let pkg = match comp.rfind('.') { Some(i) => &comp[..i], None => comp };
+    let mut dexs: Vec<Dex> = Vec::new();
+    match Dex::parse(embed::BOOT_DEX) { Ok(d) => dexs.push(d), Err(e) => fail(&e.0) }
+    for raw in map_extra_dexs().iter() {
+        match Dex::parse(raw) { Ok(d) => dexs.push(d), Err(_) => {} }
+    }
+    // The service may live in any installed APK: load the DEX of both the
+    // primary app and (when embedded) the second app package.
+    let mut apks: Vec<Apk> = Vec::new();
+    apks.push(match Apk::parse(embed::APP_APK.to_vec()) { Ok(a) => a, Err(e) => fail(&e.0) });
+    if !embed::APP2_APK.is_empty() {
+        if let Ok(a2) = Apk::parse(embed::APP2_APK.to_vec()) { apks.push(a2); }
+    }
+    for apk in apks.iter() {
+        let mut names: Vec<String> = apk.entries.iter().filter(|en| en.name.starts_with("classes") && en.name.ends_with(".dex")).map(|en| en.name.clone()).collect();
+        names.sort();
+        for n in names.iter() {
+            match apk.read(n) {
+                Ok(d) => match Dex::parse(&d) { Ok(p) => dexs.push(p), Err(e) => fail(&e.0) },
+                Err(e) => fail(&e.0),
+            }
+        }
+    }
+    let apk = &apks[0];
+    let desc = alloc::format!("L{};", comp.replace('.', "/"));
+    let mut strings: alloc::collections::BTreeMap<u32, String> = alloc::collections::BTreeMap::new();
+    let mut colors: alloc::collections::BTreeMap<u32, u32> = alloc::collections::BTreeMap::new();
+    if let Ok(arsc_data) = apk.read("resources.arsc") {
+        if let Ok(arsc) = parse_arsc(&arsc_data) {
+            for p in arsc.packages.iter() {
+                for (id, v) in p.entries.iter() {
+                    match v.res_type {
+                        0x03 => { if let Some(s) = arsc.get_string(*id) { strings.insert(*id, s); } }
+                        0x1c..=0x1f => { colors.insert(*id, v.data); }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    let mut host = EasyHost { fb: FramebufferHost::new(), strings, colors };
+    let mut lines: Vec<String> = Vec::new();
+    let mut ok = false;
+    {
+        let mut vm = Vm::new(&mut host, dexs);
+        vm.package_name = String::from(pkg);
+        vm.step_limit = 3_000_000_000;
+        let r = (|| -> Result<(), VmError> {
+            vm.ensure_hierarchy(&desc)?;
+            let svc = vm.alloc_obj(&desc)?;
+            vm.invoke_virtual(svc, "<init>()V", &[])?;
+            // Bind the service to its own package context (separate process).
+            let pkg_ref = vm.alloc_string(pkg);
+            let _ = vm.set_instance_field(svc, "packageName", Val::Ref(pkg_ref));
+            vm.invoke_virtual(svc, "onCreate()V", &[])?;
+            let intent = vm.alloc_obj("Landroid/content/Intent;")?;
+            let _ = vm.invoke_virtual(intent, "<init>()V", &[]);
+            vm.invoke_virtual(svc, "onStartCommand(Landroid/content/Intent;II)I", &[Val::Ref(intent), Val::Int(0), Val::Int(1)])?;
+            Ok(())
+        })();
+        lines = core::mem::take(&mut vm.log_lines);
+        match r {
+            Ok(()) => { ok = true; }
+            Err(e) => { put("[svc] error "); put(&e.msg()); put("\n"); }
+        }
+    }
+    let _ = host;
+    let mut saw_ok = false;
+    for l in lines.iter() {
+        put("[svc-log] "); put(l); put("\n");
+        if l.contains("SVC_OK") { saw_ok = true; }
+    }
+    if ok && saw_ok {
+        put("PHASE14_SERVICE_OK\n");
+        e::exit(0)
+    } else {
+        put("PHASE14_SERVICE_FAIL\n");
+        e::exit(1)
+    }
+}
+
 fn has_cross_for(pkg: &str) -> bool {
     unsafe {
         for (c, _) in CROSS_REQ.iter() {
@@ -306,40 +471,49 @@ fn run_multi_all() -> bool {
     put("[multi] installed "); put(&s1.package); put(" and "); put(&s2.package); put("\n");
     let registry = vec![reg_entry(&s1), reg_entry(&s2)];
     // collect extra dex from the andru-db region (stdlib etc.)
-    let mut extras: Vec<Vec<u8>> = Vec::new();
-    if let Some(slot) = e::cap_slot_named(e::CAP_REGION, b"andru-db") {
-        if let Some(va) = e::region_map(slot) {
-            let base = va as *const u8;
-            let rd32 = |o: usize| -> u32 { unsafe { core::ptr::read_unaligned(base.add(o) as *const u32) } };
-            let n = rd32(0) as usize;
-            for i in 0..n {
-                let off = rd32(4 + i * 4) as usize;
-                let len = rd32(4 + n * 4 + i * 4) as usize;
-                let raw = unsafe { core::slice::from_raw_parts(base.add(off), len) };
-                // skip the app dex entries appended at the end? keep boot/stdlib extras only:
-                // all region dex entries are libraries; ok to include all (duplicate app classes harmless)
-                extras.push(raw.to_vec());
-            }
-        }
-    }
+    let extras: Vec<Vec<u8>> = map_extra_dexs();
     unsafe {
         MULTI = Some(MultiState { boot_bytes: embed::BOOT_DEX.to_vec(), extra_bytes: extras, registry, ready: true });
     }
     let a1_bytes = embed::APP_APK;
     let a2_bytes = embed::APP2_APK;
     let mut pass_ok = true;
+    let mut p14_pass = false;
     for pass in 1..=2u64 {
         match server_run_app(a1_bytes, &s1, pass) {
-            Ok(logs) => { for l in logs.iter() { if l.contains("p9") || l.contains("multi") { put("[multi-log] "); put(l); put("\n"); } } }
+            Ok(logs) => { for l in logs.iter() {
+                if l.contains("p9") || l.contains("p14") || l.contains("multi") { put("[multi-log] "); put(l); put("\n"); }
+                if l.contains("PHASE14_SERVICES_PASS") { p14_pass = true; }
+            } }
             Err(e) => { put("[multi] app1 err: "); put(&e); put("\n"); pass_ok = false; }
         }
     }
-    if has_cross_for(&s2.package) {
+    // Cross-process services: run each scheduled service in its OWN task (its
+    // own address space, stack and VM) via the launcher's service entry.
+    let mut svc_list: Vec<String> = Vec::new();
+    unsafe {
+        for (c, _) in SVC_REQ.iter() {
+            if !svc_list.iter().any(|x| x == c) { svc_list.push(c.clone()); }
+        }
+    }
+    let mut svc_ok = true;
+    for comp in svc_list.iter() {
+        if comp.is_empty() { continue; }
+        if let Some(pid) = spawn_service_task(comp) {
+            let code = e::wait(pid);
+            put("[multi] service task "); put(comp); put(" exit="); putn(code as u64); put("\n");
+            if code != 0 { svc_ok = false; }
+        } else {
+            put("[multi] service task spawn failed for "); put(comp); put("\n");
+            svc_ok = false;
+        }
+    }
+    if !p14_pass && has_cross_for(&s2.package) {
         match server_run_app(a2_bytes, &s2, 3) {
-            Ok(logs) => { for l in logs.iter() { if l.contains("p9") || l.contains("multi") { put("[multi-log] "); put(l); put("\n"); } } }
+            Ok(logs) => { for l in logs.iter() { if l.contains("p9") || l.contains("p14") || l.contains("multi") { put("[multi-log] "); put(l); put("\n"); } } }
             Err(e) => { put("[multi] app2 err: "); put(&e); put("\n"); pass_ok = false; }
         }
-    } else { put("[multi] app2 not scheduled\n"); pass_ok = false; }
+    } else if !p14_pass { put("[multi] app2 not scheduled\n"); pass_ok = false; }
     unsafe {
         let mut prefs_ok = false;
         for (p, n, d) in PREFS.iter() {
@@ -349,7 +523,11 @@ fn run_multi_all() -> bool {
         for (p, t) in NOTIFS.iter() { if p == &s1.package && t.contains("hello") { notif_ok = true; } }
         put("[multi] prefs_ok="); putn(prefs_ok as u64); put(" notif_ok="); putn(notif_ok as u64);
         put(" cross="); putn(CROSS_REQ.len() as u64); put(" prefs_entries="); putn(PREFS.len() as u64); put("\n");
-        prefs_ok && notif_ok && has_cross_for(&s2.package) && pass_ok
+        if p14_pass {
+            put("[multi] phase14 services="); putn(SVC_REQ.len() as u64); put(" svc_ok="); putn(svc_ok as u64); put("\n");
+            return svc_ok && !SVC_REQ.is_empty() && pass_ok;
+        }
+        prefs_ok && notif_ok && has_cross_for(&s2.package) && pass_ok && svc_ok && !SVC_REQ.is_empty()
     }
 }
 
@@ -367,6 +545,16 @@ fn fail(msg: &str) -> ! {
 
 fn main() -> ! {
     put("[andrulator] easyos boot\n");
+    // Service-host mode: a child task spawned by spawn_service_task carries
+    // argv[0] = "svc:<component>" and hosts just that service.
+    {
+        let mut buf = [0u8; 128];
+        let n = e::startup_argv(0, &mut buf);
+        if n > 4 && &buf[..4] == b"svc:" {
+            let comp = match core::str::from_utf8(&buf[4..n]) { Ok(s) => String::from(s), Err(_) => String::new() };
+            run_service_entry(&comp);
+        }
+    }
     unsafe {
         let mut loaded: Vec<(String, String, String)> = Vec::new();
         if store::load_all(&mut loaded) {
@@ -384,8 +572,12 @@ fn main() -> ! {
         let top = ((stack.as_ptr() as usize) + stack_size) & !0xf;
         unsafe { call_on_stack(top, multi_entry); }
         let ok = unsafe { MULTI_RESULT };
-        if ok { put("PHASE9_MULTI_APP_PASS\nPHASE9_ANDROID_PASS\n"); e::exit(0); }
-        else { put("PHASE9_MULTI_APP_FAIL\nPHASE9_ANDROID_FAIL\n"); e::exit(1); }
+        if ok {
+            // phase14 runs use the same multi-app harness; report both markers.
+            put("PHASE9_MULTI_APP_PASS\nPHASE14_ANDROID_PASS\n");
+            e::exit(0);
+        }
+        else { put("PHASE9_MULTI_APP_FAIL\nPHASE14_ANDROID_FAIL\n"); e::exit(1); }
     }
     let boot_dex_data = embed::BOOT_DEX;
     let boot = match Dex::parse(boot_dex_data) {

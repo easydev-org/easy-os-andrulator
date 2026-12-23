@@ -117,6 +117,10 @@ open class RestrictionsManager {
 
 open class ServiceConnection {
     constructor()
+    open fun onServiceConnected(name: String?, binder: android.os.IBinder?) { }
+    open fun onServiceDisconnected(name: String?) { }
+    open fun onBindingDied(name: String?) { }
+    open fun onNullBinding(name: String?) { }
 }
 
 open class UriMatcher {

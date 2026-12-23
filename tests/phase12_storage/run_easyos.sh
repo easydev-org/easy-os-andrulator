@@ -106,6 +106,16 @@ fn main() -> ! {
     unsafe { core::ptr::copy_nonoverlapping(DB.as_ptr(), va as *mut u8, DB.len()); }
     let t = match e::spawn_suspended_chunks(SERVER, 12) { Some(t) => t, None => { e::log(0xAE01); e::exit(1) } };
     let _ = e::cap_copy_named(rgn, t as usize, e::CAP_READ | e::CAP_WRITE, b"andru-db");
+    // andru-self: the server's own ELF image (with its length in word 0) so it
+    // can spawn child service tasks that run the same binary.
+    let self_pages = ((SERVER.len() + 8 + 4095) / 4096) as u64;
+    let sgn = match e::region_create_scatter(self_pages) { Some(r) => r, None => { e::log(0xAE04); e::exit(1) } };
+    let sva = match e::region_map(sgn) { Some(v) => v, None => { e::log(0xAE05); e::exit(1) } };
+    unsafe {
+        core::ptr::write_volatile(sva as *mut u64, SERVER.len() as u64);
+        core::ptr::copy_nonoverlapping(SERVER.as_ptr(), (sva as *mut u8).add(8), SERVER.len());
+    }
+    let _ = e::cap_copy_named(sgn, t as usize, e::CAP_READ | e::CAP_WRITE, b"andru-self");
     if let Some(sp) = e::build_startup_page(&[b"andrulator"], &[], &[]) { let _ = e::map_into(t as usize, sp, e::STARTUP_VA); }
     e::start_task(t);
     let code = e::wait(t);

@@ -206,3 +206,17 @@ methodCache=24, fieldCache=51, lit=4992).
 
 Remaining: Service/WindowManager process separation (currently multi-app runs
 apps in fresh VMs inside one server process).
+
+## Phase 14 — Service lifecycle, WindowManager, per-service processes (DONE 2026-12-23)
+
+Real `Service`/`IntentService` lifecycle and binding, `ServiceConnection`,
+`startService/stopService/bindService` with same-package in-process services
+and cross-package services dispatched to the host; singleton `WindowManager`
+tracking the focused window/decor views. On easyos each scheduled service
+runs in its OWN task (own address space, stack and VM) spawned from the
+server's ELF region (`andru-self`) with argv `svc:<component>`.
+`tests/phase14_services` passes on host and QEMU/KVM easyos
+(`PHASE14_HOST_PASS`, `PHASE14_ANDROID_PASS`, service task exit=0).
+
+Remaining: none of the original plan items; optional follow-ups: multi-threaded
+VM, more font glyphs/locales, richer JIT.

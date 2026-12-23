@@ -40,6 +40,10 @@ pub struct FramebufferHost {
     /// Cross-app startActivity requests recorded by the host runner
     /// (component, intent) when no start_app_hook is installed.
     pub cross_requests: Vec<(String, String)>,
+    /// Cross-process startService requests recorded by the host runner.
+    pub service_requests: Vec<(String, String)>,
+    /// Cross-process stopService requests recorded by the host runner.
+    pub service_stops: Vec<String>,
 }
 
 impl FramebufferHost {
@@ -61,6 +65,8 @@ impl FramebufferHost {
             prefs_load_hook: None,
             prefs_save_hook: None,
             cross_requests: Vec::new(),
+            service_requests: Vec::new(),
+            service_stops: Vec::new(),
         }
     }
 }
@@ -119,6 +125,14 @@ impl Host for FramebufferHost {
         }
         self.cross_requests.push((alloc::string::String::from(comp), alloc::string::String::from(intent)));
         Some(alloc::format!("scheduled:{}", comp))
+    }
+    fn start_service(&mut self, comp: &str, intent: &str) -> Option<String> {
+        self.service_requests.push((alloc::string::String::from(comp), alloc::string::String::from(intent)));
+        Some(alloc::format!("started:{}", comp))
+    }
+    fn stop_service(&mut self, comp: &str) -> Option<String> {
+        self.service_stops.push(alloc::string::String::from(comp));
+        Some(alloc::format!("stopped:{}", comp))
     }
     fn draw_rect(&mut self, handle: i64, l: i32, t: i32, r: i32, b: i32) {
         self.draw_rect_color(handle, l, t, r, b, 0x00ff_8800);

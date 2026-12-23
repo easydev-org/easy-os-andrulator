@@ -58,7 +58,6 @@ open class Window {
     }
 }
 
-class WindowManager
 
 open class FrameLayout : ViewGroup {
     constructor() : super()

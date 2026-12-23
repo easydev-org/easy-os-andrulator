@@ -115,7 +115,13 @@ open class Activity : Context() {
     fun getIntent(): Intent = intentValue
     fun setIntent(i: Intent) { intentValue = i }
     fun getWindow(): Window = windowValue
-    fun getWindowManager(): android.view.WindowManager = android.view.WindowManager()
+    fun getWindowManager(): android.view.WindowManager = windowManagerInstance()
+    fun registerWithWindowManager() {
+        val wm = windowManagerInstance()
+        val root = rootView
+        wm.setFocusedRoot(root)
+        wm.addView(getWindow().getDecorView())
+    }
     fun runOnUiThread(r: Runnable) {
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) r.run()
         else android.os.Handler(android.os.Looper.getMainLooper()).post(r)
@@ -144,7 +150,7 @@ open class Activity : Context() {
     fun getRequestedOrientation(): Int = requestedOrientationValue
     open fun onWindowFocusChanged(hasFocus: Boolean) { contentViewValue?.onWindowFocusChanged(hasFocus) }
     override fun getSystemService(name: String): Any? = when (name) {
-        "window" -> windowValue
+        "window" -> windowManagerInstance()
         "layout_inflater" -> android.view.LayoutInflater()
         else -> super.getSystemService(name)
     }

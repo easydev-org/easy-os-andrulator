@@ -79,4 +79,4 @@ open class Handler {
 }
 
 interface IBinder
-class Binder : IBinder
+open class Binder : IBinder

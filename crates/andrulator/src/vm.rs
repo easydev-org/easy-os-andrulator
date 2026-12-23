@@ -130,6 +130,11 @@ pub trait Host {
     fn start_app(&mut self, _component: &str, _intent: &str) -> Option<String> { None }
     /// Record a notification (system notification list).
     fn notify_post(&mut self, _pkg: &str, _text: &str) -> bool { false }
+    /// Cross-process startService: schedule/start a service in its own
+    /// package process. Returns a result summary (e.g. "started:pkg/.Svc").
+    fn start_service(&mut self, _component: &str, _intent: &str) -> Option<String> { None }
+    /// Cross-process stopService.
+    fn stop_service(&mut self, _component: &str) -> Option<String> { None }
     /// Draw a filled rect with an ARGB colour on a view/framebuffer handle.
     fn draw_rect_color(&mut self, handle: i64, l: i32, t: i32, r: i32, b: i32, color: u32) {
         let _ = color; self.draw_rect(handle, l, t, r, b);
@@ -200,6 +205,8 @@ impl<'a> Host for ResHost<'a> {
     fn prefs_save(&mut self, pkg: &str, name: &str, data: &str) -> bool { self.inner.prefs_save(pkg, name, data) }
     fn start_app(&mut self, comp: &str, intent: &str) -> Option<String> { self.inner.start_app(comp, intent) }
     fn notify_post(&mut self, pkg: &str, text: &str) -> bool { self.inner.notify_post(pkg, text) }
+    fn start_service(&mut self, comp: &str, intent: &str) -> Option<String> { self.inner.start_service(comp, intent) }
+    fn stop_service(&mut self, comp: &str) -> Option<String> { self.inner.stop_service(comp) }
     fn draw_rect_color(&mut self, h: i64, l: i32, t: i32, r: i32, b: i32, color: u32) { self.inner.draw_rect_color(h, l, t, r, b, color) }
     fn draw_circle_color(&mut self, h: i64, cx: i32, cy: i32, rad: i32, color: u32) { self.inner.draw_circle_color(h, cx, cy, rad, color) }
     fn clear_color(&mut self, h: i64, color: u32) { self.inner.clear_color(h, color) }

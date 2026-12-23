@@ -256,13 +256,7 @@ open class SearchManager {
     constructor()
 }
 
-open class Service {
-    constructor()
-    open fun onCreate(): Unit { }
-    open fun onDestroy(): Unit { }
-    open fun startForeground(i: Int, landroidappnotification: android.app.Notification, i2: Int): Unit { }
-    open fun stopForeground(i: Int): Unit { }
-}
+
 
 open class SharedElementCallback {
     constructor()
