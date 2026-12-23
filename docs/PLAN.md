@@ -160,3 +160,15 @@ Phase 7 Compose render uses the real font (lit=83).
 Remaining: GC + baseline JIT/faster interpreter, Phase 3 native `.so`/Flutter
 decision record, Service/WindowManager process separation, file-backed storage
 on easyos.
+
+## Phase 3 native `.so` / Flutter decision gate (DECIDED 2026-12-23)
+
+Supported scope is pure-DEX Android apps (Kotlin/Java compiled with d8) running
+on the Rust DEX VM with our Kotlin `android.*` framework and Rust `java.*`.
+Native JNI `.so` libraries, NDK ABI shims and Flutter engine binaries are NOT
+supported and no bionic/NDK shim will be added: they require a Linux ABI
+surface (dlopen/linker64/bionic syscalls) that is outside the clean-room
+easyos runtime model. Apps that depend on native libraries remain out of scope
+unless a future clean-room Rust implementation of the required native engine
+is built; AOSP binaries are used only as a read-only behavioral oracle on the
+separate linuxserver track.
