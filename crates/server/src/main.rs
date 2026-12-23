@@ -76,6 +76,25 @@ unsafe impl core::alloc::GlobalAlloc for Bump {
 #[global_allocator]
 static ALLOC: Bump = Bump;
 
+
+/// Switch to `top` (16-byte aligned heap stack) and call `f`, then restore rsp.
+/// A static save slot keeps the old stack pointer out of the register allocator.
+static mut OLD_RSP: usize = 0;
+#[inline(never)]
+unsafe fn call_on_stack(top: usize, f: extern "C" fn()) {
+    let fval = f as usize;
+    core::arch::asm!(
+        "mov [rip + {slot}], rsp",
+        "mov rsp, {top}",
+        "call {f}",
+        "mov rsp, [rip + {slot}]",
+        slot = sym OLD_RSP,
+        top = in(reg) top,
+        f = in(reg) fval,
+        clobber_abi("C"),
+    );
+}
+
 fn put(s: &str) { e::console_write(s.as_bytes()); }
 fn putn(mut v: u64) {
     let mut buf = [0u8; 20];
@@ -249,27 +268,67 @@ fn main() -> ! {
         }
     }
 
-    // 4. run
-    let mut host = EasyHost { fb: FramebufferHost::new(), strings, colors };
-    let mut exc = String::new();
-    let (res, lines) = {
-        let mut vm = Vm::new(&mut host, dexs);
-        let r = vm.run_main_class(&main_class);
-        if let Err(VmError::Throw(ex)) = &r { exc = vm.exc_message(*ex); }
-        (r, vm.log_lines)
-    };
+    // 4. run on a heap-allocated stack: the deep DEX interpreter recursion for
+    // real Compose UI exceeds the 128 KiB fixed task user stack (the kernel
+    // stack size per task cannot be changed from the runtime).
+    struct VmJob {
+        host: EasyHost,
+        dexs: Vec<Dex>,
+        main_class: String,
+        res: Result<(), VmError>,
+        exc: String,
+        lines: Vec<String>,
+    }
+    static mut JOB: *mut VmJob = core::ptr::null_mut();
+    extern "C" fn vm_entry() {
+        unsafe {
+            let job = &mut *JOB;
+            let mut vm = Vm::new(&mut job.host, core::mem::take(&mut job.dexs));
+            vm.step_limit = 3_000_000_000;
+            let r = vm.run_main_class(&job.main_class);
+            if let Err(VmError::Throw(ex)) = &r { job.exc = vm.exc_message(*ex); }
+            job.res = r;
+            job.lines = core::mem::take(&mut vm.log_lines);
+        }
+    }
+    let job = alloc::boxed::Box::new(VmJob {
+        host: EasyHost { fb: FramebufferHost::new(), strings, colors },
+        dexs,
+        main_class,
+        res: Ok(()),
+        exc: String::new(),
+        lines: Vec::new(),
+    });
+    let job_ptr = alloc::boxed::Box::into_raw(job);
+    unsafe {
+        JOB = job_ptr;
+        let stack_size: usize = 2 << 20;
+        let stack = alloc::vec![0u8; stack_size];
+        let top = ((stack.as_ptr() as usize) + stack_size) & !0xf;
+        call_on_stack(top, vm_entry);
+    }
+    let job = unsafe { *alloc::boxed::Box::from_raw(job_ptr) };
+    let mut host = job.host;
+    let mut exc = job.exc;
+    let res = job.res;
+    let lines = job.lines;
     match res {
         Ok(()) => {
             let lit = fb_lit(&host.fb);
             let hash = fb_hash(&host.fb);
             let rendered = host.fb.rendered;
             let render_pass = lines.iter().any(|l| l.contains("PHASE6_RENDER_PASS"));
+            let phase7_pass = lines.iter().any(|l| l.contains("PHASE7_COMPOSE_PASS"));
             let ui_pass = lines.iter().any(|l| l.contains("PHASE5_UI_PASS"));
             let compose_pass = lines.iter().any(|l| l.contains("PHASE4_COMPOSE_PASS"));
             let pass = compose_pass || lines.iter().any(|l| l.contains("PHASE1_ANDROID_PASS") || l.contains("PHASE1_STDLIB_PASS") || l.contains("PHASE3_COMPOSE_PASS"));
             put("[andrulator] view="); putn(host.fb.view_w.max(0) as u64); put("x"); putn(host.fb.view_h.max(0) as u64);
             put(" rendered="); putn(rendered as u64); put(" lit="); putn(lit as u64);
             put(" fb_hash="); putn(hash); put("\n");
+            if phase7_pass && rendered && lit > 0 {
+                put("PHASE7_ANDROID_PASS\n");
+                e::exit(0);
+            }
             if render_pass || ui_pass || compose_pass || (pass && rendered && lit > 0) {
                 if render_pass {
                     put("PHASE6_ANDROID_PASS\n");

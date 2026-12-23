@@ -110,3 +110,15 @@ coroutine primitives, resources/layout.
 The AOSP-reuse track in `unixulator`/`linuxserver` and real Android/emulator
 runs serve as behavioral oracles.  Findings are recorded in
 `docs/FINDINGS.md`.
+
+## Phase 7 — real Compose UI (DONE 2026-12-23)
+
+`androidx.compose.ui.platform.ComposeView`/`AndroidComposeView` with a
+`@Composable` graph (Box + BasicText) runs through LayoutNode measure/layout/draw
+and renders text into the framebuffer on host and QEMU/KVM easyos
+(`tests/phase7_compose/run_host.sh`, `run_easyos.sh`, `PHASE7_HOST_PASS`,
+`PHASE7_ANDROID_PASS`, lit=26).
+
+Remaining: full Activity lifecycle/Window/input scheduling, richer text
+(ui-text fonts/shaping), JIT/GC, Phase 3 native `.so`/Flutter decision, Phase 4
+multi-app productization (PackageManager/WindowManager/service separation).

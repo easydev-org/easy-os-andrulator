@@ -1609,6 +1609,8 @@ impl<'h> Vm<'h> {
     /// Allocate a `java.lang.Class` object for the DEX descriptor `desc`.
     /// Append a diagnostic line, keeping only the most recent lines so a
     /// long traced run cannot exhaust the host/pod memory.
+    /// Append a diagnostic line, keeping only the most recent lines so a
+    /// long traced run cannot exhaust the host/pod memory.
     pub fn trace_push(&mut self, line: String) {
         if let Some(m) = &self.trace_match { if !line.contains(m.as_str()) { return; } }
         const TRACE_MAX: usize = 4096;

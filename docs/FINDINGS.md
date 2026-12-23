@@ -365,3 +365,47 @@ clean-room VM/class-library work; they are not requirements on the new design.
   view tags) and reaches `HashMap.<init>(IF)V` during `AndroidComposeView`
   construction. Full Compose measure/layout/draw is still being brought up.
 * Regression: QEMU easyos phase0..phase6 all pass (`PHASE0..PHASE6_ANDROID_PASS`).
+
+## Phase 7 milestone: real androidx ComposeView/AndroidComposeView renders (2026-12-23)
+
+* Test: `tests/phase7_compose` (`P7.kt`, `build_apk.sh`, `run_host.sh`,
+  `run_easyos.sh`, `rid/`). The activity implements `LifecycleOwner` +
+  `SavedStateRegistryOwner` like `ComponentActivity`, installs view-tree owners
+  and a `Recomposer` on the decor view (as `WindowRecomposer` does), then calls
+  real `androidx.compose.ui.platform.ComposeView(this).setContent { Box(...) {
+  BasicText("Hi") } }` and `ViewRootImpl.performTraversals()`.
+* New runtime facts fixed while bringing this up:
+  - DEX `filled-new-array` (35c): count is the high nibble of `aa`, register G is
+    the low nibble (was decoded as `aa` count, 4 regs); this broke enum `values()`.
+  - Reflection: `Constructor` (`newInstance`), `Method` (`getDeclaredMethod`,
+    `invoke`), `Field` (`getDeclaredField`, typed get/set), `Class.getDeclaredConstructor`,
+    `getDeclaredMethod`, `getDeclaredField`, `asSubclass`; missing framework
+    fields treated as defaults (Compose reads `View.mRecreateDisplayList`).
+  - Object field accesses must resolve the slot starting at the field reference's
+    declaring class (`instance_field_slot_from`): `View.content` (Renderer) vs
+    `ComposeView.content` (MutableState) collided and corrupted the view.
+  - Generic Android API fallback (`generic_android_stub`) for unregistered
+    `android.*` methods on `android.*` classes: type-appropriate defaults.
+  - `java.lang.Object.getClass/hashCode/equals`, primitive `TYPE` fields, `Math`
+    and no_std `mathutil` (floor/ceil/sqrt/sin/cos/exp/ln/pow/atan2),
+    `Integer` bit helpers, `ThreadLocalRandom`, `Thread`/`ThreadGroup`
+    default uncaught-exception handler, `SystemProperties`, `AutofillManager`,
+    `ServiceLoader`, `Collections` helpers, `HashSet` unified on HashMap with
+    live `keySet` views, `TreeSet` (sorted, comparator), `Optional`, `BitSet`,
+    `Objects`, `ArrayList`/`Collection` methods (`toArray(T[])`, `forEach`,
+    `removeIf`), `Map` default methods, `ByteArrayOutputStream`, regex stubs,
+    `Duration`, `Charset`, `WeakReference`/`SoftReference`/`ReferenceQueue`.
+  - `Host::draw_text` 5x7 glyph renderer; `BasicText` renders `H` (17 px) + `i`
+    (9 px) = 26 lit pixels.
+* Evidence (host, `tests/phase7_compose/run_host.sh`):
+  `p7: traversals=true cv=96x52 child=androidx.compose.ui.platform.AndroidComposeView`,
+  `p7: PHASE7_COMPOSE_PASS`, `rendered=true lit_pixels=26`,
+  `PHASE7_HOST_PASS`.
+* Evidence (QEMU/KVM easyos, `QEMU_MEM=1024M`, full 28-DEX Compose/AndroidX
+  closure in `andru-db`, `spawn_suspended_chunks(SERVER, 12)`):
+  `p7: PHASE7_COMPOSE_PASS`, `rendered=1 lit=26`,
+  `PHASE7_ANDROID_PASS` / `ANDROID_EASYOS_PASS`.
+* The easyos server runs the VM on a heap-allocated 2 MiB stack because the deep
+  DEX interpreter recursion for Compose exceeds the fixed 128 KiB task user stack
+  (the kernel stack size is not modifiable from the runtime).
+* Regression: QEMU easyos phase0..phase7 all pass.

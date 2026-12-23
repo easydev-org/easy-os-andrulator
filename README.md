@@ -88,3 +88,12 @@ The boot framework now also provides real `android.view`/`android.graphics`/
 static-value support and native fallback stubs; host probes construct a real
 `androidx.compose.ui.platform.ComposeView` from the vendored Compose 1.7.5 DEX
 closure. See `docs/FINDINGS.md`.
+
+### Phase 7: real Compose UI rendering
+
+`tests/phase7_compose` runs a real `androidx.compose.ui.platform.ComposeView`
+with a `@Composable` `Box`/`BasicText` graph through `AndroidComposeView`
+measure/layout/draw into the framebuffer on host and QEMU/KVM easyos
+(`PHASE7_HOST_PASS` / `PHASE7_ANDROID_PASS`, 26 lit pixels). The full vendored
+Compose 1.7.5 + AndroidX DEX closure (28 DEX files, ~18 MiB) travels in the
+`andru-db` SharedRegion on easyos.
