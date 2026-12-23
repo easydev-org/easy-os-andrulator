@@ -9,8 +9,27 @@ use alloc::vec;
 use alloc::vec::Vec;
 use crate::vm::Host;
 
-pub const FB_W: usize = 96;
-pub const FB_H: usize = 52;
+pub const FB_W: usize = 180;
+pub const FB_H: usize = 320;
+
+/// Source-over alpha blend of `src` (ARGB) on top of `dst` (ARGB).
+fn blend_over(dst: u32, src: u32) -> u32 {
+    let sa = ((src >> 24) & 0xff) as u32;
+    if sa == 255 { return src; }
+    let da = ((dst >> 24) & 0xff) as u32;
+    let inv = 255 - sa;
+    let out_a = sa + (da * inv) / 255;
+    if out_a == 0 { return 0; }
+    let blend = |s: u32, d: u32| -> u32 {
+        let sc = s * sa;
+        let dc = d * da * inv / 255;
+        (sc + dc) / out_a
+    };
+    let r = blend((src >> 16) & 0xff, (dst >> 16) & 0xff);
+    let g = blend((src >> 8) & 0xff, (dst >> 8) & 0xff);
+    let b = blend(src & 0xff, dst & 0xff);
+    (out_a << 24) | (r << 16) | (g << 8) | b
+}
 
 pub struct FramebufferHost {
     pub pixels: Vec<u32>,
@@ -182,24 +201,30 @@ impl Host for FramebufferHost {
         self.draw_rect_color(handle, l, t, r, b, 0x00ff_8800);
     }
     fn draw_rect_color(&mut self, _handle: i64, l: i32, t: i32, r: i32, b: i32, color: u32) {
+        let a = (color >> 24) & 0xff;
+        if a == 0 { return; }
         let x0 = l.max(0) as usize;
         let y0 = t.max(0) as usize;
         let x1 = (r.max(0) as usize).min(FB_W);
         let y1 = (b.max(0) as usize).min(FB_H);
         for y in y0..y1 {
             for x in x0..x1 {
-                self.pixels[y * FB_W + x] = color;
+                let i = y * FB_W + x;
+                self.pixels[i] = blend_over(self.pixels[i], color);
             }
         }
     }
     fn draw_circle_color(&mut self, _handle: i64, cx: i32, cy: i32, radius: i32, color: u32) {
+        let a = (color >> 24) & 0xff;
+        if a == 0 { return; }
         let r2 = (radius as i64) * (radius as i64);
         for y in 0..FB_H as i32 {
             for x in 0..FB_W as i32 {
                 let dx = (x - cx) as i64;
                 let dy = (y - cy) as i64;
                 if dx * dx + dy * dy <= r2 {
-                    self.pixels[(y as usize) * FB_W + (x as usize)] = color;
+                    let i = (y as usize) * FB_W + (x as usize);
+                    self.pixels[i] = blend_over(self.pixels[i], color);
                 }
             }
         }

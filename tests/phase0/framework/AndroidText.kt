@@ -199,7 +199,7 @@ open class Layout(textValue: CharSequence, paintValue: TextPaint, widthValue: In
             if (e <= s) continue
             val seg = text.substring(s, e)
             val baseline = getLineBaseline(line)
-            canvas.nativeDrawTextSized(canvas.handle, 0, baseline, paintValue.getColor(), seg, paintValue.getTextSize())
+            canvas.drawText(seg, 0f, baseline.toFloat(), paintValue)
         }
     }
     internal fun setLineSpacingInternal(mult: Float, add: Float) {

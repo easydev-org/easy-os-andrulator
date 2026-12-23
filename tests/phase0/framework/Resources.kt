@@ -367,9 +367,9 @@ class Configuration {
         hardKeyboardHidden = other.hardKeyboardHidden; locales = other.locales
     }
     var densityDpi: Int = 160
-    var screenWidthDp: Int = 1080
-    var screenHeightDp: Int = 1920
-    var smallestScreenWidthDp: Int = 1080
+    var screenWidthDp: Int = 180
+    var screenHeightDp: Int = 320
+    var smallestScreenWidthDp: Int = 180
     var fontScale: Float = 1.0f
     var fontWeightAdjustment: Int = 0
     var orientation: Int = 1

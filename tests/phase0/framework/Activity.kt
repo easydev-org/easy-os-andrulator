@@ -108,7 +108,7 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback {
         if (v.getParent() != null) (v.getParent() as android.view.ViewGroup).removeView(v)
         root.addView(v)
         if (rootView == null) {
-            val vr = ViewRootImpl(96, 52)
+            val vr = ViewRootImpl(180, 320)
             vr.setView(windowValue.getDecorView())
             rootView = vr
         } else {
@@ -162,7 +162,7 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback {
         if (root == null) {
             // WindowManager.addView creates the ViewRootImpl before the activity
             // is resumed, so frame traversal starts as soon as there is content.
-            root = ViewRootImpl(96, 52)
+            root = ViewRootImpl(180, 320)
             root.setView(windowValue.getDecorView())
             rootView = root
         }

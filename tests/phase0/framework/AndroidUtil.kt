@@ -43,8 +43,8 @@ class SparseIntArray {
 class DisplayMetrics {
     @JvmField var density: Float = 1.0f
     @JvmField var densityDpi: Int = 160
-    @JvmField var widthPixels: Int = 1080
-    @JvmField var heightPixels: Int = 1920
+    @JvmField var widthPixels: Int = 180
+    @JvmField var heightPixels: Int = 320
     @JvmField var scaledDensity: Float = 1.0f
     @JvmField var xdpi: Float = 160f
     @JvmField var ydpi: Float = 160f

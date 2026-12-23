@@ -421,8 +421,9 @@ fn config_score(cfg: &ResConfig) -> Option<i32> {
     let lang = cfg.language;
     if lang != [0, 0] {
         let en = lang[0] == b'e' && lang[1] == b'n';
-        let zh = lang[0] == b'z' && lang[1] == b'h';
-        if !en && !zh { return None; }
+        // Default device locale is en-US: only English variants are compatible
+        // (other locales fall back to the default resource bag).
+        if !en { return None; }
         s += 10;
     }
     if cfg.orientation != 0 {

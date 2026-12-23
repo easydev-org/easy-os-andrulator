@@ -209,7 +209,7 @@ open class View : ViewParent {
     open fun postOnAnimation(action: Runnable) { action.run() }
     open fun removeCallbacks(action: Runnable) { }
     open fun requestApplyInsets() { }
-    open fun getWindowVisibleDisplayFrame(outRect: android.graphics.Rect) { outRect.set(0, 0, 96, 52) }
+    open fun getWindowVisibleDisplayFrame(outRect: android.graphics.Rect) { outRect.set(0, 0, 180, 320) }
     open fun getRootWindowInsets(): android.view.WindowInsets = android.view.WindowInsets()
     open fun getWindowInsets(): android.view.WindowInsets = android.view.WindowInsets()
     open fun onApplyWindowInsets(insets: android.view.WindowInsets): android.view.WindowInsets = insets
@@ -361,12 +361,14 @@ open class View : ViewParent {
         setMeasuredDimension(if (width > 0) width else w, if (height > 0) height else h)
     }
 
+    internal var lastMeasureGen: Long = -1
     open fun measure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        lastMeasureGen = measureGen
         onMeasure(widthMeasureSpec, heightMeasureSpec)
-        if (View.MeasureSpec.getMode(widthMeasureSpec) == View.MeasureSpec.EXACTLY ||
-            measuredWidth == 0) measuredWidth = View.MeasureSpec.getSize(widthMeasureSpec)
-        if (View.MeasureSpec.getMode(heightMeasureSpec) == View.MeasureSpec.EXACTLY ||
-            measuredHeight == 0) measuredHeight = View.MeasureSpec.getSize(heightMeasureSpec)
+        // Respect explicit measured dimensions (e.g. ViewStubCompat sets 0x0);
+        // only an EXACTLY spec overrides what the view chose.
+        if (View.MeasureSpec.getMode(widthMeasureSpec) == View.MeasureSpec.EXACTLY) measuredWidth = View.MeasureSpec.getSize(widthMeasureSpec)
+        if (View.MeasureSpec.getMode(heightMeasureSpec) == View.MeasureSpec.EXACTLY) measuredHeight = View.MeasureSpec.getSize(heightMeasureSpec)
     }
 
     open fun layout(left: Int, top: Int, right: Int, bottom: Int) {
@@ -513,6 +515,7 @@ open class View : ViewParent {
     }
 
     companion object {
+        internal var measureGen: Long = 0
         private var nextId = 1
         @JvmStatic fun generateViewId(): Int { nextId += 1; return nextId }
         @JvmStatic fun combineMeasuredStates(curState: Int, newState: Int): Int = curState or newState
@@ -541,19 +544,23 @@ open class ViewGroup : View {
     }
 
     override fun measure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        View.measureGen += 1
+        val gen = View.measureGen
         onMeasure(widthMeasureSpec, heightMeasureSpec)
-        if (View.MeasureSpec.getMode(widthMeasureSpec) == View.MeasureSpec.EXACTLY ||
-            measuredWidth == 0) measuredWidth = View.MeasureSpec.getSize(widthMeasureSpec)
-        if (View.MeasureSpec.getMode(heightMeasureSpec) == View.MeasureSpec.EXACTLY ||
-            measuredHeight == 0) measuredHeight = View.MeasureSpec.getSize(heightMeasureSpec)
+        if (View.MeasureSpec.getMode(widthMeasureSpec) == View.MeasureSpec.EXACTLY) measuredWidth = View.MeasureSpec.getSize(widthMeasureSpec)
+        if (View.MeasureSpec.getMode(heightMeasureSpec) == View.MeasureSpec.EXACTLY) measuredHeight = View.MeasureSpec.getSize(heightMeasureSpec)
+        // Fallback for children that onMeasure did not measure (plain
+        // ViewGroup): size them to fill the parent bounds.
         for (i in 0 until getChildCount()) {
             val c = getChildAt(i) ?: continue
-            val lw = c.measuredWidth
-            val lh = c.measuredHeight
-            c.measure(
-                MeasureSpec.makeMeasureSpec(if (lw > 0) lw else measuredWidth, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(if (lh > 0) lh else measuredHeight, MeasureSpec.EXACTLY)
-            )
+            if (c.lastMeasureGen != gen) {
+                val lw = c.measuredWidth
+                val lh = c.measuredHeight
+                c.measure(
+                    MeasureSpec.makeMeasureSpec(if (lw > 0) lw else measuredWidth, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(if (lh > 0) lh else measuredHeight, MeasureSpec.EXACTLY)
+                )
+            }
         }
     }
 
