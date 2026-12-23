@@ -2208,6 +2208,14 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/app/ActivityThread;", "sleepMillis", "(J)V", native_sleep_millis);
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetPackageName", "()Ljava/lang/String;", native_pm_package_name);
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetActivities", "()[Ljava/lang/String;", native_pm_activities);
+    vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetInstalledApps", "()[Ljava/lang/String;", native_pm_installed_apps);
+    vm.register_native("Landroid/content/pm/PackageManager;", "nativeCheckPermission", "(Ljava/lang/String;Ljava/lang/String;)I", native_check_permission);
+    vm.register_native("Landroid/content/Context;", "nativeCheckPermission", "(Ljava/lang/String;Ljava/lang/String;)I", native_check_permission);
+    vm.register_native("Landroid/content/Context;", "nativeRequestPermission", "(Ljava/lang/String;Ljava/lang/String;)Z", native_request_permission);
+    vm.register_native("Landroid/content/SharedPreferences;", "nativeLoad", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", native_prefs_load);
+    vm.register_native("Landroid/content/SharedPreferences;", "nativeSave", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z", native_prefs_save);
+    vm.register_native("Landroid/app/NotificationManager;", "nativeNotify", "(Ljava/lang/String;Ljava/lang/String;)Z", native_notify);
+    vm.register_native("Landroid/app/ActivityThread;", "nativeStartActivity", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", native_start_activity);
 }
 
 fn native_log_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -2339,6 +2347,69 @@ fn native_pm_package_name(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let s = vm.package_name.clone();
     let r = vm.alloc_string(&s);
     Ok(Val::Ref(r))
+}
+fn fmt_desc_array(vm: &mut Vm, desc: &str, items: &[String]) -> Result<Val, VmError> {
+    let arr = vm.alloc_array(desc, items.len(), Val::Ref(0))?;
+    for (i, it) in items.iter().enumerate() {
+        let sr = vm.alloc_string(it);
+        if let crate::vm::ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data { v[i] = Val::Ref(sr); }
+    }
+    Ok(Val::Ref(arr))
+}
+fn native_pm_installed_apps(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let apps = vm.installed_apps.clone();
+    fmt_desc_array(vm, "[Ljava/lang/String;", &apps)
+}
+fn native_check_permission(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let pkg = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let perm = vm.str_of(args.get(2).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    // The current app's runtime-granted permissions plus normal (install-time)
+    // permissions are granted; dangerous permissions not requested are denied.
+    if pkg != vm.package_name { return Ok(Val::Int(-1)); }
+    let normal = perm == "android.permission.INTERNET" || perm == "android.permission.ACCESS_NETWORK_STATE"
+        || perm == "android.permission.VIBRATE" || perm == "android.permission.WAKE_LOCK";
+    if normal || vm.granted_permissions.iter().any(|p| p == &perm) { return Ok(Val::Int(0)); }
+    Ok(Val::Int(-1))
+}
+fn native_request_permission(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let pkg = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let perm = vm.str_of(args.get(2).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    if pkg == vm.package_name && !perm.is_empty() {
+        if !vm.granted_permissions.iter().any(|p| p == &perm) { vm.granted_permissions.push(perm); }
+        return Ok(Val::Int(1));
+    }
+    Ok(Val::Int(0))
+}
+fn native_prefs_load(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let pkg = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let name = vm.str_of(args.get(2).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    match vm.host.prefs_load(&pkg, &name) {
+        Some(s) => { let r = vm.alloc_string(&s); Ok(Val::Ref(r)) }
+        None => Ok(Val::Ref(0)),
+    }
+}
+fn native_prefs_save(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let pkg = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let name = vm.str_of(args.get(2).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let data = vm.str_of(args.get(3).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let ok = vm.host.prefs_save(&pkg, &name, &data);
+    Ok(Val::Int(if ok { 1 } else { 0 }))
+}
+fn native_notify(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let pkg = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let text = vm.str_of(args.get(2).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let ok = vm.host.notify_post(&pkg, &text);
+    Ok(Val::Int(if ok { 1 } else { 0 }))
+}
+fn native_start_activity(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // static native in a companion object: args[0] = component, args[1] = intent
+    let comp = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let intent = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let res = vm.host.start_app(&comp, &intent);
+    match res {
+        Some(s) => { let r = vm.alloc_string(&s); Ok(Val::Ref(r)) }
+        None => Ok(Val::Ref(0)),
+    }
 }
 fn native_pm_activities(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let acts = vm.activities.clone();

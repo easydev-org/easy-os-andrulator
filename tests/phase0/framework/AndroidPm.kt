@@ -22,46 +22,138 @@ class PackageManager(private val context: Context?) {
     }
     external fun nativeGetPackageName(): String
     external fun nativeGetActivities(): Array<String>
-    fun getPackageName(): String = nativeGetPackageName()
+    external fun nativeGetInstalledApps(): Array<String>
+    fun getPackageName(): String {
+        val c = context
+        if (c != null) return c.packageName
+        return nativeGetPackageName()
+    }
     fun getActivities(): Array<String> = nativeGetActivities()
-    fun getApplicationInfo(packageName: String, flags: Int): ApplicationInfo? {
-        if (packageName == getPackageName()) return ApplicationInfo(packageName, null)
+
+    /** Installed-app registry: each native entry is "pkg|label|version|acts|perms". */
+    private fun registry(): ArrayList<AppRecord> {
+        val out = ArrayList<AppRecord>()
+        val raw = nativeGetInstalledApps()
+        for (e in raw) {
+            val f = e.split("|")
+            if (f.size < 5) continue
+            out.add(AppRecord(f[0], f[1], f[2], splitList(f[3]), splitList(f[4])))
+        }
+        if (out.size == 0) {
+            out.add(AppRecord(getPackageName(), getPackageName(), "1.0", splitList(joinList(nativeGetActivities())), ArrayList<String>()))
+        }
+        return out
+    }
+    private fun splitList(s: String): ArrayList<String> {
+        val out = ArrayList<String>()
+        if (s.length == 0) return out
+        var start = 0
+        while (start < s.length) {
+            var i = start
+            while (i < s.length && s[i] != ',') i++
+            if (i > start) out.add(s.substring(start, i))
+            start = i + 1
+        }
+        return out
+    }
+    private fun joinList(xs: Array<String>): String {
+        val b = StringBuilder()
+        for (i in 0 until xs.size) { if (i > 0) b.append(','); b.append(xs[i]) }
+        return b.toString()
+    }
+    class AppRecord(val pkg: String, val label: String, val version: String, val activities: ArrayList<String>, val perms: ArrayList<String>)
+
+    private fun recordFor(pkg: String): AppRecord? {
+        for (r in registry()) if (r.pkg == pkg) return r
         return null
+    }
+    fun getApplicationInfo(packageName: String, flags: Int): ApplicationInfo? {
+        val r = recordFor(packageName) ?: return null
+        val ai = ApplicationInfo(packageName, r.label)
+        ai.versionName = r.version
+        return ai
     }
     fun getApplicationInfo(packageName: String, flags: Int, userId: Int): ApplicationInfo? = getApplicationInfo(packageName, flags)
     fun getApplicationLabel(info: ApplicationInfo): CharSequence = info.loadLabel(this)
-    fun getActivityInfo(component: String, flags: Int): ActivityInfo? = ActivityInfo(component, null)
+    fun getActivityInfo(component: String, flags: Int): ActivityInfo? {
+        if (component.contains('/')) {
+            val pkg = component.substringBefore('/')
+            val cls = component.substringAfter('/')
+            val r = recordFor(pkg)
+            if (r != null && r.activities.contains(cls)) { val ai = ActivityInfo(cls, pkg); return ai }
+            return null
+        }
+        val r = recordFor(getPackageName())
+        if (r != null && r.activities.contains(component)) return ActivityInfo(component, getPackageName())
+        return ActivityInfo(component, getPackageName())
+    }
     fun getLaunchIntentForPackage(packageName: String): Intent? {
-        if (packageName != getPackageName()) return null
-        val acts = nativeGetActivities()
-        val name = if (acts.size > 0) acts[0] else "app.hello.MainActivity"
-        return Intent(Intent.ACTION_MAIN).setClassName(packageName, name)
+        val r = recordFor(packageName) ?: return null
+        val name = if (r.activities.size > 0) r.activities[0] else packageName + ".MainActivity"
+        val i = Intent(Intent.ACTION_MAIN).setClassName(packageName, name)
+        i.addCategory(Intent.CATEGORY_LAUNCHER)
+        return i
     }
     fun getLaunchIntentSenderForPackage(packageName: String): Any? = null
     fun getInstalledPackages(flags: Int): MutableList<PackageInfo> {
         val out = ArrayList<PackageInfo>()
-        out.add(PackageInfo(getPackageName()))
+        for (r in registry()) {
+            val pi = PackageInfo(r.pkg)
+            pi.versionName = r.version
+            pi.requestedPermissions = r.perms.toTypedArray() as Array<String>?
+            pi.applicationInfo = getApplicationInfo(r.pkg, 0)
+            out.add(pi)
+        }
         return out
     }
     fun getInstalledApplications(flags: Int): MutableList<ApplicationInfo> {
         val out = ArrayList<ApplicationInfo>()
-        out.add(ApplicationInfo(getPackageName(), null))
+        for (r in registry()) out.add(getApplicationInfo(r.pkg, 0)!!)
         return out
     }
     fun getPackageInfo(packageName: String, flags: Int): PackageInfo? {
-        if (packageName == getPackageName()) return PackageInfo(packageName)
-        return null
+        val r = recordFor(packageName) ?: return null
+        val pi = PackageInfo(r.pkg)
+        pi.versionName = r.version
+        pi.requestedPermissions = r.perms.toTypedArray() as Array<String>?
+        pi.applicationInfo = getApplicationInfo(r.pkg, 0)
+        return pi
     }
     fun getPackageInfo(packageName: String, flags: Int, userId: Int): PackageInfo? = getPackageInfo(packageName, flags)
     fun resolveActivity(intent: Intent, flags: Int): ResolveInfo? {
         val c = intent.getComponent()
-        if (c != null) return ResolveInfo(ActivityInfo(c, null), null)
+        if (c != null) {
+            val pkg = intent.getPackage()
+            if (pkg != null) {
+                val cls = if (c.startsWith(pkg + ".") || c.contains('.')) c else pkg + "." + c
+                val r = recordFor(pkg)
+                if (r != null && r.activities.contains(cls)) return ResolveInfo(ActivityInfo(cls, pkg), null)
+                return null
+            }
+            val ai = getActivityInfo(c, flags) ?: return null
+            return ResolveInfo(ai, null)
+        }
+        // Implicit: MAIN/LAUNCHER resolves to the first installed app's launcher.
+        if (intent.getAction() == Intent.ACTION_MAIN) {
+            val list = queryIntentActivities(intent, flags)
+            if (list.size > 0) return list[0]
+        }
         return null
     }
     fun queryIntentActivities(intent: Intent, flags: Int): MutableList<ResolveInfo> {
         val out = ArrayList<ResolveInfo>()
-        val acts = nativeGetActivities()
-        for (a in acts) out.add(ResolveInfo(ActivityInfo(a, null), null))
+        val c = intent.getComponent()
+        if (c != null) {
+            val ri = resolveActivity(intent, flags)
+            if (ri != null) out.add(ri)
+            return out
+        }
+        val action = intent.getAction()
+        for (r in registry()) {
+            for (a in r.activities) {
+                if (action == null || action == Intent.ACTION_MAIN) out.add(ResolveInfo(ActivityInfo(a, r.pkg), null))
+            }
+        }
         return out
     }
     fun queryIntentActivities(intent: Intent, flags: Int, userId: Int): MutableList<ResolveInfo> = queryIntentActivities(intent, flags)
@@ -73,8 +165,9 @@ class PackageManager(private val context: Context?) {
     }
     fun getPackagesForUid(uid: Int): Array<String> = arrayOf(getPackageName())
     fun getNameForUid(uid: Int): String? = getPackageName()
-    fun checkPermission(perm: String, packageName: String): Int = PERMISSION_GRANTED
-    fun checkPermission(perm: String, packageName: String, userId: Int): Int = PERMISSION_GRANTED
+    external fun nativeCheckPermission(pkg: String, perm: String): Int
+    fun checkPermission(perm: String, packageName: String): Int = nativeCheckPermission(packageName, perm)
+    fun checkPermission(perm: String, packageName: String, userId: Int): Int = checkPermission(perm, packageName)
     fun checkSignatures(pkg1: String, pkg2: String): Int = 0
     fun hasSystemFeature(feature: String): Boolean = false
     fun hasSystemFeature(feature: String, version: Int): Boolean = false

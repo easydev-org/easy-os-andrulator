@@ -133,3 +133,17 @@ QEMU/KVM easyos (`PHASE8_HOST_PASS`, `PHASE8_ANDROID_PASS`, lit=4992).
 Remaining: richer text (ui-text fonts/shaping/HarfBuzz), JIT/GC, Phase 3
 native `.so`/Flutter decision, Phase 4 multi-app productization
 (PackageManager install/storage/permissions, WindowManager/service separation).
+
+## Phase 9 — multi-app productization (DONE 2026-12-23)
+
+PackageManager multi-app registry (installed packages/apps, activities,
+permissions, resolve/query intents), runtime permission request/check per app,
+persistent per-app SharedPreferences, notifications, ActivityManager tasks,
+same-app startActivity stack and cross-app startActivity scheduling.
+`tests/phase9_multi_app` (two APKs app.alpha + app.beta) passes on host
+(`PHASE9_MULTI_APP_PASS`) and QEMU/KVM easyos (`PHASE9_MULTI_APP_PASS`,
+`PHASE9_ANDROID_PASS`).
+
+Remaining: richer ui-text (fonts/shaping), JIT/GC, native `.so`/Flutter
+decision, Service/WindowManager process separation, file-backed storage on
+easyos (prefs currently persist within a boot).

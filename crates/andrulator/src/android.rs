@@ -4,6 +4,7 @@
 //! this module defines a tiny software framebuffer used by tests and as the
 //! Phase 0 display surface.
 
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use crate::vm::Host;
@@ -26,6 +27,19 @@ pub struct FramebufferHost {
     pub sleep_hook: Option<fn(i64)>,
     /// Queued touch inputs (phase: 0=down, 1=up, 2=move; x; y).
     pub inputs: Vec<(i32, f32, f32)>,
+    /// Persistent SharedPreferences blobs keyed by (package, name).
+    pub prefs: Vec<(String, String, String)>,
+    /// Posted system notifications (package, text).
+    pub notifications: Vec<(String, String)>,
+    /// Cross-app launch hook (set by the host runner): called for startActivity
+    /// to another package; returns a result summary string.
+    pub start_app_hook: Option<fn(&mut Vec<(String, String, String)>, &str, &str) -> Option<String>>,
+    /// Optional file-backed SharedPreferences hooks (set by std hosts).
+    pub prefs_load_hook: Option<fn(&str, &str) -> Option<String>>,
+    pub prefs_save_hook: Option<fn(&str, &str, &str) -> bool>,
+    /// Cross-app startActivity requests recorded by the host runner
+    /// (component, intent) when no start_app_hook is installed.
+    pub cross_requests: Vec<(String, String)>,
 }
 
 impl FramebufferHost {
@@ -41,6 +55,12 @@ impl FramebufferHost {
             clock_hook: None,
             sleep_hook: None,
             inputs: Vec::new(),
+            prefs: Vec::new(),
+            notifications: Vec::new(),
+            start_app_hook: None,
+            prefs_load_hook: None,
+            prefs_save_hook: None,
+            cross_requests: Vec::new(),
         }
     }
 }
@@ -69,6 +89,36 @@ impl Host for FramebufferHost {
     }
     fn next_input(&mut self) -> Option<(i32, f32, f32)> {
         if self.inputs.is_empty() { None } else { Some(self.inputs.remove(0)) }
+    }
+    fn prefs_load(&mut self, pkg: &str, name: &str) -> Option<String> {
+        if let Some(h) = self.prefs_load_hook {
+            if let Some(v) = h(pkg, name) { return Some(v); }
+        }
+        for (p, n, d) in self.prefs.iter() {
+            if p == pkg && n == name { return Some(d.clone()); }
+        }
+        None
+    }
+    fn prefs_save(&mut self, pkg: &str, name: &str, data: &str) -> bool {
+        if let Some(h) = self.prefs_save_hook {
+            if h(pkg, name, data) { return true; }
+        }
+        for (p, n, d) in self.prefs.iter_mut() {
+            if p == pkg && n == name { *d = alloc::string::String::from(data); return true; }
+        }
+        self.prefs.push((alloc::string::String::from(pkg), alloc::string::String::from(name), alloc::string::String::from(data)));
+        true
+    }
+    fn notify_post(&mut self, pkg: &str, text: &str) -> bool {
+        self.notifications.push((alloc::string::String::from(pkg), alloc::string::String::from(text)));
+        true
+    }
+    fn start_app(&mut self, comp: &str, intent: &str) -> Option<String> {
+        if let Some(h) = self.start_app_hook {
+            if let Some(r) = h(&mut self.prefs, comp, intent) { return Some(r); }
+        }
+        self.cross_requests.push((alloc::string::String::from(comp), alloc::string::String::from(intent)));
+        Some(alloc::format!("scheduled:{}", comp))
     }
     fn draw_rect(&mut self, handle: i64, l: i32, t: i32, r: i32, b: i32) {
         self.draw_rect_color(handle, l, t, r, b, 0x00ff_8800);

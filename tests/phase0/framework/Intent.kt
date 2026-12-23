@@ -10,6 +10,7 @@ class Intent {
     private var dataValue: String? = null
     private var typeValue: String? = null
     private var packageValue: String? = null
+    private val categories: ArrayList<String> = ArrayList()
 
     constructor()
     constructor(action: String?) { actionValue = action }
@@ -33,6 +34,9 @@ class Intent {
     fun getData(): String? = dataValue
     fun setType(t: String?): Intent { typeValue = t; return this }
     fun getType(): String? = typeValue
+    fun addCategory(category: String?): Intent { if (category != null) categories.add(category); return this }
+    fun getCategories(): Array<String>? = if (categories.size == 0) null else categories.toTypedArray()
+    fun hasCategory(category: String?): Boolean = categories.contains(category)
     fun putExtra(name: String, value: Boolean): Intent { extras.put(name, value); return this }
     fun putExtra(name: String, value: Byte): Intent { extras.put(name, value); return this }
     fun putExtra(name: String, value: Char): Intent { extras.put(name, value); return this }

@@ -39,4 +39,13 @@ fn main() {
         writeln!(f, "pub static EXTRA_DEXS: &[&[u8]] = &[{}];", items).unwrap();
     }
     writeln!(f, "pub const MAIN_CLASS: &str = {:?};", mainc).unwrap();
+    match std::env::var("ANDR_APP2_APK") {
+        Ok(p) if !p.is_empty() => {
+            println!("cargo:rerun-if-env-changed=ANDR_APP2_APK");
+            println!("cargo:rerun-if-changed={}", p);
+            let abs = std::fs::canonicalize(&p).unwrap_or_else(|_| std::path::PathBuf::from(&p));
+            writeln!(f, "pub static APP2_APK: &[u8] = include_bytes!({:?});", abs.to_string_lossy()).unwrap();
+        }
+        _ => { writeln!(f, "pub static APP2_APK: &[u8] = &[];").unwrap(); }
+    }
 }

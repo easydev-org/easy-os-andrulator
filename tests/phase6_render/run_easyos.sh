@@ -68,6 +68,7 @@ fn main() {
     let mut f = std::fs::File::create(format!("{}/embed.rs", out)).unwrap();
     writeln!(f, "pub static BOOT_DEX: &[u8] = include_bytes!({:?});", boot.to_string_lossy()).unwrap();
     writeln!(f, "pub static APP_APK: &[u8] = include_bytes!({:?});", app.to_string_lossy()).unwrap();
+    writeln!(f, "pub static APP2_APK: &[u8] = &[];").unwrap();
     writeln!(f, "pub static EXTRA_DEXS: &[&[u8]] = &[];").unwrap();
     writeln!(f, "pub const MAIN_CLASS: &str = \"Lapp/MainActivity;\";").unwrap();
 }

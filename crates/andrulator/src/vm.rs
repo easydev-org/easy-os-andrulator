@@ -120,6 +120,15 @@ pub trait Host {
     fn arg(&mut self, _idx: usize) -> Option<String> { None }
     /// Pop the next touch event (phase 0=down, 1=up, x, y) queued by the host.
     fn next_input(&mut self) -> Option<(i32, f32, f32)> { None }
+    /// Load a persisted SharedPreferences blob for (package, name).
+    fn prefs_load(&mut self, _pkg: &str, _name: &str) -> Option<String> { None }
+    /// Persist a SharedPreferences blob for (package, name).
+    fn prefs_save(&mut self, _pkg: &str, _name: &str, _data: &str) -> bool { false }
+    /// Cross-app launch: run another installed app's launcher activity in a
+    /// separate app context and return its result string (None if unknown).
+    fn start_app(&mut self, _component: &str, _intent: &str) -> Option<String> { None }
+    /// Record a notification (system notification list).
+    fn notify_post(&mut self, _pkg: &str, _text: &str) -> bool { false }
     /// Draw a filled rect with an ARGB colour on a view/framebuffer handle.
     fn draw_rect_color(&mut self, handle: i64, l: i32, t: i32, r: i32, b: i32, color: u32) {
         let _ = color; self.draw_rect(handle, l, t, r, b);
@@ -164,6 +173,10 @@ impl<'a> Host for ResHost<'a> {
     fn sleep_ms(&mut self, ms: i64) { self.inner.sleep_ms(ms) }
     fn arg(&mut self, idx: usize) -> Option<String> { self.inner.arg(idx) }
     fn next_input(&mut self) -> Option<(i32, f32, f32)> { self.inner.next_input() }
+    fn prefs_load(&mut self, pkg: &str, name: &str) -> Option<String> { self.inner.prefs_load(pkg, name) }
+    fn prefs_save(&mut self, pkg: &str, name: &str, data: &str) -> bool { self.inner.prefs_save(pkg, name, data) }
+    fn start_app(&mut self, comp: &str, intent: &str) -> Option<String> { self.inner.start_app(comp, intent) }
+    fn notify_post(&mut self, pkg: &str, text: &str) -> bool { self.inner.notify_post(pkg, text) }
     fn draw_rect_color(&mut self, h: i64, l: i32, t: i32, r: i32, b: i32, color: u32) { self.inner.draw_rect_color(h, l, t, r, b, color) }
     fn draw_circle_color(&mut self, h: i64, cx: i32, cy: i32, rad: i32, color: u32) { self.inner.draw_circle_color(h, cx, cy, rad, color) }
     fn clear_color(&mut self, h: i64, color: u32) { self.inner.clear_color(h, color) }
@@ -244,6 +257,12 @@ pub struct Vm<'h> {
     pub activities: Vec<String>,
     /// Whether ActivityThread drives the activity lifecycle (default true).
     pub driver_enabled: bool,
+    /// Installed app registry entries: "pkg|label|version|activities|perms".
+    pub installed_apps: Vec<String>,
+    /// Runtime permissions granted to the current app (checked by checkSelfPermission).
+    pub granted_permissions: Vec<String>,
+    /// Activity started from another app (cross-app intent resolution).
+    pub pending_activity: Option<String>,
 }
 
 fn desc_of_class_name(desc: &str) -> &str { desc }
@@ -280,6 +299,9 @@ impl<'h> Vm<'h> {
             package_name: String::from("app.hello"),
             activities: Vec::new(),
             driver_enabled: true,
+            installed_apps: Vec::new(),
+            granted_permissions: Vec::new(),
+            pending_activity: None,
         };
         crate::java::register_builtins(&mut vm);
         crate::java::register_android_natives(&mut vm);

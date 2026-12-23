@@ -5,6 +5,8 @@ import android.os.Bundle
 
 open class Context {
     companion object {
+        @JvmField val MODE_PRIVATE = 0
+        @JvmField val MODE_APPEND = 32768
         @JvmField val ACCESSIBILITY_SERVICE = "accessibility"
         @JvmField val WINDOW_SERVICE = "window"
         @JvmField val LAYOUT_INFLATER_SERVICE = "layout_inflater"
@@ -74,7 +76,8 @@ open class Context {
         INPUT_METHOD_SERVICE -> ensureService("Landroid/view/inputmethod/InputMethodManager;")
         DISPLAY_SERVICE -> ensureService("Landroid/hardware/display/DisplayManager;")
         CLIPBOARD_SERVICE -> ensureService("Landroid/content/ClipboardManager;")
-        ACTIVITY_SERVICE -> ensureService("Landroid/app/ActivityManager;")
+        ACTIVITY_SERVICE -> android.app.ActivityManager(this)
+        NOTIFICATION_SERVICE -> android.app.NotificationManager(this)
         "audio" -> ensureService("Landroid/media/AudioManager;")
         else -> ensureService("Landroid/content/" + name + ";")
     }
@@ -93,7 +96,14 @@ open class Context {
     fun unregisterComponentCallbacks(cb: ComponentCallbacks) { }
     fun getContentResolver(): ContentResolver = ContentResolver()
     fun getClassLoader(): ClassLoader? = null
-    fun checkSelfPermission(p: String): Int = 0
+    external fun nativeCheckPermission(pkg: String, perm: String): Int
+    external fun nativeRequestPermission(pkg: String, perm: String): Boolean
+    open fun checkSelfPermission(p: String): Int = nativeCheckPermission(packageName, p)
+    fun requestPermission(p: String): Boolean = nativeRequestPermission(packageName, p)
+    fun getDataDirPath(): String = "/data/user/0/" + packageName
+    fun getFilesDirPath(): String = getDataDirPath() + "/files"
+    fun getCacheDirPath(): String = getDataDirPath() + "/cache"
+    fun getDatabasePathPath(name: String): String = getDataDirPath() + "/databases/" + name
     private var packageManagerValue: android.content.pm.PackageManager? = null
     fun getPackageManager(): android.content.pm.PackageManager {
         var pm = packageManagerValue
@@ -106,11 +116,11 @@ open class Context {
     fun sendBroadcast(intent: Intent, receiverPermission: String?) { }
     fun getMainExecutor(): java.util.concurrent.Executor = java.util.concurrent.Executors.newSingleThreadExecutor()
     fun getSystemServiceName(serviceClass: Class<*>): String? = null
-    fun getDatabasePath(name: String): Any? = null
-    fun getFilesDir(): Any? = null
-    fun getCacheDir(): Any? = null
-    fun getExternalFilesDir(type: String?): Any? = null
-    fun getSharedPreferences(name: String, mode: Int): SharedPreferences = SharedPreferences(name)
+    fun getDatabasePath(name: String): Any? = java.io.File(getDatabasePathPath(name))
+    fun getFilesDir(): Any? = java.io.File(getFilesDirPath())
+    fun getCacheDir(): Any? = java.io.File(getCacheDirPath())
+    fun getExternalFilesDir(type: String?): Any? = java.io.File(getFilesDirPath())
+    fun getSharedPreferences(name: String, mode: Int): SharedPreferences = SharedPreferences(packageName, name)
     fun getObbDir(): Any? = null
     fun createDeviceProtectedStorageContext(): Context = this
     fun isDeviceProtectedStorage(): Boolean = false
@@ -137,18 +147,109 @@ open class ContentResolver {
 }
 
 
-/** Minimal SharedPreferences backed by an in-memory map (per name). */
-class SharedPreferences(private val name: String) {
+/** SharedPreferences backed by the host's persistent per-app preference store. */
+class SharedPreferences(val packageName: String, val name: String) {
     private val data: MutableMap<String, Any?> = java.util.LinkedHashMap()
+    private var loaded: Boolean = false
     interface OnSharedPreferenceChangeListener { fun onSharedPreferenceChanged(sp: SharedPreferences?, key: String?) }
-    fun getString(key: String, defValue: String?): String? = (data.get(key) as? String) ?: defValue
-    fun getInt(key: String, defValue: Int): Int = (data.get(key) as? Int) ?: defValue
-    fun getLong(key: String, defValue: Long): Long = (data.get(key) as? Long) ?: defValue
-    fun getFloat(key: String, defValue: Float): Float = (data.get(key) as? Float) ?: defValue
-    fun getBoolean(key: String, defValue: Boolean): Boolean = (data.get(key) as? Boolean) ?: defValue
-    fun getStringSet(key: String, defValues: Set<String>?): Set<String>? = (data.get(key) as? Set<String>) ?: defValues
-    fun contains(key: String): Boolean = data.containsKey(key)
-    fun getAll(): MutableMap<String, Any?> = data
+    external fun nativeLoad(pkg: String, name: String): String?
+    external fun nativeSave(pkg: String, name: String, data: String): Boolean
+
+    private fun ensureLoaded() {
+        if (loaded) return
+        loaded = true
+        val raw = nativeLoad(packageName, name)
+        if (raw == null || raw.length == 0) return
+        // serialised as lines "type:key=value" with \n separators and escaped values
+        var i = 0
+        while (i < raw.length) {
+            var j = i
+            while (j < raw.length && raw[j] != '\n') j++
+            val line = raw.substring(i, j)
+            i = j + 1
+            val c = line.indexOf(':')
+            val e = line.indexOf('=', c + 1)
+            if (c <= 0 || e < 0) continue
+            val t = line.substring(0, c)
+            val k = unescape(line.substring(c + 1, e))
+            val v = unescape(line.substring(e + 1))
+            when (t) {
+                "S" -> data.put(k, v)
+                "I" -> data.put(k, parseInt(v))
+                "L" -> data.put(k, parseLong(v))
+                "F" -> data.put(k, v.toFloatOrNull() ?: 0f)
+                "B" -> data.put(k, v == "1")
+                "Z" -> data.put(k, v)
+            }
+        }
+    }
+    internal fun unescape(s: String): String {
+        if (s.indexOf('\\') < 0) return s
+        val b = StringBuilder()
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            if (c == '\\' && i + 1 < s.length) {
+                val n = s[i + 1]
+                when (n) {
+                    'n' -> b.append('\n')
+                    'r' -> b.append('\r')
+                    '\\' -> b.append('\\')
+                    'e' -> b.append('=')
+                    'c' -> b.append(':')
+                    else -> b.append(n)
+                }
+                i += 2
+            } else { b.append(c); i++ }
+        }
+        return b.toString()
+    }
+    internal fun escape(s: String): String {
+        val b = StringBuilder()
+        for (ch in s) {
+            when (ch) {
+                '\\' -> b.append("\\\\")
+                '\n' -> b.append("\\n")
+                '\r' -> b.append("\\r")
+                '=' -> b.append("\\e")
+                ':' -> b.append("\\c")
+                else -> b.append(ch)
+            }
+        }
+        return b.toString()
+    }
+    private fun parseInt(s: String): Int {
+        var neg = false; var i = 0
+        if (s.length > 0 && s[0] == '-') { neg = true; i = 1 }
+        var v = 0
+        while (i < s.length) {
+            val c = s[i]
+            if (c < '0' || c > '9') return 0
+            v = v * 10 + (c - '0')
+            i++
+        }
+        return if (neg) -v else v
+    }
+    private fun parseLong(s: String): Long {
+        var neg = false; var i = 0
+        if (s.length > 0 && s[0] == '-') { neg = true; i = 1 }
+        var v = 0L
+        while (i < s.length) {
+            val c = s[i]
+            if (c < '0' || c > '9') return 0L
+            v = v * 10L + (c - '0').toLong()
+            i++
+        }
+        return if (neg) -v else v
+    }
+    fun getString(key: String, defValue: String?): String? { ensureLoaded(); return (data.get(key) as? String) ?: defValue }
+    fun getInt(key: String, defValue: Int): Int { ensureLoaded(); return (data.get(key) as? Int) ?: defValue }
+    fun getLong(key: String, defValue: Long): Long { ensureLoaded(); return (data.get(key) as? Long) ?: defValue }
+    fun getFloat(key: String, defValue: Float): Float { ensureLoaded(); return (data.get(key) as? Float) ?: defValue }
+    fun getBoolean(key: String, defValue: Boolean): Boolean { ensureLoaded(); return (data.get(key) as? Boolean) ?: defValue }
+    fun getStringSet(key: String, defValues: Set<String>?): Set<String>? { ensureLoaded(); return (data.get(key) as? Set<String>) ?: defValues }
+    fun contains(key: String): Boolean { ensureLoaded(); return data.containsKey(key) }
+    fun getAll(): MutableMap<String, Any?> { ensureLoaded(); return data }
     fun edit(): Editor = Editor(this)
     fun registerOnSharedPreferenceChangeListener(l: OnSharedPreferenceChangeListener?) { }
     fun unregisterOnSharedPreferenceChangeListener(l: OnSharedPreferenceChangeListener?) { }
@@ -163,7 +264,29 @@ class SharedPreferences(private val name: String) {
         fun putStringSet(key: String, values: Set<String>?): Editor { pending.put(key, values); return this }
         fun remove(key: String): Editor { pending.put(key, null); return this }
         fun clear(): Editor { clear = true; return this }
-        fun commit(): Boolean { if (clear) sp.data.clear(); for (k in pending.keys) sp.data.put(k, pending.get(k)); return true }
+        fun commit(): Boolean {
+            sp.getAll()
+            if (clear) sp.getAll().clear()
+            for (k in pending.keys) {
+                val v = pending.get(k)
+                if (v == null) sp.getAll().remove(k) else sp.getAll().put(k, v)
+            }
+            sp.writeBack()
+            return true
+        }
         fun apply() { commit() }
+    }
+    internal fun writeBack() {
+        val b = StringBuilder()
+        val d = data
+        for (k in d.keys) {
+            val v = d.get(k)
+            if (v is Int) b.append("I:").append(escape(k)).append('=').append(v).append('\n')
+            else if (v is Long) b.append("L:").append(escape(k)).append('=').append(v).append('\n')
+            else if (v is Float) b.append("F:").append(escape(k)).append('=').append(v).append('\n')
+            else if (v is Boolean) b.append("B:").append(escape(k)).append('=').append(if (v) "1" else "0").append('\n')
+            else b.append("S:").append(escape(k)).append('=').append(escape(v?.toString() ?: "")).append('\n')
+        }
+        nativeSave(packageName, name, b.toString())
     }
 }

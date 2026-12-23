@@ -7,6 +7,15 @@ use andrulator::dex::Dex;
 use andrulator::vm::{Host, ResHost, Vm};
 use andrulator_apk::{parse_arsc, parse_axml, Apk, AxmlValue};
 
+static mut APKRUN_T0: Option<std::time::Instant> = None;
+fn apkrun_init_clock() { unsafe { APKRUN_T0 = Some(std::time::Instant::now()); } }
+fn apkrun_now_ms() -> i64 {
+    unsafe { match APKRUN_T0 { Some(t) => t.elapsed().as_millis() as i64, None => 0 } }
+}
+fn apkrun_sleep(ms: i64) {
+    if ms > 0 { std::thread::sleep(std::time::Duration::from_millis(ms as u64)); }
+}
+
 fn arg_str(root: &andrulator_apk::AxmlElement, path: &[&str]) -> Option<String> {
     let mut cur = root;
     for (i, p) in path.iter().enumerate() {
@@ -25,6 +34,14 @@ fn main() {
     if args.len() < 3 {
         eprintln!("usage: apkrun <boot.dex> <app.apk> [--trace]");
         std::process::exit(2);
+    }
+    let multi_apk2 = std::env::var("ANDR_APP2").ok();
+    if let Some(apk2) = multi_apk2.as_deref() {
+        let mut passes: usize = std::env::var("ANDR_PASSES").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
+        if passes == 0 { passes = 2; }
+        // Install both APKs into the persistent store, run passes of app1, then
+        // run app2 once (if scheduled by app1) and print the multi-app verdict.
+        std::process::exit(run_multi(&args[1], &args[2], apk2, passes));
     }
     let boot_data = std::fs::read(&args[1]).expect("read boot dex");
     let boot = Dex::parse(&boot_data).expect("parse boot dex");
@@ -102,6 +119,9 @@ fn main() {
     let main_class = format!("L{};", activities.first().cloned().unwrap_or_else(|| format!("{}.MainActivity", package)).replace('.', "/"));
     println!("launching {}", main_class);
     let mut host = FramebufferHost::new();
+    apkrun_init_clock();
+    host.clock_hook = Some(apkrun_now_ms);
+    host.sleep_hook = Some(apkrun_sleep);
     let trace = args.iter().any(|a| a == "--trace");
     let mut exc_msg = String::new();
     let (res, lines) = {
@@ -139,4 +159,124 @@ fn main() {
             std::process::exit(1);
         }
     }
+}
+
+
+// ---------------- Phase 9: multi-app runner (host) ----------------
+fn parse_manifest_summary(apk: &Apk) -> (String, String, Vec<String>, Vec<String>) {
+    let manifest = apk.read("AndroidManifest.xml").expect("AndroidManifest.xml");
+    let root = parse_axml(&manifest).expect("manifest");
+    let package = match root.attr("package").map(|a| &a.value) { Some(AxmlValue::String(s)) => s.clone(), _ => String::from("app") };
+    let app = root.child("application").expect("application");
+    let label = app.attr("label").and_then(|a| match &a.value {
+        AxmlValue::Ref(id) => apk.read("resources.arsc").ok().and_then(|d| parse_arsc(&d).ok()).and_then(|t| t.get_string(*id)),
+        AxmlValue::String(s) => Some(s.clone()),
+        _ => None,
+    }).unwrap_or_else(|| package.clone());
+    let mut acts: Vec<String> = Vec::new();
+    for act in app.children_named("activity") {
+        let name = act.attr("name").and_then(|a| match &a.value { AxmlValue::String(s) => Some(s.clone()), _ => None }).unwrap_or_default();
+        let full = if name.starts_with('.') { format!("{}{}", package, name) } else if name.contains('.') { name } else { format!("{}.{}", package, name) };
+        acts.push(full);
+    }
+    let mut perms: Vec<String> = Vec::new();
+    for p in root.children_named("uses-permission") {
+        if let Some(AxmlValue::String(s)) = p.attr("name").map(|a| &a.value) { perms.push(s.clone()); }
+    }
+    (package, label, acts, perms)
+}
+
+fn registry_entry(pkg: &str, label: &str, acts: &[String], perms: &[String]) -> String {
+    format!("{}|{}|1.0|{}|{}", pkg, label, acts.join(","), perms.join(","))
+}
+
+fn run_one_app(boot_path: &str, apk: &Apk, pkg: &str, acts: &[String], registry: &[String], prefs: &mut Vec<(String, String, String)>, notifications: &mut Vec<(String, String)>, cross: &mut Vec<(String, String)>, trace: bool) -> Result<Vec<String>, String> {
+    let manifest = apk.read("AndroidManifest.xml").expect("manifest");
+    let root = parse_axml(&manifest).expect("manifest");
+    let app = root.child("application").expect("application");
+    let arsc_data = apk.read("resources.arsc").expect("resources.arsc");
+    let arsc = parse_arsc(&arsc_data).expect("resources.arsc");
+    let mut strings = std::collections::BTreeMap::new();
+    let mut colors = std::collections::BTreeMap::new();
+    for p in &arsc.packages {
+        for (id, v) in &p.entries {
+            match v.res_type {
+                0x03 => { if let Some(s) = arsc.get_string(*id) { strings.insert(*id, s); } }
+                0x1c..=0x1f => { colors.insert(*id, v.data); }
+                _ => {}
+            }
+        }
+    }
+    let boot_data = std::fs::read(boot_path).expect("boot dex");
+    let mut dexs = vec![Dex::parse(&boot_data).expect("parse boot dex")];
+    let mut dex_names: Vec<String> = apk.entries.iter().filter(|e| e.name.starts_with("classes") && e.name.ends_with(".dex")).map(|e| e.name.clone()).collect();
+    dex_names.sort();
+    for n in &dex_names {
+        let d = apk.read(n).expect("classes dex");
+        dexs.push(Dex::parse(&d).expect("parse classes dex"));
+    }
+    if let Ok(extra) = std::env::var("ANDR_EXTRA_DEX") {
+        for p in extra.split(':') {
+            if p.is_empty() { continue; }
+            if let Ok(d) = std::fs::read(p) {
+                if let Ok(parsed) = Dex::parse(&d) { dexs.push(parsed); }
+            }
+        }
+    }
+    let main_class = format!("L{};", acts.first().cloned().unwrap_or_else(|| format!("{}.MainActivity", pkg)).replace('.', "/"));
+    let mut host = FramebufferHost::new();
+    apkrun_init_clock();
+    host.clock_hook = Some(apkrun_now_ms);
+    host.sleep_hook = Some(apkrun_sleep);
+    host.prefs = prefs.clone();
+    let mut exc_msg = String::new();
+    let (res, lines) = {
+        let mut rh = ResHost { inner: &mut host, strings, colors };
+        let mut vm = Vm::new(&mut rh, dexs);
+        vm.package_name = pkg.to_string();
+        vm.activities = acts.to_vec();
+        vm.installed_apps = registry.to_vec();
+        vm.trace = trace;
+        let r = vm.run_main_class(&main_class);
+        if let Err(andrulator::vm::VmError::Throw(ex)) = &r { exc_msg = vm.exc_message(*ex); }
+        (r, vm.log_lines)
+    };
+    for l in &lines { if trace || res.is_err() { eprintln!("{}", l); } }
+    *prefs = host.prefs.clone();
+    notifications.extend(host.notifications.iter().cloned());
+    cross.extend(host.cross_requests.iter().cloned());
+    match res {
+        Ok(()) => Ok(host.logs.clone()),
+        Err(e) => Err(if exc_msg.is_empty() { e.msg() } else { exc_msg }),
+    }
+}
+
+fn run_multi(boot_path: &str, apk1_path: &str, apk2_path: &str, passes: usize) -> i32 {
+    let apk1 = Apk::parse(std::fs::read(apk1_path).expect("apk1")).expect("parse apk1");
+    let apk2 = Apk::parse(std::fs::read(apk2_path).expect("apk2")).expect("parse apk2");
+    let (p1, l1, a1, perm1) = parse_manifest_summary(&apk1);
+    let (p2, l2, a2, perm2) = parse_manifest_summary(&apk2);
+    let registry = vec![registry_entry(&p1, &l1, &a1, &perm1), registry_entry(&p2, &l2, &a2, &perm2)];
+    println!("[multi] installed: {} ({}) and {} ({})", p1, l1, p2, l2);
+    let trace = std::env::args().any(|a| a == "--trace");
+    let mut prefs: Vec<(String, String, String)> = Vec::new();
+    let mut notifications: Vec<(String, String)> = Vec::new();
+    let mut cross: Vec<(String, String)> = Vec::new();
+    for pass in 1..=passes {
+        match run_one_app(boot_path, &apk1, &p1, &a1, &registry, &mut prefs, &mut notifications, &mut cross, trace) {
+            Ok(logs) => { println!("[multi] pass {} app {} logs={}", pass, p1, logs.len()); for l in logs.iter() { println!("  {}", l); } }
+            Err(e) => { eprintln!("[multi] pass {} app {} failed: {}", pass, p1, e); return 1; }
+        }
+    }
+    // If app1 scheduled app2, run app2 in its own package context.
+    if cross.iter().any(|(c, _)| c.starts_with(&format!("{}/", p2)) || c.starts_with(&format!("{}.", p2)) || *c == p2) {
+        match run_one_app(boot_path, &apk2, &p2, &a2, &registry, &mut prefs, &mut notifications, &mut cross, trace) {
+            Ok(logs) => { println!("[multi] app {} logs={}", p2, logs.len()); for l in logs.iter() { println!("  {}", l); } }
+            Err(e) => { eprintln!("[multi] app {} failed: {}", p2, e); return 1; }
+        }
+    }
+    println!("[multi] prefs entries={} notifications={} cross={:?}", prefs.len(), notifications.len(), cross);
+    let pass_ok = prefs.iter().any(|(p, n, d)| p == &p1 && n == "state" && d.contains("launch=2"));
+    let notif_ok = notifications.iter().any(|(p, t)| p == &p1 && t.contains("hello"));
+    if pass_ok && notif_ok { println!("PHASE9_MULTI_APP_PASS"); 0 } else { println!("PHASE9_MULTI_APP_FAIL"); 1 }
 }

@@ -25,12 +25,18 @@ open class ActivityThread {
     private var frameTimeNanos: Long = 0
     private var frameCount: Int = 0
 
+    private val taskStack = ArrayList<String>()
+    private val startedBy: ArrayList<Intent> = ArrayList()
     fun getActivities(): ArrayList<Activity> = activities
     fun getTopActivity(): Activity? = if (activities.isEmpty()) null else activities.get(activities.size - 1)
+    fun getTaskStack(): ArrayList<String> = taskStack
+    fun getTaskCount(): Int = taskStack.size
 
     fun attach(activity: Activity, intent: Intent?) {
         activity.setIntent(intent ?: Intent())
         activities.add(activity)
+        taskStack.add(activity.javaClass.name)
+        if (intent != null) startedBy.add(intent)
         deliverCreate(activity)
         deliverStart(activity)
         deliverResume(activity)
@@ -42,6 +48,22 @@ open class ActivityThread {
         }
         activity.onWindowFocusChanged(true)
         activity.onAttachedToWindow()
+    }
+
+    /** Start a new activity (same process) that the caller already constructed. */
+    fun startActivityWith(caller: Activity?, intent: Intent, target: Activity): Boolean {
+        val prev = getTopActivity()
+        if (prev != null && prev !== target) { prev.markLifecycle("pause"); prev.onPause() }
+        target.setIntent(intent)
+        activities.add(target)
+        taskStack.add(target.javaClass.name)
+        startedBy.add(intent)
+        deliverCreate(target)
+        deliverStart(target)
+        deliverResume(target)
+        target.onWindowFocusChanged(true)
+        target.onAttachedToWindow()
+        return true
     }
 
     fun deliverCreate(a: Activity) { a.markLifecycle("create"); a.onCreate(null) }
@@ -64,6 +86,13 @@ open class ActivityThread {
         deliverPause(a)
         deliverStop(a)
         deliverDestroy(a)
+        if (taskStack.size > 0) taskStack.removeAt(taskStack.size - 1)
+        // Resume the previous activity on the stack if any remains.
+        val prev = getTopActivity()
+        if (prev != null && !prev.isDestroyed()) {
+            prev.markLifecycle("resume"); prev.onResume(); prev.onPostResume()
+            prev.onWindowFocusChanged(true)
+        }
     }
 
     /** Process pending startActivity requests on the stack (simple single-activity). */
@@ -156,6 +185,11 @@ open class ActivityThread {
 
     companion object {
         private var current: ActivityThread? = null
+        /** Host hook for cross-app intents: maps an Intent to a new Activity instance. */
+        var crossAppResolver: ((Intent) -> Activity?)? = null
+        @JvmStatic fun setResolver(r: ((Intent) -> Activity?)?) { crossAppResolver = r }
+        @JvmStatic fun reset() { current = null }
+        @JvmStatic external fun nativeStartActivity(component: String, intent: String): String?
         @JvmStatic fun currentActivityThread(): ActivityThread {
             var c = current
             if (c == null) { c = ActivityThread(); current = c }

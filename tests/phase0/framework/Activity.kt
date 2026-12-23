@@ -23,6 +23,11 @@ open class Activity : Context() {
     var onBackPressedCallback: Runnable? = null
     var contentViewId: Int = -1
     private var decorAttached: Boolean = false
+    init {
+        val n = this.javaClass.name
+        val i = n.lastIndexOf('.')
+        if (i > 0) packageName = n.substring(0, i)
+    }
 
     open fun onCreate(savedInstanceState: Bundle?) { }
     open fun onStart() { }
@@ -116,7 +121,25 @@ open class Activity : Context() {
         else android.os.Handler(android.os.Looper.getMainLooper()).post(r)
     }
     fun getLayoutInflater(): android.view.LayoutInflater = android.view.LayoutInflater()
-    override fun startActivity(intent: Intent) { }
+    var lastStartResult: String? = null
+    override fun startActivity(intent: Intent) {
+        val comp = intent.getComponent()
+        if (comp == null) return
+        // Same-package activity: instantiate a new instance and push it onto the
+        // ActivityThread stack (previous top is paused, resumed on finish()).
+        if (comp.startsWith(packageName + ".") && comp != this.javaClass.name) {
+            val target = try { Class.forName(comp).newInstance() as? Activity } catch (e: Throwable) { null }
+            if (target != null) {
+                ActivityThread.currentActivityThread().startActivityWith(this, intent, target)
+                lastStartResult = "same-app:" + comp
+                return
+            }
+        }
+        // Cross-app launch: ask the host to run the other installed app in its
+        // own package context (isolated data dir / permissions).
+        val res = ActivityThread.nativeStartActivity(comp, intent.toString())
+        lastStartResult = res
+    }
     fun setRequestedOrientation(o: Int) { requestedOrientationValue = o }
     fun getRequestedOrientation(): Int = requestedOrientationValue
     open fun onWindowFocusChanged(hasFocus: Boolean) { contentViewValue?.onWindowFocusChanged(hasFocus) }
@@ -143,7 +166,14 @@ open class Activity : Context() {
     fun requestWindowFeature(feature: Int): Boolean = true
     fun overridePendingTransition(a: Int, b: Int) { }
     fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) { }
-    fun requestPermissions(permissions: Array<String>, requestCode: Int) { }
+    fun requestPermissions(permissions: Array<String>, requestCode: Int) {
+        val results = IntArray(permissions.size)
+        for (i in 0 until permissions.size) {
+            results[i] = if (requestPermission(permissions[i])) 0 else -1
+        }
+        onRequestPermissionsResult(requestCode, permissions, results)
+    }
+    open fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) { }
     fun shouldShowRequestPermissionRationale(permission: String): Boolean = false
     fun getApplication(): Application = Application()
     fun isChangingConfigurations(): Boolean = false

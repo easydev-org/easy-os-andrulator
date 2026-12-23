@@ -140,6 +140,212 @@ impl Host for EasyHost {
         }
     }
     fn next_input(&mut self) -> Option<(i32, f32, f32)> { self.fb.next_input() }
+    fn notify_post(&mut self, pkg: &str, text: &str) -> bool {
+        self.fb.notify_post(pkg, text);
+        unsafe { NOTIFS.push((String::from(pkg), String::from(text))); }
+        put("[andrulator] notify pkg="); put(pkg); put(" text="); put(text); put("\n");
+        true
+    }
+    fn prefs_load(&mut self, pkg: &str, name: &str) -> Option<String> {
+        // Persistent store kept in a static map so prefs survive across VM runs
+        // (app restarts) within the same system boot, separated per package.
+        unsafe {
+            for (p, n, d) in PREFS.iter() { if p == pkg && n == name { return Some(d.clone()); } }
+        }
+        None
+    }
+    fn prefs_save(&mut self, pkg: &str, name: &str, data: &str) -> bool {
+        unsafe {
+            for (p, n, d) in PREFS.iter_mut() {
+                if p == pkg && n == name { *d = String::from(data); return true; }
+            }
+            PREFS.push((String::from(pkg), String::from(name), String::from(data)));
+        }
+        true
+    }
+    fn start_app(&mut self, comp: &str, intent: &str) -> Option<String> {
+        unsafe { CROSS_REQ.push((String::from(comp), String::from(intent))); }
+        Some(alloc::format!("scheduled:{}", comp))
+    }
+}
+
+static mut PREFS: Vec<(String, String, String)> = Vec::new();
+static mut CROSS_REQ: Vec<(String, String)> = Vec::new();
+static mut NOTIFS: Vec<(String, String)> = Vec::new();
+
+
+// ---------------- Phase 9: multi-app mode on easyos ----------------
+struct AppSummary {
+    package: String,
+    label: String,
+    activities: Vec<String>,
+    perms: Vec<String>,
+}
+
+fn summarize(apk: &Apk) -> AppSummary {
+    let manifest = apk.read("AndroidManifest.xml").unwrap_or_default();
+    let root = match parse_axml(&manifest) { Ok(r) => r, Err(_) => return AppSummary { package: String::from("app"), label: String::from("app"), activities: Vec::new(), perms: Vec::new() } };
+    let package = match root.attr("package").map(|a| &a.value) { Some(AxmlValue::String(s)) => s.clone(), _ => String::from("app") };
+    let app = root.child("application");
+    let label = app.and_then(|a| a.attr("label")).and_then(|a| match &a.value {
+        AxmlValue::Ref(id) => arsc_label(apk, *id),
+        AxmlValue::String(s) => Some(s.clone()),
+        _ => None,
+    }).unwrap_or_else(|| package.clone());
+    let mut activities = Vec::new();
+    if let Some(app) = app {
+        for act in app.children_named("activity") {
+            if let Some(AxmlValue::String(n)) = act.attr("name").map(|a| &a.value) {
+                let full = if n.starts_with('.') { alloc::format!("{}{}", package, n) } else if n.contains('.') { n.clone() } else { alloc::format!("{}.{}", package, n) };
+                activities.push(full);
+            }
+        }
+    }
+    let mut perms = Vec::new();
+    for p in root.children_named("uses-permission") {
+        if let Some(AxmlValue::String(n)) = p.attr("name").map(|a| &a.value) { perms.push(n.clone()); }
+    }
+    AppSummary { package, label, activities, perms }
+}
+
+fn reg_entry(s: &AppSummary) -> String {
+    let mut acts = String::new();
+    for (i, a) in s.activities.iter().enumerate() { if i > 0 { acts.push(','); } acts.push_str(a); }
+    let mut perms = String::new();
+    for (i, p) in s.perms.iter().enumerate() { if i > 0 { perms.push(','); } perms.push_str(p); }
+    alloc::format!("{}|{}|1.0|{}|{}", s.package, s.label, acts, perms)
+}
+
+struct MultiState {
+    boot_bytes: Vec<u8>,
+    extra_bytes: Vec<Vec<u8>>,
+    registry: Vec<String>,
+    ready: bool,
+}
+
+static mut MULTI: Option<MultiState> = None;
+
+/// Run one app pass in a fresh VM (fresh DEX parse), sharing the static prefs
+/// and notification stores. Returns the VM's log lines.
+fn server_run_app(apk_data: &[u8], summary: &AppSummary, pass: u64) -> Result<Vec<String>, String> {
+    let st = unsafe { match MULTI.as_ref() { Some(s) => s, None => return Err(String::from("no multi state")) } };
+    let apk = match Apk::parse(apk_data.to_vec()) { Ok(a) => a, Err(e) => return Err(e.0) };
+    let mut dexs: Vec<Dex> = Vec::new();
+    match Dex::parse(&st.boot_bytes) { Ok(d) => dexs.push(d), Err(e) => return Err(e.0) }
+    for raw in st.extra_bytes.iter() {
+        match Dex::parse(raw) { Ok(d) => dexs.push(d), Err(e) => return Err(e.0) }
+    }
+    let mut names: Vec<String> = apk.entries.iter().filter(|en| en.name.starts_with("classes") && en.name.ends_with(".dex")).map(|en| en.name.clone()).collect();
+    names.sort();
+    for n in names.iter() {
+        match apk.read(n) {
+            Ok(d) => match Dex::parse(&d) { Ok(p) => dexs.push(p), Err(e) => return Err(e.0) },
+            Err(e) => return Err(e.0),
+        }
+    }
+    let main_class = alloc::format!("L{};", summary.activities.first().cloned().unwrap_or_else(|| alloc::format!("{}.MainActivity", summary.package)).replace('.', "/"));
+    let mut strings: alloc::collections::BTreeMap<u32, String> = alloc::collections::BTreeMap::new();
+    let mut colors: alloc::collections::BTreeMap<u32, u32> = alloc::collections::BTreeMap::new();
+    if let Ok(arsc_data) = apk.read("resources.arsc") {
+        if let Ok(arsc) = parse_arsc(&arsc_data) {
+            for p in arsc.packages.iter() {
+                for (id, v) in p.entries.iter() {
+                    match v.res_type {
+                        0x03 => { if let Some(s) = arsc.get_string(*id) { strings.insert(*id, s); } }
+                        0x1c..=0x1f => { colors.insert(*id, v.data); }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    let mut host = EasyHost { fb: FramebufferHost::new(), strings, colors };
+    let r = {
+        let mut vm = Vm::new(&mut host, dexs);
+        vm.package_name = summary.package.clone();
+        vm.activities = summary.activities.clone();
+        vm.installed_apps = st.registry.clone();
+        vm.step_limit = 3_000_000_000;
+        put("[multi] pass "); putn(pass); put(" app="); put(&summary.package); put(" class="); put(&main_class); put("\n");
+        let res = vm.run_main_class(&main_class);
+        match res { Ok(()) => { let l = core::mem::take(&mut vm.log_lines); Ok(l) } Err(err) => Err(err.msg()) }
+    };
+    // flush prefs captured in host.fb (not needed: EasyHost prefs hooks write static PREFS)
+    r
+}
+
+fn has_cross_for(pkg: &str) -> bool {
+    unsafe {
+        for (c, _) in CROSS_REQ.iter() {
+            if c.starts_with(pkg) && (c.len() == pkg.len() || c.as_bytes()[pkg.len()] == b'/' || c.as_bytes()[pkg.len()] == b'.') { return true; }
+        }
+    }
+    false
+}
+
+/// Full multi-app run: 2 passes of app1 + app2 when scheduled by app1.
+fn run_multi_all() -> bool {
+    let a1 = Apk::parse(embed::APP_APK.to_vec()).ok();
+    let mut a2_opt = None;
+    if !embed::APP2_APK.is_empty() {
+        a2_opt = Apk::parse(embed::APP2_APK.to_vec()).ok();
+    }
+    let (a1, a2) = match (a1, a2_opt) { (Some(x), Some(y)) => (x, y), _ => { put("[multi] missing apk2\n"); return false } };
+    let s1 = summarize(&a1);
+    let s2 = summarize(&a2);
+    put("[multi] installed "); put(&s1.package); put(" and "); put(&s2.package); put("\n");
+    let registry = vec![reg_entry(&s1), reg_entry(&s2)];
+    // collect extra dex from the andru-db region (stdlib etc.)
+    let mut extras: Vec<Vec<u8>> = Vec::new();
+    if let Some(slot) = e::cap_slot_named(e::CAP_REGION, b"andru-db") {
+        if let Some(va) = e::region_map(slot) {
+            let base = va as *const u8;
+            let rd32 = |o: usize| -> u32 { unsafe { core::ptr::read_unaligned(base.add(o) as *const u32) } };
+            let n = rd32(0) as usize;
+            for i in 0..n {
+                let off = rd32(4 + i * 4) as usize;
+                let len = rd32(4 + n * 4 + i * 4) as usize;
+                let raw = unsafe { core::slice::from_raw_parts(base.add(off), len) };
+                // skip the app dex entries appended at the end? keep boot/stdlib extras only:
+                // all region dex entries are libraries; ok to include all (duplicate app classes harmless)
+                extras.push(raw.to_vec());
+            }
+        }
+    }
+    unsafe {
+        MULTI = Some(MultiState { boot_bytes: embed::BOOT_DEX.to_vec(), extra_bytes: extras, registry, ready: true });
+    }
+    let a1_bytes = embed::APP_APK;
+    let a2_bytes = embed::APP2_APK;
+    let mut pass_ok = true;
+    for pass in 1..=2u64 {
+        match server_run_app(a1_bytes, &s1, pass) {
+            Ok(logs) => { for l in logs.iter() { if l.contains("p9") || l.contains("multi") { put("[multi-log] "); put(l); put("\n"); } } }
+            Err(e) => { put("[multi] app1 err: "); put(&e); put("\n"); pass_ok = false; }
+        }
+    }
+    if has_cross_for(&s2.package) {
+        match server_run_app(a2_bytes, &s2, 3) {
+            Ok(logs) => { for l in logs.iter() { if l.contains("p9") || l.contains("multi") { put("[multi-log] "); put(l); put("\n"); } } }
+            Err(e) => { put("[multi] app2 err: "); put(&e); put("\n"); pass_ok = false; }
+        }
+    } else { put("[multi] app2 not scheduled\n"); pass_ok = false; }
+    unsafe {
+        let mut prefs_ok = false;
+        for (p, n, d) in PREFS.iter() {
+            if p == &s1.package && n == "state" && d.contains("launch=2") { prefs_ok = true; }
+        }
+        let mut notif_ok = false;
+        for (p, t) in NOTIFS.iter() { if p == &s1.package && t.contains("hello") { notif_ok = true; } }
+        put("[multi] prefs_ok="); putn(prefs_ok as u64); put(" notif_ok="); putn(notif_ok as u64);
+        put(" cross="); putn(CROSS_REQ.len() as u64); put(" prefs_entries="); putn(PREFS.len() as u64); put("\n");
+        prefs_ok && notif_ok && has_cross_for(&s2.package) && pass_ok
+    }
+}
+
+static mut MULTI_RESULT: bool = false;
+extern "C" fn multi_entry() {
+    unsafe { MULTI_RESULT = run_multi_all(); }
 }
 
 fn fail(msg: &str) -> ! {
@@ -151,6 +357,16 @@ fn fail(msg: &str) -> ! {
 
 fn main() -> ! {
     put("[andrulator] easyos boot\n");
+    if !embed::APP2_APK.is_empty() {
+        put("[andrulator] multi-app mode\n");
+        let stack_size: usize = 4 << 20;
+        let stack = alloc::vec![0u8; stack_size];
+        let top = ((stack.as_ptr() as usize) + stack_size) & !0xf;
+        unsafe { call_on_stack(top, multi_entry); }
+        let ok = unsafe { MULTI_RESULT };
+        if ok { put("PHASE9_MULTI_APP_PASS\nPHASE9_ANDROID_PASS\n"); e::exit(0); }
+        else { put("PHASE9_MULTI_APP_FAIL\nPHASE9_ANDROID_FAIL\n"); e::exit(1); }
+    }
     let boot_dex_data = embed::BOOT_DEX;
     let boot = match Dex::parse(boot_dex_data) {
         Ok(d) => d,

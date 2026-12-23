@@ -465,3 +465,64 @@ clean-room VM/class-library work; they are not requirements on the new design.
   `ANDROID_EASYOS_PASS`.
 * Regression: QEMU easyos phase0..phase8 all pass (phase7 re-verified after the
   dirty-flag clearing change; phase3 needed its full 140s timeout).
+
+## Phase 9 milestone: multi-app productization (2026-12-23)
+
+* Framework (`tests/phase0/framework`):
+  - `PackageManager` now backed by a multi-app registry queried from the host
+    (`nativeGetInstalledApps` -> "pkg|label|version|activities|perms"):
+    `getInstalledPackages`, `getInstalledApplications`, `getPackageInfo`,
+    `getApplicationInfo`, `getApplicationLabel`, `getActivityInfo`,
+    `resolveActivity` (explicit + implicit MAIN/LAUNCHER),
+    `queryIntentActivities`, `getLaunchIntentForPackage`, `checkPermission`.
+  - Runtime permissions: `Context.checkSelfPermission(pkg, perm)` /
+    `requestPermission(pkg, perm)`, `Activity.requestPermissions(...)` +
+    `onRequestPermissionsResult`; normal permissions (INTERNET etc.) are
+    granted at install, dangerous ones (CAMERA, RECORD_AUDIO) are denied until
+    requested at runtime; grants are per-app.
+  - Persistent `SharedPreferences` per (package, name): serialised to the host
+    via `nativeLoad`/`nativeSave`, escapes `\ = :`, supports S/I/L/F/B/Z;
+    `getSharedPreferences` uses the app's own package name so apps are isolated.
+    `MODE_PRIVATE`/`MODE_APPEND` constants; `getFilesDir`/`getCacheDir`/
+    `getDatabasePath` return per-app paths under `/data/user/0/<pkg>/`.
+  - `NotificationManager` + `Notification.Builder` (real posted list + host
+    `nativeNotify`), `ActivityManager` (running tasks from the ActivityThread
+    stack, app processes, memory info).
+  - `Intent`: `addCategory`/`getCategories`/`hasCategory`.
+  - Activity package inference from class name (multi-app in one VM), and
+    `startActivity`: same-package activity -> new instance pushed on the
+    ActivityThread stack (prev paused, resumed on finish); cross-app ->
+    `ActivityThread.nativeStartActivity(comp, intent)` handled by the host.
+  - `Activity` descriptor `packageName` used by `PackageManager.getPackageName`
+    when a context is present.
+* Runtime (Rust):
+  - `Host::prefs_load/prefs_save/notify_post/start_app`; `Vm.installed_apps`,
+    `Vm.granted_permissions`; `FramebufferHost.prefs`/`notifications`/
+    `cross_requests` (persistent within a boot/process) + optional file hooks.
+  - Native implementations: `PackageManager.nativeGetInstalledApps`,
+    `nativeCheckPermission`, `Context.nativeCheckPermission/nativeRequestPermission`,
+    `SharedPreferences.nativeLoad/nativeSave`, `NotificationManager.nativeNotify`,
+    `ActivityThread.nativeStartActivity`.
+  - `crates/apkrun`: `ANDR_APP2=<apk>` / `ANDR_PASSES=2` multi-app mode: parses
+    both manifests (package/label/activities/permissions), builds the registry,
+    runs app1 twice in fresh VMs with shared prefs/notifications, runs app2 when
+    app1 scheduled it via cross-app Intent, then asserts prefs survived
+    (`launch=2`, `who=app.alpha`), notifications posted, cross request
+    recorded -> `PHASE9_MULTI_APP_PASS`.
+  - `crates/server` (easyos): `APP2_APK` embedded (build.rs `ANDR_APP2_APK`),
+    multi-app mode runs 2 passes of app1 + app2 in fresh VMs on a 4 MiB heap
+    stack, persistent prefs/notifications in statics, `PHASE9_ANDROID_PASS`.
+  - All phase runners' `build.rs` now emit `APP2_APK` (empty for single-app).
+* Test: `tests/phase9_multi_app` (`P9Alpha.kt`, `P9Beta.kt`, `build_apk.sh`,
+  `run_host.sh`, `run_easyos.sh`).
+* Evidence (host):
+  `p9a: pkg=app.alpha installed=2 names=app.alpha,app.beta,`,
+  `p9a: perm before camera=-1 internet=0 audio=-1`, `p9a: perm after camera=0 audio=-1`,
+  `p9a: prefs launch=1 who=app.alpha` -> pass2 `launch=2`,
+  `p9a: pass2 ok=true cross=scheduled:app.beta/.MainActivity beta=Beta App`,
+  `p9: PHASE9_MULTI_APP_PASS`, app beta `p9b: pkg=app.beta launch=0 who=`,
+  `PHASE9_MULTI_APP_PASS`.
+* Evidence (QEMU/KVM easyos, `QEMU_MEM=512M`):
+  `[multi] prefs_ok=1 notif_ok=1 cross=1 prefs_entries=1`,
+  `PHASE9_MULTI_APP_PASS`, `PHASE9_ANDROID_PASS`, `ANDROID_EASYOS_PASS`.
+* Regression: QEMU easyos phase7 (`lit=26`) and phase8 (`lit=4992`) re-verified.

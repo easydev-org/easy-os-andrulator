@@ -74,6 +74,7 @@ fn main() {
         let abs = std::fs::canonicalize(p).unwrap();
         format!("include_bytes!({:?})", abs.to_string_lossy())
     }).collect();
+    writeln!(f, "pub static APP2_APK: &[u8] = &[];").unwrap();
     writeln!(f, "pub static EXTRA_DEXS: &[&[u8]] = &[{}];", items.join(", ")).unwrap();
 }
 BEOF

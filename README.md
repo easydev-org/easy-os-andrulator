@@ -106,3 +106,11 @@ destroy), exercises real `Choreographer` frame callbacks, delayed `Looper`
 messages on the host clock, touch taps (click listener) and key events,
 `PackageManager`, `Bundle`, `Intent` extras and `SharedPreferences` on host and
 QEMU/KVM easyos (`PHASE8_HOST_PASS` / `PHASE8_ANDROID_PASS`, lit=4992).
+
+### Phase 9: multi-app productization
+
+`tests/phase9_multi_app` installs two APKs (`app.alpha`, `app.beta`) and runs
+them in fresh VMs: PackageManager registry, per-app runtime permissions
+(check/request), persistent per-app SharedPreferences across app restarts,
+notifications, ActivityManager task list, and cross-app `startActivity`
+(`PHASE9_MULTI_APP_PASS` on host and QEMU/KVM easyos, `PHASE9_ANDROID_PASS`).
