@@ -79,7 +79,25 @@ class TypedValue {
 
 class Size(val width: Int, val height: Int)
 class SizeF(val width: Float, val height: Float)
-interface AttributeSet
+interface AttributeSet {
+    fun getAttributeCount(): Int = 0
+    fun getAttributeNameResource(index: Int): Int = 0
+    fun getAttributeIntValue(namespace: String?, attribute: String?, defaultValue: Int): Int = defaultValue
+    fun getAttributeIntValue(index: Int, defaultValue: Int): Int = defaultValue
+    fun getAttributeBooleanValue(namespace: String?, attribute: String?, defaultValue: Boolean): Boolean = defaultValue
+    fun getAttributeBooleanValue(index: Int, defaultValue: Boolean): Boolean = defaultValue
+    fun getAttributeFloatValue(namespace: String?, attribute: String?, defaultValue: Float): Float = defaultValue
+    fun getAttributeFloatValue(index: Int, defaultValue: Float): Float = defaultValue
+    fun getAttributeValue(namespace: String?, attribute: String?): String? = null
+    fun getAttributeValue(index: Int): String? = null
+    fun getAttributeListValue(namespace: String?, attribute: String?, options: Array<String>?, defaultValue: Int): Int = defaultValue
+    fun getAttributeListValue(index: Int, options: Array<String>?, defaultValue: Int): Int = defaultValue
+    fun getIdAttribute(): String? = null
+    fun getIdAttributeResourceValue(defaultValue: Int): Int = defaultValue
+    fun getStyleAttribute(): Int = 0
+    fun getClassAttribute(): String? = null
+    fun getPositionDescription(): String? = null
+}
 
 object Base64 {
     @JvmStatic fun encodeToString(input: ByteArray, flags: Int): String = ""

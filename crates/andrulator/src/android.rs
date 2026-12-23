@@ -44,6 +44,8 @@ pub struct FramebufferHost {
     pub service_requests: Vec<(String, String)>,
     /// Cross-process stopService requests recorded by the host runner.
     pub service_stops: Vec<String>,
+    /// Resource table (resources.arsc) exposed to the framework.
+    pub res: crate::android::ResData,
 }
 
 impl FramebufferHost {
@@ -67,8 +69,34 @@ impl FramebufferHost {
             cross_requests: Vec::new(),
             service_requests: Vec::new(),
             service_stops: Vec::new(),
+            res: ResData::new(),
         }
     }
+}
+
+/// Resource table data (from resources.arsc) used by the framework's
+/// Resources/Theme/TypedArray/LayoutInflater.
+#[derive(Default)]
+pub struct ResData {
+    /// id -> (type, data, string) with references resolved.
+    pub values: alloc::collections::BTreeMap<u32, (u8, u32, String)>,
+    /// complex entries: id -> (parent, [(attr, type, data)]).
+    pub bags: alloc::collections::BTreeMap<u32, (u32, Vec<(u32, u8, u32)>)>,
+    /// id -> (type_name, entry_name).
+    pub info: alloc::collections::BTreeMap<u32, (String, String)>,
+    /// (type, entry) -> id.
+    pub names: alloc::collections::BTreeMap<(String, String), u32>,
+    /// file-backed resources: id -> raw bytes.
+    pub files: alloc::collections::BTreeMap<u32, Vec<u8>>,
+    /// layout XML resources pre-parsed into a line-based tree encoding
+    /// (depth\x01name\x01attr=value\x02...).
+    pub layouts: alloc::collections::BTreeMap<u32, String>,
+    /// manifest theme style id.
+    pub theme_id: u32,
+}
+
+impl ResData {
+    pub fn new() -> ResData { ResData::default() }
 }
 
 impl Host for FramebufferHost {
@@ -126,6 +154,15 @@ impl Host for FramebufferHost {
         self.cross_requests.push((alloc::string::String::from(comp), alloc::string::String::from(intent)));
         Some(alloc::format!("scheduled:{}", comp))
     }
+    fn res_value(&mut self, id: u32) -> Option<(u8, u32, String)> { self.res.values.get(&id).cloned() }
+    fn res_bag(&mut self, id: u32) -> Option<(u32, Vec<(u32, u8, u32)>)> { self.res.bags.get(&id).cloned() }
+    fn res_info(&mut self, id: u32) -> Option<(String, String)> { self.res.info.get(&id).cloned() }
+    fn res_find(&mut self, typ: &str, name: &str) -> Option<u32> {
+        self.res.names.get(&(alloc::string::String::from(typ), alloc::string::String::from(name))).copied()
+    }
+    fn res_file(&mut self, id: u32) -> Option<Vec<u8>> { self.res.files.get(&id).cloned() }
+    fn res_layout(&mut self, id: u32) -> Option<String> { self.res.layouts.get(&id).cloned() }
+    fn theme_res_id(&mut self) -> u32 { self.res.theme_id }
     fn start_service(&mut self, comp: &str, intent: &str) -> Option<String> {
         self.service_requests.push((alloc::string::String::from(comp), alloc::string::String::from(intent)));
         Some(alloc::format!("started:{}", comp))

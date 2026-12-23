@@ -135,6 +135,21 @@ pub trait Host {
     fn start_service(&mut self, _component: &str, _intent: &str) -> Option<String> { None }
     /// Cross-process stopService.
     fn stop_service(&mut self, _component: &str) -> Option<String> { None }
+    // ---- resource table hooks (resources.arsc) ----
+    /// Resolve a resource id to (type, data, string), following references.
+    fn res_value(&mut self, _id: u32) -> Option<(u8, u32, String)> { None }
+    /// Complex entry (style/theme/array): (parent_id, [(attr_id, type, data)]).
+    fn res_bag(&mut self, _id: u32) -> Option<(u32, Vec<(u32, u8, u32)>)> { None }
+    /// (type_name, entry_name) of a resource id.
+    fn res_info(&mut self, _id: u32) -> Option<(String, String)> { None }
+    /// Find a resource id by (type, entry name).
+    fn res_find(&mut self, _typ: &str, _name: &str) -> Option<u32> { None }
+    /// Raw bytes of a file-backed resource (layout/xml/drawable/...).
+    fn res_file(&mut self, _id: u32) -> Option<Vec<u8>> { None }
+    /// Pre-parsed layout tree for a layout resource id (line-based encoding).
+    fn res_layout(&mut self, _id: u32) -> Option<String> { None }
+    /// Initial theme style resource id from the app manifest.
+    fn theme_res_id(&mut self) -> u32 { 0 }
     /// Draw a filled rect with an ARGB colour on a view/framebuffer handle.
     fn draw_rect_color(&mut self, handle: i64, l: i32, t: i32, r: i32, b: i32, color: u32) {
         let _ = color; self.draw_rect(handle, l, t, r, b);
@@ -207,6 +222,13 @@ impl<'a> Host for ResHost<'a> {
     fn notify_post(&mut self, pkg: &str, text: &str) -> bool { self.inner.notify_post(pkg, text) }
     fn start_service(&mut self, comp: &str, intent: &str) -> Option<String> { self.inner.start_service(comp, intent) }
     fn stop_service(&mut self, comp: &str) -> Option<String> { self.inner.stop_service(comp) }
+    fn res_value(&mut self, id: u32) -> Option<(u8, u32, String)> { self.inner.res_value(id) }
+    fn res_bag(&mut self, id: u32) -> Option<(u32, Vec<(u32, u8, u32)>)> { self.inner.res_bag(id) }
+    fn res_info(&mut self, id: u32) -> Option<(String, String)> { self.inner.res_info(id) }
+    fn res_find(&mut self, typ: &str, name: &str) -> Option<u32> { self.inner.res_find(typ, name) }
+    fn res_file(&mut self, id: u32) -> Option<Vec<u8>> { self.inner.res_file(id) }
+    fn res_layout(&mut self, id: u32) -> Option<String> { self.inner.res_layout(id) }
+    fn theme_res_id(&mut self) -> u32 { self.inner.theme_res_id() }
     fn draw_rect_color(&mut self, h: i64, l: i32, t: i32, r: i32, b: i32, color: u32) { self.inner.draw_rect_color(h, l, t, r, b, color) }
     fn draw_circle_color(&mut self, h: i64, cx: i32, cy: i32, rad: i32, color: u32) { self.inner.draw_circle_color(h, cx, cy, rad, color) }
     fn clear_color(&mut self, h: i64, color: u32) { self.inner.clear_color(h, color) }
@@ -302,6 +324,8 @@ pub struct Vm<'h> {
     pub granted_permissions: Vec<String>,
     /// Activity started from another app (cross-app intent resolution).
     pub pending_activity: Option<String>,
+    /// Theme style resource id of the launched activity (from the manifest).
+    pub theme_res_id: u32,
     /// Number of completed GC cycles and live objects at the last cycle.
     pub gc_cycles: u64,
     pub gc_live: usize,
@@ -393,6 +417,7 @@ impl<'h> Vm<'h> {
             installed_apps: Vec::new(),
             granted_permissions: Vec::new(),
             pending_activity: None,
+            theme_res_id: 0,
             gc_cycles: 0,
             gc_live: 0,
             gc_free: 0,

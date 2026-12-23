@@ -39,6 +39,7 @@ open class ActivityThread {
         if (intent != null) startedBy.add(intent)
         // WindowManager attaches the decor view to the display before the
         // activity is created (like WindowManagerGlobal.addView in real Android).
+        activity.setThemeFromManifest()
         activity.registerWithWindowManager()
         deliverCreate(activity)
         deliverStart(activity)

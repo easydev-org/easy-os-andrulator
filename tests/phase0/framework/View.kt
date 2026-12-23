@@ -161,6 +161,20 @@ open class View : ViewParent {
     private var mId: Int = -1
     open fun setId(id: Int) { mId = id }
     open fun getId(): Int = mId
+    @Suppress("UNCHECKED_CAST")
+    open fun <T : View> findViewById(id: Int): T? {
+        if (mId == id) return this as T
+        for (c in children) {
+            val f = c.findViewById<View>(id)
+            if (f != null) return f as T
+        }
+        return null
+    }
+    open fun findViewWithTag(tag: Any?): View? {
+        if (mTag == tag) return this
+        for (c in children) { val f = c.findViewWithTag(tag); if (f != null) return f }
+        return null
+    }
     open fun getWindowRecomposer(): Any? = null
     internal fun setAttachedRecursive(v: Boolean) {
         attached = v
@@ -256,7 +270,6 @@ open class View : ViewParent {
     open fun dispatchProvideStructure(structure: Any?) { }
     open fun dispatchProvideAutofillStructure(structure: Any?, flags: Int) { }
     open fun getAccessibilityNodeProvider(): Any? = null
-    open fun getText(): Any? = null
     open fun getContentDescription(): Any? = null
     open fun getTooltipText(): Any? = null
     open fun setCameraDistance(d: Float) { }
@@ -571,7 +584,7 @@ open class ViewGroup : View {
         }
         constructor(source: LayoutParams) : this(source.width, source.height)
     }
-    class MarginLayoutParams(width: Int, height: Int) : LayoutParams(width, height) {
+    open class MarginLayoutParams(width: Int, height: Int) : LayoutParams(width, height) {
         var leftMargin: Int = 0
         var topMargin: Int = 0
         var rightMargin: Int = 0

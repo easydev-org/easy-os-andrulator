@@ -1,41 +1,225 @@
 package android.content.res
 
 import android.util.DisplayMetrics
+import android.util.TypedValue
 
-class Resources {
+/** Real resource access backed by the APK's resources.arsc (host hooks). */
+open class Resources {
     private val metrics: DisplayMetrics = DisplayMetrics()
     private val config: Configuration = Configuration()
     external fun nativeGetString(id: Int): String
     external fun nativeGetColor(id: Int): Int
+    external fun nativeResolve(id: Int): Array<Any?>
+    external fun nativeResolveType(id: Int): Int
+    external fun nativeResolveData(id: Int): Int
+    external fun nativeResolveString(id: Int): String
+    external fun nativeBagParent(id: Int): Int
+    external fun nativeBagItems(id: Int): IntArray
+    external fun nativeGetTypeName(id: Int): String
+    external fun nativeGetEntryName(id: Int): String
+    external fun nativeFindIdentifier(type: String, name: String): Int
+    external fun nativeGetFile(id: Int): ByteArray?
+    external fun nativeGetThemeResId(): Int
+
     fun getString(id: Int): String = nativeGetString(id)
     fun getColor(id: Int): Int = nativeGetColor(id)
-    fun getString(id: Int, vararg args: Any?): String = nativeGetString(id)
+    fun getString(id: Int, vararg args: Any?): String = formatString(nativeGetString(id), args)
+    private fun formatString(fmt: String, args: Array<out Any?>): String {
+        val b = StringBuilder(); var i = 0; var ai = 0
+        while (i < fmt.length) {
+            val c = fmt[i]
+            if (c == '%' && i + 1 < fmt.length) {
+                val n = fmt[i + 1]
+                when (n) {
+                    's' -> { if (ai < args.size) b.append(args[ai]?.toString() ?: "null"); ai++; i += 2 }
+                    'd' -> {
+                        var j = i + 2
+                        while (j < fmt.length && (fmt[j].isDigit() || fmt[j] == 'l')) j++
+                        val v = if (ai < args.size) (args[ai] as? Number)?.toLong() ?: 0L else 0L
+                        ai++; b.append(v.toString()); i = j
+                    }
+                    '%' -> { b.append('%'); i += 2 }
+                    else -> { b.append(c); i++ }
+                }
+            } else { b.append(c); i++ }
+        }
+        return b.toString()
+    }
     fun getDisplayMetrics(): DisplayMetrics = metrics
     fun getConfiguration(): Configuration = config
-    fun getColor(id: Int, theme: Theme?): Int = nativeGetColor(id)
-    fun getDimension(id: Int): Float = 0f
-    fun getDimensionPixelSize(id: Int): Int = 0
-    fun getBoolean(id: Int): Boolean = false
-    fun getInteger(id: Int): Int = 0
+    fun getColor(id: Int, theme: Theme?): Int = resolveColor(id, theme)
+    fun resolveColor(id: Int, theme: Theme?): Int {
+        var type = nativeResolveType(id)
+        var data = nativeResolveData(id)
+        if (type == 2) {
+            // ?attr/... resolved through the theme
+            val tv = theme?.resolveAttrValue(data)
+            if (tv != null) { type = tv.type; data = tv.data }
+        }
+        if (type in 0x1c..0x1f) return data
+        if (type == 3) {
+            val s = nativeResolveString(id)
+            val c = parseColor(s); if (c != null) return c
+        }
+        return 0
+    }
+    private fun parseColor(s: String): Int? {
+        if (s.startsWith("#")) {
+            val h = s.substring(1)
+            return when (h.length) {
+                6 -> (0xFF000000.toInt()) or h.toInt(16)
+                8 -> h.toLong(16).toInt()
+                3 -> {
+                    val r = h[0].toString().toInt(16) * 17; val g = h[1].toString().toInt(16) * 17; val b = h[2].toString().toInt(16) * 17
+                    (0xFF000000.toInt()) or (r shl 16) or (g shl 8) or b
+                }
+                else -> null
+            }
+        }
+        return null
+    }
+    fun getDimension(id: Int): Float = resolveDimension(id, null)
+    fun getDimensionPixelSize(id: Int): Int = resolveDimension(id, null).toInt()
+    fun getDimensionPixelOffset(id: Int): Int = resolveDimension(id, null).toInt()
+    fun resolveDimension(id: Int, theme: Theme?): Float {
+        var type = nativeResolveType(id)
+        val data = nativeResolveData(id)
+        if (type == 2) { val tv = theme?.resolveAttrValue(data); if (tv != null) { type = tv.type; return typedToFloat(tv.type, tv.data, tv.data) } }
+        return typedToFloat(type, data, data)
+    }
+    private fun typedToFloat(type: Int, data: Int, _raw: Int): Float {
+        return when (type) {
+            5 -> complexToDimension(data)
+            4 -> java.lang.Float.intBitsToFloat(data)
+            0x10, 0x11 -> data.toFloat()
+            0x12 -> if (data != 0) 1f else 0f
+            else -> data.toFloat()
+        }
+    }
+    private fun complexToDimension(data: Int): Float {
+        val unit = (data shr 0) and 0xf
+        val mantissa = (data shr 8) and 0xffffff
+        val valf = (mantissa / 256.0).toFloat()
+        // values are stored as 0x00MMMMUU in the raw data? Android complex: unit in low 4 bits of high byte, mantissa signed 24-bit radix 23p0
+        val m = (data shr 8)
+        val v = m / 256.0f
+        return when (unit) {
+            0 -> v
+            1 -> v * metrics.density
+            2 -> v * metrics.scaledDensity
+            3 -> v * metrics.xdpi * (1.0f / 72)
+            4 -> v * metrics.xdpi
+            5 -> v * metrics.xdpi * (1.0f / 25.4f)
+            else -> v
+        }
+    }
+    fun getBoolean(id: Int): Boolean = nativeResolveData(id) != 0
+    fun getInteger(id: Int): Int = nativeResolveData(id)
     fun getText(id: Int): CharSequence = nativeGetString(id)
     fun getQuantityString(id: Int, quantity: Int): String = nativeGetString(id)
+    fun getQuantityString(id: Int, quantity: Int, vararg args: Any?): String = formatString(nativeGetString(id), args)
     fun getQuantityText(id: Int, quantity: Int): CharSequence = nativeGetString(id)
-    fun getIdentifier(name: String, defType: String?, defPackage: String?): Int = 0
-    fun getResourceName(resid: Int): String = ""
+    fun getIdentifier(name: String, defType: String?, defPackage: String?): Int = nativeFindIdentifier(defType ?: "", name)
+    fun getResourceName(resid: Int): String {
+        val t = nativeGetTypeName(resid); val e = nativeGetEntryName(resid)
+        return if (t.isEmpty()) "" else "app.hello:$t/$e"
+    }
     fun getResourcePackageName(resid: Int): String = "app.hello"
-    fun getResourceTypeName(resid: Int): String = ""
-    fun getResourceEntryName(resid: Int): String = ""
-    fun obtainTypedArray(id: Int): TypedArray = TypedArray()
-    fun openRawResource(id: Int): java.io.InputStream? = null
-    fun newTheme(): Theme = Theme()
-    fun getValue(id: Int, outValue: android.util.TypedValue, resolveRefs: Boolean): Unit { }
-    fun getValue(id: Int, outValue: android.util.TypedValue): Unit { }
+    fun getResourceTypeName(resid: Int): String = nativeGetTypeName(resid)
+    fun getResourceEntryName(resid: Int): String = nativeGetEntryName(resid)
+    fun obtainTypedArray(id: Int): TypedArray {
+        val ta = TypedArray()
+        ta.initArray(id)
+        return ta
+    }
+    fun openRawResource(id: Int): java.io.InputStream? {
+        val b = nativeGetFile(id) ?: return null
+        return java.io.ByteArrayInputStream(b)
+    }
+    fun newTheme(): Theme = Theme(this)
+    fun getValue(id: Int, outValue: android.util.TypedValue, resolveRefs: Boolean) {
+        outValue.type = nativeResolveType(id)
+        outValue.data = nativeResolveData(id)
+        outValue.string = nativeResolveString(id)
+        outValue.resourceId = id
+    }
+    fun getValue(id: Int, outValue: android.util.TypedValue) { getValue(id, outValue, true) }
 
-    class Theme {
-        fun applyStyle(style: Int, force: Boolean) { }
-        fun setTo(other: Theme) { }
-        fun resolveAttribute(id: Int, outValue: android.util.TypedValue, resolveRefs: Boolean): Boolean = false
-        fun obtainStyledAttributes(attrs: IntArray): TypedArray = TypedArray()
+    /** A resolved resource value. */
+    class Value(val type: Int, val data: Int, val string: String?) {
+        var resourceId: Int = 0
+    }
+
+    /** Resolve an attribute in a theme (used by Theme/TypedArray). */
+    open class Theme(val res: Resources) {
+        private val attrs: HashMap<Int, TypedValue> = HashMap()
+        private val styles = ArrayList<Int>()
+        var appliedStyle: Int = 0
+        constructor() : this(Resources())
+
+        fun setTo(other: Theme) {
+            attrs.clear(); attrs.putAll(other.attrs)
+            styles.clear(); styles.addAll(other.styles)
+            appliedStyle = other.appliedStyle
+        }
+        fun applyStyle(style: Int, force: Boolean) { applyStyle(style) }
+        fun applyStyle(style: Int) {
+            if (style == 0) return
+            styles.add(style)
+            appliedStyle = style
+            mergeStyle(style, true, 0)
+        }
+        private fun mergeStyle(style: Int, top: Boolean, depth: Int) {
+            if (style == 0 || depth > 24) return
+            val parent = res.nativeBagParent(style)
+            val items = res.nativeBagItems(style)
+            // first apply this style's own items (top-level overrides parents)
+            var i = 0
+            while (i + 2 < items.size) {
+                val attr = items[i]; val type = items[i + 1]; val data = items[i + 2]
+                if (top || !attrs.containsKey(attr)) {
+                    val tv = TypedValue(); tv.type = type; tv.data = data; tv.resourceId = 0
+                    if (type == 1) tv.resourceId = data
+                    attrs.put(attr, tv)
+                }
+                i += 3
+            }
+            if (parent != 0) mergeStyle(parent, false, depth + 1)
+        }
+        fun resolveAttribute(id: Int, outValue: TypedValue, resolveRefs: Boolean): Boolean {
+            val tv = attrs.get(id) ?: return false
+            outValue.type = tv.type; outValue.data = tv.data; outValue.resourceId = tv.resourceId
+            outValue.string = tv.string?.toString()
+            return true
+        }
+        fun resolveAttrValue(attr: Int): TypedValue? = attrs.get(attr)
+        fun getAttributeValue(attr: Int): TypedValue? = attrs.get(attr)
+        fun obtainStyledAttributes(attrs: IntArray): TypedArray {
+            val ta = TypedArray()
+            ta.initTheme(this, attrs)
+            return ta
+        }
+        fun obtainStyledAttributes(set: Any?, attrs: IntArray, defStyleAttr: Int, defStyleRes: Int): TypedArray {
+            val ta = TypedArray()
+            ta.initAttrSet(this, set, attrs)
+            return ta
+        }
+        fun obtainStyledAttributes(attrs: IntArray, defStyleAttr: Int, defStyleRes: Int): TypedArray {
+            val ta = TypedArray()
+            ta.initTheme(this, attrs)
+            return ta
+        }
+        fun obtainStyledAttributes(set: Any?, attrs: IntArray): TypedArray {
+            val ta = TypedArray()
+            ta.initAttrSet(this, set, attrs)
+            return ta
+        }
+        fun resolveAttribute(attr: Int, tv: TypedValue, resolveRefs: Boolean, defaultValue: TypedValue): Boolean {
+            if (resolveAttribute(attr, tv, resolveRefs)) return true
+            tv.type = defaultValue.type; tv.data = defaultValue.data; tv.string = defaultValue.string
+            return false
+        }
+        fun hasAttribute(attr: Int): Boolean = attrs.containsKey(attr)
     }
 }
 
@@ -67,35 +251,171 @@ class Configuration {
     }
 }
 
+/** A resolved set of attribute values (obtainStyledAttributes). */
 class TypedArray {
     var length: Int = 0
     var changingConfigurations: Int = 0
-    fun getIndexCount(): Int = 0
-    fun getIndex(i: Int): Int = 0
-    fun hasValue(i: Int): Boolean = true
-    fun getValue(i: Int, outValue: android.util.TypedValue?): Boolean = false
-    fun getString(i: Int): String? = null
-    fun getText(i: Int): CharSequence? = null
-    fun getInt(i: Int, defValue: Int): Int = defValue
-    fun getInteger(i: Int, defValue: Int): Int = defValue
-    fun getBoolean(i: Int, defValue: Boolean): Boolean = defValue
-    fun getFloat(i: Int, defValue: Float): Float = defValue
-    fun getDimension(i: Int, defValue: Float): Float = defValue
-    fun getDimensionPixelSize(i: Int, defValue: Int): Int = defValue
-    fun getDimensionPixelOffset(i: Int, defValue: Int): Int = defValue
-    fun getColor(i: Int, defValue: Int): Int = defValue
-    fun getColorStateList(i: Int): ColorStateList? = null
+    private var attrIds: IntArray = IntArray(0)
+    private var types: IntArray = IntArray(0)
+    private var datas: IntArray = IntArray(0)
+    private var strings: Array<String?> = arrayOfNulls(0)
+    private var resourceIds: IntArray = IntArray(0)
+    private var values: Array<TypedValue?> = arrayOfNulls(0)
+    private var resRef: Resources? = null
+    private var themeRef: Resources.Theme? = null
+
+    internal fun initArray(id: Int) {
+        // typed array resource (array of values)
+        val r = Resources()
+        val items = r.nativeBagItems(id)
+        val n = items.size / 3
+        length = n
+        attrIds = IntArray(n); types = IntArray(n); datas = IntArray(n); strings = arrayOfNulls(n); resourceIds = IntArray(n)
+        values = arrayOfNulls(n)
+        var i = 0
+        while (i < n) {
+            attrIds[i] = items[i * 3]
+            types[i] = items[i * 3 + 1]
+            datas[i] = items[i * 3 + 2]
+            i++
+        }
+        resRef = r
+    }
+    internal fun initTheme(theme: Resources.Theme, attrs: IntArray) {
+        resRef = theme.res; themeRef = theme
+        attrIds = attrs
+        val n = attrs.size
+        length = n
+        types = IntArray(n); datas = IntArray(n); strings = arrayOfNulls(n); resourceIds = IntArray(n); values = arrayOfNulls(n)
+        for (i in 0 until n) {
+            val tv = theme.resolveAttrValue(attrs[i])
+            if (tv != null) {
+                types[i] = tv.type; datas[i] = tv.data; resourceIds[i] = tv.resourceId; strings[i] = tv.string?.toString()
+                values[i] = tv
+            } else {
+                types[i] = 0; datas[i] = 0
+            }
+        }
+    }
+    internal fun initAttrSet(theme: Resources.Theme, set: Any?, attrs: IntArray) {
+        resRef = theme.res; themeRef = theme
+        attrIds = attrs
+        val n = attrs.size
+        length = n
+        types = IntArray(n); datas = IntArray(n); strings = arrayOfNulls(n); resourceIds = IntArray(n); values = arrayOfNulls(n)
+        // 1) explicit attributes from the XML AttributeSet
+        if (set is android.view.AttributeSetImpl) {
+            for (i in 0 until n) {
+                val a = set.getAttr(attrs[i])
+                if (a != null) {
+                    val tv = TypedValue()
+                    if (a.type == 1) { tv.type = 1; tv.data = a.data; tv.resourceId = a.data }
+                    else { tv.type = a.type; tv.data = a.data }
+                    if (a.type == 3) tv.string = a.string
+                    types[i] = tv.type; datas[i] = tv.data; resourceIds[i] = tv.resourceId; strings[i] = a.string
+                    values[i] = tv
+                    // attribute reference (?attr) is resolved through the theme
+                    if (a.type == 2) {
+                        val t = theme.resolveAttrValue(a.data)
+                        if (t != null) { types[i] = t.type; datas[i] = t.data; resourceIds[i] = t.resourceId; values[i] = t }
+                    }
+                }
+            }
+        }
+        // 2) fall back to the theme for attributes not present in the XML
+        for (i in 0 until n) {
+            if (types[i] == 0) {
+                val tv = theme.resolveAttrValue(attrs[i])
+                if (tv != null) { types[i] = tv.type; datas[i] = tv.data; resourceIds[i] = tv.resourceId; strings[i] = tv.string?.toString(); values[i] = tv }
+            }
+        }
+    }
+    fun getIndexCount(): Int {
+        var c = 0
+        for (t in types) if (t != 0) c++
+        return c
+    }
+    fun getIndex(i: Int): Int {
+        var c = 0
+        for (k in types.indices) if (types[k] != 0) { if (c == i) return k; c++ }
+        return -1
+    }
+    fun hasValue(i: Int): Boolean = i in types.indices && types[i] != 0
+    fun getValue(i: Int, outValue: android.util.TypedValue?): Boolean {
+        if (!hasValue(i)) return false
+        if (outValue != null) {
+            outValue.type = types[i]; outValue.data = datas[i]; outValue.resourceId = resourceIds[i]
+            outValue.string = strings[i]?.toString()
+        }
+        return true
+    }
+    private fun stringAt(i: Int): String? {
+        if (!hasValue(i)) return null
+        if (types[i] == 3) return strings[i]
+        val r = resRef ?: return null
+        if (types[i] == 1 && resourceIds[i] != 0) return try { r.getString(resourceIds[i]) } catch (e: Throwable) { null }
+        return null
+    }
+    fun getString(i: Int): String? = stringAt(i)
+    fun getText(i: Int): CharSequence? = stringAt(i)
+    fun getNonConfigurationString(i: Int, allowed: Int): String? = stringAt(i)
+    fun getInt(i: Int, defValue: Int): Int = if (hasValue(i) && types[i] != 1) datas[i] else defValue
+    fun getInteger(i: Int, defValue: Int): Int = getInt(i, defValue)
+    fun getBoolean(i: Int, defValue: Boolean): Boolean {
+        if (!hasValue(i)) return defValue
+        val t = types[i]; val d = datas[i]
+        if (t == 0x12) return d != 0
+        if (t == 1 && d != 0) { val r = resRef; if (r != null) { if (r.nativeResolveType(d) == 0x12) return r.nativeResolveData(d) != 0 } }
+        return d != 0
+    }
+    fun getFloat(i: Int, defValue: Float): Float {
+        if (!hasValue(i)) return defValue
+        return when (types[i]) { 4 -> java.lang.Float.intBitsToFloat(datas[i]); 5 -> dimToFloat(datas[i]); else -> datas[i].toFloat() }
+    }
+    fun getDimension(i: Int, defValue: Float): Float = if (hasValue(i)) dimToFloat(datas[i]) else defValue
+    fun getDimensionPixelSize(i: Int, defValue: Int): Int = if (hasValue(i)) Math.round(dimToFloat(datas[i])) else defValue
+    fun getDimensionPixelOffset(i: Int, defValue: Int): Int = if (hasValue(i)) dimToFloat(datas[i]).toInt() else defValue
+    private fun dimToFloat(data: Int): Float {
+        val unit = data and 0xf
+        val m = data shr 8
+        val v = m / 256.0f
+        val metrics = resRef?.getDisplayMetrics()
+        val density = metrics?.density ?: 1.0f
+        return when (unit) { 0 -> v; 1 -> v * density; 2 -> v * (metrics?.scaledDensity ?: 1.0f); else -> v * density }
+    }
+    fun getColor(i: Int, defValue: Int): Int {
+        if (!hasValue(i)) return defValue
+        val r = resRef
+        if (types[i] in 0x1c..0x1f) return datas[i]
+        if (types[i] == 1 && resourceIds[i] != 0 && r != null) return try { r.getColor(resourceIds[i], themeRef) } catch (e: Throwable) { defValue }
+        if (types[i] == 2 && r != null) { val tv = themeRef?.resolveAttrValue(datas[i]); if (tv != null) return if (tv.type in 0x1c..0x1f) tv.data else (tv.resourceId.let { if (it != 0) r.getColor(it, themeRef) else defValue }) }
+        if (types[i] == 3 && strings[i] != null) { val s = strings[i]!!; if (s.startsWith("#")) return try { if (s.length == 9) s.substring(1).toLong(16).toInt() else (0xFF000000.toInt()) or s.substring(1).toInt(16) } catch (e: Throwable) { defValue } }
+        return defValue
+    }
+    fun getColorStateList(i: Int): ColorStateList? = if (hasValue(i)) ColorStateList.valueOf(getColor(i, 0)) else null
     fun getDrawable(i: Int): Any? = null
-    fun getResourceId(i: Int, defValue: Int): Int = defValue
-    fun getLayoutDimension(i: Int, name: String?): Int = 0
-    fun getLayoutDimension(i: Int, defValue: Int): Int = defValue
-    fun getNonConfigurationString(i: Int, allowed: Int): String? = null
+    fun getResourceId(i: Int, defValue: Int): Int {
+        if (!hasValue(i)) return defValue
+        val r = resourceIds[i]
+        if (r != 0) return r
+        if (types[i] == 1 && datas[i] != 0) return datas[i]
+        return defValue
+    }
+    fun getLayoutDimension(i: Int, name: String?): Int = if (hasValue(i)) dimToFloat(datas[i]).toInt() else -2
+    fun getLayoutDimension(i: Int, defValue: Int): Int = if (hasValue(i)) dimToFloat(datas[i]).toInt() else defValue
     fun getTextArray(i: Int): Array<CharSequence>? = null
     fun getStringArray(i: Int): Array<String>? = null
-    fun peekValue(i: Int): android.util.TypedValue? = null
+    fun peekValue(i: Int): android.util.TypedValue? = if (hasValue(i)) values[i] else null
     fun recycle() { }
     fun close() { }
 }
 
-open class ColorStateList
+open class ColorStateList(private val colors: IntArray) {
+    fun getDefaultColor(): Int = if (colors.isNotEmpty()) colors[0] else 0
+    fun getColorForState(state: IntArray?, defaultColor: Int): Int = getDefaultColor()
+    fun isStateful(): Boolean = colors.size > 1
+    companion object {
+        @JvmStatic fun valueOf(color: Int): ColorStateList = ColorStateList(intArrayOf(color))
+    }
+}
 class XmlResourceParser

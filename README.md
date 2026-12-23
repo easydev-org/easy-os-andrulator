@@ -164,3 +164,13 @@ method/constructor/static/instance-field fallbacks and a missing-API report;
 runs any APK on the host VM; `tests/phase15_autostub` passes on host and
 QEMU/KVM easyos (`PHASE15_STUB_PASS`, `PHASE15_ANDROID_PASS`). F-Droid and
 Fossify Clock now run to the AppCompat theme check.
+
+### Phase 16: resource table themes and layout inflation
+
+Full `resources.arsc` parsing (configs, references, style/theme bags, file
+entries), real `Theme`/`TypedArray` attribute resolution, binary AXML
+`LayoutInflater` with `<merge>`/`<include>` and real widgets (TextView, Button,
+EditText, CheckBox, ImageView, LinearLayout, FrameLayout, RelativeLayout,
+ScrollView, ListView, Toolbar). `tests/phase16_layout` inflates a real layout
+resource and resolves manifest theme attributes on host and QEMU/KVM easyos
+(`PHASE16_LAYOUT_PASS`, `PHASE16_ANDROID_PASS`).

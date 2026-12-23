@@ -137,6 +137,15 @@ impl Host for EasyHost {
         self.fb.break_text(text, start, end, max_width, size)
     }
     fn get_string(&mut self, id: u32) -> Option<String> { self.strings.get(&id).cloned() }
+    fn res_value(&mut self, id: u32) -> Option<(u8, u32, String)> { self.fb.res.values.get(&id).cloned() }
+    fn res_bag(&mut self, id: u32) -> Option<(u32, Vec<(u32, u8, u32)>)> { self.fb.res.bags.get(&id).cloned() }
+    fn res_info(&mut self, id: u32) -> Option<(String, String)> { self.fb.res.info.get(&id).cloned() }
+    fn res_find(&mut self, typ: &str, name: &str) -> Option<u32> {
+        self.fb.res.names.get(&(String::from(typ), String::from(name))).copied()
+    }
+    fn res_file(&mut self, id: u32) -> Option<Vec<u8>> { self.fb.res.files.get(&id).cloned() }
+    fn res_layout(&mut self, id: u32) -> Option<String> { self.fb.res.layouts.get(&id).cloned() }
+    fn theme_res_id(&mut self) -> u32 { self.fb.res.theme_id }
     fn get_color(&mut self, id: u32) -> Option<u32> { self.colors.get(&id).copied() }
     fn now_ms(&mut self) -> i64 { e::clock_millis() as i64 }
     fn sleep_ms(&mut self, ms: i64) {
@@ -202,6 +211,120 @@ struct AppSummary {
     activities: Vec<String>,
     perms: Vec<String>,
     services: Vec<String>,
+}
+
+
+/// Populate the host resource table (values, bags, names, files, theme) from
+/// the parsed resources.arsc and the manifest.
+
+/// Encode an AXML tree as a line-based layout description for the framework:
+/// each line is `depth\x01name\x01attr=val\x02attr=val...`.
+fn encode_layout(root: &andrulator_apk::AxmlElement) -> String {
+    fn esc(s: &str) -> String {
+        let mut o = String::new();
+        for c in s.chars() {
+            match c { '\n' => o.push_str("\\n"), '\r' => o.push_str("\\r"), '\u{1}' => o.push(' '), '\u{2}' => o.push(' '), _ => o.push(c) }
+        }
+        o
+    }
+    fn walk(el: &andrulator_apk::AxmlElement, depth: usize, out: &mut String) {
+        out.push_str(&alloc::format!("{}", depth));
+        out.push('\u{1}');
+        out.push_str(&el.name);
+        out.push('\u{1}');
+        let mut first = true;
+        for a in el.attrs.iter() {
+            let key = if a.res_id != 0 { alloc::format!("{}", a.res_id) }
+                else if a.name == "layout" || a.name == "id" || a.name == "style" || a.name == "class" { alloc::format!("@{}", a.name) }
+                else { continue; };
+            let val = match &a.value {
+                andrulator_apk::AxmlValue::String(s) => alloc::format!("{}", esc(s)),
+                andrulator_apk::AxmlValue::Ref(id) => alloc::format!("@{}", id),
+                andrulator_apk::AxmlValue::Bool(b) => alloc::format!("{}", b),
+                andrulator_apk::AxmlValue::Int(i) => alloc::format!("{}", i),
+                andrulator_apk::AxmlValue::Float(f) => alloc::format!("{}", f),
+                andrulator_apk::AxmlValue::Null => String::new(),
+            };
+            if !first { out.push('\u{2}'); }
+            first = false;
+            out.push_str(&alloc::format!("{}={}", key, val));
+        }
+        out.push('\n');
+        for c in el.children.iter() { walk(c, depth + 1, out); }
+    }
+    let mut out = String::new();
+    walk(root, 0, &mut out);
+    out
+}
+
+fn fill_res_data(res: &mut andrulator::android::ResData, apk: &Apk, arsc: &andrulator_apk::ResTable, manifest_root: &andrulator_apk::AxmlElement) {
+    let resolve = |id: u32| -> (u8, u32, String) {
+        let mut cur = id;
+        for _ in 0..8 {
+            match arsc.get_entry(cur) {
+                Some(e) => {
+                    if e.res_type == andrulator_apk::TYPE_REFERENCE && e.data != cur {
+                        if e.data == 0 {
+                            // self-referential reference: id resources
+                            return (1, id, String::new());
+                        }
+                        cur = e.data;
+                        continue;
+                    }
+                    let s = if e.res_type == andrulator_apk::TYPE_STRING {
+                        arsc.strings.get(e.data as usize).cloned().unwrap_or_default()
+                    } else { String::new() };
+                    return (e.res_type, e.data, s);
+                }
+                None => break,
+            }
+        }
+        (0, 0, String::new())
+    };
+    for p in arsc.packages.iter() {
+        for (id, e) in p.full.iter() {
+            let tid = ((*id >> 16) & 0xff) as usize;
+            let tname = if tid >= 1 && tid <= p.type_names.len() { p.type_names[tid - 1].clone() } else { String::new() };
+            res.info.insert(*id, (tname.clone(), e.key.clone()));
+            res.names.insert((tname.clone(), e.key.clone()), *id);
+            if let Some(bag) = &e.bag {
+                let items: Vec<(u32, u8, u32)> = bag.items.iter().map(|(a, v)| (*a, v.res_type, v.data)).collect();
+                res.bags.insert(*id, (bag.parent, items));
+            } else {
+                let (t, d, s) = resolve(*id);
+                res.values.insert(*id, (t, d, s.clone()));
+                if e.res_type == andrulator_apk::TYPE_STRING && s.starts_with("res/") {
+                    if let Ok(bytes) = apk.read(&s) {
+                        if tname == "layout" || s.contains("/layout") {
+                            if let Ok(lroot) = andrulator_apk::parse_axml(&bytes) {
+                                res.layouts.insert(*id, encode_layout(&lroot));
+                            }
+                        }
+                        res.files.insert(*id, bytes);
+                    }
+                }
+            }
+        }
+    }
+    // Theme: application android:theme (0x01010000) else first activity's theme.
+    let mut theme = 0u32;
+    if let Some(app) = manifest_root.child("application") {
+        for a in app.attrs.iter() {
+            if a.res_id == 0x01010000 || a.name == "theme" {
+                if let andrulator_apk::AxmlValue::Ref(id) = a.value { theme = id; }
+            }
+        }
+        if theme == 0 {
+            if let Some(act) = app.children_named("activity").next() {
+                for a in act.attrs.iter() {
+                    if a.res_id == 0x01010000 || a.name == "theme" {
+                        if let andrulator_apk::AxmlValue::Ref(id) = a.value { theme = id; }
+                    }
+                }
+            }
+        }
+    }
+    res.theme_id = theme;
 }
 
 fn summarize(apk: &Apk) -> AppSummary {
@@ -277,6 +400,8 @@ fn server_run_app(apk_data: &[u8], summary: &AppSummary, pass: u64) -> Result<Ve
     let main_class = alloc::format!("L{};", summary.activities.first().cloned().unwrap_or_else(|| alloc::format!("{}.MainActivity", summary.package)).replace('.', "/"));
     let mut strings: alloc::collections::BTreeMap<u32, String> = alloc::collections::BTreeMap::new();
     let mut colors: alloc::collections::BTreeMap<u32, u32> = alloc::collections::BTreeMap::new();
+    let mut res = andrulator::android::ResData::new();
+    let mroot = parse_axml(&apk.read("AndroidManifest.xml").unwrap_or_default()).ok();
     if let Ok(arsc_data) = apk.read("resources.arsc") {
         if let Ok(arsc) = parse_arsc(&arsc_data) {
             for p in arsc.packages.iter() {
@@ -288,9 +413,11 @@ fn server_run_app(apk_data: &[u8], summary: &AppSummary, pass: u64) -> Result<Ve
                     }
                 }
             }
+            if let Some(mr) = mroot.as_ref() { fill_res_data(&mut res, &apk, &arsc, mr); }
         }
     }
     let mut host = EasyHost { fb: FramebufferHost::new(), strings, colors };
+    host.fb.res = res;
     let r = {
         let mut vm = Vm::new(&mut host, dexs);
         vm.package_name = summary.package.clone();
@@ -409,6 +536,16 @@ fn run_service_entry(comp_raw: &str) -> ! {
         }
     }
     let mut host = EasyHost { fb: FramebufferHost::new(), strings, colors };
+    {
+        let mut res = andrulator::android::ResData::new();
+        let mroot = parse_axml(&apk.read("AndroidManifest.xml").unwrap_or_default()).ok();
+        if let Ok(arsc_data) = apk.read("resources.arsc") {
+            if let Ok(arsc) = parse_arsc(&arsc_data) {
+                if let Some(mr) = mroot.as_ref() { fill_res_data(&mut res, apk, &arsc, mr); }
+            }
+        }
+        host.fb.res = res;
+    }
     let mut lines: Vec<String> = Vec::new();
     let mut ok = false;
     {
@@ -619,6 +756,7 @@ fn main() -> ! {
     // 2. resources
     let mut strings: alloc::collections::BTreeMap<u32, String> = alloc::collections::BTreeMap::new();
     let mut colors: alloc::collections::BTreeMap<u32, u32> = alloc::collections::BTreeMap::new();
+    let mut res_data = andrulator::android::ResData::new();
     match apk.read("resources.arsc") {
         Ok(arsc_data) => match parse_arsc(&arsc_data) {
             Ok(arsc) => {
@@ -633,6 +771,7 @@ fn main() -> ! {
                         }
                     }
                 }
+                fill_res_data(&mut res_data, &apk, &arsc, &root);
             }
             Err(e) => fail(&e.0),
         },
@@ -709,6 +848,7 @@ fn main() -> ! {
     // stack size per task cannot be changed from the runtime).
     struct VmJob {
         host: EasyHost,
+        res_data: andrulator::android::ResData,
         dexs: Vec<Dex>,
         main_class: String,
         package: String,
@@ -721,6 +861,7 @@ fn main() -> ! {
     extern "C" fn vm_entry() {
         unsafe {
             let job = &mut *JOB;
+            job.host.fb.res = core::mem::take(&mut job.res_data);
             let mut vm = Vm::new(&mut job.host, core::mem::take(&mut job.dexs));
             vm.package_name = job.package.clone();
             vm.activities = job.activities.clone();
@@ -734,6 +875,7 @@ fn main() -> ! {
     let act_names: Vec<String> = { let mut v = Vec::new(); if root.child("application").is_some() { v.push(full.clone()); } v };
     let job = alloc::boxed::Box::new(VmJob {
         host: EasyHost { fb: FramebufferHost::new(), strings, colors },
+        res_data,
         dexs,
         main_class,
         package: package.clone(),
@@ -768,12 +910,17 @@ fn main() -> ! {
             let phase12_pass = lines.iter().any(|l| l.contains("PHASE12_STORAGE_PASS"));
             let phase13_pass = lines.iter().any(|l| l.contains("PHASE13_INTERP_PASS"));
             let phase15_pass = lines.iter().any(|l| l.contains("PHASE15_STUB_PASS"));
+            let phase16_pass = lines.iter().any(|l| l.contains("PHASE16_LAYOUT_PASS"));
             let ui_pass = lines.iter().any(|l| l.contains("PHASE5_UI_PASS"));
             let compose_pass = lines.iter().any(|l| l.contains("PHASE4_COMPOSE_PASS"));
             let pass = compose_pass || lines.iter().any(|l| l.contains("PHASE1_ANDROID_PASS") || l.contains("PHASE1_STDLIB_PASS") || l.contains("PHASE3_COMPOSE_PASS"));
             put("[andrulator] view="); putn(host.fb.view_w.max(0) as u64); put("x"); putn(host.fb.view_h.max(0) as u64);
             put(" rendered="); putn(rendered as u64); put(" lit="); putn(lit as u64);
             put(" fb_hash="); putn(hash); put("\n");
+            if phase16_pass && rendered && lit > 0 {
+                put("PHASE16_ANDROID_PASS\n");
+                e::exit(0);
+            }
             if phase15_pass && rendered && lit > 0 {
                 put("PHASE15_ANDROID_PASS\n");
                 e::exit(0);

@@ -48,6 +48,7 @@ open class Context {
         if (base != null) {
             packageName = base.packageName
             applicationContext = base.applicationContext
+            themeValue = base.getTheme()
         }
     }
 
@@ -78,7 +79,7 @@ open class Context {
         AUTOFILL_SERVICE -> ensureService("Landroid/view/autofill/AutofillManager;")
         ACCESSIBILITY_SERVICE -> ensureService("Landroid/view/accessibility/AccessibilityManager;")
         WINDOW_SERVICE -> windowManagerInstance()
-        LAYOUT_INFLATER_SERVICE -> ensureService("Landroid/view/LayoutInflater;")
+        LAYOUT_INFLATER_SERVICE -> android.view.LayoutInflater(this)
         INPUT_METHOD_SERVICE -> ensureService("Landroid/view/inputmethod/InputMethodManager;")
         DISPLAY_SERVICE -> ensureService("Landroid/hardware/display/DisplayManager;")
         CLIPBOARD_SERVICE -> ensureService("Landroid/content/ClipboardManager;")
@@ -195,8 +196,25 @@ open class Context {
     fun getObbDir(): Any? = null
     fun createDeviceProtectedStorageContext(): Context = this
     fun isDeviceProtectedStorage(): Boolean = false
-    fun getTheme(): android.content.res.Resources.Theme = resources.newTheme()
-    fun setTheme(resid: Int) { }
+    private var themeValue: android.content.res.Resources.Theme? = null
+    private var themeResId: Int = 0
+    open fun getTheme(): android.content.res.Resources.Theme {
+        var t = themeValue
+        if (t == null) {
+            t = resources.newTheme()
+            val id = if (themeResId != 0) themeResId else resources.nativeGetThemeResId()
+            if (id != 0) t.applyStyle(id)
+            themeValue = t
+        }
+        return t
+    }
+    open fun setTheme(resid: Int) { themeResId = resid; val t = resources.newTheme(); if (resid != 0) t.applyStyle(resid); themeValue = t }
+    fun obtainStyledAttributes(attrs: IntArray): android.content.res.TypedArray = getTheme().obtainStyledAttributes(attrs)
+    fun obtainStyledAttributes(set: android.util.AttributeSet?, attrs: IntArray): android.content.res.TypedArray = getTheme().obtainStyledAttributes(set, attrs)
+    fun obtainStyledAttributes(set: android.util.AttributeSet?, attrs: IntArray, defStyleAttr: Int, defStyleRes: Int): android.content.res.TypedArray = getTheme().obtainStyledAttributes(set, attrs, defStyleAttr, defStyleRes)
+    fun obtainStyledAttributes(attrs: IntArray, defStyleAttr: Int, defStyleRes: Int): android.content.res.TypedArray = getTheme().obtainStyledAttributes(attrs, defStyleAttr, defStyleRes)
+    fun applyTheme(resid: Int) { if (resid != 0) getTheme().applyStyle(resid) }
+    fun setThemeFromManifest() { if (themeValue == null) getTheme() }
 }
 
 interface ComponentCallbacks {

@@ -167,6 +167,10 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Thread;", "setContextClassLoader", "(Ljava/lang/ClassLoader;)V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/lang/Thread;", "getContextClassLoader", "()Ljava/lang/ClassLoader;", ACC_PUBLIC, native_null_ref);
     vm.reg_method("Ljava/lang/Thread;", "setUncaughtExceptionHandler", "(Ljava/lang/Thread$UncaughtExceptionHandler;)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/lang/Thread;", "getStackTrace", "()[Ljava/lang/StackTraceElement;", ACC_PUBLIC, native_empty_stack_trace);
+    vm.reg_method("Ljava/lang/Thread;", "dumpStack", "()V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/lang/Thread;", "holdsLock", "(Ljava/lang/Object;)Z", ACC_PUBLIC | ACC_STATIC, native_false);
+    vm.reg_method("Ljava/lang/Thread;", "getState", "()Ljava/lang/Thread$State;", ACC_PUBLIC, native_thread_state);
     vm.reg_method("Ljava/lang/Thread;", "getUncaughtExceptionHandler", "()Ljava/lang/Thread$UncaughtExceptionHandler;", ACC_PUBLIC, native_thread_default_handler);
     vm.reg_method("Ljava/lang/Thread;", "getDefaultUncaughtExceptionHandler", "()Ljava/lang/Thread$UncaughtExceptionHandler;", ACC_PUBLIC | ACC_STATIC, native_thread_default_handler);
     vm.reg_method("Ljava/lang/Thread;", "setDefaultUncaughtExceptionHandler", "(Ljava/lang/Thread$UncaughtExceptionHandler;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
@@ -946,6 +950,18 @@ fn native_thread_init_named(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     vm.set_instance_field(r, "target", args.get(1).copied().unwrap_or(Val::Ref(0)))?;
     vm.set_instance_field(r, "name", args.get(2).copied().unwrap_or(Val::Ref(0)))?;
     Ok(Val::Int(0))
+}
+fn native_empty_stack_trace(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let r = vm.alloc_array("[Ljava/lang/StackTraceElement;", 0, Val::Ref(0))?;
+    Ok(Val::Ref(r))
+}
+fn native_thread_state(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    // java.lang.Thread$State.RUNNABLE
+    let _ = vm.ensure_hierarchy("Ljava/lang/Thread$State;");
+    if let Ok(Val::Ref(f)) = vm.get_static_field("Ljava/lang/Thread$State;", "RUNNABLE") {
+        if f != 0 { return Ok(Val::Ref(f)); }
+    }
+    Ok(Val::Ref(0))
 }
 fn native_thread_start(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     // Single-threaded Phase 1 VM: run the target inline when it is a Runnable.

@@ -64,16 +64,6 @@ open class GestureDetector {
     }
 }
 
-open class Gravity {
-    constructor()
-    companion object {
-        @JvmStatic fun apply(i: Int, i2: Int, i3: Int, landroidgraphicsrect: android.graphics.Rect, i4: Int, i5: Int, landroidgraphicsrect2: android.graphics.Rect, i6: Int): Unit { }
-        @JvmStatic fun apply(i: Int, i2: Int, i3: Int, landroidgraphicsrect: android.graphics.Rect, landroidgraphicsrect2: android.graphics.Rect, i4: Int): Unit { }
-        @JvmStatic fun applyDisplay(i: Int, landroidgraphicsrect: android.graphics.Rect, landroidgraphicsrect2: android.graphics.Rect, i2: Int): Unit { }
-        @JvmStatic fun getAbsoluteGravity(i: Int, i2: Int): Int = 0
-    }
-}
-
 open class MenuInflater {
     constructor()
 }

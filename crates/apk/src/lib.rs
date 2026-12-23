@@ -160,6 +160,8 @@ pub struct AxmlAttr {
     pub name: String,
     pub value: AxmlValue,
     pub raw: Option<String>,
+    /// Android resource id of the attribute (from the XML resource map), 0 if none.
+    pub res_id: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -177,9 +179,9 @@ const RES_XML_END_ELEMENT_TYPE: u16 = 0x0103;
 const RES_XML_RESOURCE_MAP_TYPE: u16 = 0x0180;
 
 const TYPE_NULL: u8 = 0x00;
-const TYPE_REFERENCE: u8 = 0x01;
+pub const TYPE_REFERENCE: u8 = 0x01;
 const TYPE_ATTRIBUTE: u8 = 0x02;
-const TYPE_STRING: u8 = 0x03;
+pub const TYPE_STRING: u8 = 0x03;
 const TYPE_FLOAT: u8 = 0x04;
 const TYPE_DIMENSION: u8 = 0x05;
 const TYPE_FRACTION: u8 = 0x06;
@@ -243,6 +245,7 @@ pub fn parse_axml(data: &[u8]) -> ApkResult<AxmlElement> {
     let size = rd32(data, 4)? as usize;
     if typ != RES_XML_TYPE || size > data.len() || hsize < 8 { return err("axml: bad header"); }
     let mut pool: Option<StringPool> = None;
+    let mut res_map: Vec<u32> = Vec::new();
     let mut stack: Vec<AxmlElement> = Vec::new();
     let mut root: Option<AxmlElement> = None;
     let mut pos = hsize;
@@ -253,6 +256,10 @@ pub fn parse_axml(data: &[u8]) -> ApkResult<AxmlElement> {
         if csize < chsize || pos + csize > data.len() { return err("axml: chunk oob"); }
         match ctyp {
             RES_STRING_POOL_TYPE => { pool = Some(parse_string_pool(data, pos)?); }
+            RES_XML_RESOURCE_MAP_TYPE => {
+                let n = (csize.saturating_sub(chsize)) / 4;
+                for k in 0..n { res_map.push(rd32(data, pos + chsize + k * 4)?); }
+            }
             RES_XML_START_ELEMENT_TYPE => {
                 let sp = pool.as_ref().ok_or_else(|| ApkError(String::from("axml: no string pool")))?;
                 let ext = pos + chsize;
@@ -280,7 +287,8 @@ pub fn parse_axml(data: &[u8]) -> ApkResult<AxmlElement> {
                         _ => AxmlValue::Int(vdata as i32),
                     };
                     let raw_s = if raw == 0xffff_ffff { None } else { Some(sp.get(raw)) };
-                    attrs.push(AxmlAttr { namespace: sp.get(ans), name: sp.get(aname), value, raw: raw_s });
+                    let res_id = res_map.get(aname as usize).copied().unwrap_or(0);
+                    attrs.push(AxmlAttr { namespace: sp.get(ans), name: sp.get(aname), value, raw: raw_s, res_id });
                 }
                 stack.push(AxmlElement { namespace: sp.get(ns_idx), name: sp.get(name_idx), attrs, children: Vec::new() });
             }
@@ -321,9 +329,23 @@ pub struct ResValue {
     pub string: Option<String>,
 }
 
-pub struct ResTable {
-    pub strings: Vec<String>,          // global string pool
-    pub packages: Vec<ResPackage>,
+/// A complex (bag) entry: styles, themes, arrays, plurals.
+#[derive(Debug, Clone)]
+pub struct ResBag {
+    pub parent: u32,
+    pub items: Vec<(u32, ResValue)>,
+}
+
+/// A fully parsed resource entry (simple value or complex bag).
+#[derive(Debug, Clone)]
+pub struct ResEntry {
+    pub res_id: u32,
+    pub res_type: u8,
+    pub data: u32,
+    pub string: Option<String>,
+    pub bag: Option<ResBag>,
+    pub flags: u16,
+    pub key: String,
 }
 
 pub struct ResPackage {
@@ -331,14 +353,203 @@ pub struct ResPackage {
     pub name: String,
     pub type_names: Vec<String>,
     pub key_names: Vec<String>,
-    /// res_id -> value
+    /// Simple res_id -> value (best config match), kept for hosts that only
+    /// need strings/colors.
     pub entries: BTreeMap<u32, ResValue>,
+    /// All entries including bags (styles/themes/arrays).
+    pub full: BTreeMap<u32, ResEntry>,
+}
+
+pub struct ResTable {
+    pub strings: Vec<String>,
+    pub packages: Vec<ResPackage>,
 }
 
 const RES_TABLE_TYPE: u16 = 0x0002;
 const RES_TABLE_PACKAGE_TYPE: u16 = 0x0200;
 const RES_TABLE_TYPE_TYPE: u16 = 0x0201;
 const RES_TABLE_TYPE_SPEC_TYPE: u16 = 0x0202;
+
+const ENTRY_FLAG_COMPLEX: u16 = 0x0001;
+const ENTRY_FLAG_COMPACT: u16 = 0x0008;
+const TYPE_TYPE_FLAG_SPARSE: u8 = 0x01;
+const TYPE_TYPE_FLAG_OFFSET16: u8 = 0x02;
+
+/// A parsed ResTable_config, reduced to the fields that matter for choosing the
+/// best match on our emulated device (160 dpi, sdk 35, portrait, en/zh, LTR).
+#[derive(Debug, Clone, Copy, Default)]
+struct ResConfig {
+    mcc: u16,
+    mnc: u16,
+    language: [u8; 2],
+    country: [u8; 2],
+    orientation: u8,
+    density: u16,
+    sdk: u16,
+    ui_mode: u8,
+    night: u8,
+    screen_width_dp: u16,
+    screen_height_dp: u16,
+    smallest_width_dp: u16,
+    layout_dir: u8,
+}
+
+fn parse_config(data: &[u8], off: usize) -> ResConfig {
+    let mut c = ResConfig::default();
+    let sz = rd16(data, off).unwrap_or(0) as usize;
+    if sz < 4 { return c; }
+    if sz >= 12 {
+        c.mcc = rd16(data, off + 4).unwrap_or(0);
+        c.mnc = rd16(data, off + 6).unwrap_or(0);
+        c.language = [data[off + 8], data[off + 9]];
+        c.country = [data[off + 10], data[off + 11]];
+    }
+    if sz >= 16 { c.orientation = data[off + 12]; c.density = rd16(data, off + 14).unwrap_or(0); }
+    if sz >= 20 { c.sdk = rd16(data, off + 18).unwrap_or(0); }
+    if sz >= 28 { c.screen_width_dp = rd16(data, off + 22).unwrap_or(0); c.screen_height_dp = rd16(data, off + 24).unwrap_or(0); }
+    if sz >= 32 { c.ui_mode = data[off + 29]; c.night = data[off + 30]; }
+    if sz >= 36 { c.smallest_width_dp = rd16(data, off + 34).unwrap_or(0); }
+    if sz >= 48 { c.layout_dir = data[off + 41]; }
+    c
+}
+
+/// Compatibility + quality score of a config against our device profile.
+/// `None` = incompatible (skipped). Higher = better.
+fn config_score(cfg: &ResConfig) -> Option<i32> {
+    let mut s = 0i32;
+    if cfg.mcc != 0 || cfg.mnc != 0 { return None; }
+    let lang = cfg.language;
+    if lang != [0, 0] {
+        let en = lang[0] == b'e' && lang[1] == b'n';
+        let zh = lang[0] == b'z' && lang[1] == b'h';
+        if !en && !zh { return None; }
+        s += 10;
+    }
+    if cfg.orientation != 0 {
+        if cfg.orientation == 1 { s += 5; } else { return None; }
+    }
+    if cfg.density != 0 {
+        if cfg.density > 640 { return None; }
+        s += 20;
+    }
+    if cfg.sdk != 0 {
+        if cfg.sdk > 35 { return None; }
+        s += cfg.sdk as i32;
+    }
+    if cfg.ui_mode & 0x0f != 0 { s += 3; }
+    if cfg.night != 0 { return None; }
+    if cfg.screen_width_dp != 0 || cfg.screen_height_dp != 0 || cfg.smallest_width_dp != 0 { s += 2; }
+    if cfg.layout_dir != 0 { return None; }
+    Some(s)
+}
+
+fn parse_package(data: &[u8], start: usize, hsize: usize, csize: usize) -> ApkResult<ResPackage> {
+    let pkg_id = rd32(data, start + 8)?;
+    let mut name_units = Vec::new();
+    for i in 0..128 {
+        let off = start + 12 + i * 2;
+        if off + 2 > data.len() { break; }
+        let u = rd16(data, off)?;
+        if u == 0 { break; }
+        name_units.push(u);
+    }
+    let name = String::from_utf16_lossy(&name_units);
+    let type_str_off = rd32(data, start + 268)? as usize;
+    let key_str_off = rd32(data, start + 276)? as usize;
+    let type_names = if type_str_off != 0 { parse_string_pool(data, start + type_str_off)?.strings } else { Vec::new() };
+    let key_names = if key_str_off != 0 { parse_string_pool(data, start + key_str_off)?.strings } else { Vec::new() };
+    let mut full: BTreeMap<u32, ResEntry> = BTreeMap::new();
+    let mut entries: BTreeMap<u32, ResValue> = BTreeMap::new();
+    let mut best_score: BTreeMap<u32, i32> = BTreeMap::new();
+    let mut pos = start + hsize;
+    let end = start + csize;
+    while pos + 8 <= end {
+        let ctyp = rd16(data, pos)?;
+        let chsize = rd16(data, pos + 2)? as usize;
+        let csize = rd32(data, pos + 4)? as usize;
+        if csize < chsize || pos + csize > end { break; }
+        if ctyp == RES_TABLE_TYPE_TYPE {
+            let type_id = data[pos + 8];
+            let flags = data[pos + 9];
+            let entry_count = rd32(data, pos + 12)? as usize;
+            let entries_start = rd32(data, pos + 16)? as usize;
+            let cfg = parse_config(data, pos + 20);
+            let score = config_score(&cfg);
+            let base = pos + chsize;
+            let ebase = pos + entries_start;
+            let cend = pos + csize;
+            let sparse = flags & TYPE_TYPE_FLAG_SPARSE != 0;
+            let offset16 = flags & TYPE_TYPE_FLAG_OFFSET16 != 0;
+            let mut i = 0usize;
+            while i < entry_count {
+                let (entry_idx, off) = if sparse {
+                    let p = base + i * 4;
+                    if p + 4 > cend { break; }
+                    (rd16(data, p)? as usize, rd16(data, p + 2)? as usize * 4)
+                } else if offset16 {
+                    let p = base + i * 2;
+                    if p + 2 > cend { break; }
+                    let o = rd16(data, p)? as usize;
+                    (i, if o == 0xffff { 0xffff_ffff } else { o * 4 })
+                } else {
+                    let p = base + i * 4;
+                    if p + 4 > cend { break; }
+                    (i, rd32(data, p)? as usize)
+                };
+                if off != 0xffff_ffff {
+                    if let Some(sc) = score {
+                        let epos = ebase + off;
+                        if epos + 8 <= cend {
+                            let esize = rd16(data, epos)? as usize;
+                            let eflags = rd16(data, epos + 2)?;
+                            let ekey = rd32(data, epos + 4)? as usize;
+                            let key = key_names.get(ekey).cloned().unwrap_or_default();
+                            let res_id = (pkg_id << 24) | ((type_id as u32) << 16) | (entry_idx as u32);
+                            let mut entry: Option<ResEntry> = None;
+                            if eflags & ENTRY_FLAG_COMPACT != 0 {
+                                let vtype = (eflags >> 8) as u8;
+                                let vdata = rd32(data, epos + 4)?;
+                                entry = Some(ResEntry { res_id, res_type: vtype, data: vdata, string: None, bag: None, flags: eflags, key });
+                            } else if esize >= 8 && epos + esize + 8 <= cend {
+                                if eflags & ENTRY_FLAG_COMPLEX != 0 {
+                                    let parent = rd32(data, epos + 8)?;
+                                    let count = rd32(data, epos + 12)? as usize;
+                                    let mut items = Vec::new();
+                                    let mut q = epos + 16;
+                                    for _ in 0..count {
+                                        if q + 12 > cend { break; }
+                                        let aname = rd32(data, q)?;
+                                        let vtype = data[q + 7];
+                                        let vdata = rd32(data, q + 8)?;
+                                        items.push((aname, ResValue { res_type: vtype, data: vdata, string: None }));
+                                        q += 12;
+                                    }
+                                    entry = Some(ResEntry { res_id, res_type: 0, data: 0, string: None, bag: Some(ResBag { parent, items }), flags: eflags, key });
+                                } else {
+                                    let vtype = data[epos + esize + 3];
+                                    let vdata = rd32(data, epos + esize + 4)?;
+                                    entry = Some(ResEntry { res_id, res_type: vtype, data: vdata, string: None, bag: None, flags: eflags, key });
+                                }
+                            }
+                            if let Some(e) = entry {
+                                let prev = best_score.get(&res_id).copied();
+                                if prev.map(|p| sc > p).unwrap_or(true) {
+                                    best_score.insert(res_id, sc);
+                                    entries.insert(res_id, ResValue { res_type: e.res_type, data: e.data, string: e.string.clone() });
+                                    full.insert(res_id, e);
+                                }
+                            }
+                        }
+                    }
+                }
+                i += 1;
+            }
+        }
+        let _ = RES_TABLE_TYPE_SPEC_TYPE;
+        pos += csize;
+    }
+    Ok(ResPackage { id: pkg_id, name, type_names, key_names, entries, full })
+}
 
 pub fn parse_arsc(data: &[u8]) -> ApkResult<ResTable> {
     if data.len() < 12 { return err("arsc: too small"); }
@@ -355,9 +566,7 @@ pub fn parse_arsc(data: &[u8]) -> ApkResult<ResTable> {
         let csize = rd32(data, pos + 4)? as usize;
         if csize < chsize || pos + csize > data.len() { return err("arsc: chunk oob"); }
         match ctyp {
-            RES_STRING_POOL_TYPE => {
-                strings = parse_string_pool(data, pos)?.strings;
-            }
+            RES_STRING_POOL_TYPE => { strings = parse_string_pool(data, pos)?.strings; }
             RES_TABLE_PACKAGE_TYPE => {
                 if let Ok(p) = parse_package(data, pos, chsize, csize) { packages.push(p); }
             }
@@ -368,87 +577,56 @@ pub fn parse_arsc(data: &[u8]) -> ApkResult<ResTable> {
     Ok(ResTable { strings, packages })
 }
 
-fn parse_package(data: &[u8], start: usize, hsize: usize, csize: usize) -> ApkResult<ResPackage> {
-    let pkg_id = rd32(data, start + 8)?;
-    // name is 128 UTF-16 units at start+12
-    let mut name_units = Vec::new();
-    for i in 0..128 {
-        let off = start + 12 + i * 2;
-        if off + 2 > data.len() { break; }
-        let u = rd16(data, off)?;
-        if u == 0 { break; }
-        name_units.push(u);
-    }
-    let name = String::from_utf16_lossy(&name_units);
-    let type_str_off = rd32(data, start + 268)? as usize;
-    let _last_pub_type = rd32(data, start + 272)?;
-    let key_str_off = rd32(data, start + 276)? as usize;
-    let type_id_off = rd32(data, start + 284)? as usize; // typeIdOffset
-    let _ = type_id_off;
-    let type_names = if type_str_off != 0 { parse_string_pool(data, start + type_str_off)?.strings } else { Vec::new() };
-    let key_names = if key_str_off != 0 { parse_string_pool(data, start + key_str_off)?.strings } else { Vec::new() };
-    let mut entries: BTreeMap<u32, ResValue> = BTreeMap::new();
-    let mut pos = start + hsize;
-    let end = start + csize;
-    while pos + 8 <= end {
-        let ctyp = rd16(data, pos)?;
-        let chsize = rd16(data, pos + 2)? as usize;
-        let csize = rd32(data, pos + 4)? as usize;
-        if csize < chsize || pos + csize > end { break; }
-        if ctyp == RES_TABLE_TYPE_TYPE {
-            let type_id = data[pos + 8];
-            let _flags = data[pos + 9];
-            let entry_count = rd32(data, pos + 12)? as usize;
-            let entries_start = rd32(data, pos + 16)? as usize;
-            let _config = pos + 20;
-            let base = pos + chsize;
-            let offsets_base = base;
-            let mut i = 0usize;
-            while i < entry_count {
-                if offsets_base + i * 4 + 4 > pos + csize { break; }
-                let off = rd32(data, offsets_base + i * 4)? as usize;
-                if off != 0xffff_ffff {
-                    let epos = pos + entries_start + off;
-                    if epos + 8 <= pos + csize {
-                        let esize = rd16(data, epos)? as usize;
-                        let _eflags = rd16(data, epos + 2)?;
-                        let _ekey = rd32(data, epos + 4)? as usize;
-                        if esize >= 8 && epos + esize + 8 <= pos + csize {
-                            let vtype = data[epos + esize + 3];
-                            let vdata = rd32(data, epos + esize + 4)?;
-                            let res_id = (pkg_id << 24) | ((type_id as u32) << 16) | (i as u32);
-                            entries.insert(res_id, ResValue { res_type: vtype, data: vdata, string: None });
-                        }
-                    }
-                } else {
-                    // sparse encoding: skip
-                }
-                i += 1;
-            }
-            let _ = (entries_start, entries_start);
-        }
-        let _ = RES_TABLE_TYPE_SPEC_TYPE;
-        pos += csize;
-    }
-    Ok(ResPackage { id: pkg_id, name, type_names, key_names, entries })
-}
-
 impl ResTable {
-    /// Resolve a string resource id (0x7f......).
+    pub fn package_of(&self, res_id: u32) -> Option<&ResPackage> {
+        let pid = res_id >> 24;
+        self.packages.iter().find(|p| p.id == pid).or_else(|| self.packages.first())
+    }
+
+    /// Resolve a string resource id (0x7f......), following references.
     pub fn get_string(&self, res_id: u32) -> Option<String> {
-        for p in &self.packages {
-            if let Some(v) = p.entries.get(&res_id) {
-                if v.res_type == TYPE_STRING {
-                    return self.strings.get(v.data as usize).cloned();
-                }
-            }
+        let e = self.get_entry(res_id)?;
+        if e.res_type == TYPE_STRING {
+            return self.strings.get(e.data as usize).cloned();
+        }
+        if e.res_type == TYPE_REFERENCE && e.data != res_id {
+            return self.get_string(e.data);
         }
         None
     }
+
     pub fn get_value(&self, res_id: u32) -> Option<&ResValue> {
+        let p = self.package_of(res_id)?;
+        p.entries.get(&res_id)
+    }
+
+    pub fn get_entry(&self, res_id: u32) -> Option<&ResEntry> {
+        let p = self.package_of(res_id)?;
+        p.full.get(&res_id)
+    }
+
+    pub fn type_name(&self, res_id: u32) -> String {
+        let p = match self.package_of(res_id) { Some(p) => p, None => return String::new() };
+        let tid = ((res_id >> 16) & 0xff) as usize;
+        if tid >= 1 && tid <= p.type_names.len() { p.type_names[tid - 1].clone() } else { String::new() }
+    }
+
+    pub fn entry_name(&self, res_id: u32) -> String {
+        self.get_entry(res_id).map(|e| e.key.clone()).unwrap_or_default()
+    }
+
+    /// All resource ids whose value is a file path string ("res/...").
+    pub fn file_entries(&self) -> Vec<(u32, String)> {
+        let mut out = Vec::new();
         for p in &self.packages {
-            if let Some(v) = p.entries.get(&res_id) { return Some(v); }
+            for (id, e) in p.full.iter() {
+                if e.res_type == TYPE_STRING {
+                    if let Some(s) = self.strings.get(e.data as usize) {
+                        if s.starts_with("res/") { out.push((*id, s.clone())); }
+                    }
+                }
+            }
         }
-        None
+        out
     }
 }

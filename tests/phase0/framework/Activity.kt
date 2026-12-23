@@ -57,24 +57,29 @@ open class Activity : Context(), Window.Callback {
     }
 
     private var contentRoot: android.view.FrameLayout? = null
-    open fun setContentView(v: View) {
-        contentViewValue = v
-        val decor = windowValue.getDecorView() as android.view.ViewGroup
-        if (contentRoot == null) {
+    private fun ensureContentRoot(): android.view.FrameLayout {
+        var root = contentRoot
+        if (root == null) {
             val along = android.view.FrameLayout()
             along.setId(0x01020002) // android.R.id.content
             along.setLayoutParams(android.view.ViewGroup.LayoutParams(
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+            val decor = windowValue.getDecorView() as android.view.ViewGroup
             decor.addView(along)
             contentRoot = along
+            root = along
         }
-        val root = contentRoot!!
+        return root!!
+    }
+    open fun setContentView(v: View) {
+        contentViewValue = v
+        val root = ensureContentRoot()
         if (v.getParent() != null) (v.getParent() as android.view.ViewGroup).removeView(v)
         root.addView(v)
         if (rootView == null) {
             val vr = ViewRootImpl(96, 52)
-            vr.setView(decor)
+            vr.setView(windowValue.getDecorView())
             rootView = vr
         } else {
             rootView?.requestLayout()
@@ -84,7 +89,11 @@ open class Activity : Context(), Window.Callback {
     fun setContentView(v: View, params: android.view.ViewGroup.LayoutParams?) { v.setLayoutParams(params); setContentView(v) }
     fun getDecorView(): View = windowValue.getDecorView()
     fun getContentViewRoot(): android.view.View = windowValue.getDecorView()
-    fun setContentView(resId: Int) { }
+    fun setContentView(resId: Int) {
+        val inflater = android.view.LayoutInflater(this)
+        val v = inflater.inflate(resId, null)
+        if (v != null) setContentView(v)
+    }
     fun getContentView(): View? = contentViewValue
 
     fun getString(id: Int): String = resources.getString(id)
@@ -120,6 +129,7 @@ open class Activity : Context(), Window.Callback {
     fun getWindowManager(): android.view.WindowManager = windowManagerInstance()
     fun registerWithWindowManager() {
         val wm = windowManagerInstance()
+        ensureContentRoot()
         val root = rootView
         wm.setFocusedRoot(root)
         wm.addView(getWindow().getDecorView())
@@ -128,7 +138,7 @@ open class Activity : Context(), Window.Callback {
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) r.run()
         else android.os.Handler(android.os.Looper.getMainLooper()).post(r)
     }
-    fun getLayoutInflater(): android.view.LayoutInflater = android.view.LayoutInflater()
+    fun getLayoutInflater(): android.view.LayoutInflater = android.view.LayoutInflater(this)
     var lastStartResult: String? = null
     override fun startActivity(intent: Intent) {
         val comp = intent.getComponent()
@@ -153,7 +163,7 @@ open class Activity : Context(), Window.Callback {
     open fun onWindowFocusChanged(hasFocus: Boolean) { contentViewValue?.onWindowFocusChanged(hasFocus) }
     override fun getSystemService(name: String): Any? = when (name) {
         "window" -> windowManagerInstance()
-        "layout_inflater" -> android.view.LayoutInflater()
+        "layout_inflater" -> android.view.LayoutInflater(this)
         else -> super.getSystemService(name)
     }
     @Suppress("UNCHECKED_CAST")

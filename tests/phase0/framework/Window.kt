@@ -34,7 +34,7 @@ open class Window {
     fun setTitle(t: CharSequence?) { }
     fun setTitleColor(color: Int) { }
     fun requestFeature(feature: Int): Boolean = true
-    fun findViewById(id: Int): View? = decorViewValue
+    fun findViewById(id: Int): View? = decorViewValue.findViewById<View>(id) ?: decorViewValue
     fun setDecorFitsSystemWindows(b: Boolean) { }
     fun setStatusBarColor(color: Int, a: Int) { statusBarColorValue = color }
     fun getInsetsController(): Any? = null
@@ -64,6 +64,13 @@ open class FrameLayout : ViewGroup {
     constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: android.util.AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: android.util.AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    class LayoutParams : ViewGroup.MarginLayoutParams {
+        var gravity: Int = -1
+        constructor(w: Int, h: Int) : super(w, h)
+        constructor(source: ViewGroup.LayoutParams) : super(source.width, source.height)
+    }
+    override fun generateLayoutParams(attrs: android.util.AttributeSet?): ViewGroup.LayoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
@@ -89,8 +96,42 @@ open class FrameLayout : ViewGroup {
 
 open class LinearLayout : ViewGroup {
     var orientationValue: Int = VERTICAL
+    private var gravityValue: Int = -1
+    private var weightSumValue: Float = 0f
+    constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: android.util.AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: android.util.AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    fun setOrientation(o: Int) { orientationValue = o }
+    fun getOrientation(): Int = orientationValue
+    fun setGravity(g: Int) { gravityValue = g }
+    fun getGravity(): Int = gravityValue
+    fun setWeightSum(w: Float) { weightSumValue = w }
+    fun getWeightSum(): Float = weightSumValue
+    class LayoutParams : ViewGroup.MarginLayoutParams {
+        var weight: Float = 0f
+        var gravity: Int = -1
+        constructor(w: Int, h: Int) : super(w, h)
+        constructor(source: ViewGroup.LayoutParams) : super(source.width, source.height)
+    }
+    override fun generateLayoutParams(attrs: android.util.AttributeSet?): ViewGroup.LayoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        var totalW = 0; var totalH = 0; var maxW = 0; var maxH = 0
+        for (i in 0 until getChildCount()) {
+            val c = getChildAt(i) ?: continue
+            val lp = c.getLayoutParams() as? LayoutParams
+            val cw = if (lp != null && lp.width > 0) lp.width else w
+            val ch = if (lp != null && lp.height > 0) lp.height else h
+            c.measure(MeasureSpec.makeMeasureSpec(cw, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(ch, MeasureSpec.AT_MOST))
+            totalW += c.measuredWidth; totalH += c.measuredHeight
+            if (c.measuredWidth > maxW) maxW = c.measuredWidth
+            if (c.measuredHeight > maxH) maxH = c.measuredHeight
+        }
+        if (orientationValue == VERTICAL) setMeasuredDimension(if (width > 0) width else maxW, if (height > 0) height else totalH)
+        else setMeasuredDimension(if (width > 0) width else totalW, if (height > 0) height else maxH)
+    }
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         if (orientationValue == VERTICAL) {
             var cursor = t
@@ -230,15 +271,6 @@ object Choreographer {
     fun getFrameTimeNanos(): Long = frameTimeNanos
     fun getFrameDelay(): Long = DEFAULT_FRAME_DELAY_NANOS
     @JvmStatic fun getInstance(): Choreographer = Choreographer
-}
-
-open class LayoutInflater {
-    open fun inflate(resource: Int, root: ViewGroup?): View? = null
-    open fun inflate(resource: Int, root: ViewGroup?, attachToRoot: Boolean): View? = null
-    open fun cloneInContext(newContext: Context?): LayoutInflater = LayoutInflater()
-    companion object {
-        @JvmStatic fun from(context: Context?): LayoutInflater = LayoutInflater()
-    }
 }
 
 open class ViewStub : View() {

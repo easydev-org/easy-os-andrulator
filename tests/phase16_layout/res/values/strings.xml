@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">Phase16 Layout</string>
+  <string name="title_text">Layout Title</string>
+  <color name="accent">#FF00CC88</color>
+  <style name="BaseTheme">
+    <item name="android:windowNoTitle">true</item>
+    <item name="android:windowActionBar">false</item>
+    <item name="android:textColor">#FFAABBCC</item>
+  </style>
+  <style name="AppTheme" parent="BaseTheme">
+    <item name="android:colorBackground">#FF223344</item>
+  </style>
+</resources>

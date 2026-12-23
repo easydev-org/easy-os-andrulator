@@ -842,3 +842,76 @@ clean-room VM/class-library work; they are not requirements on the new design.
     androidx Compose/Material3 closure and real layout inflation next.
 * Regression: host phase7 (lit=83), phase8, phase9, phase10, phase11,
   phase13, phase14 all pass after the auto-stub changes.
+
+## Phase 16 milestone: resource table themes + binary layout inflation (2026-12-23)
+
+* Rust `crates/apk/src/lib.rs`:
+  - `parse_arsc` now parses the complete ResTable: type/key string pools, all
+    config variants with a device-profile scorer (en/zh, 160dpi, sdk<=35,
+    portrait, LTR, notnight), dense / sparse / 16-bit-offset / 32-bit-offset
+    entry encodings, simple values, references, compact entries and complex
+    bags (styles/themes/arrays/plurals with parent + items), plus entry keys.
+  - `AxmlAttr` carries the attribute `res_id` from the XML resource map.
+  - `ResTable::get_string` follows references; `type_name`/`entry_name`;
+    file-backed resources map to APK entries.
+* Host hooks (`Host`/`FramebufferHost`/`ResData`/`EasyHost`):
+  `res_value`, `res_bag`, `res_info`, `res_find`, `res_file`, `res_layout`,
+  `theme_res_id`; `apkrun`/server `fill_res_data` populate values (references
+  resolved, id resources self-referential), bags, names, raw file bytes and
+  pre-parsed layout trees, plus the manifest application/activity theme id.
+* Framework (`tests/phase0/framework`):
+  - real `Resources` (`getString` with %s/%d formatting, `getColor`,
+    `getDimension*`, `getBoolean`, `getIdentifier`, `getResourceName`,
+    `getValue`, `newTheme`, `openRawResource`) backed by native hooks
+    (`nativeResolveType/Data/String`, `nativeBagParent/Items`,
+    `nativeGetTypeName/EntryName`, `nativeFindIdentifier`, `nativeGetFile`,
+    `nativeGetThemeResId`).
+  - real `Resources.Theme` (`applyStyle`, `resolveAttribute`, attribute map
+    merged along the style parent chain, `obtainStyledAttributes`), `TypedArray`
+    (init from theme, from AttributeSet + theme fallback, or from array
+    resources; `getString/getText/getInt/getBoolean/getFloat/getDimension*`/
+    `getColor`/`getResourceId`/`getLayoutDimension`/`getValue`), `ColorStateList`.
+  - `LayoutInflater` (`android/view/AndroidLayout.kt`): `inflate(resId, root,
+    attach)` decodes the host's line-based layout tree, handles `<merge>`,
+    `<include layout=...>` (with id override), creates real widgets with
+    attributes (TextView/Button/EditText/CheckBox/Switch/ToggleButton/
+    RadioButton/CheckedTextView/CompoundButton, ImageView/ImageButton,
+    LinearLayout/FrameLayout/RelativeLayout, ScrollView/HorizontalScrollView,
+    ProgressBar/SeekBar/RatingBar, ListView, Toolbar, Space, custom views via
+    reflection, androidx/material classes mapped by class-name suffix to our
+    real widgets), generates `LinearLayout/FrameLayout/RelativeLayout/
+    MarginLayoutParams` (width/height/weight/gravity/margins/relative rules),
+    and resolves `@res`, `?attr`, dimensions (aapt complex units dp/sp/px/pt/
+    mm/in), colors and gravity names.
+  - real widgets (`android/widget/AndroidWidgets.kt`, `android/view/
+    AndroidGravity.kt`): TextView (text/size/color/hint/gravity/maxLines/
+    singleLine/checked/textOn/Off/inputType/draw), Button, EditText,
+    CompoundButton/CheckBox/RadioButton/ToggleButton/Switch, CheckedTextView,
+    ImageView/ImageButton, ProgressBar/SeekBar/RatingBar, ScrollView,
+    HorizontalScrollView, ListView, GridView, RelativeLayout, Toolbar, Space,
+    AutoCompleteTextView, Spinner, ViewSwitcher; `View.findViewById` (tree
+    search), `View.findViewWithTag`.
+  - `Activity.setContentView(resId)` inflates; `ActivityThread.attach` applies
+    the manifest theme before `onCreate`; `Context.getTheme/setTheme/
+    obtainStyledAttributes` are real and cached per context; the content
+    FrameLayout (`android.R.id.content`) is created eagerly so AppCompat finds
+    it before `setContentView`.
+  - `java.lang` additions: `Character.digit/isDigit/isLetter/isWhitespace/
+    toUpperCase/toLowerCase/forDigit/compare`, `Long/Integer.toString(radix)`,
+    `toHexString`, `toBinaryString`, `parseLong/parseInt(radix)`, `compare`,
+    `Thread.getStackTrace/getState/holdsLock/dumpStack`, `Collections.
+    singletonList` static-arg fix, `TypedArray`/`Window.findViewById` fixes.
+* Test: `tests/phase16_layout` (real `res/layout/activity_main.xml`,
+  `res/values/strings.xml` with AppTheme->BaseTheme styles, manifest theme,
+  `P16.kt`, `build_apk.sh`, `run_host.sh`, `run_easyos.sh`).
+* Evidence (host): `p16: theme hasNoTitle=true noTitleVal=-1 hasBg=true
+  bg=ff223344 actionBar=0`, `p16: title=Layout Title size=16 color=ffffffff
+  subtitle=sub ok=OK checked=true rowKids=2`, `PHASE16_LAYOUT_PASS`,
+  `PHASE16_HOST_PASS`.
+* Evidence (QEMU/KVM easyos, `QEMU_MEM=512M`): identical log,
+  `PHASE16_ANDROID_PASS`, `ANDROID_EASYOS_PASS`.
+* Real-APK status: Fossify Clock now passes the AppCompat theme check and
+  inflates its real layouts (abc_screen_toolbar etc.) until a runtime null in
+  the activity layout; the remaining gap is androidx widget behaviour.
+* Regression: host phase7/8/9/10/11/13/14/15/16 pass; QEMU easyos phase8,
+  phase9, phase15, phase16 pass.

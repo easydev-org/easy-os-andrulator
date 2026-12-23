@@ -1,0 +1,469 @@
+package android.widget
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.util.AttributeSet
+import android.view.View
+import android.view.ViewGroup
+
+/** A real TextView: text, size, color, gravity, checked state, drawing. */
+open class TextView : View {
+    private var textValue: CharSequence = ""
+    private var hintValue: CharSequence = ""
+    private var textSizeValue: Float = 14f
+    private var textColorValue: Int = 0xFF000000.toInt()
+    private var gravityValue: Int = -1
+    private var maxLinesValue: Int = Int.MAX_VALUE
+    private var linesValue: Int = 0
+    private var singleLineValue: Boolean = false
+    private var checkedValue: Boolean = false
+    private var textOnValue: CharSequence = ""
+    private var textOffValue: CharSequence = ""
+    private var selectableValue: Boolean = false
+    private var inputTypeValue: Int = 0
+
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+
+    open fun setText(t: CharSequence?) { textValue = t ?: ""; invalidate() }
+    open fun setText(resid: Int) { try { textValue = context!!.resources.getString(resid) } catch (e: Throwable) { } }
+    open fun getText(): CharSequence = textValue
+    open fun setHint(h: CharSequence?) { hintValue = h ?: "" }
+    open fun getHint(): CharSequence = hintValue
+    open fun setTextSize(size: Float) { textSizeValue = size; invalidate() }
+    open fun setTextSize(unit: Int, size: Float) { textSizeValue = size; invalidate() }
+    open fun getTextSize(): Float = textSizeValue
+    open fun setTextColor(color: Int) { textColorValue = color; invalidate() }
+    open fun getCurrentTextColor(): Int = textColorValue
+    open fun setGravity(g: Int) { gravityValue = g }
+    open fun getGravity(): Int = gravityValue
+    open fun setMaxLines(m: Int) { maxLinesValue = m }
+    open fun getMaxLines(): Int = maxLinesValue
+    open fun setLines(l: Int) { linesValue = l }
+    open fun setSingleLine(b: Boolean) { singleLineValue = b }
+    open fun setSingleLine() { singleLineValue = true }
+    open fun isSingleLine(): Boolean = singleLineValue
+    open fun setChecked(c: Boolean) { checkedValue = c; invalidate() }
+    open fun isChecked(): Boolean = checkedValue
+    open fun setTextOn(t: CharSequence?) { textOnValue = t ?: "" }
+    open fun setTextOff(t: CharSequence?) { textOffValue = t ?: "" }
+    open fun setTextIsSelectable(b: Boolean) { selectableValue = b }
+    open fun setInputType(t: Int) { inputTypeValue = t }
+    open fun getInputType(): Int = inputTypeValue
+    open fun setCompoundDrawables(l: Any?, t: Any?, r: Any?, b: Any?) { }
+    open fun setCompoundDrawablesRelative(l: Any?, t: Any?, r: Any?, b: Any?) { }
+    open fun setCompoundDrawablesWithIntrinsicBounds(l: Any?, t: Any?, r: Any?, b: Any?) { }
+    open fun setCompoundDrawablesWithIntrinsicBounds(l: Int, t: Int, r: Int, b: Int) { }
+    open fun setTypeface(tf: Any?) { }
+    open fun setTypeface(tf: Any?, style: Int) { }
+    open fun setTextAppearance(style: Int) { }
+    open fun setLineSpacing(add: Float, mult: Float) { }
+    open fun setEllipsize(e: Any?) { }
+    open fun setMovementMethod(m: Any?) { }
+    open fun setLinksClickable(b: Boolean) { }
+    open fun setAllCaps(b: Boolean) { }
+    open fun setLetterSpacing(l: Float) { }
+    open fun setFontFeatureSettings(s: String?) { }
+    open fun setTextScaleX(s: Float) { }
+    open fun setIncludeFontPadding(b: Boolean) { }
+    open fun setEms(n: Int) { }
+    open fun setMaxEms(n: Int) { }
+    open fun setMinEms(n: Int) { }
+    open fun setMaxWidth(n: Int) { }
+    open fun setMaxHeight(n: Int) { }
+    open fun setHorizontallyScrolling(b: Boolean) { }
+    open fun setShadowLayer(a: Float, b: Float, c: Float, d: Int) { }
+    open fun setPaintFlags(f: Int) { }
+    open fun append(t: CharSequence?) { textValue = textValue.toString() + (t ?: "") }
+    open fun setTextAppearance(context: Context?, resId: Int) { }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val t = textValue.toString()
+        if (t.isEmpty()) return
+        val p = Paint()
+        p.setColor(textColorValue)
+        p.setTextSize(textSizeValue)
+        val x = left + paddingLeft()
+        val baseline = top + textSizeValue.toInt() + paddingTop()
+        canvas.drawText(t, x.toFloat(), baseline.toFloat(), p)
+    }
+    private fun paddingLeft(): Int = getPaddingLeft()
+    private fun paddingTop(): Int = getPaddingTop()
+}
+
+open class Button : TextView {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+}
+
+open class EditText : TextView {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    open fun setSelection(i: Int) { }
+    open fun setSelection(a: Int, b: Int) { }
+    open fun getSelectionStart(): Int = 0
+    open fun getSelectionEnd(): Int = 0
+    open fun setFilters(f: Array<Any?>?) { }
+    open fun setImeOptions(o: Int) { }
+}
+
+open class CompoundButton : Button {
+    private var checked: Boolean = false
+    private var onCheckedChangeListener: Any? = null
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    override fun setChecked(c: Boolean) { checked = c; super.setChecked(c) }
+    override fun isChecked(): Boolean = checked
+    open fun setOnCheckedChangeListener(l: Any?) { onCheckedChangeListener = l }
+    open fun setButtonTintList(l: android.content.res.ColorStateList?) { }
+    open fun setButtonTintMode(m: Any?) { }
+    open fun toggle() { setChecked(!checked) }
+}
+
+open class CheckBox : CompoundButton {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+}
+
+open class RadioButton : CompoundButton {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+}
+
+open class ToggleButton : CompoundButton {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+}
+
+open class Switch : CompoundButton {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    open fun setShowText(b: Boolean) { }
+    open fun setThumbResource(id: Int) { }
+    open fun setTrackResource(id: Int) { }
+}
+
+open class CheckedTextView : TextView {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    open fun setCheckMarkDrawable(d: Any?) { }
+    open fun setCheckMarkDrawable(id: Int) { }
+    open fun toggle() { setChecked(!isChecked()) }
+}
+
+open class ImageView : View {
+    private var drawableValue: Any? = null
+    private var scaleTypeValue: Any? = null
+    private var adjustViewBoundsValue: Boolean = false
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    open fun setImageDrawable(d: Any?) { drawableValue = d; invalidate() }
+    open fun setImageResource(resid: Int) { }
+    open fun setImageBitmap(b: Any?) { }
+    open fun setImageURI(uri: Any?) { }
+    open fun setImageIcon(i: Any?) { }
+    open fun getDrawable(): Any? = drawableValue
+    open fun setScaleType(t: Any?) { scaleTypeValue = t }
+    open fun getScaleType(): Any? = scaleTypeValue
+    open fun setAdjustViewBounds(b: Boolean) { adjustViewBoundsValue = b }
+    open fun setColorFilter(c: Int) { }
+    open fun setImageTintList(l: android.content.res.ColorStateList?) { }
+    open fun setImageTintMode(m: Any?) { }
+    open fun setMaxHeight(h: Int) { }
+    open fun setMaxWidth(w: Int) { }
+}
+
+open class ProgressBar : View {
+    private var progress: Int = 0
+    private var maxValue: Int = 100
+    private var indeterminate: Boolean = false
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    open fun setProgress(p: Int) { progress = p; invalidate() }
+    open fun getProgress(): Int = progress
+    open fun setMax(m: Int) { maxValue = m }
+    open fun getMax(): Int = maxValue
+    open fun setIndeterminate(b: Boolean) { indeterminate = b }
+    open fun isIndeterminate(): Boolean = indeterminate
+    open fun setSecondaryProgress(p: Int) { }
+    open fun setProgressDrawable(d: Any?) { }
+    open fun setIndeterminateDrawable(d: Any?) { }
+    open fun setProgressTintList(l: android.content.res.ColorStateList?) { }
+    open fun incrementProgressBy(d: Int) { progress += d }
+}
+
+open class SeekBar : ProgressBar {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    open fun setOnSeekBarChangeListener(l: Any?) { }
+}
+
+open class RatingBar : ProgressBar {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    open fun setRating(r: Float) { }
+    open fun getRating(): Float = 0f
+    open fun setNumStars(n: Int) { }
+    open fun setStepSize(s: Float) { }
+    open fun setOnRatingBarChangeListener(l: Any?) { }
+}
+
+open class ScrollView : android.view.FrameLayout {
+    private var fillViewportValue: Boolean = false
+    var scrollYValue: Int = 0
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    open fun setFillViewport(b: Boolean) { fillViewportValue = b }
+    open fun isFillViewport(): Boolean = fillViewportValue
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        var contentH = 0
+        for (i in 0 until getChildCount()) {
+            val c = getChildAt(i) ?: continue
+            c.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(h, MeasureSpec.AT_MOST))
+            if (c.measuredHeight > contentH) contentH = c.measuredHeight
+        }
+        setMeasuredDimension(if (width > 0) width else w, if (height > 0) height else h)
+    }
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        for (i in 0 until getChildCount()) {
+            val c = getChildAt(i) ?: continue
+            c.layout(l, t - scrollYValue, r, t - scrollYValue + c.measuredHeight)
+        }
+    }
+    override fun scrollTo(x: Int, y: Int) { scrollYValue = y; super.scrollTo(x, y) }
+    open fun fullScroll(direction: Int): Boolean = true
+    open fun smoothScrollTo(x: Int, y: Int) { scrollTo(x, y) }
+    open fun pageScroll(direction: Int): Boolean = true
+}
+
+open class HorizontalScrollView : android.view.FrameLayout {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    open fun fullScroll(direction: Int): Boolean = true
+    open fun smoothScrollTo(x: Int, y: Int) { scrollTo(x, y) }
+}
+
+open class ListView : ViewGroup {
+    private var adapterValue: Any? = null
+    private var onItemClickListener: Any? = null
+    private var divider: Any? = null
+    private var dividerHeight: Int = 0
+    private var choiceModeValue: Int = 0
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    open fun setAdapter(a: Any?) { adapterValue = a }
+    open fun getAdapter(): Any? = adapterValue
+    open fun setOnItemClickListener(l: Any?) { onItemClickListener = l }
+    open fun setOnItemLongClickListener(l: Any?) { }
+    open fun setDivider(d: Any?) { divider = d }
+    open fun setDividerHeight(h: Int) { dividerHeight = h }
+    open fun setChoiceMode(m: Int) { choiceModeValue = m }
+    open fun setEmptyView(v: View?) { }
+    open fun setItemsCanFocus(b: Boolean) { }
+    open fun setSelection(pos: Int) { }
+    open fun smoothScrollToPosition(pos: Int) { }
+    open fun getCount(): Int = 0
+    open fun getFirstVisiblePosition(): Int = 0
+    open fun getLastVisiblePosition(): Int = 0
+    open fun canScrollList(d: Int): Boolean = false
+    open fun scrollListBy(d: Int) { }
+    open fun setStackFromBottom(b: Boolean) { }
+    open fun setFastScrollEnabled(b: Boolean) { }
+    open fun setTextFilterEnabled(b: Boolean) { }
+    open fun setTranscriptMode(m: Int) { }
+    open fun setCacheColorHint(c: Int) { }
+    open fun setSelector(s: Any?) { }
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        setMeasuredDimension(if (width > 0) width else w, if (height > 0) height else h)
+    }
+}
+
+open class GridView : ViewGroup {
+    private var adapterValue: Any? = null
+    private var numColumns: Int = 1
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    open fun setAdapter(a: Any?) { adapterValue = a }
+    open fun setNumColumns(n: Int) { numColumns = n }
+    open fun setOnItemClickListener(l: Any?) { }
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec))
+    }
+}
+
+open class RelativeLayout : ViewGroup {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    class LayoutParams : ViewGroup.MarginLayoutParams {
+        val rules: HashMap<Int, Int> = HashMap()
+        constructor(w: Int, h: Int) : super(w, h)
+        constructor(source: ViewGroup.LayoutParams) : super(source.width, source.height)
+        fun addRule(verb: Int) { rules.put(verb, 0) }
+        fun addRule(verb: Int, subject: Int) { rules.put(verb, subject) }
+        fun getRules(): IntArray = IntArray(0)
+    }
+    override fun generateLayoutParams(attrs: AttributeSet?): ViewGroup.LayoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        for (i in 0 until getChildCount()) {
+            val c = getChildAt(i) ?: continue
+            val lp = c.getLayoutParams()
+            val cw = if (lp != null && lp.width > 0) lp.width else w
+            val ch = if (lp != null && lp.height > 0) lp.height else h
+            c.measure(MeasureSpec.makeMeasureSpec(cw, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(ch, MeasureSpec.AT_MOST))
+        }
+        setMeasuredDimension(if (width > 0) width else w, if (height > 0) height else h)
+    }
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        for (i in 0 until getChildCount()) {
+            val c = getChildAt(i) ?: continue
+            val cw = c.measuredWidth; val ch = c.measuredHeight
+            c.layout(l, t, l + cw, t + ch)
+        }
+    }
+    companion object {
+        const val TRUE = -1
+        const val ALIGN_PARENT_TOP = 10
+        const val ALIGN_PARENT_BOTTOM = 12
+        const val ALIGN_PARENT_LEFT = 9
+        const val ALIGN_PARENT_RIGHT = 11
+        const val CENTER_HORIZONTAL = 14
+        const val CENTER_VERTICAL = 15
+        const val CENTER_IN_PARENT = 13
+        const val BELOW = 3
+        const val ABOVE = 2
+        const val LEFT_OF = 0
+        const val RIGHT_OF = 1
+        const val ALIGN_TOP = 6
+        const val ALIGN_BOTTOM = 8
+        const val ALIGN_LEFT = 5
+        const val ALIGN_RIGHT = 7
+        const val ALIGN_BASELINE = 4
+        const val START_OF = 16
+        const val END_OF = 17
+        const val ALIGN_START = 18
+        const val ALIGN_END = 19
+        const val ALIGN_WITH_PARENT_IF_MISSING = 20
+    }
+}
+
+open class Toolbar : ViewGroup {
+    private var titleValue: CharSequence = ""
+    private var subtitleValue: CharSequence = ""
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    open fun setTitle(t: CharSequence?) { titleValue = t ?: "" }
+    open fun setTitle(id: Int) { }
+    open fun getTitle(): CharSequence = titleValue
+    open fun setSubtitle(t: CharSequence?) { subtitleValue = t ?: "" }
+    open fun setNavigationIcon(i: Any?) { }
+    open fun setNavigationIcon(id: Int) { }
+    open fun setNavigationOnClickListener(l: Any?) { }
+    open fun setOnMenuItemClickListener(l: Any?) { }
+    open fun setLogo(id: Int) { }
+    open fun setTitleTextColor(c: Int) { }
+    open fun setSubtitleTextColor(c: Int) { }
+    open fun setContentInsetStartWithNavigation(i: Int) { }
+    open fun inflateMenu(id: Int) { }
+    open fun getMenu(): Any? = null
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), if (height > 0) height else 48)
+    }
+}
+
+open class Space : View {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+}
+
+open class ImageButton : ImageView {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+}
+
+open class AutoCompleteTextView : EditText {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    open fun setAdapter(a: Any?) { }
+    open fun setThreshold(t: Int) { }
+    open fun setDropDownBackgroundResource(id: Int) { }
+    open fun setOnItemClickListener(l: Any?) { }
+}
+
+open class MultiAutoCompleteTextView : AutoCompleteTextView {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+}
+
+open class Spinner : ViewGroup {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    open fun setAdapter(a: Any?) { }
+    open fun setSelection(p: Int) { }
+    open fun setOnItemSelectedListener(l: Any?) { }
+    open fun setDropDownWidth(w: Int) { }
+    open fun setPrompt(p: CharSequence?) { }
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), if (height > 0) height else 48)
+    }
+}
+
+open class ViewSwitcher : ViewGroup {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    open fun showNext() { }
+    open fun showPrevious() { }
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec))
+    }
+}
+
+open class CheckedTextView2 : CheckedTextView()

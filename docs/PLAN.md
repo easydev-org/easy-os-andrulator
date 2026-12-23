@@ -242,3 +242,19 @@ binary layout inflation (Phase 16), cooperative threading/executors
 files (Phase 19), androidx behaviour layer incl. RecyclerView/dialogs/
 animations (Phase 20), graphics/performance (Phase 21), F-Droid end-to-end
 (Phase 22).
+
+## Phase 16 — resource table themes + binary layout inflation (DONE 2026-12-23)
+
+Full resources.arsc parsing (configs, references, bags/styles, file entries),
+Theme/attribute resolution and obtainStyledAttributes/TypedArray,
+LayoutInflater with <merge>/<include>/real widgets/layout params/attribute
+resolution, real TextView/Button/EditText/CheckBox/ImageView/LinearLayout/
+FrameLayout/RelativeLayout/ScrollView/ListView/Toolbar widgets, manifest theme
+applied before onCreate. `tests/phase16_layout` passes on host and QEMU/KVM
+easyos (`PHASE16_LAYOUT_PASS`, `PHASE16_ANDROID_PASS`). Fossify Clock now
+passes the AppCompat theme check and inflates real layouts.
+
+Remaining for real apps: androidx widget behaviour (Phase 20), cooperative
+threading/executors (Phase 17), java.io/nio/regex/net/security (Phase 18),
+SQLite/Room + per-app files (Phase 19), graphics/performance (Phase 21),
+F-Droid end-to-end (Phase 22).

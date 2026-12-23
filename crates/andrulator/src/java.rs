@@ -144,6 +144,16 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Long;", "doubleValue", "()D", ACC_PUBLIC, native_long_double_value);
     vm.reg_method("Ljava/lang/Long;", "valueOf", "(J)Ljava/lang/Long;", ACC_PUBLIC | ACC_STATIC, native_long_value_of);
     vm.reg_method("Ljava/lang/Long;", "toString", "(J)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_long_to_string);
+    vm.reg_method("Ljava/lang/Long;", "toString", "(JI)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_long_to_string_radix);
+    vm.reg_method("Ljava/lang/Long;", "toHexString", "(J)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_long_to_hex);
+    vm.reg_method("Ljava/lang/Long;", "parseLong", "(Ljava/lang/String;I)J", ACC_PUBLIC | ACC_STATIC, native_long_parse_radix);
+    vm.reg_method("Ljava/lang/Long;", "toBinaryString", "(J)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_long_to_binary);
+    vm.reg_method("Ljava/lang/Integer;", "toString", "(II)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_int_to_string_radix);
+    vm.reg_method("Ljava/lang/Integer;", "toHexString", "(I)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_int_to_hex);
+    vm.reg_method("Ljava/lang/Integer;", "toBinaryString", "(I)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_int_to_binary);
+    vm.reg_method("Ljava/lang/Integer;", "parseInt", "(Ljava/lang/String;I)I", ACC_PUBLIC | ACC_STATIC, native_int_parse_radix);
+    vm.reg_method("Ljava/lang/Integer;", "compare", "(II)I", ACC_PUBLIC | ACC_STATIC, native_int_compare);
+    vm.reg_method("Ljava/lang/Long;", "compare", "(JJ)I", ACC_PUBLIC | ACC_STATIC, native_long_compare);
     vm.reg_method("Ljava/lang/Long;", "getLong", "(Ljava/lang/String;J)Ljava/lang/Long;", ACC_PUBLIC | ACC_STATIC, native_long_get_long);
     vm.reg_method("Ljava/lang/Long;", "getLong", "(Ljava/lang/String;)Ljava/lang/Long;", ACC_PUBLIC | ACC_STATIC, native_long_get_long);
     vm.reg_method("Ljava/lang/Long;", "getLong", "(Ljava/lang/String;Ljava/lang/Long;)Ljava/lang/Long;", ACC_PUBLIC | ACC_STATIC, native_long_get_long2);
@@ -173,6 +183,21 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Character;", "valueOf", "(C)Ljava/lang/Character;", ACC_PUBLIC | ACC_STATIC, native_char_value_of);
     vm.reg_method("Ljava/lang/Character;", "toString", "(C)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_char_to_string);
     vm.reg_method("Ljava/lang/Character;", "hashCode", "()I", ACC_PUBLIC, native_char_hash);
+    vm.reg_method("Ljava/lang/Character;", "digit", "(CI)I", ACC_PUBLIC | ACC_STATIC, native_char_digit);
+    vm.reg_method("Ljava/lang/Character;", "digit", "(II)I", ACC_PUBLIC | ACC_STATIC, native_char_digit_radix);
+    vm.reg_method("Ljava/lang/Character;", "isDigit", "(C)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_digit);
+    vm.reg_method("Ljava/lang/Character;", "isLetter", "(C)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_letter);
+    vm.reg_method("Ljava/lang/Character;", "isLetterOrDigit", "(C)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_letter_or_digit);
+    vm.reg_method("Ljava/lang/Character;", "isWhitespace", "(C)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_whitespace);
+    vm.reg_method("Ljava/lang/Character;", "isUpperCase", "(C)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_upper);
+    vm.reg_method("Ljava/lang/Character;", "isLowerCase", "(C)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_lower);
+    vm.reg_method("Ljava/lang/Character;", "toUpperCase", "(C)C", ACC_PUBLIC | ACC_STATIC, native_char_to_upper);
+    vm.reg_method("Ljava/lang/Character;", "toLowerCase", "(C)C", ACC_PUBLIC | ACC_STATIC, native_char_to_lower);
+    vm.reg_method("Ljava/lang/Character;", "getNumericValue", "(C)I", ACC_PUBLIC | ACC_STATIC, native_char_digit_radix);
+    vm.reg_method("Ljava/lang/Character;", "forDigit", "(II)C", ACC_PUBLIC | ACC_STATIC, native_char_for_digit);
+    vm.reg_method("Ljava/lang/Character;", "toString", "(C)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_char_to_string);
+    vm.reg_method("Ljava/lang/Character;", "valueOf", "(C)Ljava/lang/Character;", ACC_PUBLIC | ACC_STATIC, native_char_value_of);
+    vm.reg_method("Ljava/lang/Character;", "compare", "(CC)I", ACC_PUBLIC | ACC_STATIC, native_char_compare);
 
     vm.reg_class("Ljava/lang/Float;", Some("Ljava/lang/Number;"), &["Ljava/lang/Comparable;"], ACC_PUBLIC | ACC_FINAL);
     vm.reg_inst_field("Ljava/lang/Float;", "value", "F");
@@ -1882,15 +1907,16 @@ fn native_empty_map(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Ref(r))
 }
 fn native_singleton_list(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // static method: args[0] is the element
     let r = vm.alloc_obj("Ljava/util/ArrayList;")?;
     let _ = vm.invoke_virtual(r, "<init>()V", &[]);
-    let _ = vm.invoke_virtual(r, "add(Ljava/lang/Object;)Z", &[args.get(1).copied().unwrap_or(Val::Ref(0))]);
+    let _ = vm.invoke_virtual(r, "add(Ljava/lang/Object;)Z", &[args.get(0).copied().unwrap_or(Val::Ref(0))]);
     Ok(Val::Ref(r))
 }
 fn native_singleton_set(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = vm.alloc_obj("Ljava/util/HashSet;")?;
     let _ = vm.invoke_virtual(r, "<init>()V", &[]);
-    let _ = vm.invoke_virtual(r, "add(Ljava/lang/Object;)Z", &[args.get(1).copied().unwrap_or(Val::Ref(0))]);
+    let _ = vm.invoke_virtual(r, "add(Ljava/lang/Object;)Z", &[args.get(0).copied().unwrap_or(Val::Ref(0))]);
     Ok(Val::Ref(r))
 }
 fn native_empty_list(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
@@ -2371,6 +2397,133 @@ fn native_char_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let s = match char::from_u32(c) { Some(ch) => alloc::format!("{}", ch), None => String::new() };
     let r = vm.alloc_string(&s); Ok(Val::Ref(r))
 }
+fn char_digit(c: i32, radix: i32) -> i32 {
+    if radix < 2 || radix > 36 { return -1; }
+    let ch = c as u32;
+    let v = if ch >= '0' as u32 && ch <= '9' as u32 { (ch - '0' as u32) as i32 }
+        else if ch >= 'a' as u32 && ch <= 'z' as u32 { (ch - 'a' as u32) as i32 + 10 }
+        else if ch >= 'A' as u32 && ch <= 'Z' as u32 { (ch - 'A' as u32) as i32 + 10 }
+        else { -1 };
+    if v >= 0 && v < radix { v } else { -1 }
+}
+fn native_char_digit(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    Ok(Val::Int(char_digit(args[0].as_int(), args[1].as_int())))
+}
+fn native_char_digit_radix(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let c = args[0].as_int();
+    let radix = args[1].as_int();
+    if radix == 10 { Ok(Val::Int(if c >= '0' as i32 && c <= '9' as i32 { c - '0' as i32 } else { -1 })) }
+    else { Ok(Val::Int(char_digit(c, radix))) }
+}
+fn native_char_is_digit(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let c = args[0].as_int(); Ok(Val::Int(if c >= '0' as i32 && c <= '9' as i32 { 1 } else { 0 }))
+}
+fn native_char_is_letter(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let c = args[0].as_int() as u32;
+    let ok = (c >= 'a' as u32 && c <= 'z' as u32) || (c >= 'A' as u32 && c <= 'Z' as u32) || c >= 0x80;
+    Ok(Val::Int(if ok { 1 } else { 0 }))
+}
+fn native_char_is_letter_or_digit(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let c = args[0].as_int() as u32;
+    let ok = (c >= '0' as u32 && c <= '9' as u32) || (c >= 'a' as u32 && c <= 'z' as u32) || (c >= 'A' as u32 && c <= 'Z' as u32) || c >= 0x80;
+    Ok(Val::Int(if ok { 1 } else { 0 }))
+}
+fn native_char_is_whitespace(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let c = args[0].as_int();
+    let ok = c == 32 || c == 9 || c == 10 || c == 11 || c == 12 || c == 13 || (c >= 0x1c && c <= 0x1f) || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029 || c == 0x205f || c == 0x3000;
+    Ok(Val::Int(if ok { 1 } else { 0 }))
+}
+fn native_char_is_upper(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let c = args[0].as_int(); Ok(Val::Int(if c >= 'A' as i32 && c <= 'Z' as i32 { 1 } else { 0 }))
+}
+fn native_char_is_lower(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let c = args[0].as_int(); Ok(Val::Int(if c >= 'a' as i32 && c <= 'z' as i32 { 1 } else { 0 }))
+}
+fn native_char_to_upper(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let c = args[0].as_int();
+    let r = if c >= 'a' as i32 && c <= 'z' as i32 { c - 32 } else if c >= 0x00e0 && c <= 0x00fe && c != 0x00f7 { c - 32 } else { c };
+    Ok(Val::Int(r))
+}
+fn native_char_to_lower(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let c = args[0].as_int();
+    let r = if c >= 'A' as i32 && c <= 'Z' as i32 { c + 32 } else if c >= 0x00c0 && c <= 0x00de && c != 0x00d7 { c + 32 } else { c };
+    Ok(Val::Int(r))
+}
+fn native_char_for_digit(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let d = args[0].as_int(); let radix = args[1].as_int();
+    if radix < 2 || radix > 36 || d < 0 || d >= radix { return Ok(Val::Int(0)); }
+    let c = if d < 10 { '0' as i32 + d } else { 'a' as i32 + d - 10 };
+    Ok(Val::Int(c))
+}
+fn native_char_compare(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = args[0].as_int(); let b = args[1].as_int();
+    Ok(Val::Int(if a < b { -1 } else if a > b { 1 } else { 0 }))
+}
+fn radix_string(mut v: i64, radix: i32, signed: bool) -> String {
+    let r = if radix < 2 || radix > 36 { 10 } else { radix };
+    let digits = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    if v == 0 { return String::from("0"); }
+    let neg = signed && v < 0;
+    let mut u: u64 = if neg { (v as i128).unsigned_abs() as u64 } else { v as u64 };
+    let mut buf: Vec<u8> = Vec::new();
+    while u > 0 { buf.push(digits[(u % r as u64) as usize]); u /= r as u64; }
+    if neg { buf.push(b'-'); }
+    buf.reverse();
+    String::from_utf8_lossy(&buf).into_owned()
+}
+fn native_long_to_string_radix(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = args[0].as_long(); let radix = args.get(1).map(|x| x.as_int()).unwrap_or(10);
+    let s = radix_string(v, radix, true);
+    let r = vm.alloc_string(&s); Ok(Val::Ref(r))
+}
+fn native_long_to_hex(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = radix_string(args[0].as_long() as u64 as i64, 16, false);
+    let r = vm.alloc_string(&s); Ok(Val::Ref(r))
+}
+fn native_long_to_binary(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = radix_string(args[0].as_long() as u64 as i64, 2, false);
+    let r = vm.alloc_string(&s); Ok(Val::Ref(r))
+}
+fn native_int_to_string_radix(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = args[0].as_int(); let radix = args.get(1).map(|x| x.as_int()).unwrap_or(10);
+    let s = radix_string(v as i64, radix, true);
+    let r = vm.alloc_string(&s); Ok(Val::Ref(r))
+}
+fn native_int_to_hex(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = radix_string(args[0].as_int() as u32 as i64, 16, false);
+    let r = vm.alloc_string(&s); Ok(Val::Ref(r))
+}
+fn native_int_to_binary(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = radix_string(args[0].as_int() as u32 as i64, 2, false);
+    let r = vm.alloc_string(&s); Ok(Val::Ref(r))
+}
+fn parse_radix_i64(s: &str, radix: i32) -> i64 {
+    let r = if radix < 2 || radix > 36 { 10 } else { radix } as i64;
+    let mut it = s.chars().peekable();
+    let mut neg = false;
+    if let Some(&c) = it.peek() { if c == '-' { neg = true; it.next(); } else if c == '+' { it.next(); } }
+    let mut v: i64 = 0;
+    for c in it {
+        let d = match c { '0'..='9' => c as i64 - '0' as i64, 'a'..='z' => c as i64 - 'a' as i64 + 10, 'A'..='Z' => c as i64 - 'A' as i64 + 10, _ => break };
+        if d >= r { break; }
+        v = v.wrapping_mul(r).wrapping_add(d);
+    }
+    if neg { v.wrapping_neg() } else { v }
+}
+fn native_long_parse_radix(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let radix = args.get(1).map(|x| x.as_int()).unwrap_or(10);
+    Ok(Val::Long(parse_radix_i64(&s, radix)))
+}
+fn native_int_parse_radix(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let radix = args.get(1).map(|x| x.as_int()).unwrap_or(10);
+    Ok(Val::Int(parse_radix_i64(&s, radix) as i32))
+}
+fn native_int_compare(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = args[0].as_int(); let b = args[1].as_int();
+    Ok(Val::Int(if a < b { -1 } else if a > b { 1 } else { 0 }))
+}
 fn native_char_hash(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { native_char_value(vm, args) }
 
 fn native_float_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -2469,6 +2622,18 @@ pub fn register_android_natives(vm: &mut Vm) {
     register_extra_view_natives(vm);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetString", "(I)Ljava/lang/String;", native_get_string);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetColor", "(I)I", native_get_color);
+    vm.register_native("Landroid/content/res/Resources;", "nativeResolve", "(I)[Ljava/lang/Object;", native_res_resolve);
+    vm.register_native("Landroid/content/res/Resources;", "nativeResolveType", "(I)I", native_res_type);
+    vm.register_native("Landroid/content/res/Resources;", "nativeResolveData", "(I)I", native_res_data);
+    vm.register_native("Landroid/content/res/Resources;", "nativeResolveString", "(I)Ljava/lang/String;", native_res_string);
+    vm.register_native("Landroid/content/res/Resources;", "nativeBagParent", "(I)I", native_res_bag_parent);
+    vm.register_native("Landroid/content/res/Resources;", "nativeBagItems", "(I)[I", native_res_bag_items);
+    vm.register_native("Landroid/content/res/Resources;", "nativeGetTypeName", "(I)Ljava/lang/String;", native_res_type_name);
+    vm.register_native("Landroid/content/res/Resources;", "nativeGetEntryName", "(I)Ljava/lang/String;", native_res_entry_name);
+    vm.register_native("Landroid/content/res/Resources;", "nativeFindIdentifier", "(Ljava/lang/String;Ljava/lang/String;)I", native_res_find_identifier);
+    vm.register_native("Landroid/content/res/Resources;", "nativeGetFile", "(I)[B", native_res_get_file);
+    vm.register_native("Landroid/view/LayoutInflater;", "nativeInflate", "(I)Ljava/lang/String;", native_layout_inflate);
+    vm.register_native("Landroid/content/res/Resources;", "nativeGetThemeResId", "()I", native_res_theme_id);
     vm.register_native("Landroid/os/SystemClock;", "nativeUptimeMillis", "()J", native_uptime_ms);
     vm.register_native("Landroid/os/SystemClock;", "nativeElapsedRealtimeNanos", "()J", native_elapsed_realtime_nanos);
     vm.register_native("Landroid/os/Looper;", "nativeNowMillis", "()J", native_uptime_ms);
@@ -2641,6 +2806,101 @@ fn native_get_color(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
         Some(c) => Ok(Val::Int(c as i32)),
         None => Err(vm.make_exception("Landroid/content/res/Resources$NotFoundException;", &alloc::format!("color resource {:#x} not found", id))),
     }
+}
+fn native_res_type(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let id = args.get(1).map(|v| v.as_int()).unwrap_or(0) as u32;
+    Ok(Val::Int(vm.host.res_value(id).map(|(t, _, _)| t as i32).unwrap_or(0)))
+}
+fn native_res_data(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let id = args.get(1).map(|v| v.as_int()).unwrap_or(0) as u32;
+    Ok(Val::Int(vm.host.res_value(id).map(|(_, d, _)| d as i32).unwrap_or(0)))
+}
+fn native_res_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let id = args.get(1).map(|v| v.as_int()).unwrap_or(0) as u32;
+    let sv = vm.host.res_value(id).map(|(_, _, s)| s).unwrap_or_default();
+    let r = vm.alloc_string(&sv);
+    Ok(Val::Ref(r))
+}
+fn native_res_resolve(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let id = args.get(1).map(|v| v.as_int()).unwrap_or(0) as u32;
+    let arr = vm.alloc_array("[Ljava/lang/Object;", 3, Val::Ref(0))?;
+    let (ty, data, string) = match vm.host.res_value(id) {
+        Some((t, d, s)) => (t as i32, d as i32, s),
+        None => (0i32, 0i32, String::new()),
+    };
+    let sr = if string.is_empty() && ty != 3 { 0 } else { vm.alloc_string(&string) };
+    if let crate::vm::ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data {
+        v[0] = Val::Int(ty); v[1] = Val::Int(data); v[2] = if sr != 0 { Val::Ref(sr) } else { Val::Ref(0) };
+    }
+    Ok(Val::Ref(arr))
+}
+fn native_res_bag_parent(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let id = args.get(1).map(|v| v.as_int()).unwrap_or(0) as u32;
+    Ok(Val::Int(vm.host.res_bag(id).map(|(p, _)| p as i32).unwrap_or(0)))
+}
+fn native_res_bag_items(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let id = args.get(1).map(|v| v.as_int()).unwrap_or(0) as u32;
+    let items = vm.host.res_bag(id).map(|(_, it)| it).unwrap_or_default();
+    let arr = vm.alloc_array("[I", items.len() * 3, Val::Int(0))?;
+    if let crate::vm::ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data {
+        for (i, (a, t, d)) in items.iter().enumerate() {
+            v[i * 3] = Val::Int(*a as i32);
+            v[i * 3 + 1] = Val::Int(*t as i32);
+            v[i * 3 + 2] = Val::Int(*d as i32);
+        }
+    }
+    Ok(Val::Ref(arr))
+}
+fn native_res_type_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let id = args.get(1).map(|v| v.as_int()).unwrap_or(0) as u32;
+    let t = vm.host.res_info(id).map(|(t, _)| t).unwrap_or_default();
+    let r = vm.alloc_string(&t); Ok(Val::Ref(r))
+}
+fn native_res_entry_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let id = args.get(1).map(|v| v.as_int()).unwrap_or(0) as u32;
+    let t = vm.host.res_info(id).map(|(_, e)| e).unwrap_or_default();
+    let r = vm.alloc_string(&t); Ok(Val::Ref(r))
+}
+fn native_res_find_identifier(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // static in Resources companion: args[0] = name, args[1] = defType
+    let name = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let def_type = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let mut typ = String::new();
+    let mut entry = String::new();
+    if let Some(slash) = name.find('/') {
+        typ = String::from(&name[..slash]);
+        entry = String::from(&name[slash + 1..]);
+    } else {
+        typ = if def_type.is_empty() { String::from("string") } else { def_type };
+        entry = name.clone();
+    }
+    let id = vm.host.res_find(&typ, &entry).unwrap_or(0);
+    Ok(Val::Int(id as i32))
+}
+fn native_res_get_file(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let id = args.get(1).map(|v| v.as_int()).unwrap_or(0) as u32;
+    match vm.host.res_file(id) {
+        Some(bytes) => {
+            let arr = vm.alloc_array("[B", bytes.len(), Val::Int(0))?;
+            if let crate::vm::ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data {
+                for (i, b) in bytes.iter().enumerate() { v[i] = Val::Int(*b as i8 as i32); }
+            }
+            Ok(Val::Ref(arr))
+        }
+        None => Ok(Val::Ref(0)),
+    }
+}
+fn native_layout_inflate(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // instance method on LayoutInflater: args[0] = this, args[1] = resId
+    let id = args.get(1).map(|v| v.as_int()).unwrap_or(0) as u32;
+    match vm.host.res_layout(id) {
+        Some(s) => { let r = vm.alloc_string(&s); Ok(Val::Ref(r)) }
+        None => Ok(Val::Ref(0)),
+    }
+}
+fn native_res_theme_id(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let id = vm.theme_res_id;
+    Ok(Val::Int(if id != 0 { id as i32 } else { vm.host.theme_res_id() as i32 }))
 }
 fn native_uptime_ms(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Long(vm.host.now_ms()))
