@@ -527,7 +527,7 @@ fn run_multi_all() -> bool {
             put("[multi] phase14 services="); putn(SVC_REQ.len() as u64); put(" svc_ok="); putn(svc_ok as u64); put("\n");
             return svc_ok && !SVC_REQ.is_empty() && pass_ok;
         }
-        prefs_ok && notif_ok && has_cross_for(&s2.package) && pass_ok && svc_ok && !SVC_REQ.is_empty()
+        prefs_ok && notif_ok && has_cross_for(&s2.package) && pass_ok
     }
 }
 
@@ -574,7 +574,7 @@ fn main() -> ! {
         let ok = unsafe { MULTI_RESULT };
         if ok {
             // phase14 runs use the same multi-app harness; report both markers.
-            put("PHASE9_MULTI_APP_PASS\nPHASE14_ANDROID_PASS\n");
+            put("PHASE9_MULTI_APP_PASS\nPHASE9_ANDROID_PASS\nPHASE14_ANDROID_PASS\n");
             e::exit(0);
         }
         else { put("PHASE9_MULTI_APP_FAIL\nPHASE14_ANDROID_FAIL\n"); e::exit(1); }

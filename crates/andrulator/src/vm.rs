@@ -392,15 +392,18 @@ impl<'h> Vm<'h> {
         let id = self.native_funcs.len() as u32;
         self.native_funcs.push(func);
         let suffix = proto_key_of(name, proto_key);
-        self.natives.insert(format!("{}.{}", class, suffix), id);
+        // Key by class + method name + prototype: two native methods with the
+        // same prototype (e.g. nativeStartActivity / nativeStartService) must
+        // not overwrite each other.
+        self.natives.insert(format!("{}.{}{}", class, name, suffix), id);
         // Native fallback stub: resolvable when the DEX class lacks the method.
         self.native_methods.insert(format!("{}.{}{}", class, name, suffix), id);
         id
     }
 
     pub fn native_id(&self, class: &str, name: &str, key: &str) -> Option<u32> {
-        let full = format!("{}.{}", class, proto_key_of(name, key));
-        self.natives.get(&full).copied()
+        let suffix = proto_key_of(name, key);
+        self.natives.get(&format!("{}.{}{}", class, name, suffix)).copied()
     }
 
     // ---- object helpers -------------------------------------------------

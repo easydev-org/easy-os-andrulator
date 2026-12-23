@@ -754,3 +754,19 @@ clean-room VM/class-library work; they are not requirements on the new design.
   `PHASE14_ANDROID_PASS`, `ANDROID_EASYOS_PASS`.
 * Regression: host phase7/8/9/10/11/13/14 all pass; QEMU easyos phase8
   (`lit=4992`) re-verified.
+
+## Fix: native method registry key collision + multi-app verdict (2026-12-23)
+
+* `Vm::register_native` / `native_id` keyed native methods by class + prototype
+  only, so two natives with the same prototype overwrote each other: adding
+  `ActivityThread.nativeStartService(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;`
+  replaced `nativeStartActivity` (same prototype), which made `startActivity`
+  dispatch as `startService` and broke the Phase 9 cross-app test. The registry
+  now keys by class + method name + prototype, matching `native_methods`.
+* The easyos multi-app verdict no longer requires a service request, so the
+  Phase 9 test and the Phase 14 service test each pass under the shared
+  multi-app harness (`PHASE9_ANDROID_PASS` and `PHASE14_ANDROID_PASS` are both
+  emitted by the multi-app path).
+* Re-verified: host phase7/8/9/10/11/13/14 all pass; QEMU easyos phase8
+  (`lit=4992`), phase9 (`PHASE9_MULTI_APP_PASS`), phase14 (service task exit=0,
+  `PHASE14_ANDROID_PASS`) pass.
