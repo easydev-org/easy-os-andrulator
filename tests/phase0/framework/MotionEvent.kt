@@ -1,0 +1,290 @@
+package android.view
+
+import android.graphics.Matrix
+
+open class MotionEvent {
+    private var actionValueStore: Int = 0
+    var xValue: Float = 0f
+    var yValue: Float = 0f
+    var rawXValue: Float = 0f
+    var rawYValue: Float = 0f
+    var downTimeValue: Long = 0
+    var eventTimeValue: Long = 0
+    var sourceValue: Int = 0
+    var metaStateValue: Int = 0
+    var buttonStateValue: Int = 0
+    var deviceIdValue: Int = 0
+    var flagsValue: Int = 0
+    var edgeFlagsValue: Int = 0
+    var xPrecisionValue: Float = 1f
+    var yPrecisionValue: Float = 1f
+    var pointerCountValue: Int = 1
+    var actionIndexValue: Int = 0
+    var toolTypeValue: Int = 0
+    var pressureValue: Float = 1f
+    var historySizeValue: Int = 0
+    val pointerIds: IntArray = intArrayOf(0)
+    val pointerXs: FloatArray = floatArrayOf(0f)
+    val pointerYs: FloatArray = floatArrayOf(0f)
+
+    fun getAction(): Int = actionValueStore
+    fun getActionMasked(): Int = actionValueStore and 0xff
+    fun getActionIndex(): Int = (actionValueStore shr 8) and 0xff
+    fun getX(): Float = xValue
+    fun getY(): Float = yValue
+    fun getX(index: Int): Float = pointerXs[index]
+    fun getY(index: Int): Float = pointerYs[index]
+    fun getRawX(): Float = rawXValue
+    fun getRawY(): Float = rawYValue
+    fun getPointerCount(): Int = pointerCountValue
+    fun getPointerId(index: Int): Int = pointerIds[index]
+    fun getToolType(index: Int): Int = toolTypeValue
+    fun getPressure(index: Int): Float = pressureValue
+    fun getDownTime(): Long = downTimeValue
+    fun getEventTime(): Long = eventTimeValue
+    fun getSource(): Int = sourceValue
+    fun getMetaState(): Int = metaStateValue
+    fun getButtonState(): Int = buttonStateValue
+    fun getDeviceId(): Int = deviceIdValue
+    fun getFlags(): Int = flagsValue
+    fun getEdgeFlags(): Int = edgeFlagsValue
+    fun getXPrecision(): Float = xPrecisionValue
+    fun getYPrecision(): Float = yPrecisionValue
+    fun getHistorySize(): Int = historySizeValue
+    fun getPressure(): Float = pressureValue
+    fun getAxisValue(axis: Int): Float = if (axis == 0) xValue else yValue
+    fun getHistoricalX(index: Int, pos: Int): Float = xValue
+    fun getHistoricalY(index: Int, pos: Int): Float = yValue
+    fun getHistoricalEventTime(pos: Int): Long = eventTimeValue
+    fun isFromSource(source: Int): Boolean = (sourceValue and source) == source
+    fun setAction(a: Int) { actionValueStore = a }
+    fun setSource(s: Int) { sourceValue = s }
+    fun offsetLocation(dx: Float, dy: Float) { xValue += dx; yValue += dy }
+    fun recycle() { }
+    fun getPointerProperties(index: Int, out: PointerProperties) {
+        out.id = pointerIds[index]
+        out.toolType = toolTypeValue
+    }
+    fun getPointerCoords(index: Int, out: PointerCoords) {
+        out.x = pointerXs[index]
+        out.y = pointerYs[index]
+        out.pressure = pressureValue
+    }
+
+    class PointerProperties {
+        var id: Int = 0
+        var toolType: Int = 0
+        fun set(other: PointerProperties) { id = other.id; toolType = other.toolType }
+    }
+    class PointerCoords {
+        var x: Float = 0f
+        var y: Float = 0f
+        var pressure: Float = 1f
+        var size: Float = 1f
+        var toolMajor: Float = 0f
+        var toolMinor: Float = 0f
+        var touchMajor: Float = 0f
+        var touchMinor: Float = 0f
+        var orientation: Float = 0f
+        fun set(other: PointerCoords) {
+            x = other.x; y = other.y; pressure = other.pressure; size = other.size
+            toolMajor = other.toolMajor; toolMinor = other.toolMinor
+            touchMajor = other.touchMajor; touchMinor = other.touchMinor; orientation = other.orientation
+        }
+    }
+
+    companion object {
+        const val ACTION_DOWN = 0
+        const val ACTION_UP = 1
+        const val ACTION_MOVE = 2
+        const val ACTION_CANCEL = 3
+        const val ACTION_OUTSIDE = 4
+        const val ACTION_POINTER_DOWN = 5
+        const val ACTION_POINTER_UP = 6
+        const val ACTION_HOVER_MOVE = 7
+        const val ACTION_SCROLL = 8
+        const val ACTION_HOVER_ENTER = 9
+        const val ACTION_HOVER_EXIT = 10
+        const val ACTION_BUTTON_PRESS = 11
+        const val ACTION_BUTTON_RELEASE = 12
+
+        const val TOOL_TYPE_UNKNOWN = 0
+        const val TOOL_TYPE_FINGER = 1
+        const val TOOL_TYPE_STYLUS = 2
+        const val TOOL_TYPE_MOUSE = 3
+        const val TOOL_TYPE_ERASER = 4
+
+        const val AXIS_X = 0
+        const val AXIS_Y = 1
+
+        @JvmStatic fun obtain(downTime: Long, eventTime: Long, action: Int, x: Float, y: Float, metaState: Int): MotionEvent {
+            val e = MotionEvent()
+            e.downTimeValue = downTime; e.eventTimeValue = eventTime; e.actionValueStore = action
+            e.xValue = x; e.yValue = y; e.rawXValue = x; e.rawYValue = y
+            e.metaStateValue = metaState
+            e.pointerXs[0] = x; e.pointerYs[0] = y
+            return e
+        }
+        @JvmStatic fun obtain(e: MotionEvent): MotionEvent {
+            val n = MotionEvent()
+            n.actionValueStore = e.actionValueStore; n.xValue = e.xValue; n.yValue = e.yValue
+            n.rawXValue = e.rawXValue; n.rawYValue = e.rawYValue
+            n.downTimeValue = e.downTimeValue; n.eventTimeValue = e.eventTimeValue
+            n.sourceValue = e.sourceValue; n.metaStateValue = e.metaStateValue
+            n.pointerXs[0] = e.pointerXs[0]; n.pointerYs[0] = e.pointerYs[0]
+            return n
+        }
+        @JvmStatic fun obtainNoHistory(e: MotionEvent): MotionEvent = obtain(e)
+        @JvmStatic fun obtain(m: Any?): MotionEvent = MotionEvent()
+    }
+}
+
+open class KeyEvent {
+    var actionValue: Int = 0
+    var keyCodeValue: Int = 0
+    var repeatCountValue: Int = 0
+    var metaStateValue: Int = 0
+    var unicodeCharValue: Int = 0
+    var sourceValue: Int = 0
+    var canceled: Boolean = false
+
+    constructor(action: Int, code: Int) { actionValue = action; keyCodeValue = code }
+    constructor(downTime: Long, eventTime: Long, action: Int, code: Int, repeat: Int) {
+        actionValue = action; keyCodeValue = code; repeatCountValue = repeat
+    }
+    fun getAction(): Int = actionValue
+    fun getKeyCode(): Int = keyCodeValue
+    fun getRepeatCount(): Int = repeatCountValue
+    fun getMetaState(): Int = metaStateValue
+    fun getUnicodeChar(): Int = unicodeCharValue
+    fun getSource(): Int = sourceValue
+    fun getDevice(): InputDevice? = null
+    fun getFlags(): Int = 0
+    fun isFromSource(s: Int): Boolean = (sourceValue and s) == s
+    fun isCanceled(): Boolean = canceled
+    fun isAltPressed(): Boolean = (metaStateValue and META_ALT_ON) != 0
+    fun isCtrlPressed(): Boolean = (metaStateValue and META_CTRL_ON) != 0
+    fun isMetaPressed(): Boolean = (metaStateValue and META_META_ON) != 0
+    fun isShiftPressed(): Boolean = (metaStateValue and META_SHIFT_ON) != 0
+    override fun hashCode(): Int = keyCodeValue * 31 + actionValue
+
+    class DispatcherState {
+        private var tracking: Boolean = false
+        fun startTracking(event: KeyEvent?) { tracking = true }
+        fun isTracking(event: KeyEvent): Boolean = tracking
+    }
+    companion object {
+        const val ACTION_DOWN = 0
+        const val ACTION_UP = 1
+        const val ACTION_MULTIPLE = 2
+        const val KEYCODE_BACK = 4
+        const val KEYCODE_HOME = 3
+        const val KEYCODE_DPAD_UP = 19
+        const val KEYCODE_DPAD_DOWN = 20
+        const val KEYCODE_DPAD_LEFT = 21
+        const val KEYCODE_DPAD_RIGHT = 22
+        const val KEYCODE_DPAD_CENTER = 23
+        const val KEYCODE_ENTER = 66
+        const val KEYCODE_DEL = 67
+        const val KEYCODE_TAB = 61
+        const val KEYCODE_SPACE = 62
+        const val KEYCODE_ESCAPE = 111
+        const val META_SHIFT_ON = 1
+        const val META_ALT_ON = 2
+        const val META_SYM_ON = 4
+        const val META_CTRL_ON = 4096
+        const val META_META_ON = 65536
+    }
+}
+
+open class InputDevice {
+    open fun supportsSource(s: Int): Boolean = false
+    open fun isVirtual(): Boolean = false
+    companion object {
+        const val SOURCE_TOUCHSCREEN = 4098
+        const val SOURCE_MOUSE = 8194
+        const val SOURCE_KEYBOARD = 257
+    }
+}
+
+class FocusFinder {
+    fun findNextFocus(root: ViewGroup?, focused: View?, direction: Int): View? = null
+    fun findNextFocusFromRect(root: ViewGroup?, focusedRect: android.graphics.Rect?, direction: Int): View? = null
+    companion object {
+        @JvmStatic fun getInstance(): FocusFinder = FocusFinder()
+    }
+}
+
+class ViewConfiguration {
+    fun getScaledTouchSlop(): Int = 8
+    fun getScaledDoubleTapSlop(): Int = 100
+    fun getScaledMinimumFlingVelocity(): Int = 50
+    fun getScaledMaximumFlingVelocity(): Int = 8000
+    fun getScaledPagingTouchSlop(): Int = 16
+    fun getTapTimeout(): Int = 100
+    fun getLongPressTimeout(): Int = 400
+    fun getPressedStateDuration(): Int = 64
+    fun getKeyRepeatTimeout(): Int = 500
+    fun getKeyRepeatDelay(): Int = 50
+    fun hasPermanentMenuKey(): Boolean = false
+    companion object {
+        @JvmStatic fun get(context: android.content.Context?): ViewConfiguration = ViewConfiguration()
+    }
+}
+
+class DisplayListCanvas(canvas: Any? = null) {
+    fun drawRenderNode(node: android.graphics.RenderNode) { }
+}
+
+open class HardwareCanvas {
+    fun drawRenderNode(node: android.graphics.RenderNode) { }
+}
+
+class KeyCharacterMap {
+    fun getDeadChar(accent: Int, base: Int): Int = 0
+}
+
+class DragEvent {
+    fun getAction(): Int = 0
+    fun getX(): Float = 0f
+    fun getY(): Float = 0f
+    fun getClipData(): Any? = null
+    fun getClipDescription(): Any? = null
+}
+
+class PointerIcon {
+    companion object {
+        @JvmStatic fun getSystemIcon(context: android.content.Context?, type: Int): PointerIcon = PointerIcon()
+        @JvmField val TYPE_NULL = PointerIcon()
+        @JvmField val TYPE_ARROW = PointerIcon()
+        @JvmField val TYPE_TEXT = PointerIcon()
+        @JvmField val TYPE_HAND = PointerIcon()
+    }
+    override fun hashCode(): Int = 1
+}
+
+class ActionMode {
+    interface Callback2 { fun onActionItemClicked(mode: ActionMode?, item: MenuItem?): Boolean }
+    fun finish() { }
+    fun invalidate() { }
+    fun invalidateContentRect() { }
+}
+interface Menu { fun findItem(id: Int): MenuItem?; fun removeItem(id: Int); fun add(title: CharSequence?): MenuItem }
+interface MenuItem { fun setShowAsAction(action: Int); fun getItemId(): Int }
+open class ContextThemeWrapper(context: android.content.Context?) : android.content.Context(context)
+class Surface {
+    fun lockCanvas(frame: android.graphics.Rect?): android.graphics.Canvas = android.graphics.Canvas()
+    fun lockHardwareCanvas(): android.graphics.Canvas = android.graphics.Canvas()
+    fun unlockCanvasAndPost(canvas: android.graphics.Canvas?) { }
+}
+interface SurfaceHolder {
+    fun getSurface(): Surface
+    fun addCallback(cb: Any?)
+    fun setFixedSize(w: Int, h: Int)
+    fun setSizeFromLayout()
+    fun setFormat(f: Int)
+    fun getSurfaceFrame(): android.graphics.Rect
+}
+class Display {
+    fun getRefreshRate(): Float = 60f
+}

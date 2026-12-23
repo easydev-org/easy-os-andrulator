@@ -1,27 +1,63 @@
 package android.view
 
+import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.os.IBinder
 
 interface Renderer {
     fun draw(c: Canvas, p: Paint)
 }
 
-open class View(val width: Int, val height: Int) {
+open class View : ViewParent {
+    var width: Int = 0
+    var height: Int = 0
     var content: Renderer? = null
-    var handle: Long = nativeCreateView(width, height)
+    var handle: Long = 0
     var x: Int = 0
     var y: Int = 0
+    var left: Int = 0
+    var top: Int = 0
+    var right: Int = 0
+    var bottom: Int = 0
     var visible: Boolean = true
+        set(value) { field = value }
     var tag: String = ""
-    val children = ArrayList<View>()
-    var measuredWidth: Int = width
-    var measuredHeight: Int = height
-    var backgroundColor: Int = 0
-        set(value) {
-            field = value
-            if (handle != 0L) nativeSetColor(handle, value)
-        }
+    var children = ArrayList<View>()
+    var measuredWidth: Int = 0
+    var measuredHeight: Int = 0
+    private var mPaddingLeft: Int = 0
+    private var mPaddingTop: Int = 0
+    private var mPaddingRight: Int = 0
+    private var mPaddingBottom: Int = 0
+    private var mAlpha: Float = 1.0f
+    private var mLayoutParams: ViewGroup.LayoutParams? = null
+    var parentRef: ViewParent? = null
+    var context: Context? = null
+    var attached: Boolean = false
+    private var vto: ViewTreeObserver? = null
+    private var attachListeners: ArrayList<OnAttachStateChangeListener> = ArrayList()
+    private var touchListener: OnTouchListener? = null
+    private var mBackgroundColor: Int = 0
+    var mPrivateFlags: Int = 0
+
+    constructor() {
+        initHandle(0, 0)
+    }
+    constructor(width: Int, height: Int) {
+        this.width = width
+        this.height = height
+        initHandle(width, height)
+    }
+    constructor(context: Context?) : this() {
+        this.context = context
+    }
+    constructor(context: Context?, attrs: android.util.AttributeSet?) : this(context)
+    constructor(context: Context?, attrs: android.util.AttributeSet?, defStyleAttr: Int) : this(context, attrs)
+
+    private fun initHandle(w: Int, h: Int) {
+        handle = nativeCreateView(w, h)
+    }
 
     external fun nativeCreateView(width: Int, height: Int): Long
     external fun nativeRenderView(handle: Long): Int
@@ -30,37 +66,287 @@ open class View(val width: Int, val height: Int) {
 
     fun bind(r: Renderer) { content = r }
 
-    open fun addView(v: View) { children.add(v) }
-    open fun removeAllViews() { children.clear() }
+    open fun addView(v: View) {
+        children.add(v)
+        v.parentRef = this
+        if (attached) v.setAttachedRecursive(true)
+    }
+    open fun addView(v: View, params: ViewGroup.LayoutParams?) {
+        v.setLayoutParams(params)
+        addView(v)
+    }
+    open fun addViewInLayout(v: View, index: Int, params: ViewGroup.LayoutParams?) {
+        v.setLayoutParams(params)
+        if (index < 0 || index >= children.size) children.add(v) else addAt(index, v)
+        v.parentRef = this
+    }
+    private fun addAt(index: Int, v: View) {
+        val old = ArrayList<View>()
+        for (c in children) old.add(c)
+        children.clear()
+        for (i in 0..old.size) {
+            if (i == index) children.add(v)
+            if (i < old.size) children.add(old.get(i))
+        }
+    }
+    open fun removeAllViews() {
+        for (c in children) { c.parentRef = null }
+        children.clear()
+    }
+    open fun removeView(v: View) {
+        val idx = children.indexOf(v)
+        if (idx >= 0) { children.removeAt(idx); v.parentRef = null }
+    }
+    open fun getChildCount(): Int = children.size
+    open fun getChildAt(i: Int): View? = if (i >= 0 && i < children.size) children.get(i) else null
+    open fun indexOfChild(v: View): Int = children.indexOf(v)
+    open fun setParent(p: ViewParent) { parentRef = p }
+    override fun requestLayout() {
+        if (parentRef != null) parentRef?.requestLayout()
+    }
+    override fun isLayoutRequested(): Boolean = false
+    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) { }
+    open fun forceLayout() { }
+    open fun invalidate() { }
+    open fun invalidateOutline() { }
+    open fun requestFocus(): Boolean = true
+    open fun requestFocus(direction: Int, previouslyFocusedRect: android.graphics.Rect?): Boolean = true
+    open fun clearFocus() { }
+    open fun setLayoutParams(p: ViewGroup.LayoutParams?) { mLayoutParams = p }
+    open fun getLayoutParams(): ViewGroup.LayoutParams? = mLayoutParams
+    open fun getLocationInWindow(outLocation: IntArray) { outLocation[0] = x; outLocation[1] = y }
+    open fun getLocationOnScreen(outLocation: IntArray) { outLocation[0] = x; outLocation[1] = y }
+    open fun getPaddingLeft(): Int = mPaddingLeft
+    open fun getPaddingTop(): Int = mPaddingTop
+    open fun getPaddingRight(): Int = mPaddingRight
+    open fun getPaddingBottom(): Int = mPaddingBottom
+    open fun setPadding(l: Int, t: Int, r: Int, b: Int) {
+        mPaddingLeft = l; mPaddingTop = t; mPaddingRight = r; mPaddingBottom = b
+    }
+    open fun setLayoutDirection(d: Int) { }
+    open fun getLayoutDirection(): Int = 0
+    open fun isAttachedToWindow(): Boolean = attached
+    open fun getWindowToken(): IBinder? = null
+    open fun addOnAttachStateChangeListener(l: OnAttachStateChangeListener) { attachListeners.add(l) }
+    open fun removeOnAttachStateChangeListener(l: OnAttachStateChangeListener) { attachListeners.remove(l) }
+    open fun setOnTouchListener(l: OnTouchListener) { touchListener = l }
+    open fun getViewTreeObserver(): ViewTreeObserver { if (vto == null) vto = ViewTreeObserver(); return vto!! }
+    open fun getUniqueDrawingId(): Long = handle
+    private var mId: Int = -1
+    open fun setId(id: Int) { mId = id }
+    open fun getId(): Int = mId
+    open fun getWindowRecomposer(): Any? = null
+    internal fun setAttachedRecursive(v: Boolean) {
+        attached = v
+        if (v) onAttachedToWindow() else onDetachedFromWindow()
+        for (c in children) c.setAttachedRecursive(v)
+    }
+    private var mTags: HashMap<Int, Any?> = HashMap()
+    private var mTag: Any? = null
+    open fun getTag(): Any? = mTag
+    open fun setTag(tag: Any?) { mTag = tag }
+    open fun getTag(key: Int): Any? = mTags.get(key)
+    open fun setTag(key: Int, tag: Any?) { mTags.put(key, tag) }
+    open fun getParent(): ViewParent? = parentRef
+    open fun getRootView(): View { var v: View = this; while (v.parentRef is View) v = v.parentRef as View; return v }
+    open fun post(action: Runnable): Boolean { action.run(); return true }
+    open fun postDelayed(action: Runnable, delayMillis: Long): Boolean { action.run(); return true }
+    open fun postOnAnimation(action: Runnable) { action.run() }
+    open fun removeCallbacks(action: Runnable) { }
+    open fun requestApplyInsets() { }
+    open fun getWindowVisibleDisplayFrame(outRect: android.graphics.Rect) { outRect.set(0, 0, 96, 52) }
+    open fun getGlobalVisibleRect(outRect: android.graphics.Rect): Boolean { outRect.set(left, top, right, bottom); return true }
+    open fun getDrawingRect(outRect: android.graphics.Rect) { outRect.set(left, top, right, bottom) }
+    open fun setFocusable(b: Boolean) { }
+    open fun setFocusableInTouchMode(b: Boolean) { }
+    open fun isFocused(): Boolean = false
+    open fun isInTouchMode(): Boolean = true
+    open fun setEnabled(b: Boolean) { }
+    open fun isEnabled(): Boolean = true
+    open fun setSelected(b: Boolean) { }
+    open fun isSelected(): Boolean = false
+    open fun setAccessibilityDelegate(d: Any?) { }
+    open fun setImportantForAccessibility(mode: Int) { }
+    open fun setAutofillHints(vararg hints: String?) { }
+    open fun setDefaultFocusHighlightEnabled(b: Boolean) { }
+    open fun setKeyboardNavigationCluster(b: Boolean) { }
+    open fun setTextAlignment(t: Int) { }
+    open fun setTextDirection(d: Int) { }
+    open fun setContentDescription(d: CharSequence?) { }
+    open fun setTooltipText(t: CharSequence?) { }
+    open fun setHapticFeedbackEnabled(b: Boolean) { }
+    open fun setSoundEffectsEnabled(b: Boolean) { }
+    open fun setVerticalScrollBarEnabled(b: Boolean) { }
+    open fun setHorizontalScrollBarEnabled(b: Boolean) { }
+    open fun setScrollContainer(b: Boolean) { }
+    open fun setClickable(b: Boolean) { }
+    open fun setLongClickable(b: Boolean) { }
+    open fun setOnClickListener(l: Any?) { }
+    open fun setOnLongClickListener(l: Any?) { }
+    open fun setOnKeyListener(l: Any?) { }
+    open fun setOnGenericMotionListener(l: Any?) { }
+    open fun setOnDragListener(l: Any?) { }
+    open fun setOnHoverListener(l: Any?) { }
+    open fun setOnScrollChangeListener(l: Any?) { }
+    open fun setAnimationMatrix(m: android.graphics.Matrix?) { }
+    open fun getAnimationMatrix(): android.graphics.Matrix? = null
+    open fun setStateListAnimator(a: Any?) { }
+    open fun setBackground(bg: Any?) { }
+    open fun getBackground(): Any? = null
+    open fun setForeground(fg: Any?) { }
+    open fun bringToFront() { }
+    open fun getHitRect(outRect: android.graphics.Rect) { outRect.set(left, top, right, bottom) }
+    open fun getMatrix(): android.graphics.Matrix = android.graphics.Matrix()
+    open fun setVisibility(v: Int) { visible = v == 0 }
+    open fun getVisibility(): Int = if (visible) 0 else 8
+    open fun setMinimumWidth(w: Int) { }
+    open fun setMinimumHeight(h: Int) { }
+    open fun setPaddingRelative(l: Int, t: Int, r: Int, b: Int) { setPadding(l, t, r, b) }
+    open fun getPaddingStart(): Int = mPaddingLeft
+    open fun getPaddingEnd(): Int = mPaddingRight
+    open fun setDrawingCacheEnabled(b: Boolean) { }
+    open fun setSaveFromParentEnabled(b: Boolean) { }
+    open fun setDuplicateParentStateEnabled(b: Boolean) { }
+    open fun setChildrenDrawingOrderEnabled(b: Boolean) { }
+    open fun dispatchWindowFocusChanged(hasFocus: Boolean) { onWindowFocusChanged(hasFocus) }
+    open fun dispatchAttachedToWindow(info: Any?) { onAttachedToWindow() }
+    open fun dispatchDetachedFromWindow() { onDetachedFromWindow() }
+    open fun computeScroll() { }
+    open fun jumpDrawablesToCurrentState() { }
+    open fun refreshDrawableState() { }
+    open fun getDrawableState(): IntArray = IntArray(0)
+    open fun createContextMenu(cb: Any?) { }
+    open fun setSystemGestureExclusionRects(rects: MutableList<android.graphics.Rect>) { }
+    open fun setWindowInsetsAnimationCallback(cb: Any?) { }
+    open fun setAutoHandwritingEnabled(b: Boolean) { }
+    open fun setHandwritingBoundsOffsets(a: Float, b: Float, c: Float, d: Float) { }
+    open fun setHandwritingDelegateFlags(f: Int) { }
+    open fun setImportantForContentCapture(mode: Int) { }
+    open fun dispatchProvideStructure(structure: Any?) { }
+    open fun dispatchProvideAutofillStructure(structure: Any?, flags: Int) { }
+    open fun getAccessibilityNodeProvider(): Any? = null
+    open fun getText(): Any? = null
+    open fun getContentDescription(): Any? = null
+    open fun getTooltipText(): Any? = null
+    open fun setCameraDistance(d: Float) { }
+    open fun getCameraDistance(): Float = 0f
+    open fun setRotation(r: Float) { }
+    open fun setRotationX(r: Float) { }
+    open fun setRotationY(r: Float) { }
+    open fun getRotation(): Float = 0f
+    open fun setOpaque(b: Boolean) { }
+    open fun setContextClickable(b: Boolean) { }
+    open fun setDefaultFocusHighlightEnabled2(b: Boolean) { }
+    open fun setAccessibilityPaneTitle(t: CharSequence?) { }
+    open fun setAccessibilityLiveRegion(mode: Int) { }
+    open fun setAccessibilityHeading(b: Boolean) { }
+    open fun setAccessibilityDelegate2(d: Any?) { }
+    open fun isAttachedToWindow2(): Boolean = attached
+    open fun setOnApplyWindowInsetsListener(l: Any?) { }
+    open fun setWindowInsetsAnimationCallback2(cb: Any?) { }
+    open fun setNestedScrollingEnabled(b: Boolean) { }
+    open fun isNestedScrollingEnabled(): Boolean = false
+    open fun setScrollbarFadingEnabled(b: Boolean) { }
+    open fun setFadingEdgeLength(l: Int) { }
+    open fun setVerticalFadingEdgeEnabled(b: Boolean) { }
+    open fun setHorizontalFadingEdgeEnabled(b: Boolean) { }
+    open fun setOverScrollMode(m: Int) { }
+    open fun setLeftTopRightBottom(l: Int, t: Int, r: Int, b: Int) { }
+    open fun getLeftOffset(): Int = left
+    open fun setBackgroundColor(color: Int) { mBackgroundColor = color; if (handle != 0L) nativeSetColor(handle, color) }
+    open fun getBackgroundColor(): Int = mBackgroundColor
+    open fun setClipChildren(b: Boolean) { }
+    open fun setClipToPadding(b: Boolean) { }
+    open fun setWillNotDraw(b: Boolean) { }
+    open fun setLayerType(layerType: Int, paint: android.graphics.Paint?) { }
+    open fun setSystemUiVisibility(v: Int) { }
+    open fun setAlpha(a: Float) { mAlpha = a }
+    open fun getAlpha(): Float = mAlpha
+    open fun setTranslationX(v: Float) { }
+    open fun setTranslationY(v: Float) { }
+    open fun setScaleX(v: Float) { }
+    open fun setScaleY(v: Float) { }
+    open fun setElevation(v: Float) { }
+    open fun setPivotX(v: Float) { }
+    open fun setPivotY(v: Float) { }
+    open fun setOutlineProvider(p: ViewOutlineProvider?) { }
+    open fun setRenderEffect(e: android.graphics.RenderEffect?) { }
+    open fun resetPivot() { }
+    open fun setOutlineAmbientShadowColor(c: Int) { }
+    open fun setOutlineSpotShadowColor(c: Int) { }
 
-    open fun measure(maxWidth: Int, maxHeight: Int) {
-        measuredWidth = if (width > 0) width else maxWidth
-        measuredHeight = if (height > 0) height else maxHeight
+    open fun onAttachedToWindow() {
+        attached = true
+        for (l in attachListeners) l.onViewAttachedToWindow(this)
+    }
+    open fun onDetachedFromWindow() {
+        attached = false
+        for (l in attachListeners) l.onViewDetachedFromWindow(this)
+    }
+    open fun onWindowFocusChanged(hasWindowFocus: Boolean) { }
+    open fun onConfigurationChanged(newConfig: android.content.res.Configuration?) { }
+    open fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) { }
+
+    open fun setMeasuredDimension(w: Int, h: Int) {
+        measuredWidth = w
+        measuredHeight = h
+    }
+
+    open fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = View.MeasureSpec.getSize(widthMeasureSpec)
+        val h = View.MeasureSpec.getSize(heightMeasureSpec)
+        setMeasuredDimension(if (width > 0) width else w, if (height > 0) height else h)
+    }
+
+    open fun measure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        onMeasure(widthMeasureSpec, heightMeasureSpec)
+        if (measuredWidth == 0) measuredWidth = View.MeasureSpec.getSize(widthMeasureSpec)
+        if (measuredHeight == 0) measuredHeight = View.MeasureSpec.getSize(heightMeasureSpec)
     }
 
     open fun layout(left: Int, top: Int, right: Int, bottom: Int) {
-        x = left
-        y = top
+        val changed = left != this.left || top != this.top || right != this.right || bottom != this.bottom
+        this.left = left; this.top = top; this.right = right; this.bottom = bottom
+        this.x = left; this.y = top
         if (handle != 0L) nativeSetFrame(handle, left, top, right, bottom)
+        onLayout(changed, left, top, right, bottom)
     }
+    open fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { }
 
     open fun draw(canvas: Canvas) {
         if (!visible) return
-        if (backgroundColor != 0) {
+        if (mBackgroundColor != 0) {
             val p = Paint()
-            p.color = backgroundColor
-            canvas.drawRect(x, y, x + measuredWidth, y + measuredHeight, p)
+            p.setColor(mBackgroundColor)
+            canvas.drawRect(left, top, right, bottom, p)
         }
+        onDraw(canvas)
+        dispatchDraw(canvas)
+    }
+    open fun onDraw(canvas: Canvas) {
         val p = Paint()
         content?.draw(canvas, p)
+    }
+    open fun dispatchDraw(canvas: Canvas) {
         for (v in children) v.draw(canvas)
     }
+    open fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
+        child.draw(canvas)
+        return true
+    }
+
+    open fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val l = touchListener
+        if (l != null && l.onTouch(this, event)) return true
+        return onTouchEvent(event)
+    }
+    open fun onTouchEvent(event: MotionEvent): Boolean = false
 
     fun render(): Boolean {
         val c = Canvas()
         c.handle = handle
-        c.width = width
-        c.height = height
+        c.canvasWidth = width
+        c.canvasHeight = height
         val p = Paint()
         val child = content
         if (child != null) {
@@ -70,32 +356,198 @@ open class View(val width: Int, val height: Int) {
         }
         return nativeRenderView(handle) != 0
     }
+
+    interface OnAttachStateChangeListener {
+        fun onViewAttachedToWindow(v: View)
+        fun onViewDetachedFromWindow(v: View)
+    }
+    interface OnTouchListener {
+        fun onTouch(v: View, event: MotionEvent): Boolean
+    }
+    interface OnDragListener { fun onDrag(v: View, event: DragEvent): Boolean }
+    interface OnHoverListener { fun onHover(v: View, event: MotionEvent): Boolean }
+    interface OnGenericMotionListener { fun onGenericMotion(v: View, event: MotionEvent): Boolean }
+    interface OnKeyListener { fun onKey(v: View, keyCode: Int, event: KeyEvent): Boolean }
+    interface OnScrollChangeListener { fun onScrollChange(v: View, scrollX: Int, scrollY: Int, oldScrollX: Int, oldScrollY: Int) }
+    interface OnLayoutChangeListener { fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) }
+    interface OnClickListener { fun onClick(v: View) }
+    interface OnLongClickListener { fun onLongClick(v: View): Boolean }
+    interface OnApplyWindowInsetsListener { fun onApplyWindowInsets(v: View, insets: Any?): Any? }
+    interface OnFocusChangeListener { fun onFocusChange(v: View, hasFocus: Boolean) }
+    interface OnCapturedPointerListener { fun onCapturedPointer(v: View, event: MotionEvent): Boolean }
+    interface OnContextClickListener { fun onContextClick(v: View): Boolean }
+    interface OnHoverListener2
+
+    object MeasureSpec {
+        const val UNSPECIFIED: Int = 0
+        const val EXACTLY: Int = 1073741824
+        const val AT_MOST: Int = -2147483648
+        @JvmStatic fun makeMeasureSpec(size: Int, mode: Int): Int {
+            return (size and 0x3fffffff) or (mode and -1073741824)
+        }
+        @JvmStatic fun getMode(measureSpec: Int): Int = measureSpec and -1073741824
+        @JvmStatic fun getSize(measureSpec: Int): Int = measureSpec and 0x3fffffff
+    }
+
+    open class AccessibilityDelegate {
+        open fun sendAccessibilityEvent(host: View, eventType: Int) { }
+        open fun sendAccessibilityEventUnchecked(host: View, event: Any?) { }
+        open fun dispatchPopulateAccessibilityEvent(host: View, event: Any?): Boolean = false
+        open fun onPopulateAccessibilityEvent(host: View, event: Any?) { }
+        open fun onInitializeAccessibilityEvent(host: View, event: Any?) { }
+        open fun onInitializeAccessibilityNodeInfo(host: View, info: Any?) { }
+        open fun onRequestSendAccessibilityEvent(host: ViewGroup, child: View, event: Any?): Boolean = true
+        open fun performAccessibilityAction(host: View, action: Int, args: Any?): Boolean = false
+        open fun getAccessibilityNodeProvider(host: View): Any? = null
+    }
+
+    companion object {
+        private var nextId = 1
+        @JvmStatic fun generateViewId(): Int { nextId += 1; return nextId }
+        @JvmStatic fun combineMeasuredStates(curState: Int, newState: Int): Int = curState or newState
+    }
 }
 
-open class ViewGroup(width: Int, height: Int) : View(width, height) {
-    override fun measure(maxWidth: Int, maxHeight: Int) {
-        super.measure(maxWidth, maxHeight)
-        for (v in children) v.measure(measuredWidth, measuredHeight)
+open class ViewGroup : View {
+    private var mClipChildren: Boolean = true
+    private var mClipToPadding: Boolean = true
+    var descendentFocusability: Int = 0
+    constructor() : super()
+    constructor(width: Int, height: Int) : super(width, height)
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: android.util.AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: android.util.AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+
+    override fun addView(v: View) {
+        super.addView(v)
+        v.parentRef = this
     }
-    override fun layout(left: Int, top: Int, right: Int, bottom: Int) {
-        super.layout(left, top, right, bottom)
-        var cursor = top
-        for (v in children) {
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        setMeasuredDimension(if (width > 0) width else w, if (height > 0) height else h)
+    }
+
+    override fun measure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        onMeasure(widthMeasureSpec, heightMeasureSpec)
+        for (i in 0 until getChildCount()) {
+            val c = getChildAt(i) ?: continue
+            val lw = c.measuredWidth
+            val lh = c.measuredHeight
+            c.measure(
+                MeasureSpec.makeMeasureSpec(if (lw > 0) lw else measuredWidth, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(if (lh > 0) lh else measuredHeight, MeasureSpec.EXACTLY)
+            )
+        }
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        var cursor = t
+        for (i in 0 until getChildCount()) {
+            val v = getChildAt(i) ?: continue
             val cw = v.measuredWidth
             val ch = v.measuredHeight
-            v.layout(left, cursor, left + cw, cursor + ch)
+            v.layout(l, cursor, l + cw, cursor + ch)
             cursor += ch
         }
     }
-    override fun draw(canvas: Canvas) {
-        if (!visible) return
-        if (backgroundColor != 0) {
-            val p = Paint()
-            p.color = backgroundColor
-            canvas.drawRect(x, y, x + measuredWidth, y + measuredHeight, p)
+
+    override fun layout(left: Int, top: Int, right: Int, bottom: Int) {
+        super.layout(left, top, right, bottom)
+    }
+
+    override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
+        child.draw(canvas)
+        return true
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        for (i in 0 until getChildCount()) {
+            val child = getChildAt(i) ?: continue
+            child.draw(canvas)
         }
-        val p = Paint()
-        content?.draw(canvas, p)
-        for (v in children) v.draw(canvas)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        // Hit-test children in reverse drawing order (topmost first).
+        for (i in getChildCount() - 1 downTo 0) {
+            val child = getChildAt(i) ?: continue
+            if (event.getX() >= child.left && event.getX() < child.right && event.getY() >= child.top && event.getY() < child.bottom) {
+                if (child.dispatchTouchEvent(event)) return true
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    open fun onInterceptTouchEvent(ev: MotionEvent): Boolean = false
+    open fun setDescendantFocusability(focusability: Int) { descendentFocusability = focusability }
+    open fun getChildDrawingOrder(childCount: Int, i: Int): Int = i
+    open fun checkLayoutParams(p: LayoutParams?): Boolean = p != null
+    open fun generateLayoutParams(attrs: android.util.AttributeSet?): LayoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+
+    open class LayoutParams(var width: Int, var height: Int) {
+        companion object {
+            const val MATCH_PARENT: Int = -1
+            const val WRAP_CONTENT: Int = -2
+            const val FILL_PARENT: Int = -1
+        }
+        constructor(source: LayoutParams) : this(source.width, source.height)
+    }
+    class MarginLayoutParams(width: Int, height: Int) : LayoutParams(width, height) {
+        var leftMargin: Int = 0
+        var topMargin: Int = 0
+        var rightMargin: Int = 0
+        var bottomMargin: Int = 0
+    }
+}
+
+interface ViewParent {
+    fun requestLayout()
+    fun isLayoutRequested(): Boolean
+    fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean)
+}
+
+interface ViewManager {
+    fun addView(view: View, params: ViewGroup.LayoutParams?)
+    fun removeView(view: View)
+}
+
+class ViewTreeObserver {
+    interface OnGlobalLayoutListener { fun onGlobalLayout() }
+    interface OnPreDrawListener { fun onPreDraw(): Boolean }
+    interface OnScrollChangedListener { fun onScrollChanged() }
+    interface OnTouchModeChangeListener { fun onTouchModeChanged(isInTouchMode: Boolean) }
+    private val globalLayoutListeners = ArrayList<OnGlobalLayoutListener>()
+    private val preDrawListeners = ArrayList<OnPreDrawListener>()
+    private val scrollListeners = ArrayList<OnScrollChangedListener>()
+    private val touchModeListeners = ArrayList<OnTouchModeChangeListener>()
+    fun addOnGlobalLayoutListener(l: OnGlobalLayoutListener) { globalLayoutListeners.add(l) }
+    fun removeOnGlobalLayoutListener(l: OnGlobalLayoutListener) { globalLayoutListeners.remove(l) }
+    fun addOnPreDrawListener(l: OnPreDrawListener) { preDrawListeners.add(l) }
+    fun removeOnPreDrawListener(l: OnPreDrawListener) { preDrawListeners.remove(l) }
+    fun addOnScrollChangedListener(l: OnScrollChangedListener) { scrollListeners.add(l) }
+    fun removeOnScrollChangedListener(l: OnScrollChangedListener) { scrollListeners.remove(l) }
+    fun addOnTouchModeChangeListener(l: OnTouchModeChangeListener) { touchModeListeners.add(l) }
+    fun removeOnTouchModeChangeListener(l: OnTouchModeChangeListener) { touchModeListeners.remove(l) }
+    fun dispatchOnGlobalLayout() {
+        for (l in ArrayList(globalLayoutListeners)) l.onGlobalLayout()
+    }
+    fun dispatchOnPreDraw(): Boolean {
+        var cancel = false
+        for (l in ArrayList(preDrawListeners)) if (!l.onPreDraw()) cancel = true
+        return !cancel
+    }
+    fun dispatchOnScrollChanged() { for (l in ArrayList(scrollListeners)) l.onScrollChanged() }
+    fun dispatchOnTouchModeChanged(isInTouchMode: Boolean) { for (l in ArrayList(touchModeListeners)) l.onTouchModeChanged(isInTouchMode) }
+    fun isAlive(): Boolean = true
+}
+
+class ViewOutlineProvider {
+    open fun getOutline(view: View, outline: android.graphics.Outline) { }
+    companion object {
+        @JvmField val BACKGROUND = ViewOutlineProvider()
+        @JvmField val BOUNDS = ViewOutlineProvider()
+        @JvmField val PADDED_BOUNDS = ViewOutlineProvider()
     }
 }

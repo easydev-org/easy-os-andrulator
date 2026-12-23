@@ -12,7 +12,7 @@ rm -rf "$OUT"; mkdir -p "$OUT/fwc" "$OUT/appc" "$OUT/boot" "$OUT/app"
 KFLAGS="-no-reflect -Xno-param-assertions -Xno-call-assertions -Xno-receiver-assertions"
 STDLIB_JAR="${KOTLIN_STDLIB:-$(dirname "$(dirname "$KOTLINC")")/lib/kotlin-stdlib.jar}"
 
-"$KOTLINC" $KFLAGS "$HERE/framework"/*.kt -d "$OUT/fw.jar" 2>&1 | grep -v "^warning:" || true
+"$KOTLINC" $KFLAGS $(find "$HERE/framework" -name "*.kt" | sort) -d "$OUT/fw.jar" 2>&1 | grep -v "^warning:" || true
 "$KOTLINC" $KFLAGS -cp "$OUT/fw.jar" "$HERE/app"/*.kt -d "$OUT/app.jar" 2>&1 | grep -v "^warning:" || true
 
 ( cd "$OUT/fwc" && unzip -q -o ../fw.jar )

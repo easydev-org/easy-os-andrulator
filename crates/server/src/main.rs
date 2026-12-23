@@ -110,6 +110,7 @@ impl Host for EasyHost {
     fn clear_color(&mut self, h: i64, color: u32) { self.fb.clear_color(h, color) }
     fn set_frame(&mut self, h: i64, l: i32, t: i32, r: i32, b: i32) { self.fb.set_frame(h, l, t, r, b) }
     fn set_color(&mut self, h: i64, color: u32) { self.fb.set_color(h, color) }
+    fn draw_text(&mut self, h: i64, x: i32, y: i32, color: u32, text: &str) { self.fb.draw_text(h, x, y, color, text) }
     fn get_string(&mut self, id: u32) -> Option<String> { self.strings.get(&id).cloned() }
     fn get_color(&mut self, id: u32) -> Option<u32> { self.colors.get(&id).copied() }
 }

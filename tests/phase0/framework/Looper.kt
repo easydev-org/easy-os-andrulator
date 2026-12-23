@@ -4,7 +4,9 @@ import kotlin.jvm.JvmStatic
 
 /** Single-threaded message queue (Phase 1/2 subset, no kotlin stdlib). */
 class Looper {
-    class Message(val what: Int, val obj: Any?)
+    class Message(val what: Int, val obj: Any?) {
+        companion object { @JvmStatic fun obtain(): Message = Message(0, null) }
+    }
     private var items: Array<Message?> = arrayOfNulls(16)
     private var head: Int = 0
     private var tail: Int = 0
@@ -50,5 +52,9 @@ class Looper {
         private val main = Looper()
         @JvmStatic fun getMainLooper(): Looper = main
         @JvmStatic fun getMainLooperOrNull(): Looper? = main
+        @JvmStatic fun myLooper(): Looper? = main
+        @JvmStatic fun prepareMainLooper() { }
+        @JvmStatic fun prepare() { threadingLocal.set(main) }
+        private val threadingLocal = ThreadLocal<Looper?>()
     }
 }

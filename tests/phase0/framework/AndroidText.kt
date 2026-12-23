@@ -1,0 +1,237 @@
+package android.text
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
+
+open class TextPaint : Paint {
+    var bgColor: Int = 0
+    var underlineColor: Int = 0
+    var drawableState: IntArray = IntArray(0)
+    constructor() : super()
+    constructor(flags: Int) : super()
+    constructor(p: Paint) : super(p)
+    fun setUnderlineText(color: Int) { underlineColor = color }
+}
+
+interface CharSequence2
+interface Editable {
+    fun length(): Int
+    fun setSpan(what: Any?, start: Int, end: Int, flags: Int)
+    fun getSpans(start: Int, end: Int, type: Class<*>): Array<Any>
+    fun getSpanFlags(what: Any?): Int
+    fun getSpanStart(what: Any?): Int
+    fun removeSpan(what: Any?)
+}
+interface Spannable : Editable
+interface Spanned {
+    fun length(): Int
+    fun getSpans(start: Int, end: Int, type: Class<*>): Array<Any>
+    fun nextSpanTransition(start: Int, limit: Int, type: Class<*>): Int
+    fun getSpanStart(tag: Any?): Int
+    fun getSpanEnd(tag: Any?): Int
+    fun getSpanFlags(tag: Any?): Int
+    fun get(i: Int): Char
+}
+open class SpannableString(text: CharSequence) : Spannable {
+    val text: CharSequence = text
+    private val spans: ArrayList<SpanEntry> = ArrayList()
+    class SpanEntry(val what: Any?, val start: Int, val end: Int, val flags: Int)
+    override fun length(): Int = text.length
+    override fun setSpan(what: Any?, start: Int, end: Int, flags: Int) {
+        spans.removeAll { it.what == what }
+        spans.add(SpanEntry(what, start, end, flags))
+    }
+    override fun getSpans(start: Int, end: Int, type: Class<*>): Array<Any> {
+        val out = ArrayList<Any>()
+        for (s in spans) {
+            if (type.isInstance(s.what) && s.start <= end && s.end >= start) out.add(s.what as Any)
+        }
+        return out.toTypedArray()
+    }
+    override fun getSpanFlags(what: Any?): Int = spans.firstOrNull { it.what == what }?.flags ?: 0
+    override fun getSpanStart(what: Any?): Int = spans.firstOrNull { it.what == what }?.start ?: -1
+    fun getSpanEnd(what: Any?): Int = spans.firstOrNull { it.what == what }?.end ?: -1
+    override fun removeSpan(what: Any?) { spans.removeAll { it.what == what } }
+    fun nextSpanTransition(start: Int, limit: Int, type: Class<*>?): Int = limit
+    override fun toString(): String = text.toString()
+}
+class Annotation(private val keyValue: String, private val valueValue: String) {
+    fun getKey(): String = keyValue
+    fun getValue(): String = valueValue
+}
+
+open class Layout(textValue: CharSequence, paintValue: TextPaint, widthValue: Int) {
+    var heightValue: Int = 10
+    var textValue: CharSequence = textValue
+    var paintValue: TextPaint = paintValue
+    var widthValue: Int = widthValue
+    open fun getText(): CharSequence = textValue
+    open fun getPaint(): TextPaint = paintValue
+    open fun getWidth(): Int = widthValue
+    open fun getHeight(): Int = heightValue
+    open fun getLineCount(): Int = 1
+    open fun getLineTop(line: Int): Int = line * lineHeight()
+    open fun getLineBottom(line: Int): Int = (line + 1) * lineHeight()
+    open fun getLineBaseline(line: Int): Int = line * lineHeight() + 8
+    open fun getLineAscent(line: Int): Int = -8
+    open fun getLineDescent(line: Int): Int = 3
+    open fun getLineStart(line: Int): Int = 0
+    open fun getLineEnd(line: Int): Int = textValue.length
+    open fun getLineLeft(line: Int): Float = 0f
+    open fun getLineRight(line: Int): Float = widthValue.toFloat()
+    open fun getLineWidth(line: Int): Float = widthValue.toFloat()
+    open fun getLineForOffset(offset: Int): Int = 0
+    open fun getLineForVertical(vertical: Int): Int = 0
+    open fun getPrimaryHorizontal(offset: Int): Float = offset * paintValue.getTextSize() * 0.6f
+    open fun getSecondaryHorizontal(offset: Int): Float = getPrimaryHorizontal(offset)
+    open fun getOffsetForHorizontal(line: Int, horiz: Float): Int = (horiz / (paintValue.getTextSize() * 0.6f)).toInt()
+    open fun getParagraphDirection(line: Int): Int = 1
+    open fun getParagraphAlignment(line: Int): Alignment = Alignment.ALIGN_NORMAL
+    open fun isRtlCharAt(offset: Int): Boolean = false
+    open fun getEllipsisStart(line: Int): Int = 0
+    open fun getEllipsisCount(line: Int): Int = 0
+    open fun getTopPadding(): Int = 0
+    open fun getBottomPadding(): Int = 0
+    open fun getSelectionPath(start: Int, end: Int, dest: android.graphics.Path?) { }
+    open fun getRangeForRect(rect: android.graphics.RectF?, strategy: Any?, out: Array<Any>?): Unit { }
+    open fun draw(canvas: Canvas) {
+        val text = textValue.toString()
+        val p = Paint(); p.setColor(paintValue.getColor()); p.setTextSize(paintValue.getTextSize())
+        val lineH = lineHeight()
+        var i = 0
+        var line = 0
+        while (i < text.length) {
+            var j = i
+            val maxChars = (widthValue / (paintValue.getTextSize() * 0.6f)).toInt().coerceAtLeast(1)
+            while (j < text.length && j - i < maxChars && text[j] != '\n') j++
+            val seg = text.substring(i, j)
+            canvas.nativeDrawText(canvas.handle, 0, line * lineH + 8, paintValue.getColor(), seg)
+            i = j
+            if (i < text.length && text[i] == '\n') i++
+            line++
+        }
+    }
+    private fun lineHeight(): Int = (paintValue.getTextSize() * 1.2f).toInt().coerceAtLeast(1)
+
+    enum class Alignment { ALIGN_NORMAL, ALIGN_OPPOSITE, ALIGN_CENTER }
+
+    companion object {
+        @JvmStatic fun getDesiredWidth(text: CharSequence, paint: TextPaint): Float = text.length * paint.getTextSize() * 0.6f
+        @JvmStatic fun getDesiredWidth(text: CharSequence, start: Int, end: Int, paint: TextPaint): Float = (end - start) * paint.getTextSize() * 0.6f
+    }
+}
+
+class StaticLayout : Layout {
+    var alignment: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL
+    var spacingAdd: Float = 0f
+    var spacingMult: Float = 1f
+    var includePad: Boolean = true
+    var ellipsize: Any? = null
+    var ellipsizedWidth: Int = 0
+    var maxLines: Int = Int.MAX_VALUE
+    var lineBreakConfig: Any? = null
+    var justificationMode: Int = 0
+    var breakStrategy: Int = 0
+    var hyphenationFrequency: Int = 0
+    var textDirection: Any? = null
+    var lineSpacing: Float = 0f
+    var useLineSpacingFromFallbacks: Boolean = false
+
+    constructor(source: CharSequence, paint: TextPaint, width: Int, align: Layout.Alignment, spacingMult: Float, spacingAdd: Float, includePad: Boolean) : super(source, paint, width) {
+        alignment = align; this.spacingMult = spacingMult; this.spacingAdd = spacingAdd; this.includePad = includePad
+    }
+    constructor(source: CharSequence, start: Int, end: Int, paint: TextPaint, width: Int, align: Layout.Alignment, spacingMult: Float, spacingAdd: Float, includePad: Boolean) : super(source.subSequence(start, end), paint, width) {
+        alignment = align; this.spacingMult = spacingMult; this.spacingAdd = spacingAdd; this.includePad = includePad
+    }
+    constructor(source: CharSequence, start: Int, end: Int, paint: TextPaint, width: Int, align: Layout.Alignment, spacingMult: Float, spacingAdd: Float, includePad: Boolean, ellipsize: Any?, ellipsizedWidth: Int) : super(source.subSequence(start, end), paint, width) {
+        alignment = align; this.spacingMult = spacingMult; this.spacingAdd = spacingAdd; this.includePad = includePad
+    }
+    fun isFallbackLineSpacingEnabled(): Boolean = false
+
+    class Builder(source: CharSequence, paint: TextPaint, width: Int) {
+        var layout: StaticLayout = StaticLayout(source, paint, width, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, true)
+        fun setJustificationMode(m: Int): Builder { layout.justificationMode = m; return this }
+        fun setUseLineSpacingFromFallbacks(b: Boolean): Builder { layout.useLineSpacingFromFallbacks = b; return this }
+        fun setLineBreakConfig(c: Any?): Builder { layout.lineBreakConfig = c; return this }
+        fun setTextDirection(d: Any?): Builder { layout.textDirection = d; return this }
+        fun setAlignment(a: Layout.Alignment): Builder { layout.alignment = a; return this }
+        fun setMaxLines(m: Int): Builder { layout.maxLines = m; return this }
+        fun setEllipsize(e: Any?): Builder { layout.ellipsize = e; return this }
+        fun setEllipsizedWidth(w: Int): Builder { layout.ellipsizedWidth = w; return this }
+        fun setLineSpacing(add: Float, mult: Float): Builder { layout.spacingAdd = add; layout.spacingMult = mult; return this }
+        fun setIncludePad(b: Boolean): Builder { layout.includePad = b; return this }
+        fun setBreakStrategy(s: Int): Builder { layout.breakStrategy = s; return this }
+        fun setHyphenationFrequency(f: Int): Builder { layout.hyphenationFrequency = f; return this }
+        fun setIndents(l: Int, r: Int): Builder { return this }
+        fun build(): StaticLayout = layout
+        companion object {
+            @JvmStatic fun obtain(source: CharSequence, paint: TextPaint, width: Int): Builder = Builder(source, paint, width)
+        }
+    }
+}
+
+open class BoringLayout : Layout {
+    var metrics: BoringLayout.Metrics? = null
+    constructor(source: CharSequence, paint: TextPaint, width: Int, align: Layout.Alignment, spacingMult: Float, spacingAdd: Float, metrics: BoringLayout.Metrics?, includePad: Boolean) : super(source, paint, width) {
+        this.metrics = metrics
+    }
+    fun isBoring(text: CharSequence, paint: TextPaint): Boolean = true
+    fun isFallbackLineSpacingEnabled(): Boolean = false
+    class Metrics {
+        var width: Int = 0
+        var ascent: Int = 0
+        var descent: Int = 0
+        var leading: Int = 0
+        var bottom: Int = 0
+        var top: Int = 0
+    }
+    companion object {
+        @JvmStatic fun isBoring(text: CharSequence, paint: TextPaint): BoringLayout.Metrics? = BoringLayout.Metrics()
+        @JvmStatic fun isBoring(text: CharSequence, paint: TextPaint, metrics: BoringLayout.Metrics): BoringLayout.Metrics? = metrics
+    }
+}
+
+class DynamicLayout(source: CharSequence, paint: TextPaint, width: Int) : Layout(source, paint, width)
+
+interface TextDirectionHeuristic {
+    fun isRtl(charSequence: CharSequence, start: Int, count: Int): Boolean
+}
+object TextDirectionHeuristics {
+    @JvmField val LTR: TextDirectionHeuristic = object : TextDirectionHeuristic {
+        override fun isRtl(charSequence: CharSequence, start: Int, count: Int): Boolean = false
+    }
+    @JvmField val RTL: TextDirectionHeuristic = LTR
+    @JvmField val ANYRTL_LTR: TextDirectionHeuristic = LTR
+    @JvmField val LOCALE: TextDirectionHeuristic = LTR
+    @JvmField val FIRSTSTRONG_LTR: TextDirectionHeuristic = LTR
+    @JvmField val FIRSTSTRONG_RTL: TextDirectionHeuristic = LTR
+    @JvmField val HEURISTIC_FIRST_STRONG: TextDirectionHeuristic = LTR
+    @JvmField val FIRSTSTRONG_LTR_DEFAULT: TextDirectionHeuristic = LTR
+}
+abstract class SegmentFinder {
+    abstract fun nextStartBoundary(offset: Int, preceding: Boolean): Int
+    abstract fun previousStartBoundary(offset: Int): Int
+    abstract fun nextEndBoundary(offset: Int): Int
+    abstract fun previousEndBoundary(offset: Int, following: Boolean): Int
+}
+class GraphemeClusterSegmentFinder(text: CharSequence, vararg args: Any?) : SegmentFinder() {
+    override fun nextStartBoundary(offset: Int, preceding: Boolean): Int = offset + 1
+    override fun previousStartBoundary(offset: Int): Int = offset - 1
+    override fun nextEndBoundary(offset: Int): Int = offset + 1
+    override fun previousEndBoundary(offset: Int, following: Boolean): Int = offset - 1
+}
+
+object TextUtils {
+    @JvmStatic fun getCapsMode(cs: CharSequence, reqModes: Int, off: Int): Int = 0
+    @JvmStatic fun getChars(s: CharSequence, start: Int, end: Int, dest: CharArray, destoff: Int) {
+        for (i in start until end) dest[destoff + i - start] = s[i]
+    }
+    @JvmStatic fun isEmpty(str: CharSequence?): Boolean = str == null || str.length == 0
+    @JvmStatic fun equals(a: CharSequence?, b: CharSequence?): Boolean = a.toString() == b.toString()
+    @JvmStatic fun join(delimiter: CharSequence, vararg tokens: Any?): String = tokens.joinToString(delimiter.toString())
+    @JvmStatic fun join(delimiter: CharSequence, tokens: Iterable<*>): String = tokens.joinToString(delimiter.toString())
+    @JvmStatic fun truncateAt(t: CharSequence?, maxLength: Int, ellipsis: CharSequence?): CharSequence = t ?: ""
+    @JvmStatic fun ellipsize(text: CharSequence?, p: TextPaint?, avail: Float, where: Any?): CharSequence = text ?: ""
+    enum class TruncateAt { START, MIDDLE, END, MARQUEE }
+}

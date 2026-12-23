@@ -317,3 +317,51 @@ clean-room VM/class-library work; they are not requirements on the new design.
 * Pure-DEX apps still rely on native graphics/text stacks (hwui/Skia, ICU,
   HarfBuzz) in the AOSP track; in this repo those become third-party prebuilt
   dependencies behind Rust FFI, or our own software path.
+
+## Phase 7 progress: real Android/Compose API surface (2026-12-23)
+
+* Framework (`tests/phase0/framework`) now models real Android APIs rather than
+  only the Phase 0 subset: `android.view.View`/`ViewGroup`/`ViewParent`/
+  `MeasureSpec`/`ViewTreeObserver`/`LayoutParams`/touch dispatch/attach
+  listeners, `MotionEvent`/`KeyEvent`/`FocusFinder`/`ViewConfiguration`,
+  `android.graphics` (`Paint` with framework private fields, `Canvas` save/restore
+  /clip/drawPath/drawBitmap/drawText, `Path`, `Matrix`, `Bitmap`, `Rect/RectF`,
+  `RenderNode`, `RenderEffect`, `ColorSpace`, `Typeface`, shaders/color filters),
+  `android.text` (`TextPaint`, `SpannableString`, `Layout`, `StaticLayout`,
+  `BoringLayout`, `TextDirectionHeuristics`, `TextUtils`, span styles),
+  `android.content.Context` services (string and `Class` lookup), `Resources`,
+  `Configuration`, `TypedArray`, `Activity` lifecycle, `Window`/`FrameLayout`/
+  `LinearLayout`/`ViewRootImpl`/`Choreographer`.
+* Generated API stubs: `tests/phase0/framework/gen/gen_*.kt` (produced by
+  `gen4.py` from DEX reference analysis of the Compose 1.7.5 closure) provide 275
+  top-level `android.*` classes with members backed by `andru.stub.Stub.make`.
+  The Rust VM resolves omitted native methods via a per-class native fallback
+  table (`Vm::native_methods`, `NATIVE_STUB` sentinel) after the DEX hierarchy.
+* DEX static encoded values (`class_def.static_values`) are now parsed and mapped
+  to static fields, so `R$id` constants from generated R classes are non-zero.
+  This fixes `View.getTag(int)` lookups (previously all keys were 0).
+* `HashMap` key equality now handles raw-vs-boxed integer keys and compares
+  `java.lang.Class` keys by descriptor.
+* `java.*` additions: `AbstractList/Map/Set/Collection`, `Queue`/`Deque`/
+  `ArrayDeque`/`LinkedList`, `WeakHashMap`, `TreeSet`/`TreeMap`/`Properties`,
+  `ConcurrentHashMap`, `CopyOnWriteArrayList`, `Executors`/`FutureTask`/`TimeUnit`
+  (native `<clinit>` initializes the constants), `AtomicReferenceArray`,
+  `AtomicInteger/LongFieldUpdater` (real CAS/add/inc), `ClassValue` (real cache +
+  `computeValue`), `SoftReference`/`WeakReference`, `Class` reflection basics
+  (`forName`, `newInstance`, `isInstance`, `isAssignableFrom`, `getSuperclass`),
+  `String` (`indexOf`/`lastIndexOf`/substring/replace/trim/getBytes/split/
+  format/join/case functions), `Arrays` fill/sort/copyOf/binarySearch/toString,
+  `Long.getLong`/`parseLong`, `Object.clone`, `ByteArrayOutputStream`, regex
+  `Pattern`/`Matcher`, `time.Duration`, `nio.charset.Charset`.
+* `Host::draw_text` + 5x7 bitmap glyph renderer in `FramebufferHost` and
+  `nativeDrawText(JIIILjava/lang/String;)V`.
+* Host probe with the full Compose 1.7.5 + AndroidX closure (runtime, collection,
+  coroutines, ui, ui-graphics/text/unit/geometry/util, foundation,
+  foundation-layout, animation-core, runtime-saveable, poolingcontainer,
+  activity/activity-compose, core, savedstate, lifecycle-runtime/viewmodel/common,
+  core-runtime/core-common, kotlin-reflect, generated R classes):
+  `androidx.compose.ui.platform.ComposeView(this).setContent { ... }` constructs
+  and runs (including `ViewTreeLifecycleOwner` lookup through `FrameLayout`/decor
+  view tags) and reaches `HashMap.<init>(IF)V` during `AndroidComposeView`
+  construction. Full Compose measure/layout/draw is still being brought up.
+* Regression: QEMU easyos phase0..phase6 all pass (`PHASE0..PHASE6_ANDROID_PASS`).

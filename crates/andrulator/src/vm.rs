@@ -125,6 +125,8 @@ pub trait Host {
     fn set_frame(&mut self, _handle: i64, _l: i32, _t: i32, _r: i32, _b: i32) {}
     /// Set a view's background colour (drawn as part of the view's layer).
     fn set_color(&mut self, _handle: i64, _color: u32) {}
+    /// Draw a text run at baseline (x, y) with an ARGB colour.
+    fn draw_text(&mut self, _handle: i64, _x: i32, _y: i32, _color: u32, _text: &str) {}
 }
 
 pub type NativeFn = fn(&mut Vm, &[Val]) -> Result<Val, VmError>;
@@ -157,7 +159,13 @@ impl<'a> Host for ResHost<'a> {
     fn clear_color(&mut self, h: i64, color: u32) { self.inner.clear_color(h, color) }
     fn set_frame(&mut self, h: i64, l: i32, t: i32, r: i32, b: i32) { self.inner.set_frame(h, l, t, r, b) }
     fn set_color(&mut self, h: i64, color: u32) { self.inner.set_color(h, color) }
+    fn draw_text(&mut self, h: i64, x: i32, y: i32, color: u32, text: &str) { self.inner.draw_text(h, x, y, color, text) }
 }
+
+/// Sentinel returned by `find_method` for native-fallback methods (see `Vm::native_methods`).
+pub static NATIVE_STUB: MethodDef = MethodDef {
+    key: String::new(), access: 0x0100, kind: MethodKind::Native(u32::MAX),
+};
 
 pub struct NativeEntry {
     pub id: u32,
@@ -207,6 +215,9 @@ pub struct Vm<'h> {
     pub classes: BTreeMap<String, Class>,
     pub objs: Vec<Obj>,
     pub natives: BTreeMap<String, u32>,
+    /// Native fallback methods keyed by `class.name(params)ret`; used when a
+    /// DEX class does not define the method (Android API stubs for Compose/AndroidX).
+    pub native_methods: BTreeMap<String, u32>,
     pub native_funcs: Vec<NativeFn>,
     pub builtin_classes: Vec<String>,
     pub log_lines: Vec<String>,
@@ -241,6 +252,7 @@ impl<'h> Vm<'h> {
             classes: BTreeMap::new(),
             objs: Vec::new(),
             natives: BTreeMap::new(),
+            native_methods: BTreeMap::new(),
             native_funcs: Vec::new(),
             builtin_classes: Vec::new(),
             log_lines: Vec::new(),
@@ -258,7 +270,10 @@ impl<'h> Vm<'h> {
     pub fn register_native(&mut self, class: &str, name: &str, proto_key: &str, func: NativeFn) -> u32 {
         let id = self.native_funcs.len() as u32;
         self.native_funcs.push(func);
-        self.natives.insert(format!("{}.{}", class, proto_key_of(name, proto_key)), id);
+        let suffix = proto_key_of(name, proto_key);
+        self.natives.insert(format!("{}.{}", class, suffix), id);
+        // Native fallback stub: resolvable when the DEX class lacks the method.
+        self.native_methods.insert(format!("{}.{}{}", class, name, suffix), id);
         id
     }
 
@@ -375,10 +390,31 @@ impl<'h> Vm<'h> {
             inst_fields.push((fid.name.clone(), fid.typ.clone()));
         }
         let mut static_values = Vec::new();
-        for ef in &cd.static_fields {
+        for (i, ef) in cd.static_fields.iter().enumerate() {
             let fid = &self.dexs[dex_idx].fields[ef.field_idx as usize];
             static_fields.push((fid.name.clone(), fid.typ.clone()));
-            static_values.push(Val::default_for(&fid.typ));
+            // DEX encoded static values (e.g. R.id constants) are stored in the
+            // class_def's static_values array; map them onto Val.
+            let ev = cd.static_values.get(i);
+            let val = match ev {
+                Some(crate::dex::EncodedValue::Int(x)) => Val::Int(*x),
+                Some(crate::dex::EncodedValue::Long(x)) => Val::Long(*x),
+                Some(crate::dex::EncodedValue::Float(x)) => Val::Float(*x),
+                Some(crate::dex::EncodedValue::Double(x)) => Val::Double(*x),
+                Some(crate::dex::EncodedValue::Bool(b)) => Val::Int(if *b { 1 } else { 0 }),
+                Some(crate::dex::EncodedValue::String(st)) => {
+                    let sr = self.alloc_string(st);
+                    Val::Ref(sr)
+                }
+                Some(crate::dex::EncodedValue::Type(td)) => {
+                    // static field may hold a Class object (const-class-like)
+                    let r = match self.alloc_class_obj(td) { Ok(r) => r, Err(_) => NULL };
+                    Val::Ref(r)
+                }
+                Some(crate::dex::EncodedValue::Null) | None => Val::default_for(&fid.typ),
+                Some(crate::dex::EncodedValue::Other) => Val::default_for(&fid.typ),
+            };
+            static_values.push(val);
         }
         let class = Class {
             desc: String::from(desc),
@@ -436,6 +472,8 @@ impl<'h> Vm<'h> {
         }
         if let Some(c) = self.classes.get_mut(class) {
             c.methods.insert(full, MethodDef { key: String::new(), access, kind: MethodKind::Native(id) });
+            // A builtin class with a native <clinit> must still be initialized on first use.
+            if name == "<clinit>" { c.initialized = false; }
         }
     }
 
@@ -488,6 +526,10 @@ impl<'h> Vm<'h> {
     }
 
     pub fn find_method(&self, class_desc: &str, key: &str) -> Option<(String, &MethodDef)> {
+        // Arrays are instances of java.lang.Object (clone, equals, hashCode, toString).
+        if class_desc.starts_with('[') {
+            return self.find_method("Ljava/lang/Object;", key);
+        }
         // 1. walk the class hierarchy
         let mut cur = Some(String::from(class_desc));
         let mut depth = 0;
@@ -503,6 +545,17 @@ impl<'h> Vm<'h> {
                 if usable { return Some((d, m)); }
             }
             cur = c.superclass.clone();
+        }
+        // 1b. native fallback stubs (only after the DEX hierarchy has no implementation)
+        let mut cur = Some(String::from(class_desc));
+        let mut depth = 0;
+        while let Some(d) = cur {
+            depth += 1;
+            if depth > 64 { break; }
+            if self.native_methods.contains_key(&format!("{}.{}", d, key)) {
+                return Some((d.clone(), &NATIVE_STUB));
+            }
+            cur = self.classes.get(&d).and_then(|c| c.superclass.clone());
         }
         // 2. walk implemented interfaces (default methods)
         let mut stack: Vec<String> = Vec::new();
@@ -652,12 +705,21 @@ impl<'h> Vm<'h> {
     }
 
     fn call_def(&mut self, owner: &str, key: &str, args: &[Val]) -> Result<Val, VmError> {
-        let (dex_idx, method_idx, code, is_native, native_id) = {
+        let found = {
             let c = self.classes.get(owner).ok_or_else(|| VmError::Fatal(format!("class not found: {}", owner)))?;
-            let m = c.methods.get(key).ok_or_else(|| VmError::Fatal(format!("method {}.{} not found", owner, key)))?;
-            match &m.kind {
-                MethodKind::Dex { dex_idx, method_idx, code } => (*dex_idx, *method_idx, code.clone(), false, 0),
+            c.methods.get(key).map(|m| match &m.kind {
+                MethodKind::Dex { dex_idx, method_idx, code } => (*dex_idx, *method_idx, code.clone(), false, 0u32),
                 MethodKind::Native(id) => (0usize, 0u32, None, true, *id),
+            })
+        };
+        let (dex_idx, method_idx, code, is_native, native_id) = match found {
+            Some(x) => x,
+            None => {
+                // native fallback stub registered for an Android API method the DEX omits
+                match self.native_methods.get(&format!("{}.{}", owner, key)).copied() {
+                    Some(id) => (0usize, 0u32, None, true, id),
+                    None => return Err(VmError::Fatal(format!("method {}.{} not found", owner, key))),
+                }
             }
         };
         if self.trace {
@@ -666,7 +728,13 @@ impl<'h> Vm<'h> {
             self.trace_push(format!("CALL {}.{} [{}]", owner, key, a));
         }
         if is_native {
-            return crate::java::call_native(self, native_id, args);
+            let nid = if native_id == u32::MAX {
+                match self.native_methods.get(&format!("{}.{}", owner, key)) {
+                    Some(id) => *id,
+                    None => return Err(VmError::Fatal(format!("unresolved native fallback {}.{}", owner, key))),
+                }
+            } else { native_id };
+            return crate::java::call_native(self, nid, args);
         }
         let code = match code {
             Some(c) => c,

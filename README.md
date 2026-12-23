@@ -80,3 +80,11 @@ Phase 6 also renders a @Composable-built android.view tree through
 ViewRootImpl into the framebuffer. See docs/PLAN.md and docs/FINDINGS.md; run
 tests/phase{0,1,2,3}/run_easyos.sh, tests/phase4_compose/run_easyos.sh,
 tests/phase5_compose_ui/run_easyos.sh and tests/phase6_render/run_easyos.sh.
+
+### Phase 7 progress
+
+The boot framework now also provides real `android.view`/`android.graphics`/
+`android.text`/`android.content` APIs plus generated `android.*` API stubs, DEX
+static-value support and native fallback stubs; host probes construct a real
+`androidx.compose.ui.platform.ComposeView` from the vendored Compose 1.7.5 DEX
+closure. See `docs/FINDINGS.md`.

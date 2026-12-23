@@ -16,11 +16,15 @@ open class Handler {
     interface Callback { fun handleMessage(msg: Looper.Message): Boolean }
     open fun handleMessage(msg: Looper.Message) { }
     fun sendMessage(msg: Looper.Message) { looper.post(msg) }
-    fun post(r: Runnable): Boolean { return true }
+    fun post(r: Runnable): Boolean { r.run(); return true }
+    fun hasMessages(what: Int): Boolean = false
+    fun sendMessageAtFrontOfQueue(msg: Looper.Message) { looper.post(msg) }
+    fun sendEmptyMessage(what: Int) { looper.post(Looper.Message(what, null)) }
     fun postDelayed(r: Runnable, delayMillis: Long): Boolean { return true }
     fun removeCallbacks(r: Runnable) { }
     companion object {
         @JvmStatic fun createAsync(l: Looper, cb: Callback?): Handler = Handler(l)
+        @JvmStatic fun createAsync(l: Looper): Handler = Handler(l)
     }
 }
 

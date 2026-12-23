@@ -74,6 +74,51 @@ impl Host for FramebufferHost {
     fn clear_color(&mut self, _handle: i64, color: u32) {
         for p in self.pixels.iter_mut() { *p = color; }
     }
+    fn draw_text(&mut self, _handle: i64, x: i32, y: i32, color: u32, text: &str) {
+        // Tiny 5x7 bitmap glyph renderer so text is visible in the framebuffer.
+        let mut cx = x;
+        for ch in text.chars() {
+            draw_glyph(&mut self.pixels, cx, y - 7, ch, color);
+            cx += 6;
+        }
+    }
+}
+
+/// 5x7 bitmap font for printable ASCII (rows top to bottom, bit 4 = leftmost).
+fn glyph_rows(c: char) -> [u8; 7] {
+    match c {
+        ' ' => [0x00,0x00,0x00,0x00,0x00,0x00,0x00],
+        '0'..='9' => { let d = c as u8 - b'0'; let base = [
+            [0x0E,0x11,0x13,0x15,0x19,0x11,0x0E],
+            [0x04,0x0C,0x04,0x04,0x04,0x04,0x0E],
+            [0x0E,0x11,0x01,0x02,0x04,0x08,0x1F],
+            [0x1F,0x02,0x04,0x02,0x01,0x11,0x0E],
+            [0x02,0x06,0x0A,0x12,0x1F,0x02,0x02],
+            [0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E],
+            [0x06,0x08,0x10,0x1E,0x11,0x11,0x0E],
+            [0x1F,0x01,0x02,0x04,0x08,0x08,0x08],
+            [0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E],
+            [0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C],
+        ]; base[(d as usize).min(9)] }
+        'H' => [0x11,0x11,0x11,0x1F,0x11,0x11,0x11],
+        'i' => [0x04,0x00,0x0C,0x04,0x04,0x04,0x0E],
+        '!' => [0x04,0x04,0x04,0x04,0x04,0x00,0x04],
+        _ => [0x1F,0x11,0x11,0x11,0x11,0x11,0x1F],
+    }
+}
+fn draw_glyph(pixels: &mut [u32], x: i32, y: i32, ch: char, color: u32) {
+    let rows = glyph_rows(ch);
+    for (ry, bits) in rows.iter().enumerate() {
+        for rx in 0..5 {
+            if (bits >> (4 - rx)) & 1 != 0 {
+                let px = x + rx as i32;
+                let py = y + ry as i32;
+                if px >= 0 && py >= 0 && (px as usize) < FB_W && (py as usize) < FB_H {
+                    pixels[(py as usize) * FB_W + (px as usize)] = color;
+                }
+            }
+        }
+    }
 }
 
 /// Deterministic hash of the framebuffer contents (FNV-1a over pixels).

@@ -1,10 +1,400 @@
 package android.graphics
 
-class Paint {
-    var color: Int = 0xFF000000.toInt()
-    var strokeWidth: Float = 0f
-    var style: Style = Style.FILL
+import android.view.View
+
+open class Paint {
+    private var mColor: Int = 0xFF000000.toInt()
+    private var mStrokeWidth: Float = 0f
+    private var mStyle: Style = Style.FILL
+    private var mAlpha: Int = 255
+    private var mAntiAlias: Boolean = false
+    private var mStrokeCap: Cap = Cap.BUTT
+    private var mStrokeJoin: Join = Join.MITER
+    private var mStrokeMiter: Float = 4f
+    private var mFilterBitmap: Boolean = false
+    private var mColorFilter: ColorFilter? = null
+    private var mShader: Shader? = null
+    private var mPathEffect: PathEffect? = null
+    private var mXfermode: Any? = null
+    private var mTextSize: Float = 12f
+    private var mTextScaleX: Float = 1f
+    private var mTextSkewX: Float = 0f
+    private var mLetterSpacing: Float = 0f
+    private var mTypeface: Typeface? = null
+    private var mTextLocale: java.util.Locale? = null
+    private var mFontFeatureSettings: String? = null
+    private var mBaselineShift: Float = 0f
+    private var mAscent: Float = -10f
+    private var mDescent: Float = 3f
+    private var mUnderline: Boolean = false
+    private var mStrikeThru: Boolean = false
+
+    constructor() { }
+    constructor(p: Paint) {
+        mColor = p.getColor(); mStrokeWidth = p.getStrokeWidth(); mStyle = p.getStyle(); mAlpha = p.getAlpha()
+        mAntiAlias = p.isAntiAlias(); mStrokeCap = p.getStrokeCap(); mStrokeJoin = p.getStrokeJoin()
+        mTextSize = p.getTextSize(); mTextScaleX = p.getTextScaleX(); mTextSkewX = p.getTextSkewX()
+        mLetterSpacing = p.getLetterSpacing(); mTypeface = p.getTypeface()
+    }
+
+    open fun setColor(c: Int) { mColor = c }
+    open fun getColor(): Int = mColor
+    open fun setStrokeWidth(w: Float) { mStrokeWidth = w }
+    open fun getStrokeWidth(): Float = mStrokeWidth
+    open fun setStyle(s: Style) { mStyle = s }
+    open fun getStyle(): Style = mStyle
+    open fun setAlpha(a: Int) { mAlpha = a }
+    open fun getAlpha(): Int = mAlpha
+    open fun setAntiAlias(b: Boolean) { mAntiAlias = b }
+    open fun isAntiAlias(): Boolean = mAntiAlias
+    open fun setStrokeCap(c: Cap) { mStrokeCap = c }
+    open fun getStrokeCap(): Cap = mStrokeCap
+    open fun setStrokeJoin(j: Join) { mStrokeJoin = j }
+    open fun getStrokeJoin(): Join = mStrokeJoin
+    open fun setStrokeMiter(m: Float) { mStrokeMiter = m }
+    open fun getStrokeMiter(): Float = mStrokeMiter
+    open fun setFilterBitmap(b: Boolean) { mFilterBitmap = b }
+    open fun isFilterBitmap(): Boolean = mFilterBitmap
+    open fun setColorFilter(f: ColorFilter?) { mColorFilter = f }
+    open fun getColorFilter(): ColorFilter? = mColorFilter
+    open fun setShader(s: Shader?) { mShader = s }
+    open fun setPathEffect(e: PathEffect?) { mPathEffect = e }
+    open fun setXfermode(x: Any?) { mXfermode = x }
+    open fun setBlendMode(m: BlendMode?) { }
+    open fun setTextSize(s: Float) { mTextSize = s }
+    open fun getTextSize(): Float = mTextSize
+    open fun setTextScaleX(s: Float) { mTextScaleX = s }
+    open fun getTextScaleX(): Float = mTextScaleX
+    open fun setTextSkewX(s: Float) { mTextSkewX = s }
+    open fun getTextSkewX(): Float = mTextSkewX
+    open fun setLetterSpacing(s: Float) { mLetterSpacing = s }
+    open fun getLetterSpacing(): Float = mLetterSpacing
+    open fun setTypeface(t: Typeface?) { mTypeface = t }
+    open fun getTypeface(): Typeface? = mTypeface
+    open fun setTextLocale(l: java.util.Locale?) { mTextLocale = l }
+    open fun getTextLocale(): java.util.Locale? = mTextLocale
+    open fun setFontFeatureSettings(s: String?) { mFontFeatureSettings = s }
+    open fun getFontFeatureSettings(): String? = mFontFeatureSettings
+    open fun setBaselineShift(s: Float) { mBaselineShift = s }
+    open fun getBaselineShift(): Float = mBaselineShift
+    open fun setShadowLayer(r: Float, dx: Float, dy: Float, color: Int) { }
+    open fun setUnderlineText(b: Boolean) { mUnderline = b }
+    open fun setStrikeThruText(b: Boolean) { mStrikeThru = b }
+    open fun setSubpixelText(b: Boolean) { }
+    open fun setLinearText(b: Boolean) { }
+    open fun setElegantTextHeight(b: Boolean) { }
+    open fun setHinting(h: Int) { }
+    open fun setFlags(f: Int) { }
+    open fun set(p: Paint) {
+        mColor = p.getColor(); mStrokeWidth = p.getStrokeWidth(); mStyle = p.getStyle(); mAlpha = p.getAlpha()
+        mAntiAlias = p.isAntiAlias(); mTextSize = p.getTextSize(); mTextScaleX = p.getTextScaleX()
+        mTextSkewX = p.getTextSkewX(); mLetterSpacing = p.getLetterSpacing(); mTypeface = p.getTypeface()
+    }
+    open fun setFontVariationSettings(s: String?) { }
+    open fun setDither(b: Boolean) { }
+    open fun setFakeBoldText(b: Boolean) { }
+    open fun clearShadowLayer() { }
+    open fun getFontMetricsInt(m: FontMetricsInt): Int { m.ascent = mAscent.toInt(); m.descent = mDescent.toInt(); return 0 }
+    open fun getFontMetricsInt(): FontMetricsInt { val m = FontMetricsInt(); m.ascent = mAscent.toInt(); m.descent = mDescent.toInt(); return m }
+    open fun getFontMetrics(m: FontMetrics): Float { m.ascent = mAscent; m.descent = mDescent; return 0f }
+    open fun breakText(text: String, start: Int, end: Int, maxWidth: Float, measuredWidth: FloatArray?): Int {
+        val n = (maxWidth / (mTextSize * 0.6f)).toInt().coerceAtLeast(1)
+        if (measuredWidth != null) measuredWidth[0] = n * mTextSize * 0.6f
+        return (end - start).coerceAtMost(n)
+    }
+    open fun measureText(text: String, start: Int, end: Int): Float = (end - start) * mTextSize * 0.6f
+    open fun measureText(text: String): Float = text.length * mTextSize * 0.6f
+    open fun measureText(text: CharArray, index: Int, count: Int): Float = count * mTextSize * 0.6f
+    open fun getRunAdvance(text: CharArray, start: Int, end: Int, contextStart: Int, contextEnd: Int, isRtl: Boolean, offset: Int): Float = offset * mTextSize * 0.6f
+    open fun getTextRunCursor(text: CharArray, contextStart: Int, contextEnd: Int, flags: Int, offset: Int, cursorOpt: Int, paint: Paint): Int = offset
+
     enum class Style { FILL, STROKE, FILL_AND_STROKE }
+    enum class Cap { BUTT, ROUND, SQUARE }
+    enum class Join { MITER, ROUND, BEVEL }
+    class FontMetrics {
+        var top: Float = 0f; var ascent: Float = 0f; var descent: Float = 0f; var bottom: Float = 0f
+        var leading: Float = 0f
+    }
+    class FontMetricsInt {
+        var top: Int = 0; var ascent: Int = 0; var descent: Int = 0; var bottom: Int = 0
+        var leading: Int = 0
+    }
+}
+
+open class ColorFilter
+open class ColorMatrixColorFilter(val matrix: ColorMatrix) : ColorFilter() { fun getColorMatrix(): ColorMatrix = matrix }
+open class LightingColorFilter(val mul: Int, val add: Int) : ColorFilter() {
+    fun getColorMultiply(): Int = mul
+    fun getColorAdd(): Int = add
+}
+class PorterDuffXfermode(mode: PorterDuff.Mode) : ColorFilter()
+class BlendModeColorFilter(val colorValue2: Int, val modeValue2: BlendMode) : ColorFilter() {
+    fun getColor(): Int = colorValue2
+    fun getMode(): BlendMode = modeValue2
+}
+open class Shader {
+    enum class TileMode { CLAMP, REPEAT, MIRROR, DECAL }
+}
+open class PathEffect
+class CornerPathEffect(radius: Float) : PathEffect()
+class DashPathEffect(intervals: FloatArray, phase: Float) : PathEffect()
+class PathDashPathEffect(shape: Path, advance: Float, phase: Float, style: Style) : PathEffect() {
+    enum class Style { TRANSLATE, ROTATE, MORPH }
+}
+class ComposePathEffect(outer: PathEffect?, inner: PathEffect?) : PathEffect()
+class BitmapShader(bitmap: Bitmap, tx: Shader.TileMode, ty: Shader.TileMode) : Shader()
+class LinearGradient : Shader {
+    constructor(x0: Float, y0: Float, x1: Float, y1: Float, c0: Int, c1: Int, tile: Shader.TileMode) : super()
+    constructor(x0: Float, y0: Float, x1: Float, y1: Float, colors: IntArray, positions: FloatArray?, tile: Shader.TileMode) : super()
+}
+class RadialGradient(cx: Float, cy: Float, radius: Float, colors: IntArray, positions: FloatArray?, tile: Shader.TileMode) : Shader()
+class SweepGradient(cx: Float, cy: Float, colors: IntArray, positions: FloatArray?) : Shader()
+
+enum class BlendMode {
+    CLEAR, SRC, DST, SRC_OVER, DST_OVER, SRC_IN, DST_IN, SRC_OUT, DST_OUT, SRC_ATOP, DST_ATOP, XOR, PLUS,
+    MODULATE, SCREEN, OVERLAY, DARKEN, LIGHTEN, COLOR_DODGE, COLOR_BURN, HARD_LIGHT, SOFT_LIGHT, DIFFERENCE,
+    EXCLUSION, MULTIPLY, HUE, SATURATION, COLOR, LUMINOSITY
+}
+object PorterDuff {
+    enum class Mode { CLEAR, SRC, DST, SRC_OVER, DST_OVER, SRC_IN, DST_IN, SRC_OUT, DST_OUT, SRC_ATOP, DST_ATOP, XOR, ADD, SCREEN, OVERLAY, DARKEN, LIGHTEN, MULTIPLY }
+}
+
+class ColorMatrix {
+    var values: FloatArray = FloatArray(20)
+    constructor() { values[0] = 1f; values[6] = 1f; values[12] = 1f; values[18] = 1f }
+    constructor(src: FloatArray) { values = src.copyOf() }
+    fun set(src: ColorMatrix) { values = src.values.copyOf() }
+    fun getArray(): FloatArray = values
+    fun setSaturation(sat: Float) { }
+    fun setScale(r: Float, g: Float, b: Float, a: Float) { }
+    fun postConcat(m: ColorMatrix) { }
+    fun setConcat(a: ColorMatrix, b: ColorMatrix) { }
+}
+
+open class ColorSpace(val named: Named?) {
+    enum class Named { SRGB, LINEAR_SRGB, EXTENDED_SRGB, LINEAR_EXTENDED_SRGB, DISPLAY_P3, BT709, BT2020, ADOBE_RGB, PRO_PHOTO_RGB, ACES, ACESCG, DCI_P3, CIE_XYZ, CIE_LAB, NTSC_1953, SMPTE_C }
+    open class Rgb(name2: String, primaries: FloatArray, whitePoint: FloatArray, oetf: Any?, eotf: Any?, min: Float, max: Float) : ColorSpace(Named.SRGB) {
+        constructor(name2: String, primaries: FloatArray, whitePoint: FloatArray, oetf: Any?, eotf: Any?, min: Float, max: Float, tp: TransferParameters) : this(name2, primaries, whitePoint, oetf, eotf, min, max)
+        class TransferParameters(val a: Float, val b: Float, val c: Float, val d: Float, val e: Float, val f: Float, val g: Float)
+        fun getWhitePoint(): FloatArray = FloatArray(2) { 0.3127f }
+        fun getPrimaries(): FloatArray = FloatArray(6)
+        fun getTransform(): FloatArray = FloatArray(9)
+        fun getTransferParameters(): TransferParameters = TransferParameters(1f, 0f, 0f, 0f, 0f, 0f, 0f)
+        fun getOetf(): Any? = null
+        fun getEotf(): Any? = null
+    }
+    fun getId(): Int = named?.ordinal ?: 0
+    fun getMinValue(): Float = 0f
+    fun getMaxValue(): Float = 1f
+    fun getName(): String = named?.name ?: "unknown"
+    companion object {
+        @JvmField val SRGB_CS = ColorSpace(Named.SRGB)
+        @JvmField val LINEAR_SRGB_CS = ColorSpace(Named.LINEAR_SRGB)
+        @JvmField val EXTENDED_SRGB_CS = ColorSpace(Named.EXTENDED_SRGB)
+        @JvmField val DISPLAY_P3_CS = ColorSpace(Named.DISPLAY_P3)
+        @JvmField val BT709_CS = ColorSpace(Named.BT709)
+        @JvmField val BT2020_CS = ColorSpace(Named.BT2020)
+        @JvmField val ADOBE_RGB_CS = ColorSpace(Named.ADOBE_RGB)
+        @JvmField val PRO_PHOTO_RGB_CS = ColorSpace(Named.PRO_PHOTO_RGB)
+        @JvmField val ACES_CS = ColorSpace(Named.ACES)
+        @JvmField val ACESCG_CS = ColorSpace(Named.ACESCG)
+        @JvmField val DCI_P3_CS = ColorSpace(Named.DCI_P3)
+        @JvmField val CIE_XYZ_CS = ColorSpace(Named.CIE_XYZ)
+        @JvmField val CIE_LAB_CS = ColorSpace(Named.CIE_LAB)
+        @JvmStatic fun get(named: Named): ColorSpace = ColorSpace(named)
+    }
+}
+
+class Matrix {
+    val values: FloatArray = FloatArray(9)
+    init { reset() }
+    fun reset() { values.fill(0f); values[0] = 1f; values[4] = 1f; values[8] = 1f }
+    fun setValues(v: FloatArray) { for (i in 0..8) values[i] = v[i] }
+    fun getValues(v: FloatArray) { for (i in 0..8) v[i] = values[i] }
+    fun setTranslate(dx: Float, dy: Float) { reset(); values[2] = dx; values[5] = dy }
+    fun setScale(sx: Float, sy: Float, px: Float, py: Float) { reset(); values[0] = sx; values[4] = sy }
+    fun setScale(sx: Float, sy: Float) { reset(); values[0] = sx; values[4] = sy }
+    fun preTranslate(dx: Float, dy: Float) { values[2] += dx; values[5] += dy }
+    fun postTranslate(dx: Float, dy: Float) { values[2] += dx * values[0]; values[5] += dy * values[4] }
+    fun preConcat(m: Matrix) { }
+    fun postConcat(m: Matrix) { }
+    fun mapPoints(pts: FloatArray) {
+        var i = 0
+        while (i + 1 < pts.size) {
+            val x = pts[i]; val y = pts[i + 1]
+            pts[i] = values[0] * x + values[1] * y + values[2]
+            pts[i + 1] = values[3] * x + values[4] * y + values[5]
+            i += 2
+        }
+    }
+    fun invert(out: Matrix): Boolean { out.setValues(values); return true }
+    fun isIdentity(): Boolean = values[0] == 1f && values[4] == 1f && values[8] == 1f && values[2] == 0f && values[5] == 0f
+}
+
+class Path {
+    enum class Direction { CW, CCW }
+    enum class FillType { WINDING, EVEN_ODD, INVERSE_WINDING, INVERSE_EVEN_ODD }
+    enum class Op { DIFFERENCE, INTERSECT, UNION, XOR, REVERSE_DIFFERENCE }
+    private var mFillType: FillType = FillType.WINDING
+    var isEmptyFlag: Boolean = true
+    var bounds: RectF = RectF(0f, 0f, 0f, 0f)
+    val ops = ArrayList<PathOp>()
+
+    class PathOp(val kind: Int, val a: Float, val b: Float, val c: Float, val d: Float)
+
+    fun reset() { ops.clear(); isEmptyFlag = true; bounds = RectF(0f, 0f, 0f, 0f) }
+    fun rewind() { reset() }
+    fun setFillType(t: FillType) { mFillType = t }
+    fun getFillType(): FillType = mFillType
+    fun isConvex(): Boolean = false
+    fun isEmpty(): Boolean = isEmptyFlag
+    fun moveTo(x: Float, y: Float) { ops.add(PathOp(0, x, y, 0f, 0f)); isEmptyFlag = false; expand(x, y) }
+    fun rMoveTo(dx: Float, dy: Float) { moveTo(lastX() + dx, lastY() + dy) }
+    fun lineTo(x: Float, y: Float) { ops.add(PathOp(1, x, y, 0f, 0f)); isEmptyFlag = false; expand(x, y) }
+    fun rLineTo(dx: Float, dy: Float) { lineTo(lastX() + dx, lastY() + dy) }
+    fun quadTo(x1: Float, y1: Float, x2: Float, y2: Float) { ops.add(PathOp(2, x1, y1, x2, y2)); isEmptyFlag = false; expand(x1, y1); expand(x2, y2) }
+    fun rQuadTo(dx1: Float, dy1: Float, dx2: Float, dy2: Float) { quadTo(lastX() + dx1, lastY() + dy1, lastX() + dx2, lastY() + dy2) }
+    fun cubicTo(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float) {
+        ops.add(PathOp(3, x1, y1, x2, y2)); ops.add(PathOp(3, x3, y3, x3, y3)); isEmptyFlag = false
+        expand(x1, y1); expand(x2, y2); expand(x3, y3)
+    }
+    fun rCubicTo(dx1: Float, dy1: Float, dx2: Float, dy2: Float, dx3: Float, dy3: Float) {
+        val x = lastX(); val y = lastY()
+        cubicTo(x + dx1, y + dy1, x + dx2, y + dy2, x + dx3, y + dy3)
+    }
+    fun close() { ops.add(PathOp(4, 0f, 0f, 0f, 0f)) }
+    fun addRect(l: Float, t: Float, r: Float, b: Float, dir: Direction) { ops.add(PathOp(5, l, t, r, b)); isEmptyFlag = false; expand(l, t); expand(r, b) }
+    fun addRect(rect: RectF, dir: Direction) { addRect(rect.left, rect.top, rect.right, rect.bottom, dir) }
+    fun addOval(oval: RectF, dir: Direction) { ops.add(PathOp(6, oval.left, oval.top, oval.right, oval.bottom)); isEmptyFlag = false; expand(oval.left, oval.top); expand(oval.right, oval.bottom) }
+    fun addRoundRect(rect: RectF, rx: Float, ry: Float, dir: Direction) { addRect(rect.left, rect.top, rect.right, rect.bottom, dir) }
+    fun addRoundRect(l: Float, t: Float, r: Float, b: Float, rx: Float, ry: Float, dir: Direction) { addRect(l, t, r, b, dir) }
+    fun addArc(oval: RectF, startAngle: Float, sweepAngle: Float) { addOval(oval, Direction.CW) }
+    fun arcTo(oval: RectF, startAngle: Float, sweepAngle: Float, forceMoveTo: Boolean) { addArc(oval, startAngle, sweepAngle) }
+    fun addPath(path: Path, dx: Float, dy: Float) { for (o in path.ops) ops.add(o) }
+    fun addPath(path: Path) { addPath(path, 0f, 0f) }
+    fun op(other: Path, op: Op): Boolean { return false }
+    fun transform(matrix: Matrix) { }
+    fun computeBounds(bounds: RectF, exact: Boolean) {
+        bounds.left = this.bounds.left; bounds.top = this.bounds.top; bounds.right = this.bounds.right; bounds.bottom = this.bounds.bottom
+    }
+    fun computeBounds(out: Rect, exact: Boolean) {
+        out.set(this.bounds.left.toInt(), this.bounds.top.toInt(), this.bounds.right.toInt(), this.bounds.bottom.toInt())
+    }
+    private fun lastX(): Float = if (ops.isEmpty()) 0f else ops.get(ops.size - 1).a
+    private fun lastY(): Float = if (ops.isEmpty()) 0f else ops.get(ops.size - 1).b
+    private fun expand(x: Float, y: Float) {
+        if (isEmptyFlag) { bounds.left = x; bounds.top = y; bounds.right = x; bounds.bottom = y }
+        bounds.left = minOf(bounds.left, x); bounds.top = minOf(bounds.top, y)
+        bounds.right = maxOf(bounds.right, x); bounds.bottom = maxOf(bounds.bottom, y)
+    }
+}
+
+class PathMeasure(path: Path?, forceClosed: Boolean) {
+    constructor() : this(null, false)
+    private var length: Float = 0f
+    fun setPath(path: Path, forceClosed: Boolean) {
+        var x = 0f; var y = 0f; var len = 0f
+        for (o in path.ops) {
+            when (o.kind) {
+                0, 1 -> { len += kotlin.math.sqrt((o.a - x) * (o.a - x) + (o.b - y) * (o.b - y)); x = o.a; y = o.b }
+            }
+        }
+        length = len
+    }
+    fun getLength(): Float = length
+    fun getPosTan(distance: Float, pos: FloatArray?, tan: FloatArray?) { if (pos != null) { pos[0] = distance; pos[1] = 0f }; if (tan != null) { tan[0] = 1f; tan[1] = 0f } }
+    fun getSegment(startD: Float, stopD: Float, dst: Path, startWithMoveTo: Boolean): Boolean { return false }
+}
+
+class Picture {
+    fun beginRecording(w: Int, h: Int): Canvas = Canvas()
+    fun endRecording() { }
+    fun draw(canvas: Canvas) { }
+}
+
+class Outline {
+    var alphaValue: Float = 1f
+    fun setAlpha(a: Float) { alphaValue = a }
+    fun getAlpha(): Float = alphaValue
+    fun setRoundRect(l: Int, t: Int, r: Int, b: Int, radius: Float) { }
+    fun setRoundRect(r: Rect, radius: Float) { }
+    fun setOval(l: Int, t: Int, r: Int, b: Int) { }
+    fun setRect(l: Int, t: Int, r: Int, b: Int) { }
+    fun setPath(path: Path) { }
+    fun set(other: Outline) { }
+    fun canClip(): Boolean = false
+    fun isEmpty(): Boolean = true
+}
+
+class RenderEffect {
+    companion object {
+        @JvmStatic fun createBlurEffect(radiusX: Float, radiusY: Float, input: RenderEffect?, edgeTreatment: Any?): RenderEffect = RenderEffect()
+        @JvmStatic fun createOffsetEffect(offsetX: Float, offsetY: Float): RenderEffect = RenderEffect()
+        @JvmStatic fun createOffsetEffect(offsetX: Float, offsetY: Float, input: RenderEffect?): RenderEffect = RenderEffect()
+    }
+}
+
+class Typeface {
+    var styleValue: Int = 0
+    var weightValue: Int = 400
+    var instance: Typeface? = null
+    fun getStyle(): Int = styleValue
+    fun getWeight(): Int = weightValue
+    fun isBold(): Boolean = (styleValue and 1) != 0
+    class Builder(family: Typeface?) {
+        fun setWeight(w: Int): Builder { return this }
+        fun setItalic(i: Boolean): Builder { return this }
+        fun setFallback(f: Typeface?): Builder { return this }
+        fun build(): Typeface = Typeface()
+    }
+    companion object {
+        @JvmField val DEFAULT = Typeface()
+        @JvmField val DEFAULT_BOLD = Typeface()
+        @JvmField val SANS_SERIF = Typeface()
+        @JvmField val SERIF = Typeface()
+        @JvmField val MONOSPACE = Typeface()
+        const val NORMAL = 0
+        const val BOLD = 1
+        const val ITALIC = 2
+        const val BOLD_ITALIC = 3
+        @JvmStatic fun create(family: String?, style: Int): Typeface = Typeface()
+        @JvmStatic fun create(family: Typeface?, style: Int): Typeface = Typeface()
+        @JvmStatic fun defaultFromStyle(style: Int): Typeface = Typeface()
+    }
+}
+
+enum class BitmapConfig { ARGB_8888, RGB_565, ARGB_4444, ALPHA_8, RGBA_F16, HARDWARE }
+class Bitmap {
+    var widthValue: Int = 0
+    var heightValue: Int = 0
+    var configValue: BitmapConfig = BitmapConfig.ARGB_8888
+    val pixels: IntArray
+    constructor(w: Int, h: Int, cfg: BitmapConfig) {
+        widthValue = w; heightValue = h; configValue = cfg
+        pixels = IntArray(w * h)
+    }
+    fun getWidth(): Int = widthValue
+    fun getHeight(): Int = heightValue
+    fun getConfig(): BitmapConfig = configValue
+    fun getColorSpace(): ColorSpace = ColorSpace.SRGB_CS
+    fun hasAlpha(): Boolean = true
+    fun prepareToDraw() { }
+    fun recycle() { }
+    fun copy(cfg: BitmapConfig, mutable: Boolean): Bitmap = Bitmap(widthValue, heightValue, cfg)
+    fun getPixels(pixels: IntArray, offset: Int, stride: Int, x: Int, y: Int, width: Int, height: Int) { }
+    fun setPixels(pixels: IntArray, offset: Int, stride: Int, x: Int, y: Int, width: Int, height: Int) { }
+    fun eraseColor(c: Int) { pixels.fill(c) }
+    fun setPixel(x: Int, y: Int, c: Int) { if (x in 0 until widthValue && y in 0 until heightValue) pixels[y * widthValue + x] = c }
+    fun getPixel(x: Int, y: Int): Int = if (x in 0 until widthValue && y in 0 until heightValue) pixels[y * widthValue + x] else 0
+
+    enum class Config { ARGB_8888, RGB_565, ARGB_4444, ALPHA_8, RGBA_F16, HARDWARE }
+    companion object {
+        @JvmStatic fun createBitmap(width: Int, height: Int, config: Config): Bitmap = Bitmap(width, height, BitmapConfig.ARGB_8888)
+        @JvmStatic fun createBitmap(width: Int, height: Int, config: Config, hasAlpha: Boolean, colorSpace: ColorSpace?): Bitmap = Bitmap(width, height, BitmapConfig.ARGB_8888)
+        @JvmStatic fun createBitmap(src: Bitmap, x: Int, y: Int, w: Int, h: Int): Bitmap = Bitmap(w, h, BitmapConfig.ARGB_8888)
+        @JvmStatic fun createBitmap(src: Bitmap, x: Int, y: Int, w: Int, h: Int, m: Matrix?, filter: Boolean): Bitmap = Bitmap(w, h, BitmapConfig.ARGB_8888)
+        @JvmStatic fun createBitmap(colors: IntArray, width: Int, height: Int, config: Config): Bitmap = Bitmap(width, height, BitmapConfig.ARGB_8888)
+    }
 }
 
 class Rect {
@@ -14,31 +404,193 @@ class Rect {
     var bottom: Int = 0
     constructor() { }
     constructor(l: Int, t: Int, r: Int, b: Int) { left = l; top = t; right = r; bottom = b }
+    constructor(src: Rect) { left = src.left; top = src.top; right = src.right; bottom = src.bottom }
+    fun set(l: Int, t: Int, r: Int, b: Int) { left = l; top = t; right = r; bottom = b }
+    fun set(src: Rect) { left = src.left; top = src.top; right = src.right; bottom = src.bottom }
+    val width: Int get() = right - left
+    val height: Int get() = bottom - top
+    fun width(): Int = right - left
+    fun height(): Int = bottom - top
+    fun isEmpty(): Boolean = left >= right || top >= bottom
+    fun contains(x: Int, y: Int): Boolean = x >= left && x < right && y >= top && y < bottom
+    fun contains(r: Rect): Boolean = r.left >= left && r.right <= right && r.top >= top && r.bottom <= bottom
+    fun intersect(r: Rect): Boolean { return false }
+    fun offset(dx: Int, dy: Int) { left += dx; right += dx; top += dy; bottom += dy }
+    fun inset(dx: Int, dy: Int) { left += dx; right -= dx; top += dy; bottom -= dy }
+    override fun equals(other: Any?): Boolean = other is Rect && other.left == left && other.top == top && other.right == right && other.bottom == bottom
+    override fun hashCode(): Int = ((left * 31 + top) * 31 + right) * 31 + bottom
+    override fun toString(): String = "Rect($left, $top - $right, $bottom)"
 }
 
-class RectF(val left: Float, val top: Float, val right: Float, val bottom: Float) {
-    val width: Float get() = right - left
-    val height: Float get() = bottom - top
+class RectF {
+    var left: Float = 0f
+    var top: Float = 0f
+    var right: Float = 0f
+    var bottom: Float = 0f
+    constructor() { }
+    constructor(l: Float, t: Float, r: Float, b: Float) { left = l; top = t; right = r; bottom = b }
+    constructor(src: RectF) { left = src.left; top = src.top; right = src.right; bottom = src.bottom }
+    constructor(src: Rect) { left = src.left.toFloat(); top = src.top.toFloat(); right = src.right.toFloat(); bottom = src.bottom.toFloat() }
+    fun set(l: Float, t: Float, r: Float, b: Float) { left = l; top = t; right = r; bottom = b }
+    fun set(src: RectF) { left = src.left; top = src.top; right = src.right; bottom = src.bottom }
+    fun set(src: Rect) { left = src.left.toFloat(); top = src.top.toFloat(); right = src.right.toFloat(); bottom = src.bottom.toFloat() }
+    fun setEmpty() { left = 0f; top = 0f; right = 0f; bottom = 0f }
+    fun width(): Float = right - left
+    fun height(): Float = bottom - top
+    fun isEmpty(): Boolean = left >= right || top >= bottom
+    fun offset(dx: Float, dy: Float) { left += dx; right += dx; top += dy; bottom += dy }
+    fun inset(dx: Float, dy: Float) { left += dx; right -= dx; top += dy; bottom -= dy }
+    fun intersects(l: Float, t: Float, r: Float, b: Float): Boolean = left < r && l < right && top < b && t < bottom
+    fun intersect(r: RectF): Boolean { return false }
+    fun round(out: Rect) { out.set(left.toInt(), top.toInt(), right.toInt(), bottom.toInt()) }
+    override fun toString(): String = "RectF($left, $top, $right, $bottom)"
+}
+
+class Point {
+    var x: Int = 0; var y: Int = 0
+    constructor() { }
+    constructor(x: Int, y: Int) { this.x = x; this.y = y }
+}
+class PointF {
+    var x: Float = 0f; var y: Float = 0f
+    constructor() { }
+    constructor(x: Float, y: Float) { this.x = x; this.y = y }
+}
+
+class Region {
+    enum class Op { DIFFERENCE, INTERSECT, UNION, XOR, REVERSE_DIFFERENCE, REPLACE }
+    fun set(l: Int, t: Int, r: Int, b: Int): Boolean = true
+    fun set(rect: Rect): Boolean = true
+    fun set(region: Region): Boolean = true
+    fun union(rect: Rect): Boolean = true
+    fun op(other: Region, op: Op): Boolean = true
+    fun isEmpty(): Boolean = true
+    fun getBounds(): Rect = Rect()
+    fun getBounds(out: Rect) { }
 }
 
 class Canvas {
     var handle: Long = 0
-    var width: Int = 0
-    var height: Int = 0
+    var canvasWidth: Int = 0
+    var canvasHeight: Int = 0
+    private var saveCount: Int = 1
+    private var canvasMatrix: Matrix = Matrix()
+    var clipRect: RectF = RectF(0f, 0f, 10000f, 10000f)
+    private var pendingText: ArrayList<String> = ArrayList()
+
+    constructor() { }
+    constructor(bitmap: Bitmap) { canvasWidth = bitmap.widthValue; canvasHeight = bitmap.heightValue }
+
     external fun nativeDrawRect(handle: Long, l: Int, t: Int, r: Int, b: Int)
     external fun nativeDrawRectColor(handle: Long, l: Int, t: Int, r: Int, b: Int, color: Int)
     external fun nativeDrawCircleColor(handle: Long, cx: Int, cy: Int, radius: Int, color: Int)
     external fun nativeClearColor(handle: Long, color: Int)
-    fun drawRect(l: Int, t: Int, r: Int, b: Int, paint: Paint) { nativeDrawRectColor(handle, l, t, r, b, paint.color) }
+    external fun nativeDrawText(handle: Long, x: Int, y: Int, color: Int, text: String)
+
+    fun drawRect(l: Int, t: Int, r: Int, b: Int, paint: Paint) { nativeDrawRectColor(handle, l, t, r, b, paint.getColor()) }
     fun drawRect(left: Float, top: Float, right: Float, bottom: Float, paint: Paint) {
-        nativeDrawRectColor(handle, left.toInt(), top.toInt(), right.toInt(), bottom.toInt(), paint.color)
+        nativeDrawRectColor(handle, left.toInt(), top.toInt(), right.toInt(), bottom.toInt(), paint.getColor())
     }
-    fun drawRect(rect: Rect, paint: Paint) { nativeDrawRectColor(handle, rect.left, rect.top, rect.right, rect.bottom, paint.color) }
+    fun drawRect(rect: Rect, paint: Paint) { nativeDrawRectColor(handle, rect.left, rect.top, rect.right, rect.bottom, paint.getColor()) }
     fun drawRect(rect: RectF, paint: Paint) {
-        nativeDrawRectColor(handle, rect.left.toInt(), rect.top.toInt(), rect.right.toInt(), rect.bottom.toInt(), paint.color)
+        nativeDrawRectColor(handle, rect.left.toInt(), rect.top.toInt(), rect.right.toInt(), rect.bottom.toInt(), paint.getColor())
     }
+    fun drawRoundRect(l: Float, t: Float, r: Float, b: Float, rx: Float, ry: Float, paint: Paint) {
+        drawRect(l, t, r, b, paint)
+    }
+    fun drawRoundRect(rect: RectF, rx: Float, ry: Float, paint: Paint) { drawRect(rect, paint) }
     fun drawCircle(cx: Float, cy: Float, radius: Float, paint: Paint) {
-        nativeDrawCircleColor(handle, cx.toInt(), cy.toInt(), radius.toInt(), paint.color)
+        nativeDrawCircleColor(handle, cx.toInt(), cy.toInt(), radius.toInt(), paint.getColor())
     }
+    fun drawOval(oval: RectF, paint: Paint) { drawRect(oval, paint) }
+    fun drawOval(l: Float, t: Float, r: Float, b: Float, paint: Paint) { drawRect(l, t, r, b, paint) }
+    fun drawArc(oval: RectF, startAngle: Float, sweepAngle: Float, useCenter: Boolean, paint: Paint) { drawRect(oval, paint) }
+    fun drawLine(startX: Float, startY: Float, stopX: Float, stopY: Float, paint: Paint) {
+        val w = if (paint.getStrokeWidth() > 0f) paint.getStrokeWidth().toInt() else 1
+        val l = minOf(startX, stopX).toInt(); val r = maxOf(startX, stopX).toInt() + 1
+        val t = minOf(startY, stopY).toInt(); val b = maxOf(startY, stopY).toInt() + w
+        nativeDrawRectColor(handle, l, t, r, b, paint.getColor())
+    }
+    fun drawLines(pts: FloatArray, offset: Int, count: Int, paint: Paint) { }
+    fun drawPoint(x: Float, y: Float, paint: Paint) { nativeDrawRectColor(handle, x.toInt(), y.toInt(), x.toInt() + 1, y.toInt() + 1, paint.getColor()) }
+    fun drawPoints(pts: FloatArray, offset: Int, count: Int, paint: Paint) { }
+    fun drawPath(path: Path, paint: Paint) {
+        for (o in path.ops) {
+            when (o.kind) {
+                5 -> drawRect(o.a, o.b, o.c, o.d, paint)
+                6 -> drawOval(RectF(o.a, o.b, o.c, o.d), paint)
+                else -> { }
+            }
+        }
+        val b = path.bounds
+        if (!path.isEmptyFlag && path.ops.isEmpty() && (b.width() > 0f || b.height() > 0f)) drawRect(b, paint)
+    }
+    fun drawBitmap(bitmap: Bitmap, left: Float, top: Float, paint: Paint?) {
+        val p = paint ?: Paint()
+        val w = bitmap.widthValue; val h = bitmap.heightValue
+        if (w > 0 && h > 0) {
+            // blit bitmap pixels as horizontal runs
+            for (y in 0 until h) {
+                var x = 0
+                while (x < w) {
+                    val c = bitmap.pixels[y * w + x]
+                    var x2 = x + 1
+                    while (x2 < w && bitmap.pixels[y * w + x2] == c) x2++
+                    nativeDrawRectColor(handle, left.toInt() + x, top.toInt() + y, left.toInt() + x2, top.toInt() + y + 1, c)
+                    x = x2
+                }
+            }
+        }
+    }
+    fun drawBitmap(bitmap: Bitmap, src: Rect?, dst: RectF, paint: Paint?) { drawBitmap(bitmap, dst.left, dst.top, paint) }
+    fun drawBitmap(bitmap: Bitmap, src: Rect?, dst: Rect, paint: Paint?) { drawBitmap(bitmap, dst.left.toFloat(), dst.top.toFloat(), paint) }
     fun drawColor(color: Int) { nativeClearColor(handle, color) }
+    fun drawColor(color: Int, mode: PorterDuff.Mode) { nativeClearColor(handle, color) }
+    fun drawColor(color: Long) { nativeClearColor(handle, color.toInt()) }
+    fun drawPaint(paint: Paint) { nativeClearColor(handle, paint.getColor()) }
+    fun drawText(text: String, x: Float, y: Float, paint: Paint) { nativeDrawText(handle, x.toInt(), y.toInt(), paint.getColor(), text) }
+    fun drawText(text: CharArray, index: Int, count: Int, x: Float, y: Float, paint: Paint) { nativeDrawText(handle, x.toInt(), y.toInt(), paint.getColor(), String(text, index, count)) }
+    fun drawText(text: CharSequence, start: Int, end: Int, x: Float, y: Float, paint: Paint) { nativeDrawText(handle, x.toInt(), y.toInt(), paint.getColor(), text.subSequence(start, end).toString()) }
+    fun drawTextRun(text: CharArray, index: Int, count: Int, contextIndex: Int, contextCount: Int, x: Float, y: Float, isRtl: Boolean, paint: Paint) {
+        nativeDrawText(handle, x.toInt(), y.toInt(), paint.getColor(), String(text, index, count))
+    }
+    fun drawTextRun(text: CharSequence, start: Int, end: Int, contextStart: Int, contextEnd: Int, x: Float, y: Float, isRtl: Boolean, paint: Paint) {
+        nativeDrawText(handle, x.toInt(), y.toInt(), paint.getColor(), text.subSequence(start, end).toString())
+    }
+    fun drawPicture(picture: Picture) { }
+    fun drawRenderNode(node: android.graphics.RenderNode) { }
+    fun drawDisplayList(node: Any?) { }
+    fun drawVertices(mode: VertexMode, vertexCount: Int, verts: FloatArray?, vertOffset: Int, texs: FloatArray?, texOffset: Int, colors: IntArray?, colorOffset: Int, indices: ShortArray?, indexOffset: Int, indexCount: Int, paint: Paint) { }
+    fun save(): Int { saveCount++; return saveCount }
+    fun restore() { if (saveCount > 1) saveCount-- }
+    fun restoreToCount(count: Int) { if (count >= 1) saveCount = count }
+    fun getSaveCount(): Int = saveCount
+    fun saveLayer(bounds: RectF?, paint: Paint?): Int = save()
+    fun saveLayer(left: Float, top: Float, right: Float, bottom: Float, paint: Paint?): Int = save()
+    fun translate(dx: Float, dy: Float) { canvasMatrix.preTranslate(dx, dy) }
+    fun scale(sx: Float, sy: Float) { }
+    fun rotate(degrees: Float) { }
+    fun rotate(degrees: Float, px: Float, py: Float) { }
+    fun skew(sx: Float, sy: Float) { }
+    fun concat(matrix: Matrix) { }
+    fun setMatrix(matrix: Matrix?) { if (matrix != null) canvasMatrix = matrix }
+    fun getMatrix(): Matrix = canvasMatrix
+    fun clipRect(l: Int, t: Int, r: Int, b: Int): Boolean = true
+    fun clipRect(l: Float, t: Float, r: Float, b: Float): Boolean = true
+    fun clipRect(rect: Rect): Boolean = true
+    fun clipRect(rect: RectF): Boolean = true
+    fun clipPath(path: Path): Boolean = true
+    fun clipPath(path: Path, op: Any?): Boolean = true
+    fun clipOutRect(rect: Rect): Boolean = true
+    fun clipOutPath(path: Path): Boolean = true
+    fun isHardwareAccelerated(): Boolean = false
+    fun enableZ() { }
+    fun disableZ() { }
+    fun getWidth(): Int = canvasWidth
+    fun getHeight(): Int = canvasHeight
+    fun getClipBounds(): Rect { return Rect(clipRect.left.toInt(), clipRect.top.toInt(), clipRect.right.toInt(), clipRect.bottom.toInt()) }
+    fun getClipBounds(out: Rect): Boolean { out.set(clipRect.left.toInt(), clipRect.top.toInt(), clipRect.right.toInt(), clipRect.bottom.toInt()); return true }
+
+    enum class VertexMode { TRIANGLES, TRIANGLE_STRIP, TRIANGLE_FAN }
+    enum class EdgeType { BW, AA }
 }

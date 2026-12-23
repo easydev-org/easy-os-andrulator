@@ -26,7 +26,7 @@ class ViewApplier(val root: ViewGroup) : Applier<View> {
     override fun insertBottomUp(index: Int, instance: View) {
         root.addView(instance)
         inserted++
-        Log.i("ui", "insert view " + instance.width + "x" + instance.height + " color=" + instance.backgroundColor)
+        Log.i("ui", "insert view " + instance.width + "x" + instance.height + " color=" + instance.getBackgroundColor())
     }
     override fun remove(index: Int, count: Int) { }
     override fun move(from: Int, to: Int, count: Int) { }
@@ -38,7 +38,7 @@ fun RectNode(w: Int, h: Int, color: Int) {
     ComposeNode<View, ViewApplier>(
         factory = {
             val v = View(w, h)
-            v.backgroundColor = color
+            v.setBackgroundColor(color)
             v
         },
         update = { }

@@ -1,0 +1,206 @@
+package android.view
+
+import android.content.Context
+import android.graphics.Rect
+
+open class Window {
+    private var contentViewValue: View? = null
+    private var decorViewValue: ViewGroup = FrameLayout()
+    private var callbackValue: WindowCallback? = null
+    var layoutWidth: Int = 96
+    var layoutHeight: Int = 52
+    private var statusBarColorValue: Int = 0
+    private var navigationBarColorValue: Int = 0
+
+    fun setContentView(view: View) {
+        contentViewValue = view
+        decorViewValue.addView(view)
+    }
+    fun setContentView(view: View, params: ViewGroup.LayoutParams?) { setContentView(view) }
+    fun getDecorViewGroup(): ViewGroup = decorViewValue
+    fun getDecorView(): View = decorViewValue
+    fun getContentView(): View? = contentViewValue
+    fun setStatusBarColor(color: Int) { statusBarColorValue = color }
+    fun setNavigationBarColor(color: Int) { navigationBarColorValue = color }
+    fun addFlags(flags: Int) { }
+    fun clearFlags(flags: Int) { }
+    fun setFlags(flags: Int, mask: Int) { }
+    fun setSoftInputMode(mode: Int) { }
+    fun setLayout(w: Int, h: Int) { layoutWidth = w; layoutHeight = h }
+    fun setBackgroundDrawable(d: Any?) { }
+    fun setBackgroundDrawableResource(resId: Int) { }
+    fun setTitle(t: CharSequence?) { }
+    fun setTitleColor(color: Int) { }
+    fun requestFeature(feature: Int): Boolean = true
+    fun findViewById(id: Int): View? = decorViewValue
+    fun setDecorFitsSystemWindows(b: Boolean) { }
+    fun setStatusBarColor(color: Int, a: Int) { statusBarColorValue = color }
+    fun getInsetsController(): Any? = null
+    fun getAttributes(): Window.LayoutParams = Window.LayoutParams()
+    fun setAttributes(attrs: Window.LayoutParams) { }
+    fun setWindowAnimations(resId: Int) { }
+    fun makeActive() { }
+    fun takeSurface(cb: Any?) { }
+    fun setCallback(cb: WindowCallback?) { callbackValue = cb }
+
+    interface WindowCallback
+    class LayoutParams {
+        var width: Int = -1
+        var height: Int = -1
+    }
+    companion object {
+        const val FEATURE_NO_TITLE = 1
+        const val FEATURE_ACTION_BAR = 8
+        const val FEATURE_ACTION_BAR_OVERLAY = 9
+        const val FEATURE_CONTENT_TRANSITIONS = 12
+    }
+}
+
+class WindowManager
+
+open class FrameLayout : ViewGroup {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: android.util.AttributeSet?) : super(context, attrs)
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        var maxW = 0; var maxH = 0
+        for (i in 0 until getChildCount()) {
+            val c = getChildAt(i) ?: continue
+            if (c.measuredWidth > 0) {
+                c.measure(MeasureSpec.makeMeasureSpec(c.measuredWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(c.measuredHeight, MeasureSpec.EXACTLY))
+            } else {
+                c.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+            }
+            maxW = maxOf(maxW, c.measuredWidth); maxH = maxOf(maxH, c.measuredHeight)
+        }
+        setMeasuredDimension(if (maxW > 0) maxW else w, if (maxH > 0) maxH else h)
+    }
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        for (i in 0 until getChildCount()) {
+            val c = getChildAt(i) ?: continue
+            c.layout(l, t, l + c.measuredWidth, t + c.measuredHeight)
+        }
+    }
+}
+
+open class LinearLayout : ViewGroup {
+    var orientationValue: Int = VERTICAL
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: android.util.AttributeSet?) : super(context, attrs)
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        if (orientationValue == VERTICAL) {
+            var cursor = t
+            for (i in 0 until getChildCount()) {
+                val c = getChildAt(i) ?: continue
+                c.layout(l, cursor, l + c.measuredWidth, cursor + c.measuredHeight)
+                cursor += c.measuredHeight
+            }
+        } else {
+            var cursor = l
+            for (i in 0 until getChildCount()) {
+                val c = getChildAt(i) ?: continue
+                c.layout(cursor, t, cursor + c.measuredWidth, t + c.measuredHeight)
+                cursor += c.measuredWidth
+            }
+        }
+    }
+    companion object {
+        const val VERTICAL = 1
+        const val HORIZONTAL = 0
+    }
+}
+
+open class ViewRootImpl {
+    var rootWidth: Int = 96
+    var rootHeight: Int = 52
+    var root: View? = null
+    var viewRootImpl: View? = null
+
+    constructor(width: Int, height: Int) { rootWidth = width; rootHeight = height }
+    constructor() { }
+
+    fun setView(v: View) {
+        root = v
+        v.setAttachedRecursive(true)
+    }
+    fun getView(): View? = root
+    fun getWidth(): Int = rootWidth
+    fun getHeight(): Int = rootHeight
+
+    fun performTraversals(): Boolean {
+        val v = root ?: return false
+        val wspec = View.MeasureSpec.makeMeasureSpec(rootWidth, View.MeasureSpec.EXACTLY)
+        val hspec = View.MeasureSpec.makeMeasureSpec(rootHeight, View.MeasureSpec.EXACTLY)
+        v.measure(wspec, hspec)
+        v.layout(0, 0, rootWidth, rootHeight)
+        if (v.handle != 0L) {
+            val c = android.graphics.Canvas()
+            c.handle = v.handle
+            c.canvasWidth = rootWidth
+            c.canvasHeight = rootHeight
+            v.draw(c)
+            return v.nativeRenderView(v.handle) != 0
+        }
+        return false
+    }
+    fun requestLayout() { }
+    fun invalidate() { }
+}
+
+/** Synchronous Choreographer stand-in for the single-threaded VM. */
+object Choreographer {
+    interface FrameCallback {
+        fun doFrame(frameTimeNanos: Long)
+    }
+    private var nextFrameTime = 0L
+    private val callbacks = ArrayList<FrameCallback>()
+    private val single = Choreographer
+    fun postFrameCallback(cb: FrameCallback) { callbacks.add(cb) }
+    fun postFrameCallbackDelayed(cb: FrameCallback, delayMillis: Long) { callbacks.add(cb) }
+    fun postCallback(cb: Runnable) { cb.run() }
+    fun removeFrameCallback(cb: FrameCallback) { callbacks.remove(cb) }
+    fun doFrame(frameTimeNanos: Long) {
+        nextFrameTime = frameTimeNanos
+        val pending = ArrayList(callbacks)
+        callbacks.clear()
+        for (cb in pending) cb.doFrame(frameTimeNanos)
+    }
+    fun getFrameTimeNanos(): Long = nextFrameTime
+    fun getFrameDelay(): Long = 16666666L
+    @JvmStatic fun getInstance(): Choreographer = Choreographer
+}
+
+open class LayoutInflater {
+    open fun inflate(resource: Int, root: ViewGroup?): View? = null
+    open fun inflate(resource: Int, root: ViewGroup?, attachToRoot: Boolean): View? = null
+    open fun cloneInContext(newContext: Context?): LayoutInflater = LayoutInflater()
+    companion object {
+        @JvmStatic fun from(context: Context?): LayoutInflater = LayoutInflater()
+    }
+}
+
+open class ViewStub : View() {
+    var layoutResource: Int = 0
+    var inflatedId: Int = -1
+    fun inflate(): View? = null
+}
+open class TextureView : View {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    fun setSurfaceTextureListener(l: Any?) { }
+    interface SurfaceTextureListener
+}
+open class SurfaceView : View {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    fun getHolder(): SurfaceHolder = object : SurfaceHolder {
+        override fun getSurface(): Surface = Surface()
+        override fun addCallback(cb: Any?) { }
+        override fun setFixedSize(w: Int, h: Int) { }
+        override fun setSizeFromLayout() { }
+        override fun setFormat(f: Int) { }
+        override fun getSurfaceFrame(): Rect = Rect()
+    }
+}

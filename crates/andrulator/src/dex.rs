@@ -85,6 +85,20 @@ pub struct EncodedMethod {
 }
 
 #[derive(Debug, Clone)]
+pub enum EncodedValue {
+    Int(i32),
+    Long(i64),
+    Float(f32),
+    Double(f64),
+    String(String),
+    /// enum / field / method / type reference (kept as its descriptor)
+    Type(String),
+    Null,
+    Bool(bool),
+    Other,
+}
+
+#[derive(Debug, Clone)]
 pub struct ClassDef {
     pub class: String,
     pub access: u32,
@@ -92,6 +106,7 @@ pub struct ClassDef {
     pub interfaces: Vec<String>,
     pub source_file: Option<String>,
     pub static_fields: Vec<EncodedField>,
+    pub static_values: Vec<EncodedValue>,
     pub instance_fields: Vec<EncodedField>,
     pub direct_methods: Vec<EncodedMethod>,
     pub virtual_methods: Vec<EncodedMethod>,
@@ -298,7 +313,7 @@ impl Dex {
             let source_idx = rd_u32(data, base + 16)? as usize;
             let _annotations_off = rd_u32(data, base + 20)?;
             let class_data_off = rd_u32(data, base + 24)? as usize;
-            let _static_values_off = rd_u32(data, base + 28)?;
+            let static_values_off = rd_u32(data, base + 28)? as usize;
             let class = types.get(class_idx).cloned().ok_or_else(|| DexError(String::from("dex: class def type")))?;
             let superclass = if super_idx == 0xffff_ffff {
                 None
@@ -358,9 +373,16 @@ impl Dex {
                     virtual_methods.push(EncodedMethod { method_idx: idx, access, code });
                 }
             }
+            let mut static_values = Vec::new();
+            if static_values_off != 0 && !static_fields.is_empty() {
+                if let Ok(vals) = parse_encoded_array(data, static_values_off, &strings, &types, &fields, &methods) {
+                    static_values = vals;
+                    if static_values.len() > static_fields.len() { static_values.truncate(static_fields.len()); }
+                }
+            }
             classes.push(ClassDef {
                 class, access, superclass, interfaces, source_file,
-                static_fields, instance_fields, direct_methods, virtual_methods,
+                static_fields, static_values, instance_fields, direct_methods, virtual_methods,
             });
         }
 
@@ -421,3 +443,105 @@ fn parse_code(data: &[u8], off: usize, types: &[String]) -> DexResult<CodeItem> 
     }
     Ok(CodeItem { registers_size, ins_size, outs_size, insns, tries })
 }
+
+
+fn parse_encoded_array(
+    data: &[u8], off: usize,
+    strings: &[String], types: &[String], fields: &[FieldId], methods: &[MethodId],
+) -> DexResult<Vec<EncodedValue>> {
+    let mut p = off;
+    let n = uleb(data, &mut p)? as usize;
+    let mut out = Vec::with_capacity(n.min(65536));
+    for _ in 0..n {
+        out.push(parse_encoded_value(data, &mut p, strings, types, fields, methods, 0)?);
+    }
+    Ok(out)
+}
+
+fn read_le_fixed(data: &[u8], p: &mut usize, count: usize) -> DexResult<u64> {
+    if *p + count > data.len() { return err("dex: encoded value truncated"); }
+    let mut v = 0u64;
+    for i in 0..count { v |= (data[*p + i] as u64) << (8 * i); }
+    *p += count;
+    Ok(v)
+}
+
+fn parse_encoded_value(
+    data: &[u8], p: &mut usize,
+    strings: &[String], types: &[String], fields: &[FieldId], methods: &[MethodId],
+    depth: usize,
+) -> DexResult<EncodedValue> {
+    if depth > 16 { return err("dex: encoded value nesting too deep"); }
+    if *p >= data.len() { return err("dex: encoded value eof"); }
+    let hdr = data[*p]; *p += 1;
+    let vtype = hdr & 0x1f;
+    let arg = (hdr >> 5) as usize;
+    Ok(match vtype {
+        0x00 => { // byte
+            let v = read_le_fixed(data, p, arg + 1)? as i8;
+            EncodedValue::Int(v as i32)
+        }
+        0x02 => { // short
+            let v = read_le_fixed(data, p, arg + 1)? as i16;
+            EncodedValue::Int(v as i32)
+        }
+        0x03 => { // char
+            let v = read_le_fixed(data, p, arg + 1)? as u16;
+            EncodedValue::Int(v as i32)
+        }
+        0x04 => { // int
+            let bits = (arg + 1) * 8;
+            let mut v = read_le_fixed(data, p, arg + 1)?;
+            if bits < 64 && (v & (1u64 << (bits - 1))) != 0 { v |= !0u64 << bits; }
+            EncodedValue::Int(v as i32)
+        }
+        0x06 => { // long
+            let bits = (arg + 1) * 8;
+            let mut v = read_le_fixed(data, p, arg + 1)?;
+            if bits < 64 && (v & (1u64 << (bits - 1))) != 0 { v |= !0u64 << bits; }
+            EncodedValue::Long(v as i64)
+        }
+        0x10 => { // float: little-endian bytes, right-zero-extended (higher bytes are zero)
+            let raw = read_le_fixed(data, p, arg + 1)? as u32;
+            EncodedValue::Float(f32::from_bits(raw))
+        }
+        0x11 => { // double
+            let raw = read_le_fixed(data, p, arg + 1)?;
+            EncodedValue::Double(f64::from_bits(raw))
+        }
+        0x17 => { // string index
+            let idx = read_le_fixed(data, p, arg + 1)? as usize;
+            EncodedValue::String(strings.get(idx).cloned().unwrap_or_default())
+        }
+        0x18 => { // type index
+            let idx = read_le_fixed(data, p, arg + 1)? as usize;
+            EncodedValue::Type(types.get(idx).cloned().unwrap_or_default())
+        }
+        0x19 => { // field index
+            let idx = read_le_fixed(data, p, arg + 1)? as usize;
+            EncodedValue::Type(fields.get(idx).map(|f| { let mut s = String::new(); s.push_str(&f.class); s.push_str(&f.name); s }).unwrap_or_default())
+        }
+        0x1a | 0x1b => { // method / method-type index
+            let idx = read_le_fixed(data, p, arg + 1)? as usize;
+            EncodedValue::Type(methods.get(idx).map(|m| { let mut s = String::new(); s.push_str(&m.class); s.push_str(&m.name); s }).unwrap_or_default())
+        }
+        0x1c => { // array: nested; flatten not needed
+            let n = uleb(data, p)? as usize;
+            for _ in 0..n.min(4096) { let _ = parse_encoded_value(data, p, strings, types, fields, methods, depth + 1)?; }
+            EncodedValue::Other
+        }
+        0x1d => { // annotation
+            let _tid = uleb(data, p)?;
+            let n = uleb(data, p)? as usize;
+            for _ in 0..n.min(4096) {
+                let _name = uleb(data, p)?;
+                let _ = parse_encoded_value(data, p, strings, types, fields, methods, depth + 1)?;
+            }
+            EncodedValue::Other
+        }
+        0x1e => EncodedValue::Null,
+        0x1f => EncodedValue::Bool(arg != 0),
+        _ => return err("dex: unknown encoded value type"),
+    })
+}
+
