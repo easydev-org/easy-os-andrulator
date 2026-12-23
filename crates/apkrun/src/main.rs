@@ -340,6 +340,18 @@ fn main() {
             println!("label={:?}", label);
             for l in &host.logs { println!("log {}", l); }
             println!("view {}x{} rendered={} lit_pixels={} fb_hash={:016x}", host.view_w, host.view_h, host.rendered, fb_lit(&host), fb_hash(&host));
+            if let Ok(path) = std::env::var("ANDR_DUMP_FB") {
+                let mut out = format!("P3\n{} {}\n255\n", andrulator::android::FB_W, andrulator::android::FB_H);
+                for p in host.pixels.iter() {
+                    out.push_str(&format!("{} {} {} ", (p >> 16) & 255, (p >> 8) & 255, p & 255));
+                }
+                let _ = std::fs::write(&path, out);
+                let mut uniq = std::collections::BTreeMap::new();
+                for p in host.pixels.iter() { *uniq.entry(*p).or_insert(0usize) += 1; }
+                let mut v: Vec<_> = uniq.into_iter().collect();
+                v.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+                for (c, n) in v.iter().take(12) { println!("fb color {:08x} x{}", c, n); }
+            }
             let phase16 = host.logs.iter().any(|l| l.contains("PHASE16_LAYOUT_PASS"));
             if phase16 {
                 if host.rendered && fb_lit(&host) > 0 { println!("PHASE16_HOST_PASS"); } else { println!("PHASE16_HOST_FAIL"); std::process::exit(1); }
