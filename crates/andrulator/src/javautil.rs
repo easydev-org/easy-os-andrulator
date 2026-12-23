@@ -194,6 +194,7 @@ pub fn register(vm: &mut Vm) {
     vm.reg_inst_field("Ljava/util/HashMap;", "size", "I");
     vm.reg_method("Ljava/util/HashMap;", "<init>", "()V", ACC_PUBLIC, native_map_init);
     vm.reg_method("Ljava/util/HashMap;", "<init>", "(I)V", ACC_PUBLIC, native_map_init);
+    vm.reg_method("Ljava/util/HashMap;", "<init>", "(IF)V", ACC_PUBLIC, native_map_init);
     vm.reg_method("Ljava/util/HashMap;", "size", "()I", ACC_PUBLIC, native_map_size);
     vm.reg_method("Ljava/util/HashMap;", "isEmpty", "()Z", ACC_PUBLIC, native_map_is_empty);
     vm.reg_method("Ljava/util/HashMap;", "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC, native_map_put);
