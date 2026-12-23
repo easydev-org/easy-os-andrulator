@@ -35,6 +35,19 @@ open class View : ViewParent {
     var parentRef: ViewParent? = null
     var context: Context? = null
     open fun getResources(): android.content.res.Resources? = context?.resources
+    private var handlerValue: android.os.Handler? = null
+    private var autofillIdValue: android.view.autofill.AutofillId? = null
+    open fun getAutofillId(): android.view.autofill.AutofillId {
+        var a = autofillIdValue
+        if (a == null) { a = android.view.autofill.AutofillId(); autofillIdValue = a }
+        return a
+    }
+    open fun setAutofillId(id: android.view.autofill.AutofillId?, viewId: Int) { if (id != null) autofillIdValue = id }
+    open fun getHandler(): android.os.Handler? {
+        var h = handlerValue
+        if (h == null) { h = android.os.Handler(android.os.Looper.getMainLooper()); handlerValue = h }
+        return h
+    }
     open fun getPackageName(): String = context?.packageName ?: "app.hello"
     var attached: Boolean = false
     private var vto: ViewTreeObserver? = null

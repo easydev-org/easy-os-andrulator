@@ -369,6 +369,24 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Class;", "getPermittedSubclasses", "()[Ljava/lang/Class;", ACC_PUBLIC, jv_null_ref);
     vm.reg_method("Ljava/lang/Class;", "getRecordComponents", "()[Ljava/lang/reflect/RecordComponent;", ACC_PUBLIC, jv_null_ref);
     vm.reg_class("Ljava/lang/Package;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/reflect/Modifier;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/lang/reflect/Modifier;", "isPublic", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_mod_is_public);
+    vm.reg_method("Ljava/lang/reflect/Modifier;", "isStatic", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_mod_is_static);
+    vm.reg_method("Ljava/lang/reflect/Modifier;", "isFinal", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_mod_is_final);
+    vm.reg_method("Ljava/lang/reflect/Modifier;", "isAbstract", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_mod_is_abstract);
+    vm.reg_method("Ljava/lang/reflect/Modifier;", "isPrivate", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_mod_is_private);
+    vm.reg_method("Ljava/lang/reflect/Modifier;", "isProtected", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_mod_is_protected);
+    vm.reg_method("Ljava/lang/reflect/Modifier;", "isSynchronized", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_mod_is_synchronized);
+    vm.reg_method("Ljava/lang/reflect/Modifier;", "isTransient", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_mod_is_transient);
+    vm.reg_method("Ljava/lang/reflect/Modifier;", "isVolatile", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_mod_is_volatile);
+    vm.reg_method("Ljava/lang/reflect/Modifier;", "isNative", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_mod_is_native);
+    vm.reg_method("Ljava/lang/reflect/Modifier;", "isStrict", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_mod_is_strict);
+    vm.reg_method("Ljava/lang/reflect/Modifier;", "isInterface", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_mod_is_interface);
+    vm.reg_method("Ljava/lang/reflect/Modifier;", "isSynthetic", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_mod_is_synthetic);
+    vm.reg_method("Ljava/lang/reflect/Modifier;", "toString", "(I)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_empty_string2);
+    vm.reg_class("Ljava/lang/reflect/Array;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/lang/reflect/Array;", "newInstance", "(Ljava/lang/Class;I)Ljava/lang/Object;", ACC_PUBLIC | ACC_STATIC, native_array_new_instance);
+    vm.reg_method("Ljava/lang/reflect/Array;", "getLength", "(Ljava/lang/Object;)I", ACC_PUBLIC | ACC_STATIC, native_array_get_length);
     vm.reg_inst_field("Ljava/lang/Package;", "name", "Ljava/lang/String;");
     vm.reg_method("Ljava/lang/Package;", "getName", "()Ljava/lang/String;", ACC_PUBLIC, native_package_name);
     vm.reg_method("Ljava/lang/Package;", "getImplementationTitle", "()Ljava/lang/String;", ACC_PUBLIC, native_package_impl_title);
@@ -377,7 +395,7 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Class;", "getDeclaredFields", "()[Ljava/lang/reflect/Field;", ACC_PUBLIC, native_empty_fields);
     vm.reg_method("Ljava/lang/Class;", "getFields", "()[Ljava/lang/reflect/Field;", ACC_PUBLIC, native_empty_fields);
     vm.reg_method("Ljava/lang/Class;", "getDeclaredClasses", "()[Ljava/lang/Class;", ACC_PUBLIC, native_empty_classes);
-    vm.reg_method("Ljava/lang/Class;", "getModifiers", "()I", ACC_PUBLIC, native_integer_identity_int);
+    vm.reg_method("Ljava/lang/Class;", "getModifiers", "()I", ACC_PUBLIC, native_class_get_modifiers);
     vm.reg_method("Ljava/lang/Class;", "cast", "(Ljava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC, jv_identity_arg1);
     vm.reg_method("Ljava/lang/Class;", "getEnumConstants", "()[Ljava/lang/Object;", ACC_PUBLIC, jv_null_ref);
     vm.reg_method("Ljava/lang/Class;", "getMethod", "(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;", ACC_PUBLIC, native_class_get_method);
@@ -1159,6 +1177,46 @@ fn native_class_get_classloader(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmErr
     let r = vm.alloc_obj("Ljava/lang/ClassLoader;")?;
     vm.set_static_field("Ljava/lang/ClassLoader;", "systemLoader", Val::Ref(r))?;
     Ok(Val::Ref(r))
+}
+fn mod_test(mask: i32, args: &[Val]) -> Result<Val, VmError> {
+    let bits = args.get(0).map(|v| v.as_int()).unwrap_or(0);
+    Ok(Val::Int(if (bits & mask) != 0 { 1 } else { 0 }))
+}
+fn native_member_get_modifiers(_vm: &mut Vm, _a: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0x0001)) }
+fn native_class_get_modifiers(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let desc = vm.class_obj_desc(a.get(0).map(|v| v.as_ref()).unwrap_or(0)).unwrap_or_default();
+    let mut m = 0x0001i32; // public
+    if desc.starts_with('[') { m |= 0x0010; }
+    if let Some(c) = vm.class_info(&desc) {
+        if (c.access & 0x0400) != 0 { m |= 0x0400; }
+    }
+    Ok(Val::Int(m))
+}
+fn native_mod_is_public(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { mod_test(0x0001, a) }
+fn native_mod_is_static(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { mod_test(0x0008, a) }
+fn native_mod_is_final(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { mod_test(0x0010, a) }
+fn native_mod_is_abstract(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { mod_test(0x0400, a) }
+fn native_mod_is_private(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { mod_test(0x0002, a) }
+fn native_mod_is_protected(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { mod_test(0x0004, a) }
+fn native_mod_is_synchronized(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { mod_test(0x0020, a) }
+fn native_mod_is_transient(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { mod_test(0x0080, a) }
+fn native_mod_is_volatile(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { mod_test(0x0040, a) }
+fn native_mod_is_native(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { mod_test(0x0100, a) }
+fn native_mod_is_strict(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { mod_test(0x0800, a) }
+fn native_mod_is_interface(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { mod_test(0x0200, a) }
+fn native_mod_is_synthetic(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { mod_test(0x1000, a) }
+fn native_empty_string2(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { let r = vm.alloc_string(""); Ok(Val::Ref(r)) }
+fn native_array_new_instance(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let elem = vm.class_obj_desc(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).unwrap_or_default();
+    let n = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let desc = if elem.starts_with('L') { alloc::format!("[{}", elem) } else { alloc::format!("[{}", elem) };
+    let r = vm.alloc_array(&desc, n, Val::Ref(0))?;
+    Ok(Val::Ref(r))
+}
+fn native_array_get_length(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
+    if r == 0 { return Ok(Val::Int(0)); }
+    match &vm.obj(r)?.data { crate::vm::ObjData::Array(a) => Ok(Val::Int(a.len() as i32)), _ => Ok(Val::Int(0)) }
 }
 fn native_pkg_init_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let nm = args.get(1).copied().unwrap_or(Val::Ref(0));
@@ -3840,7 +3898,7 @@ fn register_reflection_natives(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/reflect/Constructor;", "getName", "()Ljava/lang/String;", ACC_PUBLIC, native_member_name);
     vm.reg_method("Ljava/lang/reflect/Constructor;", "setAccessible", "(Z)V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/lang/reflect/Constructor;", "isAccessible", "()Z", ACC_PUBLIC, native_true);
-    vm.reg_method("Ljava/lang/reflect/Constructor;", "getModifiers", "()I", ACC_PUBLIC, native_integer_identity_int);
+    vm.reg_method("Ljava/lang/reflect/Constructor;", "getModifiers", "()I", ACC_PUBLIC, native_member_get_modifiers);
     vm.reg_method("Ljava/lang/reflect/Constructor;", "getDeclaredAnnotations", "()[Ljava/lang/annotation/Annotation;", ACC_PUBLIC, jv_empty_annotations);
     vm.reg_method("Ljava/lang/reflect/Constructor;", "getDeclaredAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;", ACC_PUBLIC, jv_null_ref);
     vm.reg_method("Ljava/lang/reflect/Constructor;", "isAnnotationPresent", "(Ljava/lang/Class;)Z", ACC_PUBLIC, native_zero);
@@ -3859,7 +3917,7 @@ fn register_reflection_natives(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/reflect/Method;", "getReturnType", "()Ljava/lang/Class;", ACC_PUBLIC, native_method_return_type);
     vm.reg_method("Ljava/lang/reflect/Method;", "setAccessible", "(Z)V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/lang/reflect/Method;", "isAccessible", "()Z", ACC_PUBLIC, native_true);
-    vm.reg_method("Ljava/lang/reflect/Method;", "getModifiers", "()I", ACC_PUBLIC, native_integer_identity_int);
+    vm.reg_method("Ljava/lang/reflect/Method;", "getModifiers", "()I", ACC_PUBLIC, native_member_get_modifiers);
     vm.reg_method("Ljava/lang/reflect/Method;", "getAnnotations", "()[Ljava/lang/annotation/Annotation;", ACC_PUBLIC, jv_empty_annotations);
     vm.reg_method("Ljava/lang/reflect/Method;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_method_to_string);
 
@@ -3871,7 +3929,7 @@ fn register_reflection_natives(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/reflect/Field;", "getType", "()Ljava/lang/Class;", ACC_PUBLIC, native_field_type);
     vm.reg_method("Ljava/lang/reflect/Field;", "setAccessible", "(Z)V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/lang/reflect/Field;", "isAccessible", "()Z", ACC_PUBLIC, native_true);
-    vm.reg_method("Ljava/lang/reflect/Field;", "getModifiers", "()I", ACC_PUBLIC, native_integer_identity_int);
+    vm.reg_method("Ljava/lang/reflect/Field;", "getModifiers", "()I", ACC_PUBLIC, native_member_get_modifiers);
     vm.reg_method("Ljava/lang/reflect/Field;", "getAnnotations", "()[Ljava/lang/annotation/Annotation;", ACC_PUBLIC, jv_empty_annotations);
     vm.reg_method("Ljava/lang/reflect/Field;", "get", "(Ljava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC, native_field_get);
     vm.reg_method("Ljava/lang/reflect/Field;", "set", "(Ljava/lang/Object;Ljava/lang/Object;)V", ACC_PUBLIC, native_field_set);
@@ -3948,8 +4006,11 @@ fn make_method_obj(vm: &mut Vm, declaring: &str, full_key: &str) -> Result<u32, 
 
 fn native_class_get_constructor(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let desc = vm.class_obj_desc(args[0].as_ref()).unwrap_or_default();
-    if !desc.is_empty() && vm.class_info(&desc).is_none() && vm.native_methods.keys().all(|k| !k.starts_with(&alloc::format!("{}.<init>ÿ", desc))) {
-        return Err(vm.make_exception("Ljava/lang/ClassNotFoundException;", &desc));
+    if !desc.is_empty() {
+        let _ = vm.ensure_hierarchy(&desc);
+        if vm.class_info(&desc).is_none() && vm.native_methods.keys().all(|k| !k.starts_with(&alloc::format!("{}.<init>ÿ", desc))) {
+            return Err(vm.make_exception("Ljava/lang/ClassNotFoundException;", &desc));
+        }
     }
     let arr = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
     let params = class_array_param_sig(vm, arr);

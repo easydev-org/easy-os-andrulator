@@ -231,6 +231,12 @@ open class Activity : Context(), Window.Callback {
     open fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) { }
     fun shouldShowRequestPermissionRationale(permission: String): Boolean = false
     fun getApplication(): Application = ActivityThread.currentApplication()
+    fun registerActivityLifecycleCallbacks(cb: Application.ActivityLifecycleCallbacks?) {
+        if (cb != null) getApplication().registerActivityLifecycleCallbacks(cb)
+    }
+    fun unregisterActivityLifecycleCallbacks(cb: Application.ActivityLifecycleCallbacks?) {
+        if (cb != null) getApplication().unregisterActivityLifecycleCallbacks(cb)
+    }
     fun isChangingConfigurations(): Boolean = false
     fun getFragmentManager(): Any? = null
     fun getSupportFragmentManager(): Any? = null
@@ -247,8 +253,25 @@ open class FragmentActivity : ComponentActivity()
 open class AppCompatActivity : FragmentActivity()
 
 open class Application : Context() {
+    interface ActivityLifecycleCallbacks {
+        fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) { }
+        fun onActivityStarted(activity: Activity) { }
+        fun onActivityResumed(activity: Activity) { }
+        fun onActivityPaused(activity: Activity) { }
+        fun onActivityStopped(activity: Activity) { }
+        fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) { }
+        fun onActivityDestroyed(activity: Activity) { }
+    }
+    private val activityLifecycleCallbacks: ArrayList<ActivityLifecycleCallbacks> = ArrayList()
     open fun onCreate() { }
     open fun onTerminate() { }
-    fun registerActivityLifecycleCallbacks(cb: Any?) { }
-    fun unregisterActivityLifecycleCallbacks(cb: Any?) { }
+    fun registerActivityLifecycleCallbacks(cb: ActivityLifecycleCallbacks?) { if (cb != null && !activityLifecycleCallbacks.contains(cb)) activityLifecycleCallbacks.add(cb) }
+    fun unregisterActivityLifecycleCallbacks(cb: ActivityLifecycleCallbacks?) { activityLifecycleCallbacks.remove(cb) }
+    internal fun dispatchActivityCreated(a: Activity, b: Bundle?) { for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityCreated(a, b) }
+    internal fun dispatchActivityStarted(a: Activity) { for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityStarted(a) }
+    internal fun dispatchActivityResumed(a: Activity) { for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityResumed(a) }
+    internal fun dispatchActivityPaused(a: Activity) { for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityPaused(a) }
+    internal fun dispatchActivityStopped(a: Activity) { for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityStopped(a) }
+    internal fun dispatchActivitySaveInstanceState(a: Activity, b: Bundle) { for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivitySaveInstanceState(a, b) }
+    internal fun dispatchActivityDestroyed(a: Activity) { for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityDestroyed(a) }
 }

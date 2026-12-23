@@ -27,6 +27,7 @@ open class ActivityThread {
 
     private val taskStack = ArrayList<String>()
     private val startedBy: ArrayList<Intent> = ArrayList()
+    private fun application(): Application? = ActivityThread.currentApplication()
     fun getActivities(): ArrayList<Activity> = activities
     fun getTopActivity(): Activity? = if (activities.isEmpty()) null else activities.get(activities.size - 1)
     fun getTaskStack(): ArrayList<String> = taskStack
@@ -75,13 +76,34 @@ open class ActivityThread {
         return true
     }
 
-    fun deliverCreate(a: Activity) { a.markLifecycle("create"); a.onCreate(null) }
-    fun deliverStart(a: Activity) { a.markLifecycle("start"); a.onStart(); a.onPostCreate(null) }
-    fun deliverResume(a: Activity) { a.markLifecycle("resume"); a.onResume(); a.onPostResume() }
-    fun deliverPause(a: Activity) { a.markLifecycle("pause"); a.onPause() }
-    fun deliverStop(a: Activity) { a.markLifecycle("stop"); a.onStop() }
+    fun deliverCreate(a: Activity) {
+        a.markLifecycle("create")
+        ActivityThread.currentActivityThread().application()?.dispatchActivityCreated(a, null)
+        a.onCreate(null)
+    }
+    fun deliverStart(a: Activity) {
+        a.markLifecycle("start")
+        ActivityThread.currentActivityThread().application()?.dispatchActivityStarted(a)
+        a.onStart(); a.onPostCreate(null)
+    }
+    fun deliverResume(a: Activity) {
+        a.markLifecycle("resume")
+        ActivityThread.currentActivityThread().application()?.dispatchActivityResumed(a)
+        a.onResume(); a.onPostResume()
+    }
+    fun deliverPause(a: Activity) {
+        a.markLifecycle("pause")
+        ActivityThread.currentActivityThread().application()?.dispatchActivityPaused(a)
+        a.onPause()
+    }
+    fun deliverStop(a: Activity) {
+        a.markLifecycle("stop")
+        ActivityThread.currentActivityThread().application()?.dispatchActivityStopped(a)
+        a.onStop()
+    }
     fun deliverDestroy(a: Activity) {
         a.markLifecycle("destroy")
+        ActivityThread.currentActivityThread().application()?.dispatchActivityDestroyed(a)
         a.onDestroy()
         val r = a.rootView
         if (r != null) {
