@@ -38,7 +38,7 @@ open class Context {
 
     // Kotlin properties compile to the Java-style getters (getResources, getPackageName,
     // getApplicationContext) that Android DEX code calls directly.
-    val resources: Resources = Resources()
+    open val resources: Resources = Resources()
     var packageName: String = "app.hello"
     var applicationContext: Context = this
     private val serviceCache: MutableMap<String, Any?> = java.util.HashMap()
@@ -204,6 +204,9 @@ open class Context {
     fun isDeviceProtectedStorage(): Boolean = false
     private var themeValue: android.content.res.Resources.Theme? = null
     private var themeResId: Int = 0
+    open fun getString(id: Int): String = resources.getString(id)
+    open fun getString(id: Int, vararg args: Any?): String = resources.getString(id, *args)
+    open fun getText(id: Int): CharSequence = resources.getString(id)
     open fun getDrawable(resid: Int): android.graphics.drawable.Drawable? = resources.getDrawable(resid, getTheme())
     open fun getColor(resid: Int): Int = resources.getColor(resid, getTheme())
     open fun getColorStateList(resid: Int): android.content.res.ColorStateList? = resources.getColorStateList(resid, getTheme())
@@ -236,7 +239,18 @@ interface ComponentCallbacks2 : ComponentCallbacks {
 
 open class ContextWrapper(base: Context?) : Context(base) {
     private var baseValue: Context? = base
-    fun getBaseContext(): Context? = baseValue
+    open fun getBaseContext(): Context? = baseValue
+    fun setBaseContext(base: Context?) { baseValue = base; if (base != null) { packageName = base.packageName; applicationContext = base.applicationContext } }
+    override fun getTheme(): android.content.res.Resources.Theme {
+        val b = baseValue
+        if (b != null && b !== this) return b.getTheme()
+        return super.getTheme()
+    }
+    override val resources: Resources get() {
+        val b = baseValue
+        if (b != null && b !== this) return b.resources
+        return super.resources
+    }
 }
 
 open class ContentResolver {

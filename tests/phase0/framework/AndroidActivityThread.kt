@@ -34,6 +34,7 @@ open class ActivityThread {
     fun getTaskCount(): Int = taskStack.size
 
     fun attach(activity: Activity, intent: Intent?) {
+        applicationBaseContext = activity
         activity.setIntent(intent ?: Intent())
         activities.add(activity)
         taskStack.add(activity.javaClass.name)
@@ -221,6 +222,8 @@ open class ActivityThread {
         @JvmStatic fun setResolver(r: ((Intent) -> Activity?)?) { crossAppResolver = r }
         @JvmStatic fun reset() { current = null; applicationInstance = null }
         private var applicationInstance: Application? = null
+        private var applicationBaseContext: Context? = null
+        @JvmStatic fun setApplicationBaseContext(c: Context?) { applicationBaseContext = c }
         @JvmStatic external fun nativeGetApplicationClass(): String
         @JvmStatic fun currentApplication(): Application {
             var a = applicationInstance
@@ -236,6 +239,8 @@ open class ActivityThread {
             val top = current?.let { it.getTopActivity() }
             if (top != null) a.packageName = top.packageName
             applicationInstance = a
+            try { a.attachBaseContext(applicationBaseContext ?: a) } catch (e: Throwable) { }
+            try { a.onCreate() } catch (e: Throwable) { }
             return a
         }
         @JvmStatic external fun nativeStartActivity(component: String, intent: String): String?

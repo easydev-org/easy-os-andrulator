@@ -271,7 +271,11 @@ class ActionMode {
 }
 interface Menu { fun findItem(id: Int): MenuItem?; fun removeItem(id: Int); fun add(title: CharSequence?): MenuItem }
 interface MenuItem { fun setShowAsAction(action: Int); fun getItemId(): Int }
-open class ContextThemeWrapper(context: android.content.Context?) : android.content.Context(context)
+open class ContextThemeWrapper : android.content.ContextWrapper {
+    constructor() : super(null)
+    constructor(context: android.content.Context?) : super(context)
+    constructor(context: android.content.Context?, themeResId: Int) : super(context) { if (themeResId != 0) setTheme(themeResId) }
+}
 class Surface {
     fun lockCanvas(frame: android.graphics.Rect?): android.graphics.Canvas = android.graphics.Canvas()
     fun lockHardwareCanvas(): android.graphics.Canvas = android.graphics.Canvas()

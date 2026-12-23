@@ -2,11 +2,14 @@ package android.os
 
 import java.util.LinkedHashMap
 
-open class Bundle {
+open class Bundle : Parcelable {
+    override fun describeContents(): Int = 0
+    override fun writeToParcel(dest: Parcel, flags: Int) { }
     private val map: LinkedHashMap<String, Any?> = LinkedHashMap()
     private var classLoader: ClassLoader? = null
 
     constructor()
+    constructor(capacity: Int) { }
     constructor(other: Bundle?) { if (other != null) map.putAll(other.map) }
     fun getClassLoader(): ClassLoader? = classLoader
     fun setClassLoader(cl: ClassLoader?) { classLoader = cl }

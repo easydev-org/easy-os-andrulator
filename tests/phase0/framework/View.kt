@@ -210,6 +210,10 @@ open class View : ViewParent {
     open fun removeCallbacks(action: Runnable) { }
     open fun requestApplyInsets() { }
     open fun getWindowVisibleDisplayFrame(outRect: android.graphics.Rect) { outRect.set(0, 0, 96, 52) }
+    open fun getRootWindowInsets(): android.view.WindowInsets = android.view.WindowInsets()
+    open fun getWindowInsets(): android.view.WindowInsets = android.view.WindowInsets()
+    open fun onApplyWindowInsets(insets: android.view.WindowInsets): android.view.WindowInsets = insets
+    open fun dispatchApplyWindowInsets(insets: android.view.WindowInsets): android.view.WindowInsets = insets
     open fun getGlobalVisibleRect(outRect: android.graphics.Rect): Boolean { outRect.set(left, top, right, bottom); return true }
     open fun getDrawingRect(outRect: android.graphics.Rect) { outRect.set(left, top, right, bottom) }
     open fun setFocusable(b: Boolean) { }

@@ -370,6 +370,11 @@ pub struct Vm<'h> {
     pub stub_methods: BTreeMap<String, u64>,
     pub stub_static_fields: BTreeMap<String, u64>,
     pub stub_inst_fields: BTreeMap<(Ref, String), Val>,
+    /// java.lang.reflect.Proxy runtime classes: generated proxy class
+    /// descriptor -> implemented interface descriptors.
+    pub proxy_classes: BTreeMap<String, Vec<String>>,
+    /// Current DEX call depth (recursion guard).
+    pub call_depth: u32,
 }
 
 fn desc_of_class_name(desc: &str) -> &str { desc }
@@ -442,10 +447,53 @@ impl<'h> Vm<'h> {
             stub_methods: BTreeMap::new(),
             stub_static_fields: BTreeMap::new(),
             stub_inst_fields: BTreeMap::new(),
+            proxy_classes: BTreeMap::new(),
+            call_depth: 0,
         };
         crate::java::register_builtins(&mut vm);
         crate::java::register_android_natives(&mut vm);
         vm
+    }
+
+    /// Dispatch a virtual/interface call on a java.lang.reflect.Proxy
+    /// instance to its InvocationHandler.
+    pub fn invoke_proxy(&mut self, recv: Ref, owner: &str, key: &str, args: &[Val]) -> Result<Val, VmError> {
+        let handler = self.get_instance_field(recv, "h")?;
+        let h = handler.as_ref();
+        if h == 0 { return Err(self.make_exception("Ljava/lang/NullPointerException;", "proxy handler")); }
+        let m = self.alloc_obj("Ljava/lang/reflect/Method;")?;
+        let mut decl = String::from(owner);
+        if decl.starts_with('[') || decl.is_empty() { decl = String::from("Ljava/lang/Object;"); }
+        let ds = self.alloc_string(&decl);
+        let ks = self.alloc_string(key);
+        self.set_instance_field(m, "declaringClass", Val::Ref(ds))?;
+        self.set_instance_field(m, "key", Val::Ref(ks))?;
+        let n = args.len().saturating_sub(1);
+        let arr = self.alloc_array("[Ljava/lang/Object;", n, Val::Ref(0))?;
+        if n > 0 {
+            let vals: Vec<Val> = args[1..].to_vec();
+            if let ObjData::Array(ref mut a) = self.obj_mut(arr)?.data {
+                for i in 0..vals.len().min(a.len()) { a[i] = vals[i]; }
+            }
+        }
+        let out = self.invoke_virtual(h, "invoke(Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object;",
+            &[Val::Ref(recv), Val::Ref(m), Val::Ref(arr)])?;
+        // Object-returning handler: coerce null to a primitive default based on
+        // the proxied method return descriptor.
+        if out.as_ref() == 0 {
+            if let Some(i) = key.rfind(')') {
+                let ret = &key[i + 1..];
+                return Ok(match ret {
+                    "V" => Val::Int(0),
+                    "Z" | "B" | "C" | "S" | "I" => Val::Int(0),
+                    "J" => Val::Long(0),
+                    "F" => Val::Float(0.0),
+                    "D" => Val::Double(0.0),
+                    _ => Val::Ref(0),
+                });
+            }
+        }
+        Ok(out)
     }
 
     pub fn register_native(&mut self, class: &str, name: &str, proto_key: &str, func: NativeFn) -> u32 {
@@ -816,6 +864,42 @@ impl<'h> Vm<'h> {
         self.instance_field_slot(obj_class, name)
     }
 
+    /// Look up a Kotlin/Java 8 interface default method: `<iface>$DefaultImpls`
+    /// static method taking the receiver as the first argument. Returns
+    /// (DefaultImpls owner, actual method key).
+    pub fn find_interface_default_impl(&mut self, class_desc: &str, key: &str) -> Option<(String, String)> {
+        let mut stack: Vec<String> = Vec::new();
+        let mut cur = Some(String::from(class_desc));
+        let mut depth = 0;
+        while let Some(d) = cur {
+            depth += 1;
+            if depth > 64 { break; }
+            if let Some(c) = self.classes.get(&d) { stack.extend(c.interfaces.iter().cloned()); }
+            cur = self.classes.get(&d).and_then(|c| c.superclass.clone());
+        }
+        let mut visited = 0usize;
+        while let Some(i) = stack.pop() {
+            visited += 1;
+            if visited > 128 { break; }
+            let dimpl = format!("{}$DefaultImpls;", &i[..i.len().saturating_sub(1)]);
+            if self.ensure_hierarchy(&dimpl).is_ok() {
+                if let Some(c) = self.classes.get(&dimpl) {
+                    if c.methods.contains_key(key) { return Some((dimpl.clone(), String::from(key))); }
+                    let alt = if let Some(p) = key.find('(') {
+                        let name = &key[..p];
+                        let rest = &key[p + 1..];
+                        if let Some(q) = rest.find(')') {
+                            alloc::format!("{}({}{}){}", name, i, &rest[..q], &rest[q + 1..])
+                        } else { String::new() }
+                    } else { String::new() };
+                    if !alt.is_empty() && c.methods.contains_key(&alt) { return Some((dimpl.clone(), alt)); }
+                }
+            }
+            if let Some(c) = self.classes.get(&i) { for sup in c.interfaces.clone() { stack.push(sup); } }
+        }
+        None
+    }
+
     pub fn find_method(&self, class_desc: &str, key: &str) -> Option<(String, &MethodDef)> {
         // Arrays are instances of java.lang.Object (clone, equals, hashCode, toString).
         if class_desc.starts_with('[') {
@@ -1042,8 +1126,11 @@ impl<'h> Vm<'h> {
     pub fn invoke_static(&mut self, class: &str, key: &str, args: &[Val]) -> Result<Val, VmError> {
         self.ensure_hierarchy(class)?;
         if key != "<clinit>()V" { self.ensure_clinit(class)?; }
-        let (owner, kind) = self.find_method(class, key)
-            .ok_or_else(|| VmError::Fatal(format!("method {}.{} not found", class, key)))?;
+        let owner = match self.find_method(class, key) {
+            Some((o, _)) => o,
+            None if is_stub_api_class(class) => String::from(class),
+            None => return Err(VmError::Fatal(format!("method {}.{} not found", class, key))),
+        };
         let _ = owner;
         self.call_def(class, key, args)
     }
@@ -1058,8 +1145,11 @@ impl<'h> Vm<'h> {
 
     fn invoke_on_class(&mut self, start_class: &str, key: &str, args: &[Val]) -> Result<Val, VmError> {
         self.ensure_hierarchy(start_class)?;
-        let (owner, _) = self.find_method(start_class, key)
-            .ok_or_else(|| VmError::Fatal(format!("virtual method {}.{} not found", start_class, key)))?;
+        let owner = match self.find_method(start_class, key) {
+            Some((o, _)) => o,
+            None if is_stub_api_class(start_class) => String::from(start_class),
+            None => return Err(VmError::Fatal(format!("virtual method {}.{} not found", start_class, key))),
+        };
         self.call_def(&owner, key, args)
     }
 
@@ -1124,7 +1214,10 @@ impl<'h> Vm<'h> {
                     None if is_stub_api_class(owner) && key.starts_with("<init>") && (owner.starts_with("Landroid/") || self.classes.get(owner).map(|c| c.dex_idx.is_none()).unwrap_or(false)) => {
                         return Ok(Val::Int(0));
                     }
-                    None if is_stub_api_class(owner) && !key.starts_with('<') && (owner.starts_with("Landroid/") || self.classes.get(owner).map(|c| c.dex_idx.is_none()).unwrap_or(false)) => {
+                    None if is_stub_api_class(owner) && !key.starts_with('<') => {
+                        // Unknown method on any Android/AndroidX/KotlinX framework
+                        // class (including classes present in the APK's DEX but
+                        // referencing platform helpers we do not implement yet).
                         self.record_stub_call(owner, key);
                         return crate::java::generic_android_stub(self, owner, key, args);
                     }
@@ -1141,7 +1234,7 @@ impl<'h> Vm<'h> {
             let nid = if native_id == u32::MAX {
                 match self.native_methods.get(&format!("{}.{}", owner, key)) {
                     Some(id) => *id,
-                    None if is_stub_api_class(owner) && key.starts_with('<') && (owner.starts_with("Landroid/") || self.classes.get(owner).map(|c| c.dex_idx.is_none()).unwrap_or(false)) => return Ok(Val::Int(0)),
+                    None if is_stub_api_class(owner) && key.starts_with('<') => return Ok(Val::Int(0)),
                     None if is_stub_api_class(owner) && (owner.starts_with("Landroid/") || self.classes.get(owner).map(|c| c.dex_idx.is_none()).unwrap_or(false)) => { self.record_stub_call(owner, key); return crate::java::generic_android_stub(self, owner, key, args); }
                     None => return Err(VmError::Fatal(format!("unresolved native fallback {}.{}", owner, key))),
                 }
@@ -1156,7 +1249,14 @@ impl<'h> Vm<'h> {
             Some(p) => p.proto.clone(),
             None => return Err(VmError::Fatal(String::from("bad method idx"))),
         };
-        self.exec_method(dex_idx, owner, &code, &proto, args)
+        self.call_depth += 1;
+        if self.call_depth > 1200 {
+            self.call_depth -= 1;
+            return Err(VmError::Fatal(format!("call depth limit exceeded at {}.{}", owner, key)));
+        }
+        let res = self.exec_method(dex_idx, owner, &code, &proto, args);
+        self.call_depth -= 1;
+        res
     }
 
     fn exec_method(&mut self, dex_idx: usize, owner: &str, code: &CodeItem, proto: &Proto, args: &[Val]) -> Result<Val, VmError> {
@@ -1752,7 +1852,16 @@ impl<'h> Vm<'h> {
                         ri += if *wide { 2 } else { 1 };
                     }
                     let mid_class = mid_class.as_str();
-                    let res = match op {
+                    let proxy_res: Option<Result<Val, VmError>> = if !args.is_empty() && op != 0x71 && op != 0x77 {
+                        let recv = args[0].as_ref();
+                        if recv != NULL {
+                            let rcls = self.obj(recv)?.class.clone();
+                            if self.proxy_classes.contains_key(&rcls) {
+                                Some(self.invoke_proxy(recv, mid_class, &key, &args))
+                            } else { None }
+                        } else { None }
+                    } else { None };
+                    let res = if let Some(r) = proxy_res { r } else { match op {
                         0x6e => { // invoke-virtual
                             let recv = args[0].as_ref();
                             if recv == NULL {
@@ -1767,11 +1876,27 @@ impl<'h> Vm<'h> {
                         }
                         0x6f => { // invoke-super
                             let base = self.superclass_of(owner).unwrap_or_else(|| String::from("Ljava/lang/Object;"));
-                            let (o, _) = match self.find_method(&base, &key) {
-                                Some(x) => x,
-                                None => return Err(VmError::Fatal(format!("super method {}.{} not found", mid_class, key))),
-                            };
-                            self.call_def(&o, &key, &args)
+                            match self.find_method(&base, &key) {
+                                Some((o, _)) => self.call_def(&o, &key, &args),
+                                None => {
+                                    // Interface super call (Java 8 default method): resolve
+                                    // in the named interface, then Kotlin $DefaultImpls.
+                                    let mut iface_impl: Option<String> = None;
+                                    if let Some(c) = self.classes.get(mid_class) {
+                                        if let Some(m) = c.methods.get(&key) {
+                                            let usable = match &m.kind { MethodKind::Native(_) => true, MethodKind::Dex { code, .. } => code.is_some() };
+                                            if usable { iface_impl = Some(String::from(mid_class)); }
+                                        }
+                                    }
+                                    if let Some(o) = iface_impl {
+                                        self.call_def(&o, &key, &args)
+                                    } else if let Some((dimpl, dkey)) = self.find_interface_default_impl(mid_class, &key) {
+                                        self.call_def(&dimpl, &dkey, &args)
+                                    } else {
+                                        Err(VmError::Fatal(format!("super method {}.{} not found", mid_class, key)))
+                                    }
+                                }
+                            }
                         }
                         0x70 => { // invoke-direct
                             let recv = args[0].as_ref();
@@ -1787,9 +1912,12 @@ impl<'h> Vm<'h> {
                         0x71 => { // invoke-static
                             self.ensure_hierarchy(&mid_class)?;
                             if key != "<clinit>()V" { self.ensure_clinit(&mid_class)?; }
-                            let (o, _) = match self.find_method(&mid_class, &key) {
-                                Some(x) => x,
-                                None => return Err(VmError::Fatal(format!("static method {}.{} not found", mid_class, key))),
+                            let o = match self.find_method(&mid_class, &key) {
+                                Some((x, _)) => x,
+                                None => {
+                                    if is_stub_api_class(&mid_class) { String::from(mid_class) }
+                                    else { return Err(VmError::Fatal(format!("static method {}.{} not found", mid_class, key))); }
+                                }
                             };
                             self.call_def(&o, &key, &args)
                         }
@@ -1799,11 +1927,17 @@ impl<'h> Vm<'h> {
                                 return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("interface call {}.{} on null", mid_class, key)));
                             }
                             let cls = self.obj(recv)?.class.clone();
-                            let o = match self.resolve_virtual(&cls, &key) {
-                                Some(x) => x,
-                                None => return Err(VmError::Fatal(format!("interface method {}.{} not found on {}", mid_class, key, cls))),
-                            };
-                            self.call_def(&o, &key, &args)
+                            match self.resolve_virtual(&cls, &key) {
+                                Some(o) => self.call_def(&o, &key, &args),
+                                None => {
+                                    // Kotlin interface default method: <iface>$DefaultImpls.<key>(receiver, ...)
+                                    if let Some((dimpl, dkey)) = self.find_interface_default_impl(&cls, &key) {
+                                        self.call_def(&dimpl, &dkey, &args)
+                                    } else {
+                                        Err(VmError::Fatal(format!("interface method {}.{} not found on {}", mid_class, key, cls)))
+                                    }
+                                }
+                            }
                         }
                         0x74 => { // invoke-virtual/range
                             let recv = args[0].as_ref();
@@ -1839,9 +1973,12 @@ impl<'h> Vm<'h> {
                         0x77 => { // invoke-static/range
                             self.ensure_hierarchy(&mid_class)?;
                             if key != "<clinit>()V" { self.ensure_clinit(&mid_class)?; }
-                            let (o, _) = match self.find_method(&mid_class, &key) {
-                                Some(x) => x,
-                                None => return Err(VmError::Fatal(format!("static method {}.{} not found", mid_class, key))),
+                            let o = match self.find_method(&mid_class, &key) {
+                                Some((x, _)) => x,
+                                None => {
+                                    if is_stub_api_class(&mid_class) { String::from(mid_class) }
+                                    else { return Err(VmError::Fatal(format!("static method {}.{} not found", mid_class, key))); }
+                                }
                             };
                             self.call_def(&o, &key, &args)
                         }
@@ -1851,14 +1988,21 @@ impl<'h> Vm<'h> {
                                 return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("interface call {}.{} on null", mid_class, key)));
                             }
                             let cls = self.obj(recv)?.class.clone();
-                            let (o, _) = match self.find_method(&cls, &key) {
-                                Some(x) => x,
-                                None => return Err(VmError::Fatal(format!("interface method {}.{} not found on {}", mid_class, key, cls))),
-                            };
-                            self.call_def(&o, &key, &args)
+                            match self.find_method(&cls, &key) {
+                                Some((o, _)) => self.call_def(&o, &key, &args),
+                                None => {
+                                    if let Some((dimpl, dkey)) = self.find_interface_default_impl(&cls, &key) {
+                                        self.call_def(&dimpl, &dkey, &args)
+                                    } else if is_stub_api_class(&cls) {
+                                        self.call_def(&cls, &key, &args)
+                                    } else {
+                                        Err(VmError::Fatal(format!("interface method {}.{} not found on {}", mid_class, key, cls)))
+                                    }
+                                }
+                            }
                         }
                         _ => Err(VmError::Fatal(String::from("unhandled invoke"))),
-                    };
+                    } };
                     match res {
                         Ok(v) => { fr.result = v; }
                         Err(VmError::Throw(ex)) => {

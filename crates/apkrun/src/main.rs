@@ -303,6 +303,15 @@ fn main() {
     {
         let mut res = andrulator::android::ResData::new();
         fill_res_data(&mut res, &apk, &arsc, &root);
+        // Build the flat string/color maps from the resolved resource values so
+        // references (e.g. @string/app_name -> @string/app_name_full) resolve.
+        for (id, (t, d, s)) in res.values.iter() {
+            match *t {
+                0x03 => { strings.insert(*id, s.clone()); }
+                0x1c..=0x1f => { colors.insert(*id, *d); }
+                _ => {}
+            }
+        }
         host.res = res;
     }
     let trace = args.iter().any(|a| a == "--trace");
@@ -431,6 +440,18 @@ fn run_one_app(boot_path: &str, apk: &Apk, pkg: &str, acts: &[String], registry:
                 0x03 => { if let Some(s) = arsc.get_string(*id) { strings.insert(*id, s); } }
                 0x1c..=0x1f => { colors.insert(*id, v.data); }
                 _ => {}
+            }
+        }
+    }
+    // Also include reference-resolved strings/colors (resolved against the
+    // app's own resources.arsc) so flat host lookups work for aliases.
+    for p in &arsc.packages {
+        for id in p.entries.keys() {
+            if let Some(e) = arsc.get_entry(*id) {
+                if e.res_type == andrulator_apk::TYPE_REFERENCE {
+                    if let Some(s) = arsc.get_string(*id) { strings.entry(*id).or_insert(s); }
+                    if let Some(v) = arsc.get_value(*id) { if (0x1c..=0x1f).contains(&v.res_type) { colors.entry(*id).or_insert(v.data); } }
+                }
             }
         }
     }

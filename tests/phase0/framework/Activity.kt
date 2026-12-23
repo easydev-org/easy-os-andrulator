@@ -7,7 +7,7 @@ import android.view.View
 import android.view.ViewRootImpl
 import android.view.Window
 
-open class Activity : Context(), Window.Callback {
+open class Activity : android.view.ContextThemeWrapper(), Window.Callback {
     private var contentViewValue: View? = null
     private var windowValue: Window = Window()
     var rootView: ViewRootImpl? = null
@@ -126,8 +126,6 @@ open class Activity : Context(), Window.Callback {
     }
     fun getContentView(): View? = contentViewValue
 
-    fun getString(id: Int): String = resources.getString(id)
-    fun getString(id: Int, vararg args: Any?): String = resources.getString(id, *args)
     fun setTitle(t: CharSequence) { titleValue = t }
     fun setTitle(resId: Int) { }
     fun setTitleTextColor(color: Int) { }
@@ -252,26 +250,71 @@ open class ComponentActivity : Activity()
 open class FragmentActivity : ComponentActivity()
 open class AppCompatActivity : FragmentActivity()
 
-open class Application : Context() {
+open class Application : android.content.ContextWrapper {
+    constructor() : super(null)
+    constructor(base: Context?) : super(base)
+    open fun attachBaseContext(base: Context) { setBaseContext(base); packageName = base.packageName; applicationContext = base.applicationContext }
     interface ActivityLifecycleCallbacks {
+        fun onActivityPreCreated(activity: Activity, savedInstanceState: Bundle?) { }
         fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) { }
+        fun onActivityPostCreated(activity: Activity, savedInstanceState: Bundle?) { }
+        fun onActivityPreStarted(activity: Activity) { }
         fun onActivityStarted(activity: Activity) { }
+        fun onActivityPostStarted(activity: Activity) { }
+        fun onActivityPreResumed(activity: Activity) { }
         fun onActivityResumed(activity: Activity) { }
+        fun onActivityPostResumed(activity: Activity) { }
+        fun onActivityPrePaused(activity: Activity) { }
         fun onActivityPaused(activity: Activity) { }
+        fun onActivityPostPaused(activity: Activity) { }
+        fun onActivityPreStopped(activity: Activity) { }
         fun onActivityStopped(activity: Activity) { }
+        fun onActivityPostStopped(activity: Activity) { }
+        fun onActivityPreSaveInstanceState(activity: Activity, outState: Bundle) { }
         fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) { }
+        fun onActivityPostSaveInstanceState(activity: Activity, outState: Bundle) { }
+        fun onActivityPreDestroyed(activity: Activity) { }
         fun onActivityDestroyed(activity: Activity) { }
+        fun onActivityPostDestroyed(activity: Activity) { }
     }
     private val activityLifecycleCallbacks: ArrayList<ActivityLifecycleCallbacks> = ArrayList()
     open fun onCreate() { }
     open fun onTerminate() { }
     fun registerActivityLifecycleCallbacks(cb: ActivityLifecycleCallbacks?) { if (cb != null && !activityLifecycleCallbacks.contains(cb)) activityLifecycleCallbacks.add(cb) }
     fun unregisterActivityLifecycleCallbacks(cb: ActivityLifecycleCallbacks?) { activityLifecycleCallbacks.remove(cb) }
-    internal fun dispatchActivityCreated(a: Activity, b: Bundle?) { for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityCreated(a, b) }
-    internal fun dispatchActivityStarted(a: Activity) { for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityStarted(a) }
-    internal fun dispatchActivityResumed(a: Activity) { for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityResumed(a) }
-    internal fun dispatchActivityPaused(a: Activity) { for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityPaused(a) }
-    internal fun dispatchActivityStopped(a: Activity) { for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityStopped(a) }
-    internal fun dispatchActivitySaveInstanceState(a: Activity, b: Bundle) { for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivitySaveInstanceState(a, b) }
-    internal fun dispatchActivityDestroyed(a: Activity) { for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityDestroyed(a) }
+    internal fun dispatchActivityCreated(a: Activity, b: Bundle?) {
+        for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityPreCreated(a, b)
+        for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityCreated(a, b)
+        for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityPostCreated(a, b)
+    }
+    internal fun dispatchActivityStarted(a: Activity) {
+        for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityPreStarted(a)
+        for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityStarted(a)
+        for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityPostStarted(a)
+    }
+    internal fun dispatchActivityResumed(a: Activity) {
+        for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityPreResumed(a)
+        for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityResumed(a)
+        for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityPostResumed(a)
+    }
+    internal fun dispatchActivityPaused(a: Activity) {
+        for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityPrePaused(a)
+        for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityPaused(a)
+        for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityPostPaused(a)
+    }
+    internal fun dispatchActivityStopped(a: Activity) {
+        for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityPreStopped(a)
+        for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityStopped(a)
+        for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityPostStopped(a)
+    }
+    internal fun dispatchActivitySaveInstanceState(a: Activity, b: Bundle) {
+        for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityPreSaveInstanceState(a, b)
+        for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivitySaveInstanceState(a, b)
+        for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityPostSaveInstanceState(a, b)
+    }
+    internal fun dispatchActivityDestroyed(a: Activity) {
+        for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityPreDestroyed(a)
+        for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityDestroyed(a)
+        for (cb in ArrayList(activityLifecycleCallbacks)) cb.onActivityPostDestroyed(a)
+    }
 }
