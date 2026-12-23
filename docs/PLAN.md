@@ -122,3 +122,14 @@ and renders text into the framebuffer on host and QEMU/KVM easyos
 Remaining: full Activity lifecycle/Window/input scheduling, richer text
 (ui-text fonts/shaping), JIT/GC, Phase 3 native `.so`/Flutter decision, Phase 4
 multi-app productization (PackageManager/WindowManager/service separation).
+
+## Phase 8 — Activity lifecycle, frame clock, input, system services (DONE 2026-12-23)
+
+ActivityThread + Window/ViewRootImpl + Choreographer frame pump + real delayed
+Looper messages + touch/key dispatch + PackageManager/Bundle/Intent/
+SharedPreferences/SystemClock. `tests/phase8_lifecycle` passes on host and
+QEMU/KVM easyos (`PHASE8_HOST_PASS`, `PHASE8_ANDROID_PASS`, lit=4992).
+
+Remaining: richer text (ui-text fonts/shaping/HarfBuzz), JIT/GC, Phase 3
+native `.so`/Flutter decision, Phase 4 multi-app productization
+(PackageManager install/storage/permissions, WindowManager/service separation).

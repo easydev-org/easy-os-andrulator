@@ -132,6 +132,14 @@ impl Host for EasyHost {
     fn draw_text(&mut self, h: i64, x: i32, y: i32, color: u32, text: &str) { self.fb.draw_text(h, x, y, color, text) }
     fn get_string(&mut self, id: u32) -> Option<String> { self.strings.get(&id).cloned() }
     fn get_color(&mut self, id: u32) -> Option<u32> { self.colors.get(&id).copied() }
+    fn now_ms(&mut self) -> i64 { e::clock_millis() as i64 }
+    fn sleep_ms(&mut self, ms: i64) {
+        if ms > 0 {
+            // easyos ticks are milliseconds (clock_millis), sleep in ms units.
+            e::sleep(ms as u64);
+        }
+    }
+    fn next_input(&mut self) -> Option<(i32, f32, f32)> { self.fb.next_input() }
 }
 
 fn fail(msg: &str) -> ! {
@@ -275,6 +283,8 @@ fn main() -> ! {
         host: EasyHost,
         dexs: Vec<Dex>,
         main_class: String,
+        package: String,
+        activities: Vec<String>,
         res: Result<(), VmError>,
         exc: String,
         lines: Vec<String>,
@@ -284,6 +294,8 @@ fn main() -> ! {
         unsafe {
             let job = &mut *JOB;
             let mut vm = Vm::new(&mut job.host, core::mem::take(&mut job.dexs));
+            vm.package_name = job.package.clone();
+            vm.activities = job.activities.clone();
             vm.step_limit = 3_000_000_000;
             let r = vm.run_main_class(&job.main_class);
             if let Err(VmError::Throw(ex)) = &r { job.exc = vm.exc_message(*ex); }
@@ -291,10 +303,13 @@ fn main() -> ! {
             job.lines = core::mem::take(&mut vm.log_lines);
         }
     }
+    let act_names: Vec<String> = { let mut v = Vec::new(); if root.child("application").is_some() { v.push(full.clone()); } v };
     let job = alloc::boxed::Box::new(VmJob {
         host: EasyHost { fb: FramebufferHost::new(), strings, colors },
         dexs,
         main_class,
+        package: package.clone(),
+        activities: act_names,
         res: Ok(()),
         exc: String::new(),
         lines: Vec::new(),
@@ -319,12 +334,17 @@ fn main() -> ! {
             let rendered = host.fb.rendered;
             let render_pass = lines.iter().any(|l| l.contains("PHASE6_RENDER_PASS"));
             let phase7_pass = lines.iter().any(|l| l.contains("PHASE7_COMPOSE_PASS"));
+            let phase8_pass = lines.iter().any(|l| l.contains("PHASE8_LIFECYCLE_PASS"));
             let ui_pass = lines.iter().any(|l| l.contains("PHASE5_UI_PASS"));
             let compose_pass = lines.iter().any(|l| l.contains("PHASE4_COMPOSE_PASS"));
             let pass = compose_pass || lines.iter().any(|l| l.contains("PHASE1_ANDROID_PASS") || l.contains("PHASE1_STDLIB_PASS") || l.contains("PHASE3_COMPOSE_PASS"));
             put("[andrulator] view="); putn(host.fb.view_w.max(0) as u64); put("x"); putn(host.fb.view_h.max(0) as u64);
             put(" rendered="); putn(rendered as u64); put(" lit="); putn(lit as u64);
             put(" fb_hash="); putn(hash); put("\n");
+            if phase8_pass && rendered && lit > 0 {
+                put("PHASE8_ANDROID_PASS\n");
+                e::exit(0);
+            }
             if phase7_pass && rendered && lit > 0 {
                 put("PHASE7_ANDROID_PASS\n");
                 e::exit(0);

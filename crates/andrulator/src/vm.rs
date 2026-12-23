@@ -113,6 +113,13 @@ pub trait Host {
     fn get_color(&mut self, _res_id: u32) -> Option<u32> { None }
     /// Monotonic millisecond clock for message queues / uptime APIs.
     fn now_ms(&mut self) -> i64 { 0 }
+    /// Block the calling task for `ms` milliseconds (used by delayed message
+    /// waits and Animator/Choreographer pacing). Default: no-op.
+    fn sleep_ms(&mut self, _ms: i64) {}
+    /// Read an environment/argv argument from the launcher (e.g. input script).
+    fn arg(&mut self, _idx: usize) -> Option<String> { None }
+    /// Pop the next touch event (phase 0=down, 1=up, x, y) queued by the host.
+    fn next_input(&mut self) -> Option<(i32, f32, f32)> { None }
     /// Draw a filled rect with an ARGB colour on a view/framebuffer handle.
     fn draw_rect_color(&mut self, handle: i64, l: i32, t: i32, r: i32, b: i32, color: u32) {
         let _ = color; self.draw_rect(handle, l, t, r, b);
@@ -154,6 +161,9 @@ impl<'a> Host for ResHost<'a> {
     fn get_string(&mut self, id: u32) -> Option<String> { self.strings.get(&id).cloned().or_else(|| self.inner.get_string(id)) }
     fn get_color(&mut self, id: u32) -> Option<u32> { self.colors.get(&id).copied().or_else(|| self.inner.get_color(id)) }
     fn now_ms(&mut self) -> i64 { self.inner.now_ms() }
+    fn sleep_ms(&mut self, ms: i64) { self.inner.sleep_ms(ms) }
+    fn arg(&mut self, idx: usize) -> Option<String> { self.inner.arg(idx) }
+    fn next_input(&mut self) -> Option<(i32, f32, f32)> { self.inner.next_input() }
     fn draw_rect_color(&mut self, h: i64, l: i32, t: i32, r: i32, b: i32, color: u32) { self.inner.draw_rect_color(h, l, t, r, b, color) }
     fn draw_circle_color(&mut self, h: i64, cx: i32, cy: i32, rad: i32, color: u32) { self.inner.draw_circle_color(h, cx, cy, rad, color) }
     fn clear_color(&mut self, h: i64, color: u32) { self.inner.clear_color(h, color) }
@@ -228,6 +238,12 @@ pub struct Vm<'h> {
     pub main_thread: Option<Ref>,
     /// Optional substring filter for trace lines (e.g. one method name).
     pub trace_match: Option<String>,
+    /// Installed app package name (set by the host before running the activity).
+    pub package_name: String,
+    /// Declared activity class names (from the manifest).
+    pub activities: Vec<String>,
+    /// Whether ActivityThread drives the activity lifecycle (default true).
+    pub driver_enabled: bool,
 }
 
 fn desc_of_class_name(desc: &str) -> &str { desc }
@@ -261,6 +277,9 @@ impl<'h> Vm<'h> {
             trace: false,
             main_thread: None,
             trace_match: None,
+            package_name: String::from("app.hello"),
+            activities: Vec::new(),
+            driver_enabled: true,
         };
         crate::java::register_builtins(&mut vm);
         crate::java::register_android_natives(&mut vm);
@@ -1694,6 +1713,17 @@ impl<'h> Vm<'h> {
         self.ensure_hierarchy(main_class)?;
         let obj = self.alloc_obj(main_class)?;
         self.invoke_virtual(obj, "<init>()V", &[])?;
+        // Drive the Activity lifecycle through our ActivityThread/WindowManager
+        // (attach -> create -> start -> resume -> window focus -> frame loop).
+        // The app's onCreate() sets content and may finish() during the loop.
+        let has_thread = self.ensure_hierarchy("Landroid/app/ActivityThread;").is_ok();
+        if has_thread && self.driver_enabled {
+            let intent = self.alloc_obj("Landroid/content/Intent;")?;
+            let _ = self.invoke_virtual(intent, "<init>()V", &[]);
+            let frames = self.invoke_static("Landroid/app/ActivityThread;", "main(Landroid/app/Activity;Landroid/content/Intent;I)I", &[Val::Ref(obj), Val::Ref(intent), Val::Int(60)]);
+            if let Err(VmError::Throw(_)) = frames { return frames.map(|_| ()); }
+            return Ok(());
+        }
         let _ = self.invoke_virtual(obj, "onCreate(Landroid/os/Bundle;)V", &[Val::Ref(NULL)])?;
         Ok(())
     }

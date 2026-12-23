@@ -97,3 +97,12 @@ measure/layout/draw into the framebuffer on host and QEMU/KVM easyos
 (`PHASE7_HOST_PASS` / `PHASE7_ANDROID_PASS`, 26 lit pixels). The full vendored
 Compose 1.7.5 + AndroidX DEX closure (28 DEX files, ~18 MiB) travels in the
 `andru-db` SharedRegion on easyos.
+
+### Phase 8: Activity lifecycle, frame clock, input, system services
+
+`tests/phase8_lifecycle` drives the activity through `ActivityThread`
+(create -> start -> resume -> window focus -> frame loop -> pause -> stop ->
+destroy), exercises real `Choreographer` frame callbacks, delayed `Looper`
+messages on the host clock, touch taps (click listener) and key events,
+`PackageManager`, `Bundle`, `Intent` extras and `SharedPreferences` on host and
+QEMU/KVM easyos (`PHASE8_HOST_PASS` / `PHASE8_ANDROID_PASS`, lit=4992).

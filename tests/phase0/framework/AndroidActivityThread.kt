@@ -1,0 +1,190 @@
+package android.app
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.os.Looper
+import android.util.Log
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewRootImpl
+import android.view.Choreographer
+
+/**
+ * ActivityThread: process-level main loop driver. It owns the Activity stack
+ * and runs the frame pump:
+ *   1. attach activity -> create -> start -> resume -> onWindowFocusChanged(true)
+ *   2. per-frame loop (until finish): drain due messages from the main Looper,
+ *      run due Choreographer frame callbacks, and perform traversals when the
+ *      ViewRootImpl has a scheduled one or dirty view tree.
+ */
+open class ActivityThread {
+    private val activities = ArrayList<Activity>()
+    private val pendingIntents = ArrayList<Intent>()
+    private var frameTimeNanos: Long = 0
+    private var frameCount: Int = 0
+
+    fun getActivities(): ArrayList<Activity> = activities
+    fun getTopActivity(): Activity? = if (activities.isEmpty()) null else activities.get(activities.size - 1)
+
+    fun attach(activity: Activity, intent: Intent?) {
+        activity.setIntent(intent ?: Intent())
+        activities.add(activity)
+        deliverCreate(activity)
+        deliverStart(activity)
+        deliverResume(activity)
+        // WindowManager attaches the decor view to the display and gives the
+        // window focus.
+        val root = activity.rootView
+        if (root != null) {
+            root.dispatchWindowFocusChanged(true)
+        }
+        activity.onWindowFocusChanged(true)
+        activity.onAttachedToWindow()
+    }
+
+    fun deliverCreate(a: Activity) { a.markLifecycle("create"); a.onCreate(null) }
+    fun deliverStart(a: Activity) { a.markLifecycle("start"); a.onStart(); a.onPostCreate(null) }
+    fun deliverResume(a: Activity) { a.markLifecycle("resume"); a.onResume(); a.onPostResume() }
+    fun deliverPause(a: Activity) { a.markLifecycle("pause"); a.onPause() }
+    fun deliverStop(a: Activity) { a.markLifecycle("stop"); a.onStop() }
+    fun deliverDestroy(a: Activity) {
+        a.markLifecycle("destroy")
+        a.onDestroy()
+        val r = a.rootView
+        if (r != null) {
+            val v = r.getView()
+            if (v != null) v.setAttachedRecursive(false)
+        }
+        activities.remove(a)
+    }
+    fun finish(a: Activity) {
+        a.onSaveInstanceState(Bundle())
+        deliverPause(a)
+        deliverStop(a)
+        deliverDestroy(a)
+    }
+
+    /** Process pending startActivity requests on the stack (simple single-activity). */
+    fun flushPendingStarts() {
+        while (pendingIntents.size > 0) {
+            val i = pendingIntents.removeAt(0)
+            Log.i("ActivityThread", "startActivity " + i.toString())
+        }
+    }
+
+    fun handleIntent(intent: Intent) {
+        val top = getTopActivity()
+        if (top != null) {
+            top.onNewIntent(intent)
+        } else {
+            pendingIntents.add(intent)
+        }
+    }
+
+    /**
+     * Execute one frame: deliver due Looper messages, run Choreographer frame
+     * callbacks, then traverse any ViewRootImpl that needs layout or draw.
+     * Returns true if work was done.
+     */
+    fun doFrame(frameTimeNanos: Long): Boolean {
+        this.frameTimeNanos = frameTimeNanos
+        frameCount++
+        var worked = false
+        val nowMs = Looper.nativeNowMillis()
+        val delivered = Looper.drainMain(nowMs, 64)
+        if (delivered > 0) worked = true
+        if (Choreographer.hasCallbacks()) {
+            Choreographer.doFrame(frameTimeNanos)
+            worked = true
+        }
+        val top = getTopActivity()
+        if (top != null) {
+            val root = top.rootView
+            if (root != null) {
+                val v = root.getView()
+                if (root.traversalScheduled || (v != null && (v.isLayoutRequested() || v.isDirty()))) {
+                    root.performTraversals()
+                    worked = true
+                }
+            }
+        }
+        flushPendingStarts()
+        while (top != null && top.isFinishing() && !top.isDestroyed()) {
+            finish(top)
+            worked = true
+            break
+        }
+        return worked
+    }
+
+    /** Pump frames until the activity finishes, the looper is empty and no frames remain. */
+    fun runMainLoop(maxFrames: Int, maxEmptyRounds: Int): Int {
+        var frames = 0
+        var emptyRounds = 0
+        val frameNanos = 16666666L
+        var nextFrameMs = Looper.nativeNowMillis()
+        while (frames < maxFrames) {
+            val nextWhen = Looper.nextMainWhen()
+            val nowMs = Looper.nativeNowMillis()
+            // Pace frames at ~60 Hz when a frame callback is pending, and wake
+            // for the next due Looper message (postDelayed) whichever is first.
+            var wakeAt = Long.MAX_VALUE
+            if (Choreographer.hasCallbacks()) wakeAt = nextFrameMs
+            if (nextWhen < wakeAt) wakeAt = nextWhen
+            if (wakeAt != Long.MAX_VALUE && wakeAt > nowMs) sleepMillis(wakeAt - nowMs)
+            val nowNanos = Looper.nativeNowMillis() * 1000000L
+            nextFrameMs = Looper.nativeNowMillis() + frameNanos / 1000000L
+            val worked = doFrame(nowNanos)
+            frames++
+            if (worked) emptyRounds = 0 else emptyRounds++
+            val top = getTopActivity()
+            if (top == null) break
+            val root = top.rootView
+            val v = root?.getView()
+            val pendingTraversal = root != null && (root.traversalScheduled || (v != null && (v.isLayoutRequested() || v.isDirty())))
+            val hasDelayed = Looper.hasMainMessages()
+            if (!Choreographer.hasCallbacks() && !hasDelayed && !pendingTraversal && emptyRounds >= 2) break
+        }
+        return frames
+    }
+
+    fun getFrameCount(): Int = frameCount
+    fun getFrameTimeNanos(): Long = frameTimeNanos
+    external fun sleepMillis(ms: Long)
+
+    companion object {
+        private var current: ActivityThread? = null
+        @JvmStatic fun currentActivityThread(): ActivityThread {
+            var c = current
+            if (c == null) { c = ActivityThread(); current = c }
+            return c
+        }
+        @JvmStatic fun main(activity: Activity, intent: Intent?, maxFrames: Int): Int {
+            val t = currentActivityThread()
+            t.attach(activity, intent)
+            return t.runMainLoop(maxFrames, 2)
+        }
+    }
+}
+
+/** Input dispatcher used by the runtime to feed touches/keys into the window. */
+object InputDispatcher {
+    @JvmStatic fun dispatchTouch(root: ViewRootImpl?, event: MotionEvent): Boolean {
+        if (root == null) return false
+        return root.dispatchTouchEvent(event)
+    }
+    @JvmStatic fun dispatchKey(root: ViewRootImpl?, keyCode: Int, action: Int): Boolean {
+        if (root == null) return false
+        val ev = android.view.KeyEvent(action, keyCode)
+        return root.dispatchKeyEvent(ev)
+    }
+    @JvmStatic fun dispatchTap(root: ViewRootImpl?, x: Float, y: Float, downTime: Long, eventTime: Long): Boolean {
+        val down = MotionEvent.obtain(downTime, eventTime, MotionEvent.ACTION_DOWN, x, y, 0)
+        val up = MotionEvent.obtain(downTime, eventTime + 40, MotionEvent.ACTION_UP, x, y, 0)
+        val a = dispatchTouch(root, down)
+        val b = dispatchTouch(root, up)
+        return a || b
+    }
+}

@@ -119,19 +119,6 @@ open class ServiceConnection {
     constructor()
 }
 
-open class SharedPreferences {
-    constructor()
-    open fun edit(): android.content.SharedPreferences.Editor = Stub.make("Landroid/content/SharedPreferences\$Editor;", 2) as android.content.SharedPreferences.Editor
-    open fun getBoolean(ljavalangstring: String, z: Boolean): Boolean = false
-
-    open class Editor {
-        constructor()
-        open fun apply(): Unit { }
-        open fun commit(): Boolean = false
-        open fun putBoolean(ljavalangstring: String, z: Boolean): android.content.SharedPreferences.Editor = Stub.make("Landroid/content/SharedPreferences\$Editor;", 2) as android.content.SharedPreferences.Editor
-    }
-}
-
 open class UriMatcher {
     constructor()
     open fun match(landroidneturi: android.net.Uri): Int = 0

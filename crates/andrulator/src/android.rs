@@ -15,8 +15,17 @@ pub struct FramebufferHost {
     pub pixels: Vec<u32>,
     pub logs: Vec<alloc::string::String>,
     pub rendered: bool,
+    pub render_count: u32,
     pub view_w: i32,
     pub view_h: i32,
+    /// Fixed monotonic ms value; or use `clock_hook` when set.
+    pub now_ms: i64,
+    /// Optional host clock source (real monotonic time in apkrun / easyos).
+    pub clock_hook: Option<fn() -> i64>,
+    /// Optional host sleep (blocks the caller for ms).
+    pub sleep_hook: Option<fn(i64)>,
+    /// Queued touch inputs (phase: 0=down, 1=up, 2=move; x; y).
+    pub inputs: Vec<(i32, f32, f32)>,
 }
 
 impl FramebufferHost {
@@ -25,8 +34,13 @@ impl FramebufferHost {
             pixels: vec![0u32; FB_W * FB_H],
             logs: Vec::new(),
             rendered: false,
+            render_count: 0,
             view_w: 0,
             view_h: 0,
+            now_ms: 0,
+            clock_hook: None,
+            sleep_hook: None,
+            inputs: Vec::new(),
         }
     }
 }
@@ -42,9 +56,20 @@ impl Host for FramebufferHost {
     }
     fn render_view(&mut self, _handle: i64) -> bool {
         self.rendered = true;
+        self.render_count += 1;
         true
     }
-    fn now_ms(&mut self) -> i64 { 0 }
+    fn now_ms(&mut self) -> i64 {
+        if let Some(h) = self.clock_hook { return h(); }
+        self.now_ms
+    }
+    fn sleep_ms(&mut self, ms: i64) {
+        if let Some(h) = self.sleep_hook { h(ms); }
+        if self.clock_hook.is_none() { self.now_ms += ms.max(0); }
+    }
+    fn next_input(&mut self) -> Option<(i32, f32, f32)> {
+        if self.inputs.is_empty() { None } else { Some(self.inputs.remove(0)) }
+    }
     fn draw_rect(&mut self, handle: i64, l: i32, t: i32, r: i32, b: i32) {
         self.draw_rect_color(handle, l, t, r, b, 0x00ff_8800);
     }

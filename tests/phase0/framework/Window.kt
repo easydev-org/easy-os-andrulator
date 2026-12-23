@@ -2,6 +2,7 @@ package android.view
 
 import android.content.Context
 import android.graphics.Rect
+import android.os.Looper
 
 open class Window {
     private var contentViewValue: View? = null
@@ -18,6 +19,7 @@ open class Window {
     }
     fun setContentView(view: View, params: ViewGroup.LayoutParams?) { setContentView(view) }
     fun getDecorViewGroup(): ViewGroup = decorViewValue
+    fun setDecorView(d: ViewGroup) { decorViewValue = d }
     fun getDecorView(): View = decorViewValue
     fun getContentView(): View? = contentViewValue
     fun setStatusBarColor(color: Int) { statusBarColorValue = color }
@@ -117,6 +119,11 @@ open class ViewRootImpl {
     var rootHeight: Int = 52
     var root: View? = null
     var viewRootImpl: View? = null
+    var traversalScheduled: Boolean = false
+    var lastTraversalTime: Long = 0
+    var traversalCount: Int = 0
+    private val pendingFrameCallbacks = ArrayList<Any?>()
+    var windowFocus: Boolean = false
 
     constructor(width: Int, height: Int) { rootWidth = width; rootHeight = height }
     constructor() { }
@@ -124,51 +131,104 @@ open class ViewRootImpl {
     fun setView(v: View) {
         root = v
         v.setAttachedRecursive(true)
+        // Attach the root view to window -> dispatch onAttachedToWindow then schedule traversal.
+        requestLayout()
     }
     fun getView(): View? = root
     fun getWidth(): Int = rootWidth
     fun getHeight(): Int = rootHeight
 
+    fun scheduleTraversals() {
+        if (root == null) return
+        traversalScheduled = true
+    }
+    fun requestLayout() {
+        val v = root
+        if (v != null) v.requestLayout()
+        scheduleTraversals()
+    }
+    fun invalidate() { scheduleTraversals() }
+
+    /** Run one full traversal (measure -> layout -> draw -> render). */
     fun performTraversals(): Boolean {
         val v = root ?: return false
         val wspec = View.MeasureSpec.makeMeasureSpec(rootWidth, View.MeasureSpec.EXACTLY)
         val hspec = View.MeasureSpec.makeMeasureSpec(rootHeight, View.MeasureSpec.EXACTLY)
         v.measure(wspec, hspec)
         v.layout(0, 0, rootWidth, rootHeight)
+        traversalScheduled = false
+        traversalCount++
+        lastTraversalTime = Looper.now()
+        // dispatch pre-draw / global layout observers
+        val vto = v.getViewTreeObserver()
+        vto.dispatchOnGlobalLayout()
+        vto.dispatchOnPreDraw()
+        var ok = false
         if (v.handle != 0L) {
             val c = android.graphics.Canvas()
             c.handle = v.handle
             c.canvasWidth = rootWidth
             c.canvasHeight = rootHeight
             v.draw(c)
-            return v.nativeRenderView(v.handle) != 0
+            ok = v.nativeRenderView(v.handle) != 0
         }
-        return false
+        v.clearDirtyRecursive()
+        return ok
     }
-    fun requestLayout() { }
-    fun invalidate() { }
+
+    /** Dispatch a touch event through the view tree. */
+    fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        val v = root ?: return false
+        return v.dispatchTouchEvent(event)
+    }
+    fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val v = root ?: return false
+        return v.dispatchKeyEvent(event)
+    }
+    fun dispatchWindowFocusChanged(hasFocus: Boolean) {
+        windowFocus = hasFocus
+        root?.onWindowFocusChanged(hasFocus)
+    }
+    fun getChoreographer(): Choreographer = Choreographer.getInstance()
 }
 
-/** Synchronous Choreographer stand-in for the single-threaded VM. */
+/**
+ * Frame clock for the single-threaded VM. Frame callbacks are queued and
+ * dispatched by the runtime frame pump (android.app.ActivityThread / host
+ * main loop) using the real monotonic clock; Choreographer.getInstance() is a
+ * process-wide singleton, matching Android.
+ */
 object Choreographer {
     interface FrameCallback {
         fun doFrame(frameTimeNanos: Long)
     }
-    private var nextFrameTime = 0L
+    private var frameTimeNanos: Long = 0L
     private val callbacks = ArrayList<FrameCallback>()
-    private val single = Choreographer
-    fun postFrameCallback(cb: FrameCallback) { callbacks.add(cb) }
-    fun postFrameCallbackDelayed(cb: FrameCallback, delayMillis: Long) { callbacks.add(cb) }
+    private val pendingCallbacks = ArrayList<FrameCallback>()
+    private var frameScheduled: Boolean = false
+    const val DEFAULT_FRAME_DELAY_NANOS: Long = 16666666L
+    private var lastFrameNanos: Long = 0L
+
+    fun postFrameCallback(cb: FrameCallback) { callbacks.add(cb); scheduleFrame() }
+    fun postFrameCallbackDelayed(cb: FrameCallback, delayMillis: Long) { callbacks.add(cb); scheduleFrame() }
     fun postCallback(cb: Runnable) { cb.run() }
     fun removeFrameCallback(cb: FrameCallback) { callbacks.remove(cb) }
+    fun hasCallbacks(): Boolean = callbacks.size > 0
+    fun isFrameScheduled(): Boolean = frameScheduled
+    private fun scheduleFrame() { frameScheduled = true }
+
     fun doFrame(frameTimeNanos: Long) {
-        nextFrameTime = frameTimeNanos
-        val pending = ArrayList(callbacks)
+        this.frameTimeNanos = frameTimeNanos
+        lastFrameNanos = frameTimeNanos
+        frameScheduled = false
+        pendingCallbacks.addAll(callbacks)
         callbacks.clear()
+        val pending = ArrayList(pendingCallbacks)
+        pendingCallbacks.clear()
         for (cb in pending) cb.doFrame(frameTimeNanos)
     }
-    fun getFrameTimeNanos(): Long = nextFrameTime
-    fun getFrameDelay(): Long = 16666666L
+    fun getFrameTimeNanos(): Long = frameTimeNanos
+    fun getFrameDelay(): Long = DEFAULT_FRAME_DELAY_NANOS
     @JvmStatic fun getInstance(): Choreographer = Choreographer
 }
 

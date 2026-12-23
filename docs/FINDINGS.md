@@ -409,3 +409,59 @@ clean-room VM/class-library work; they are not requirements on the new design.
   DEX interpreter recursion for Compose exceeds the fixed 128 KiB task user stack
   (the kernel stack size is not modifiable from the runtime).
 * Regression: QEMU easyos phase0..phase7 all pass.
+
+## Phase 8 milestone: Activity lifecycle, frame clock, input, system services (2026-12-23)
+
+* Framework (`tests/phase0/framework`):
+  - real `Looper` message queue (sorted by `whenMillis`, `postDelayed`,
+    `sendMessageAtTime`, `drain(now, max)`, idle handlers, `quit`), `Handler`
+    with `post`/`postDelayed`/`postAtTime`, target/callback dispatch;
+    `Looper.nativeNowMillis()` = host monotonic clock.
+  - `Activity` lifecycle stack (`onCreate/onStart/onResume/onPause/onStop/
+    onDestroy/onRestart/onPostCreate/onPostResume/onSaveInstanceState/
+    onNewIntent/onWindowFocusChanged/onAttachedToWindow`) + `finish()`/`isFinishing()`;
+    `findViewById` walks the decor tree; `setContentView` installs
+    `android.R.id.content` (`0x01020002`) under the decor view and a
+    `ViewRootImpl` for the decor view.
+  - `ViewRootImpl.performTraversals()` (measure/layout/draw/render + global
+    layout/pre-draw observers + dirty/layout flags cleared), `requestLayout`,
+    `invalidate`, `dispatchTouchEvent`/`dispatchKeyEvent`,
+    `dispatchWindowFocusChanged`; `Choreographer` singleton with
+    `postFrameCallback`/`removeFrameCallback`/`doFrame`/`hasCallbacks`.
+  - `View`: clickable/enabled/pressed/selected/focused state, `OnClickListener`,
+    `OnKeyListener`, `TouchListener`, `dispatchTouchEvent`/`onTouchEvent`
+    (DOWN/MOVE/UP/CANCEL with touch slop, click on release), `dispatchKeyEvent`,
+    `performClick`, `onSizeChanged`, `scrollTo/By`, `OnFocusChangeListener`.
+  - `ActivityThread` process driver: attach -> create/start/resume ->
+    window focus -> frame loop (`doFrame`: drain Looper, run Choreographer
+    callbacks, run scheduled/dirty traversals, flush pending starts, finish
+    teardown). `runMainLoop` paces frames at ~60 Hz against the real clock and
+    sleeps until the next due delayed message.
+  - `InputDispatcher` (dispatchTouch/dispatchKey/dispatchTap helpers).
+  - `Intent` (extras/component/flags/data, standard actions/categories/flags),
+    real `Bundle` (typed get/put, LinkedHashMap-backed), `SharedPreferences`,
+    `PackageManager` (package name, activities, application info, resolve/
+    query intents), `ApplicationInfo`/`ActivityInfo`/`ServiceInfo`/`ResolveInfo`/
+    `PackageInfo`; `SystemClock.elapsedRealtime`/`elapsedRealtimeNanos`.
+* Runtime (Rust):
+  - `Host::sleep_ms`/`next_input`/`now_ms` (easyos: `easyrt::clock_millis`,
+    `easyrt::sleep`; host apkrun: `std::time::Instant`/`thread::sleep`),
+    `FramebufferHost` real monotonic clock + sleep + input queue + render count.
+  - `run_main_class` now drives `ActivityThread.main(activity, intent, 60)`
+    (lifecycle + frame loop); `Vm.package_name`/`activities` populated by
+    apkrun/server from manifest; `PackageManager` natives,
+    `ActivityThread.sleepMillis`, `Looper.nativeNowMillis`.
+  - `ArrayList(Collection)` real copy; `ArrayList.addAll` fixed; `HashSet`/`TreeSet`
+    extras.
+* Test: `tests/phase8_lifecycle` (`P8.kt`, `build_apk.sh`, `run_host.sh`,
+  `run_easyos.sh`).
+* Evidence (host, `tests/phase8_lifecycle/run_host.sh`):
+  `events=create,start,resume,focus=true,posted,frame1,frame2,click,key,delayed,frame3,frame4,pause,stop,destroy,`
+  `frames=4 clicked=1 keyed=1 delayed=true saved=true`, `PHASE8_LIFECYCLE_PASS`,
+  `rendered=true lit_pixels=4992`, `PHASE8_HOST_PASS`.
+* Evidence (QEMU/KVM easyos, `QEMU_MEM=512M`, stdlib DEX in `andru-db`):
+  `p8: events=create,start,resume,focus=true,posted,frame1,delayed,frame2,click,key,frame3,frame4,pause,stop,destroy,`,
+  `PHASE8_LIFECYCLE_PASS`, `rendered=1 lit=4992`, `PHASE8_ANDROID_PASS` /
+  `ANDROID_EASYOS_PASS`.
+* Regression: QEMU easyos phase0..phase8 all pass (phase7 re-verified after the
+  dirty-flag clearing change; phase3 needed its full 140s timeout).

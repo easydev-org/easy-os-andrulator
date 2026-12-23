@@ -1218,6 +1218,18 @@ fn native_al_new(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_al_new_collection(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     native_al_new(vm, args)?;
+    let recv = args[0].as_ref();
+    let src = args.get(1).copied().unwrap_or(Val::Ref(0)).as_ref();
+    if src != 0 {
+        let ssize = match vm.get_instance_field(src, "size") { Ok(Val::Int(n)) => n, _ => 0 };
+        let sdata = match vm.get_instance_field(src, "data") { Ok(Val::Ref(d)) => d, _ => 0 };
+        if sdata != 0 {
+            let vals: Vec<Val> = match vm.obj(sdata)?.data { crate::vm::ObjData::Array(ref a) => a.clone(), _ => Vec::new() };
+            for i in 0..(ssize as usize).min(vals.len()) {
+                let _ = vm.invoke_virtual(recv, "add(Ljava/lang/Object;)Z", &[vals[i]]);
+            }
+        }
+    }
     Ok(Val::Int(0))
 }
 fn native_al_size(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -2191,6 +2203,11 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/content/res/Resources;", "nativeGetString", "(I)Ljava/lang/String;", native_get_string);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetColor", "(I)I", native_get_color);
     vm.register_native("Landroid/os/SystemClock;", "nativeUptimeMillis", "()J", native_uptime_ms);
+    vm.register_native("Landroid/os/SystemClock;", "nativeElapsedRealtimeNanos", "()J", native_elapsed_realtime_nanos);
+    vm.register_native("Landroid/os/Looper;", "nativeNowMillis", "()J", native_uptime_ms);
+    vm.register_native("Landroid/app/ActivityThread;", "sleepMillis", "(J)V", native_sleep_millis);
+    vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetPackageName", "()Ljava/lang/String;", native_pm_package_name);
+    vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetActivities", "()[Ljava/lang/String;", native_pm_activities);
 }
 
 fn native_log_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -2309,6 +2326,28 @@ fn native_get_color(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_uptime_ms(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Long(vm.host.now_ms()))
+}
+fn native_elapsed_realtime_nanos(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    Ok(Val::Long(vm.host.now_ms().saturating_mul(1_000_000)))
+}
+fn native_sleep_millis(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let ms = args.get(1).map(|v| v.as_long()).unwrap_or(0).max(0);
+    vm.host.sleep_ms(ms);
+    Ok(Val::Int(0))
+}
+fn native_pm_package_name(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.package_name.clone();
+    let r = vm.alloc_string(&s);
+    Ok(Val::Ref(r))
+}
+fn native_pm_activities(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let acts = vm.activities.clone();
+    let arr = vm.alloc_array("[Ljava/lang/String;", acts.len(), Val::Ref(0))?;
+    for (i, a) in acts.iter().enumerate() {
+        let sr = vm.alloc_string(a);
+        if let crate::vm::ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data { v[i] = Val::Ref(sr); }
+    }
+    Ok(Val::Ref(arr))
 }
 
 /// A host that discards output; useful for parser/VM unit tests.

@@ -38,8 +38,24 @@ open class View : ViewParent {
     private var vto: ViewTreeObserver? = null
     private var attachListeners: ArrayList<OnAttachStateChangeListener> = ArrayList()
     private var touchListener: OnTouchListener? = null
+    private var onClickListener: OnClickListener? = null
+    private var onLongClickListener: OnLongClickListener? = null
+    private var keyListener: OnKeyListener? = null
     private var mBackgroundColor: Int = 0
     var mPrivateFlags: Int = 0
+    private var clickable: Boolean = false
+    private var enabled: Boolean = true
+    private var pressed: Boolean = false
+    private var selected: Boolean = false
+    private var focused: Boolean = false
+    private var touchDownX: Float = 0f
+    private var touchDownY: Float = 0f
+    private var touchSlop: Float = 8f
+    private var layoutRequested: Boolean = true
+    private var invalidated: Boolean = true
+    private var focusChangeListener: OnFocusChangeListener? = null
+    private var mScrollX: Int = 0
+    private var mScrollY: Int = 0
 
     constructor() {
         initHandle(0, 0)
@@ -102,12 +118,13 @@ open class View : ViewParent {
     open fun indexOfChild(v: View): Int = children.indexOf(v)
     open fun setParent(p: ViewParent) { parentRef = p }
     override fun requestLayout() {
+        layoutRequested = true
         if (parentRef != null) parentRef?.requestLayout()
     }
-    override fun isLayoutRequested(): Boolean = false
+    override fun isLayoutRequested(): Boolean = layoutRequested
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) { }
-    open fun forceLayout() { }
-    open fun invalidate() { }
+    open fun forceLayout() { layoutRequested = true }
+    open fun invalidate() { invalidated = true }
     open fun invalidateOutline() { }
     open fun requestFocus(): Boolean = true
     open fun requestFocus(direction: Int, previouslyFocusedRect: android.graphics.Rect?): Boolean = true
@@ -131,6 +148,15 @@ open class View : ViewParent {
     open fun removeOnAttachStateChangeListener(l: OnAttachStateChangeListener) { attachListeners.remove(l) }
     open fun setOnTouchListener(l: OnTouchListener) { touchListener = l }
     open fun getViewTreeObserver(): ViewTreeObserver { if (vto == null) vto = ViewTreeObserver(); return vto!! }
+    internal fun consumeLayoutRequest(): Boolean { val r = layoutRequested; layoutRequested = false; return r }
+    internal fun consumeInvalidated(): Boolean { val r = invalidated; invalidated = false; return r }
+    internal fun clearDirtyRecursive() {
+        layoutRequested = false
+        invalidated = false
+        for (c in children) c.clearDirtyRecursive()
+    }
+    open fun isDirty(): Boolean = invalidated
+    open fun markDirty() { invalidated = true }
     open fun getUniqueDrawingId(): Long = handle
     private var mId: Int = -1
     open fun setId(id: Int) { mId = id }
@@ -161,10 +187,13 @@ open class View : ViewParent {
     open fun setFocusableInTouchMode(b: Boolean) { }
     open fun isFocused(): Boolean = false
     open fun isInTouchMode(): Boolean = true
-    open fun setEnabled(b: Boolean) { }
-    open fun isEnabled(): Boolean = true
-    open fun setSelected(b: Boolean) { }
-    open fun isSelected(): Boolean = false
+    open fun setEnabled(b: Boolean) { enabled = b }
+    open fun isEnabled(): Boolean = enabled
+    open fun setSelected(b: Boolean) { selected = b }
+    open fun isSelected(): Boolean = selected
+    open fun setPressed(b: Boolean) { pressed = b; invalidate() }
+    open fun isPressed(): Boolean = pressed
+    open fun setOnFocusChangeListener(l: OnFocusChangeListener?) { focusChangeListener = l }
     open fun setAccessibilityDelegate(d: Any?) { }
     open fun setImportantForAccessibility(mode: Int) { }
     open fun setAutofillHints(vararg hints: String?) { }
@@ -179,11 +208,13 @@ open class View : ViewParent {
     open fun setVerticalScrollBarEnabled(b: Boolean) { }
     open fun setHorizontalScrollBarEnabled(b: Boolean) { }
     open fun setScrollContainer(b: Boolean) { }
-    open fun setClickable(b: Boolean) { }
+    open fun setClickable(b: Boolean) { clickable = b }
+    open fun isClickable(): Boolean = clickable || onClickListener != null
     open fun setLongClickable(b: Boolean) { }
-    open fun setOnClickListener(l: Any?) { }
-    open fun setOnLongClickListener(l: Any?) { }
-    open fun setOnKeyListener(l: Any?) { }
+    open fun isLongClickable(): Boolean = false
+    open fun setOnClickListener(l: OnClickListener?) { onClickListener = l; if (l != null) clickable = true }
+    open fun setOnLongClickListener(l: OnLongClickListener?) { onLongClickListener = l }
+    open fun setOnKeyListener(l: OnKeyListener?) { keyListener = l }
     open fun setOnGenericMotionListener(l: Any?) { }
     open fun setOnDragListener(l: Any?) { }
     open fun setOnHoverListener(l: Any?) { }
@@ -306,9 +337,13 @@ open class View : ViewParent {
 
     open fun layout(left: Int, top: Int, right: Int, bottom: Int) {
         val changed = left != this.left || top != this.top || right != this.right || bottom != this.bottom
+        val oldw = right - left; val oldh = bottom - top
+        val prevw = this.right - this.left; val prevh = this.bottom - this.top
         this.left = left; this.top = top; this.right = right; this.bottom = bottom
         this.x = left; this.y = top
+        layoutRequested = false
         if (handle != 0L) nativeSetFrame(handle, left, top, right, bottom)
+        if (prevw != oldw || prevh != oldh) onSizeChanged(oldw, oldh, prevw, prevh)
         onLayout(changed, left, top, right, bottom)
     }
     open fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { }
@@ -336,11 +371,53 @@ open class View : ViewParent {
     }
 
     open fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (!enabled) return false
         val l = touchListener
         if (l != null && l.onTouch(this, event)) return true
         return onTouchEvent(event)
     }
-    open fun onTouchEvent(event: MotionEvent): Boolean = false
+    open fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!isClickable()) return false
+        when (event.getActionMasked()) {
+            MotionEvent.ACTION_DOWN -> {
+                pressed = true; touchDownX = event.getX(); touchDownY = event.getY(); invalidate(); return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (pressed) {
+                    val dx = event.getX() - touchDownX; val dy = event.getY() - touchDownY
+                    if (dx * dx + dy * dy > touchSlop * touchSlop) { pressed = false; invalidate() }
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                val wasPressed = pressed
+                pressed = false; invalidate()
+                if (wasPressed) { performClick(); return true }
+                return false
+            }
+            MotionEvent.ACTION_CANCEL -> { pressed = false; invalidate(); return true }
+        }
+        return false
+    }
+    open fun performClick(): Boolean {
+        val l = onClickListener
+        if (l != null) { l.onClick(this); return true }
+        return false
+    }
+    open fun callOnClick(): Boolean = performClick()
+    open fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!enabled) return false
+        val l = keyListener
+        if (l != null && l.onKey(this, event.getKeyCode(), event)) return true
+        return false
+    }
+    open fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean = false
+    open fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean = false
+    open fun scrollTo(x: Int, y: Int) { mScrollX = x; mScrollY = y; invalidate() }
+    open fun scrollBy(x: Int, y: Int) { scrollTo(mScrollX + x, mScrollY + y) }
+    open fun getScrollX(): Int = mScrollX
+    open fun getScrollY(): Int = mScrollY
+    open fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { }
 
     fun render(): Boolean {
         val c = Canvas()

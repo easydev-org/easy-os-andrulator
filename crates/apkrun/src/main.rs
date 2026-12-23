@@ -107,6 +107,8 @@ fn main() {
     let (res, lines) = {
         let mut rh = ResHost { inner: &mut host, strings, colors };
         let mut vm = Vm::new(&mut rh, dexs);
+        vm.package_name = package.clone();
+        vm.activities = activities.clone();
         vm.trace = trace;
         if let Ok(m) = std::env::var("ANDR_TRACE_MATCH") { vm.trace_match = Some(m); }
         if let Ok(v) = std::env::var("ANDR_STEP_LIMIT") { if let Ok(n) = v.parse::<u64>() { vm.step_limit = n; } }
@@ -120,6 +122,11 @@ fn main() {
             println!("label={:?}", label);
             for l in &host.logs { println!("log {}", l); }
             println!("view {}x{} rendered={} lit_pixels={} fb_hash={:016x}", host.view_w, host.view_h, host.rendered, fb_lit(&host), fb_hash(&host));
+            let phase8 = host.logs.iter().any(|l| l.contains("PHASE8_LIFECYCLE_PASS"));
+            if phase8 {
+                if host.rendered && fb_lit(&host) > 0 { println!("PHASE8_HOST_PASS"); } else { println!("PHASE8_HOST_FAIL"); std::process::exit(1); }
+                return;
+            }
             let pass = host.logs.iter().any(|l| l.contains("PHASE1_ANDROID_PASS")) || host.logs.iter().any(|l| l.contains("PHASE0_ANDROID_PASS")) || host.logs.iter().any(|l| l.contains("PHASE1_STDLIB_PASS")) || host.logs.iter().any(|l| l.contains("PHASE3_COMPOSE_PASS")) || host.logs.iter().any(|l| l.contains("PHASE4_COMPOSE_PASS")) || host.logs.iter().any(|l| l.contains("PHASE6_RENDER_PASS")) || host.logs.iter().any(|l| l.contains("PHASE7_COMPOSE_PASS"));
             let phase7 = host.logs.iter().any(|l| l.contains("PHASE7_COMPOSE_PASS"));
             let compose_only = host.logs.iter().any(|l| l.contains("PHASE4_COMPOSE_PASS")) || host.logs.iter().any(|l| l.contains("PHASE3_COMPOSE_PASS"));

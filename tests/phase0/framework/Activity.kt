@@ -13,6 +13,16 @@ open class Activity : Context() {
     var rootView: ViewRootImpl? = null
     private var requestedOrientationValue: Int = 0
     private var titleValue: CharSequence = ""
+    private var finished: Boolean = false
+    private var destroyed: Boolean = false
+    private var started: Boolean = false
+    private var resumed: Boolean = false
+    private var intentValue: Intent = Intent()
+    var resultCode: Int = 0
+    var resultData: Intent? = null
+    var onBackPressedCallback: Runnable? = null
+    var contentViewId: Int = -1
+    private var decorAttached: Boolean = false
 
     open fun onCreate(savedInstanceState: Bundle?) { }
     open fun onStart() { }
@@ -21,7 +31,12 @@ open class Activity : Context() {
     open fun onStop() { }
     open fun onDestroy() { }
     open fun onRestart() { }
-    open fun onSaveInstanceState(outState: Bundle) { }
+    open fun onPostCreate(savedInstanceState: Bundle?) { }
+    open fun onPostResume() { }
+    open fun onAttachedToWindow() { }
+    open fun onDetachedFromWindow() { }
+    open fun onSaveInstanceState(outState: Bundle?) { }
+    open fun onNewIntent(intent: Intent) { setIntent(intent) }
     open fun onBackPressed() { }
     open fun onContentChanged() { }
     open fun onCreateOptionsMenu(menu: Any?): Boolean = false
@@ -37,19 +52,32 @@ open class Activity : Context() {
     private var contentRoot: android.view.FrameLayout? = null
     open fun setContentView(v: View) {
         contentViewValue = v
-        val along = android.view.FrameLayout()
-        along.setId(0x01020002) // android.R.id.content
-        along.addView(v)
-        (windowValue.getDecorView() as android.view.ViewGroup).addView(along)
-        contentRoot = along
-        val root = ViewRootImpl(96, 52)
-        root.setView(windowValue.getDecorView() as View)
-        rootView = root
+        val decor = windowValue.getDecorView() as android.view.ViewGroup
+        if (contentRoot == null) {
+            val along = android.view.FrameLayout()
+            along.setId(0x01020002) // android.R.id.content
+            along.setLayoutParams(android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+            decor.addView(along)
+            contentRoot = along
+        }
+        val root = contentRoot!!
+        if (v.getParent() != null) (v.getParent() as android.view.ViewGroup).removeView(v)
+        root.addView(v)
+        if (rootView == null) {
+            val vr = ViewRootImpl(96, 52)
+            vr.setView(decor)
+            rootView = vr
+        } else {
+            rootView?.requestLayout()
+        }
         onContentChanged()
     }
+    fun setContentView(v: View, params: android.view.ViewGroup.LayoutParams?) { v.setLayoutParams(params); setContentView(v) }
+    fun getDecorView(): View = windowValue.getDecorView()
     fun getContentViewRoot(): android.view.View = windowValue.getDecorView()
     fun setContentView(resId: Int) { }
-    fun setContentView(v: View, params: android.view.ViewGroup.LayoutParams?) { setContentView(v) }
     fun getContentView(): View? = contentViewValue
 
     fun getString(id: Int): String = resources.getString(id)
@@ -57,28 +85,70 @@ open class Activity : Context() {
     fun setTitle(t: CharSequence) { titleValue = t }
     fun setTitle(resId: Int) { }
     fun setTitleTextColor(color: Int) { }
-    fun finish() { }
-    fun isFinishing(): Boolean = false
-    fun isDestroyed(): Boolean = false
+    fun finish() {
+        if (!finished) {
+            finished = true
+            // The ActivityThread / window manager observes isFinishing() and
+            // drives onPause -> onStop -> onDestroy.
+        }
+    }
+    fun isFinishing(): Boolean = finished
+    fun isDestroyed(): Boolean = destroyed
+    internal fun setDestroyed(v: Boolean) { destroyed = v }
+    fun getLifecycleStarted(): Boolean = started
+    fun getLifecycleResumed(): Boolean = resumed
+    internal fun markLifecycle(event: String) {
+        when (event) {
+            "create" -> { }
+            "start" -> started = true
+            "resume" -> resumed = true
+            "pause" -> resumed = false
+            "stop" -> started = false
+            "destroy" -> { destroyed = true; resumed = false; started = false }
+        }
+    }
+    fun getIntent(): Intent = intentValue
+    fun setIntent(i: Intent) { intentValue = i }
     fun getWindow(): Window = windowValue
     fun getWindowManager(): android.view.WindowManager = android.view.WindowManager()
-    fun runOnUiThread(r: Runnable) { r.run() }
+    fun runOnUiThread(r: Runnable) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) r.run()
+        else android.os.Handler(android.os.Looper.getMainLooper()).post(r)
+    }
     fun getLayoutInflater(): android.view.LayoutInflater = android.view.LayoutInflater()
     override fun startActivity(intent: Intent) { }
     fun setRequestedOrientation(o: Int) { requestedOrientationValue = o }
     fun getRequestedOrientation(): Int = requestedOrientationValue
-    fun onWindowFocusChanged(hasFocus: Boolean) { contentViewValue?.onWindowFocusChanged(hasFocus) }
+    open fun onWindowFocusChanged(hasFocus: Boolean) { contentViewValue?.onWindowFocusChanged(hasFocus) }
     override fun getSystemService(name: String): Any? = when (name) {
         "window" -> windowValue
         "layout_inflater" -> android.view.LayoutInflater()
         else -> super.getSystemService(name)
     }
-    fun <T : View> findViewById(id: Int): T? = contentViewValue as? T
+    @Suppress("UNCHECKED_CAST")
+    fun <T : View> findViewById(id: Int): T? {
+        val root = windowValue.getDecorView()
+        return (if (root.getId() == id) root else findViewByld(root, id)) as? T
+    }
+    private fun findViewByld(v: View, id: Int): View? {
+        for (i in 0 until v.getChildCount()) {
+            val c = v.getChildAt(i) ?: continue
+            if (c.getId() == id) return c
+            val r = findViewByld(c, id)
+            if (r != null) return r
+        }
+        return null
+    }
     fun getActionBar(): Any? = null
     fun requestWindowFeature(feature: Int): Boolean = true
-    fun getIntent(): Intent = Intent()
     fun overridePendingTransition(a: Int, b: Int) { }
     fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) { }
+    fun requestPermissions(permissions: Array<String>, requestCode: Int) { }
+    fun shouldShowRequestPermissionRationale(permission: String): Boolean = false
+    fun getApplication(): Application = Application()
+    fun isChangingConfigurations(): Boolean = false
+    fun getFragmentManager(): Any? = null
+    fun getSupportFragmentManager(): Any? = null
 
     companion object {
         const val RESULT_OK = -1

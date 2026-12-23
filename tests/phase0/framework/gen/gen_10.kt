@@ -2,58 +2,8 @@ package android.content.pm
 
 import andru.stub.Stub
 
-open class ActivityInfo {
-    constructor()
-    @JvmField var applicationInfo: android.content.pm.ApplicationInfo = Stub.make("Landroid/content/pm/ApplicationInfo;", 1) as android.content.pm.ApplicationInfo
-    @JvmField var exported: Boolean = false
-    @JvmField var metaData: android.os.Bundle = Stub.make("Landroid/os/Bundle;", 1) as android.os.Bundle
-    @JvmField var name: String = ""
-    @JvmField var packageName: String = ""
-    @JvmField var parentActivityName: String = ""
-    @JvmField var permission: String = ""
-    open fun loadXmlMetaData(landroidcontentpmpackagemanager: android.content.pm.PackageManager, ljavalangstring: String): android.content.res.XmlResourceParser = Stub.make("Landroid/content/res/XmlResourceParser;", 2) as android.content.res.XmlResourceParser
-}
-
-open class ApplicationInfo {
-    constructor()
-    @JvmField var packageName: String = ""
-    @JvmField var targetSdkVersion: Int = 0
-    open fun loadIcon(landroidcontentpmpackagemanager: android.content.pm.PackageManager): android.graphics.drawable.Drawable = Stub.make("Landroid/graphics/drawable/Drawable;", 2) as android.graphics.drawable.Drawable
-}
-
 open class LauncherApps {
     constructor()
-}
-
-open class PackageInfo {
-    constructor()
-    @JvmField var signatures: Array<Any?> = Stub.make("[Landroid/content/pm/Signature;", 1) as Array<Any?>
-    @JvmField var signingInfo: android.content.pm.SigningInfo = Stub.make("Landroid/content/pm/SigningInfo;", 1) as android.content.pm.SigningInfo
-    open fun getLongVersionCode(): Long = 0L
-}
-
-open class PackageManager {
-    constructor()
-    open fun checkPermission(ljavalangstring: String, ljavalangstring2: String): Int = 0
-    open fun getActivityIcon(landroidcontentcomponentname: android.content.ComponentName): android.graphics.drawable.Drawable = Stub.make("Landroid/graphics/drawable/Drawable;", 2) as android.graphics.drawable.Drawable
-    open fun getActivityInfo(landroidcontentcomponentname: android.content.ComponentName, i: Int): android.content.pm.ActivityInfo = Stub.make("Landroid/content/pm/ActivityInfo;", 2) as android.content.pm.ActivityInfo
-    open fun getApplicationIcon(ljavalangstring: String): android.graphics.drawable.Drawable = Stub.make("Landroid/graphics/drawable/Drawable;", 2) as android.graphics.drawable.Drawable
-    open fun getApplicationInfo(ljavalangstring: String, i: Int): android.content.pm.ApplicationInfo = Stub.make("Landroid/content/pm/ApplicationInfo;", 2) as android.content.pm.ApplicationInfo
-    open fun getApplicationLabel(landroidcontentpmapplicationinfo: android.content.pm.ApplicationInfo): CharSequence = Stub.make("Ljava/lang/CharSequence;", 2) as CharSequence
-    open fun getPackageInfo(ljavalangstring: String, i: Int): android.content.pm.PackageInfo = Stub.make("Landroid/content/pm/PackageInfo;", 2) as android.content.pm.PackageInfo
-    open fun getPackagesForUid(i: Int): Array<Any?> = Stub.make("[Ljava/lang/String;", 2) as Array<Any?>
-    open fun getResourcesForApplication(landroidcontentpmapplicationinfo: android.content.pm.ApplicationInfo): android.content.res.Resources = Stub.make("Landroid/content/res/Resources;", 2) as android.content.res.Resources
-    open fun hasSigningCertificate(ljavalangstring: String, b: ByteArray, i: Int): Boolean = false
-    open fun hasSystemFeature(ljavalangstring: String): Boolean = false
-    open fun isAutoRevokeWhitelisted(): Boolean = false
-    open fun queryIntentActivities(landroidcontentintent: android.content.Intent, i: Int): MutableList<Any?> = Stub.make("Ljava/util/List;", 2) as MutableList<Any?>
-    open fun queryIntentServices(landroidcontentintent: android.content.Intent, i: Int): MutableList<Any?> = Stub.make("Ljava/util/List;", 2) as MutableList<Any?>
-    open fun resolveActivity(landroidcontentintent: android.content.Intent, i: Int): android.content.pm.ResolveInfo = Stub.make("Landroid/content/pm/ResolveInfo;", 2) as android.content.pm.ResolveInfo
-    open fun resolveContentProvider(ljavalangstring: String, i: Int): android.content.pm.ProviderInfo = Stub.make("Landroid/content/pm/ProviderInfo;", 2) as android.content.pm.ProviderInfo
-
-    open class NameNotFoundException {
-        constructor(ljavalangstring: String)
-    }
 }
 
 open class PermissionInfo {
@@ -70,20 +20,6 @@ open class ProviderInfo {
     @JvmField var metaData: android.os.Bundle = Stub.make("Landroid/os/Bundle;", 1) as android.os.Bundle
     @JvmField var packageName: String = ""
     open fun loadXmlMetaData(landroidcontentpmpackagemanager: android.content.pm.PackageManager, ljavalangstring: String): android.content.res.XmlResourceParser = Stub.make("Landroid/content/res/XmlResourceParser;", 2) as android.content.res.XmlResourceParser
-}
-
-open class ResolveInfo {
-    constructor()
-    @JvmField var activityInfo: android.content.pm.ActivityInfo = Stub.make("Landroid/content/pm/ActivityInfo;", 1) as android.content.pm.ActivityInfo
-    @JvmField var serviceInfo: android.content.pm.ServiceInfo = Stub.make("Landroid/content/pm/ServiceInfo;", 1) as android.content.pm.ServiceInfo
-    open fun loadLabel(landroidcontentpmpackagemanager: android.content.pm.PackageManager): CharSequence = Stub.make("Ljava/lang/CharSequence;", 2) as CharSequence
-}
-
-open class ServiceInfo {
-    constructor()
-    @JvmField var name: String = ""
-    @JvmField var packageName: String = ""
-    @JvmField var permission: String = ""
 }
 
 open class ShortcutInfo {
