@@ -62,17 +62,30 @@ open class ParcelFileDescriptor {
 }
 
 open class PersistableBundle {
+    private val map: java.util.LinkedHashMap<String, Any?> = java.util.LinkedHashMap()
     constructor()
-    open fun containsKey(ljavalangstring: String): Boolean = false
-    open fun getBoolean(ljavalangstring: String): Boolean = false
-    open fun getInt(ljavalangstring: String): Int = 0
-    open fun getPersistableBundle(ljavalangstring: String): android.os.PersistableBundle = Stub.make("Landroid/os/PersistableBundle;", 2) as android.os.PersistableBundle
-    open fun getString(ljavalangstring: String): String = ""
-    open fun putBoolean(ljavalangstring: String, z: Boolean): Unit { }
-    open fun putInt(ljavalangstring: String, i: Int): Unit { }
-    open fun putPersistableBundle(ljavalangstring: String, landroidospersistablebundle: android.os.PersistableBundle): Unit { }
-    open fun putString(ljavalangstring: String, ljavalangstring2: String): Unit { }
-    open fun putStringArray(ljavalangstring: String, ljavalangstring2: Array<Any?>): Unit { }
+    open fun containsKey(key: String): Boolean = map.containsKey(key)
+    open fun getBoolean(key: String): Boolean = (map.get(key) as? Boolean) ?: false
+    open fun getBoolean(key: String, def: Boolean): Boolean = (map.get(key) as? Boolean) ?: def
+    open fun getInt(key: String): Int = (map.get(key) as? Int) ?: 0
+    open fun getInt(key: String, def: Int): Int = (map.get(key) as? Int) ?: def
+    open fun getLong(key: String): Long = (map.get(key) as? Long) ?: 0L
+    open fun getLong(key: String, def: Long): Long = (map.get(key) as? Long) ?: def
+    open fun getDouble(key: String): Double = (map.get(key) as? Double) ?: 0.0
+    open fun getString(key: String): String? = map.get(key) as? String
+    open fun getString(key: String, def: String?): String? = (map.get(key) as? String) ?: def
+    open fun getPersistableBundle(key: String): android.os.PersistableBundle? = map.get(key) as? android.os.PersistableBundle
+    open fun getStringArray(key: String): Array<String>? = map.get(key) as? Array<String>
+    open fun putBoolean(key: String, z: Boolean) { map.put(key, z) }
+    open fun putInt(key: String, i: Int) { map.put(key, i) }
+    open fun putLong(key: String, j: Long) { map.put(key, j) }
+    open fun putDouble(key: String, d: Double) { map.put(key, d) }
+    open fun putPersistableBundle(key: String, b: android.os.PersistableBundle?) { map.put(key, b) }
+    open fun putString(key: String, v: String?) { map.put(key, v) }
+    open fun putStringArray(key: String, v: Array<String>?) { map.put(key, v) }
+    open fun size(): Int = map.size
+    open fun isEmpty(): Boolean = map.isEmpty()
+    open fun keySet(): Set<String> = map.keys
 }
 
 open class PowerManager {
@@ -91,8 +104,8 @@ open class Process {
     constructor()
     companion object {
         @JvmStatic fun isApplicationUid(i: Int): Boolean = false
-        @JvmStatic fun myPid(): Int = 0
-        @JvmStatic fun myTid(): Int = 0
+        @JvmStatic fun myPid(): Int = 1000
+        @JvmStatic fun myTid(): Int = 1000
         @JvmStatic fun myUid(): Int = 0
         @JvmStatic fun setThreadPriority(i: Int): Unit { }
     }
@@ -124,7 +137,13 @@ open class UserHandle {
 
 open class UserManager {
     constructor()
-    open fun isUserUnlocked(): Boolean = false
+    // The runtime runs with an unlocked credential-encrypted store (single-user,
+    // already-booted device), so WorkManager and other components must not treat
+    // this as direct-boot mode.
+    open fun isUserUnlocked(): Boolean = true
+    open fun isManagedProfile(): Boolean = false
+    open fun isDemoUser(): Boolean = false
+    open fun isSystemUser(): Boolean = true
 }
 
 open class Vibrator {

@@ -338,8 +338,14 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/util/Objects;", "isNull", "(Ljava/lang/Object;)Z", ACC_PUBLIC | ACC_STATIC, native_objects_is_null);
     vm.reg_method("Ljava/util/Objects;", "nonNull", "(Ljava/lang/Object;)Z", ACC_PUBLIC | ACC_STATIC, native_objects_non_null);
     vm.reg_class("Ljava/util/UUID;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_inst_field("Ljava/util/UUID;", "text", "Ljava/lang/String;");
     vm.reg_method("Ljava/util/UUID;", "randomUUID", "()Ljava/util/UUID;", ACC_PUBLIC | ACC_STATIC, native_uuid_random);
     vm.reg_method("Ljava/util/UUID;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_uuid_to_string);
+    vm.reg_method("Ljava/util/UUID;", "fromString", "(Ljava/lang/String;)Ljava/util/UUID;", ACC_PUBLIC | ACC_STATIC, native_uuid_from_string);
+    vm.reg_method("Ljava/util/UUID;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_uuid_equals);
+    vm.reg_method("Ljava/util/UUID;", "hashCode", "()I", ACC_PUBLIC, native_uuid_hash);
+    vm.reg_method("Ljava/util/UUID;", "getMostSignificantBits", "()J", ACC_PUBLIC, native_uuid_msb);
+    vm.reg_method("Ljava/util/UUID;", "getLeastSignificantBits", "()J", ACC_PUBLIC, native_uuid_lsb);
 
     vm.reg_inst_field("Ljava/lang/ThreadGroup;", "name", "Ljava/lang/String;");
     vm.reg_method("Ljava/lang/ThreadGroup;", "<init>", "()V", ACC_PUBLIC, native_noop);
@@ -848,6 +854,7 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_inst_field("Ljava/io/ByteArrayInputStream;", "buf", "[B");
     vm.reg_inst_field("Ljava/io/ByteArrayInputStream;", "pos", "I");
     vm.reg_inst_field("Ljava/io/ByteArrayInputStream;", "count", "I");
+    vm.reg_inst_field("Ljava/io/ByteArrayInputStream;", "mark", "I");
     vm.reg_method("Ljava/io/ByteArrayInputStream;", "<init>", "([B)V", ACC_PUBLIC, native_bais_init);
     vm.reg_method("Ljava/io/ByteArrayInputStream;", "<init>", "([BII)V", ACC_PUBLIC, native_bais_init);
     vm.reg_method("Ljava/io/ByteArrayInputStream;", "read", "()I", ACC_PUBLIC, native_bais_read);
@@ -856,6 +863,9 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/io/ByteArrayInputStream;", "available", "()I", ACC_PUBLIC, native_bais_available);
     vm.reg_method("Ljava/io/ByteArrayInputStream;", "close", "()V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/io/ByteArrayInputStream;", "markSupported", "()Z", ACC_PUBLIC, native_true2);
+    vm.reg_method("Ljava/io/ByteArrayInputStream;", "mark", "(I)V", ACC_PUBLIC, native_bais_mark);
+    vm.reg_method("Ljava/io/ByteArrayInputStream;", "reset", "()V", ACC_PUBLIC, native_bais_reset);
+    vm.reg_method("Ljava/io/ByteArrayInputStream;", "skip", "(J)J", ACC_PUBLIC, native_bais_skip);
     // DataInputStream reads through its wrapped InputStream ("in" field).
     vm.reg_class("Ljava/io/DataInputStream;", Some("Ljava/io/FilterInputStream;"), &["Ljava/io/DataInput;"], ACC_PUBLIC);
     vm.reg_class("Ljava/io/FilterInputStream;", Some("Ljava/io/InputStream;"), &[], ACC_PUBLIC);
@@ -868,6 +878,13 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/io/DataInputStream;", "read", "()I", ACC_PUBLIC, native_dis_read);
     vm.reg_method("Ljava/io/DataInputStream;", "readByte", "()B", ACC_PUBLIC, native_dis_read_byte);
     vm.reg_method("Ljava/io/DataInputStream;", "readBoolean", "()Z", ACC_PUBLIC, native_dis_read_bool);
+    vm.reg_method("Ljava/io/DataInputStream;", "readShort", "()S", ACC_PUBLIC, native_dis_read_short);
+    vm.reg_method("Ljava/io/DataInputStream;", "readUnsignedShort", "()I", ACC_PUBLIC, native_dis_read_ushort);
+    vm.reg_method("Ljava/io/DataInputStream;", "readChar", "()C", ACC_PUBLIC, native_dis_read_ushort);
+    vm.reg_method("Ljava/io/DataInputStream;", "readUnsignedByte", "()I", ACC_PUBLIC, native_dis_read_ubyte);
+    vm.reg_method("Ljava/io/DataInputStream;", "readFully", "([B)V", ACC_PUBLIC, native_dis_read_fully);
+    vm.reg_method("Ljava/io/DataInputStream;", "readFully", "([BII)V", ACC_PUBLIC, native_dis_read_fully_range);
+    vm.reg_method("Ljava/io/DataInputStream;", "skipBytes", "(I)I", ACC_PUBLIC, native_dis_skip_bytes);
     vm.reg_method("Ljava/io/DataInputStream;", "readInt", "()I", ACC_PUBLIC, native_dis_read_int);
     vm.reg_method("Ljava/io/DataInputStream;", "readLong", "()J", ACC_PUBLIC, native_dis_read_long);
     vm.reg_method("Ljava/io/DataInputStream;", "readFloat", "()F", ACC_PUBLIC, native_dis_read_float);
@@ -1875,9 +1892,13 @@ fn native_set_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let m = vm.alloc_obj("Ljava/util/HashMap;")?;
     vm.invoke_virtual(m, "<init>()V", &[])?;
     vm.set_instance_field(r, "map", Val::Ref(m))?;
-    if let Some(c) = args.get(1) { if c.as_ref() != 0 && vm.class_of(c.as_ref()).map(|k| k != "Ljava/lang/Object;").unwrap_or(false) {
-        let _ = vm.invoke_virtual(r, "addAll(Ljava/util/Collection;)Z", &[*c]);
-    } }
+    // Only the (Collection) constructor has an object argument; (I) is a
+    // capacity hint whose Val::Int must not be treated as a reference.
+    if let Some(c @ Val::Ref(cr)) = args.get(1) {
+        if *cr != 0 && vm.class_of(*cr).map(|k| k != "Ljava/lang/Object;").unwrap_or(false) {
+            let _ = vm.invoke_virtual(r, "addAll(Ljava/util/Collection;)Z", &[*c]);
+        }
+    }
     Ok(Val::Int(0))
 }
 fn native_set_clear(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -2368,7 +2389,29 @@ fn native_bais_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     vm.set_instance_field(r, "buf", buf)?;
     vm.set_instance_field(r, "pos", Val::Int(off))?;
     vm.set_instance_field(r, "count", Val::Int(off + count))?;
+    vm.set_instance_field(r, "mark", Val::Int(off))?;
     Ok(Val::Int(0))
+}
+fn native_bais_mark(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let pos = match vm.get_instance_field(r, "pos") { Ok(Val::Int(v)) => v, _ => 0 };
+    vm.set_instance_field(r, "mark", Val::Int(pos))?;
+    Ok(Val::Int(0))
+}
+fn native_bais_reset(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let m = match vm.get_instance_field(r, "mark") { Ok(Val::Int(v)) => v, _ => 0 };
+    vm.set_instance_field(r, "pos", Val::Int(m))?;
+    Ok(Val::Int(0))
+}
+fn native_bais_skip(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let n = args.get(1).map(|v| v.as_long()).unwrap_or(0).max(0);
+    let pos = match vm.get_instance_field(r, "pos") { Ok(Val::Int(v)) => v, _ => 0 };
+    let count = match vm.get_instance_field(r, "count") { Ok(Val::Int(v)) => v, _ => 0 };
+    let k = n.min((count - pos).max(0) as i64);
+    vm.set_instance_field(r, "pos", Val::Int(pos + k as i32))?;
+    Ok(Val::Long(k))
 }
 fn native_bais_read(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
@@ -2436,6 +2479,54 @@ fn native_dis_read_byte(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_dis_read_bool(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Int(if native_dis_read(vm, args)?.as_int() != 0 { 1 } else { 0 }))
+}
+fn native_dis_read_short(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let hi = native_dis_read(vm, args)?.as_int();
+    let lo = native_dis_read(vm, args)?.as_int();
+    if hi < 0 || lo < 0 { return Err(vm.make_exception("Ljava/io/EOFException;", "eof")); }
+    Ok(Val::Int((((hi & 0xff) << 8) | (lo & 0xff)) as i16 as i32))
+}
+fn native_dis_read_ushort(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let hi = native_dis_read(vm, args)?.as_int();
+    let lo = native_dis_read(vm, args)?.as_int();
+    if hi < 0 || lo < 0 { return Err(vm.make_exception("Ljava/io/EOFException;", "eof")); }
+    Ok(Val::Int(((hi & 0xff) << 8) | (lo & 0xff)))
+}
+fn native_dis_read_ubyte(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = native_dis_read(vm, args)?.as_int();
+    if v < 0 { return Err(vm.make_exception("Ljava/io/EOFException;", "eof")); }
+    Ok(Val::Int(v & 0xff))
+}
+fn native_dis_read_fully_range(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let arr = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let off = args.get(2).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let len = args.get(3).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let inp = dis_in(vm, r);
+    if inp == 0 { return Err(vm.make_exception("Ljava/io/EOFException;", "eof")); }
+    for i in 0..len {
+        let b = vm.invoke_virtual(inp, "read()I", &[])?.as_int();
+        if b < 0 { return Err(vm.make_exception("Ljava/io/EOFException;", "eof")); }
+        if let ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data { if off + i < a.len() { a[off + i] = Val::Int((b & 0xff) as i8 as i32); } }
+    }
+    Ok(Val::Int(0))
+}
+fn native_dis_read_fully(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let arr = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let len = match vm.obj(arr)?.data { ObjData::Array(ref a) => a.len() as i32, _ => 0 };
+    native_dis_read_fully_range(vm, &[args[0], Val::Ref(arr), Val::Int(0), Val::Int(len)])
+}
+fn native_dis_skip_bytes(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let n = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0);
+    let inp = dis_in(vm, r);
+    if inp == 0 { return Ok(Val::Int(0)); }
+    let mut skipped = 0;
+    for _ in 0..n {
+        if vm.invoke_virtual(inp, "read()I", &[])?.as_int() < 0 { break; }
+        skipped += 1;
+    }
+    Ok(Val::Int(skipped))
 }
 fn native_dis_read_int(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let mut v: u32 = 0;
@@ -3166,11 +3257,75 @@ fn native_objects_to_string2(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> 
 fn native_objects_is_null(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(if args.get(0).map(|v| v.as_ref()).unwrap_or(0) == 0 { 1 } else { 0 })) }
 fn native_objects_non_null(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(if args.get(0).map(|v| v.as_ref()).unwrap_or(0) != 0 { 1 } else { 0 })) }
 fn native_uuid_random(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    // Unique-per-call UUID derived from wall time and a VM counter.
+    vm.uuid_counter = vm.uuid_counter.wrapping_add(1);
+    let mut a = (vm.host.wall_ms() as u64).wrapping_mul(0x9e3779b97f4a7c15) ^ (vm.uuid_counter.wrapping_mul(0xbf58476d1ce4e5b9));
+    let mut b = a;
+    a ^= a >> 30; a = a.wrapping_mul(0xbf58476d1ce4e5b9); a ^= a >> 27; a = a.wrapping_mul(0x94d049bb133111eb); a ^= a >> 31;
+    b = b.rotate_left(23) ^ 0xa5a5a5a5a5a5a5a5;
+    b ^= b >> 30; b = b.wrapping_mul(0xbf58476d1ce4e5b9); b ^= b >> 27; b = b.wrapping_mul(0x94d049bb133111eb); b ^= b >> 31;
+    // Set version 4 and variant bits.
+    a = (a & !0xf000u64) | 0x4000u64;
+    b = (b & !0xc000_0000_0000_0000u64) | 0x8000_0000_0000_0000u64;
+    let s = alloc::format!("{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
+        (a >> 32) as u32, ((a >> 16) & 0xffff) as u16, (a & 0xffff) as u16,
+        ((b >> 48) & 0xffff) as u16, (b & 0xffff_ffff_ffff) as u64);
     let r = vm.alloc_obj("Ljava/util/UUID;")?;
-    let s = vm.alloc_string("00000000-0000-0000-0000-000000000000");
-    vm.reg_inst_field("Ljava/util/UUID;", "text", "Ljava/lang/String;"); let _ = s; let _ = r;
+    let sr = vm.alloc_string(&s);
+    vm.set_instance_field(r, "text", Val::Ref(sr))?;
     Ok(Val::Ref(r))
 }
-fn native_uuid_to_string(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
-    let r = vm.alloc_string("00000000-0000-0000-0000-000000000000"); Ok(Val::Ref(r))
+fn uuid_text(vm: &Vm, r: u32) -> String {
+    match vm.get_instance_field(r, "text") { Ok(Val::Ref(t)) if t != 0 => vm.str_of(t).map(String::from).unwrap_or_default(), _ => String::new() }
+}
+fn native_uuid_from_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let r = vm.alloc_obj("Ljava/util/UUID;")?;
+    let sr = vm.alloc_string(&s);
+    vm.set_instance_field(r, "text", Val::Ref(sr))?;
+    Ok(Val::Ref(r))
+}
+fn native_uuid_equals(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = args[0].as_ref(); let b = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    if b == 0 { return Ok(Val::Int(0)); }
+    let ta = uuid_text(vm, a); let tb = uuid_text(vm, b);
+    Ok(Val::Int(if !ta.is_empty() && ta.eq_ignore_ascii_case(&tb) { 1 } else { 0 }))
+}
+fn uuid_hash_text(t: &str) -> i32 {
+    let mut lo: i64 = 0; let mut hi: i64 = 0;
+    for (i, c) in t.chars().enumerate() {
+        if i >= 16 { break; }
+        let v = c.to_digit(16).unwrap_or(0) as i64;
+        if i < 8 { hi |= v << (4 * (7 - i)); } else { lo |= v << (4 * (15 - i)); }
+    }
+    (hi ^ lo) as i32
+}
+fn native_uuid_hash(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let t = uuid_text(vm, args[0].as_ref());
+    Ok(Val::Int(uuid_hash_text(&t)))
+}
+fn native_uuid_msb(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let t = uuid_text(vm, args[0].as_ref());
+    let h = t.replace('-', "");
+    let mut v: i64 = 0;
+    for (i, c) in h.chars().take(16).enumerate() {
+        v |= (c.to_digit(16).unwrap_or(0) as i64) << (4 * (15 - i));
+    }
+    Ok(Val::Long(v))
+}
+fn native_uuid_lsb(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let t = uuid_text(vm, args[0].as_ref());
+    let h = t.replace('-', "");
+    let mut v: i64 = 0;
+    for (i, c) in h.chars().skip(16).take(16).enumerate() {
+        v |= (c.to_digit(16).unwrap_or(0) as i64) << (4 * (15 - i));
+    }
+    Ok(Val::Long(v))
+}
+fn native_uuid_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    if let Ok(Val::Ref(t)) = vm.get_instance_field(r, "text") {
+        if t != 0 { return Ok(Val::Ref(t)); }
+    }
+    let s = vm.alloc_string("00000000-0000-0000-0000-000000000000"); Ok(Val::Ref(s))
 }

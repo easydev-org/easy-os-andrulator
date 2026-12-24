@@ -13,6 +13,9 @@ fn apkrun_init_clock() { unsafe { APKRUN_T0 = Some(std::time::Instant::now()); }
 fn apkrun_now_ms() -> i64 {
     unsafe { match APKRUN_T0 { Some(t) => t.elapsed().as_millis() as i64, None => 0 } }
 }
+fn apkrun_wall_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
 fn apkrun_sleep(ms: i64) {
     if ms > 0 { std::thread::sleep(std::time::Duration::from_millis(ms as u64)); }
 }
@@ -318,6 +321,7 @@ fn main() {
     }
     apkrun_init_clock();
     host.clock_hook = Some(apkrun_now_ms);
+    host.wall_hook = Some(apkrun_wall_ms);
     host.sleep_hook = Some(apkrun_sleep);
     {
         let data_root = std::env::var("ANDR_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from("/tmp/andr_data"));
@@ -538,6 +542,7 @@ fn run_one_app(boot_path: &str, apk: &Apk, pkg: &str, acts: &[String], registry:
     let mut host = FramebufferHost::new();
     apkrun_init_clock();
     host.clock_hook = Some(apkrun_now_ms);
+    host.wall_hook = Some(apkrun_wall_ms);
     host.sleep_hook = Some(apkrun_sleep);
     {
         let mut res = andrulator::android::ResData::new();

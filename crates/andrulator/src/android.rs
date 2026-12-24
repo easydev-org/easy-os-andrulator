@@ -48,6 +48,8 @@ pub struct FramebufferHost {
     pub now_ms: i64,
     /// Optional host clock source (real monotonic time in apkrun / easyos).
     pub clock_hook: Option<fn() -> i64>,
+    /// Optional wall-clock source (Unix epoch ms; real time in apkrun / easyos).
+    pub wall_hook: Option<fn() -> i64>,
     /// Optional host sleep (blocks the caller for ms).
     pub sleep_hook: Option<fn(i64)>,
     /// Queued touch inputs (phase: 0=down, 1=up, 2=move; x; y).
@@ -91,6 +93,7 @@ impl FramebufferHost {
             view_h: 0,
             now_ms: 0,
             clock_hook: None,
+            wall_hook: None,
             sleep_hook: None,
             inputs: Vec::new(),
             prefs: Vec::new(),
@@ -172,6 +175,10 @@ impl Host for FramebufferHost {
     fn now_ms(&mut self) -> i64 {
         if let Some(h) = self.clock_hook { return h(); }
         self.now_ms
+    }
+    fn wall_ms(&mut self) -> i64 {
+        if let Some(h) = self.wall_hook { return h(); }
+        1_700_000_000_000
     }
     fn sleep_ms(&mut self, ms: i64) {
         if let Some(h) = self.sleep_hook { h(ms); }

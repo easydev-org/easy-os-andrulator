@@ -897,9 +897,21 @@ pub fn register_builtins(vm: &mut Vm) {
     for f in ["NANOSECONDS", "MICROSECONDS", "MILLISECONDS", "SECONDS", "MINUTES", "HOURS", "DAYS"] {
         vm.reg_static_field("Ljava/util/concurrent/TimeUnit;", f, "Ljava/util/concurrent/TimeUnit;");
     }
+    vm.reg_inst_field("Ljava/util/concurrent/TimeUnit;", "name", "Ljava/lang/String;");
+    vm.reg_inst_field("Ljava/util/concurrent/TimeUnit;", "nanos", "J");
     vm.reg_method("Ljava/util/concurrent/TimeUnit;", "<clinit>", "()V", ACC_STATIC, native_timeunit_clinit);
-    vm.reg_method("Ljava/util/concurrent/TimeUnit;", "toMillis", "(J)J", ACC_PUBLIC, native_identity_long);
-    vm.reg_method("Ljava/util/concurrent/TimeUnit;", "toNanos", "(J)J", ACC_PUBLIC, native_identity_long);
+    vm.reg_method("Ljava/util/concurrent/TimeUnit;", "toMillis", "(J)J", ACC_PUBLIC, native_timeunit_to_millis);
+    vm.reg_method("Ljava/util/concurrent/TimeUnit;", "toNanos", "(J)J", ACC_PUBLIC, native_timeunit_to_nanos);
+    vm.reg_method("Ljava/util/concurrent/TimeUnit;", "toSeconds", "(J)J", ACC_PUBLIC, native_timeunit_to_seconds);
+    vm.reg_method("Ljava/util/concurrent/TimeUnit;", "toMicros", "(J)J", ACC_PUBLIC, native_timeunit_to_micros);
+    vm.reg_method("Ljava/util/concurrent/TimeUnit;", "toMinutes", "(J)J", ACC_PUBLIC, native_timeunit_to_minutes);
+    vm.reg_method("Ljava/util/concurrent/TimeUnit;", "toHours", "(J)J", ACC_PUBLIC, native_timeunit_to_hours);
+    vm.reg_method("Ljava/util/concurrent/TimeUnit;", "toDays", "(J)J", ACC_PUBLIC, native_timeunit_to_days);
+    vm.reg_method("Ljava/util/concurrent/TimeUnit;", "convert", "(JLjava/util/concurrent/TimeUnit;)J", ACC_PUBLIC, native_timeunit_convert);
+    vm.reg_method("Ljava/util/concurrent/TimeUnit;", "name", "()Ljava/lang/String;", ACC_PUBLIC, native_timeunit_name);
+    vm.reg_method("Ljava/util/concurrent/TimeUnit;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_timeunit_name);
+    vm.reg_method("Ljava/util/concurrent/TimeUnit;", "valueOf", "(Ljava/lang/String;)Ljava/util/concurrent/TimeUnit;", ACC_PUBLIC | ACC_STATIC, native_timeunit_valueof);
+    vm.reg_method("Ljava/util/concurrent/TimeUnit;", "values", "()[Ljava/util/concurrent/TimeUnit;", ACC_PUBLIC | ACC_STATIC, native_timeunit_values);
     vm.reg_method("Ljava/util/concurrent/TimeUnit;", "sleep", "(J)V", ACC_PUBLIC, native_noop);
     vm.reg_class("Ljava/util/concurrent/ExecutorCompletionService;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     vm.reg_class("Ljava/util/concurrent/AbstractExecutorService;", Some("Ljava/lang/Object;"), &["Ljava/util/concurrent/ExecutorService;"], ACC_PUBLIC | ACC_ABSTRACT);
@@ -2656,11 +2668,63 @@ fn native_ara_cas(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_identity_long(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Long(args.get(1).unwrap_or(&args[0]).as_long())) }
 fn native_timeunit_clinit(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
-    for f in ["NANOSECONDS", "MICROSECONDS", "MILLISECONDS", "SECONDS", "MINUTES", "HOURS", "DAYS"] {
+    let units: [(&str, i64); 7] = [
+        ("NANOSECONDS", 1), ("MICROSECONDS", 1000), ("MILLISECONDS", 1000000),
+        ("SECONDS", 1000000000), ("MINUTES", 60_000_000_000), ("HOURS", 3_600_000_000_000),
+        ("DAYS", 86_400_000_000_000),
+    ];
+    for (f, ns) in units {
         let v = vm.alloc_obj("Ljava/util/concurrent/TimeUnit;")?;
+        let nm = vm.alloc_string(f);
+        vm.set_instance_field(v, "name", Val::Ref(nm))?;
+        vm.set_instance_field(v, "nanos", Val::Long(ns))?;
         vm.set_static_field("Ljava/util/concurrent/TimeUnit;", f, Val::Ref(v))?;
     }
     Ok(Val::Int(0))
+}
+fn timeunit_nanos(vm: &Vm, unit: u32) -> i64 {
+    match vm.get_instance_field(unit, "nanos") { Ok(Val::Long(n)) if n > 0 => n, _ => 1 }
+}
+fn timeunit_scale(vm: &Vm, args: &[Val], target: i64) -> i64 {
+    // Runtime dispatch passes (receiver, value) for toX(J)J.
+    let unit = args[0].as_ref();
+    let v = args.get(1).map(|x| x.as_long()).unwrap_or(0);
+    let un = timeunit_nanos(vm, unit);
+    if un >= target { v.saturating_mul(un / target) } else { v / (target / un) }
+}
+fn native_timeunit_to_nanos(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Long(timeunit_scale(vm, args, 1))) }
+fn native_timeunit_to_micros(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Long(timeunit_scale(vm, args, 1_000))) }
+fn native_timeunit_to_millis(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Long(timeunit_scale(vm, args, 1_000_000))) }
+fn native_timeunit_to_seconds(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Long(timeunit_scale(vm, args, 1_000_000_000))) }
+fn native_timeunit_to_minutes(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Long(timeunit_scale(vm, args, 60_000_000_000))) }
+fn native_timeunit_to_hours(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Long(timeunit_scale(vm, args, 3_600_000_000_000))) }
+fn native_timeunit_to_days(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Long(timeunit_scale(vm, args, 86_400_000_000_000))) }
+fn native_timeunit_convert(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let src = args[0].as_ref();
+    let dur = args.get(1).map(|x| x.as_long()).unwrap_or(0);
+    let dst = args.get(2).map(|x| x.as_ref()).unwrap_or(0);
+    let sn = timeunit_nanos(vm, src);
+    let dn = timeunit_nanos(vm, dst);
+    Ok(Val::Long(if sn >= dn { dur.saturating_mul(sn / dn) } else { dur / (dn / sn) }))
+}
+fn native_timeunit_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let unit = args[0].as_ref();
+    match vm.get_instance_field(unit, "name") { Ok(Val::Ref(s)) if s != 0 => Ok(Val::Ref(s)), _ => {
+        let s = vm.alloc_string("NANOSECONDS"); Ok(Val::Ref(s))
+    } }
+}
+fn native_timeunit_valueof(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let name = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    match vm.get_static_field("Ljava/util/concurrent/TimeUnit;", &name) { Ok(v) => Ok(v), Err(_) => Ok(Val::Ref(0)) }
+}
+fn native_timeunit_values(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let names = ["NANOSECONDS", "MICROSECONDS", "MILLISECONDS", "SECONDS", "MINUTES", "HOURS", "DAYS"];
+    let arr = vm.alloc_array("[Ljava/util/concurrent/TimeUnit;", names.len(), Val::Ref(0))?;
+    for (i, n) in names.iter().enumerate() {
+        let v = vm.get_static_field("Ljava/util/concurrent/TimeUnit;", n).unwrap_or(Val::Ref(0));
+        if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data { a[i] = v; }
+    }
+    Ok(Val::Ref(arr))
 }
 fn native_true(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(1)) }
 fn native_zero(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
@@ -2862,7 +2926,12 @@ fn native_it_previous_index(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let (_list, index) = it_list(vm, args[0].as_ref());
     Ok(Val::Int(index - 1))
 }
-fn native_abstract(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+fn native_abstract(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    if vm.throw_trace {
+        let mut ctx = String::new();
+        for f in vm.call_names.iter().rev().take(8) { ctx.push_str(" <- "); ctx.push_str(f); }
+        vm.log_lines.push(alloc::format!("[absdbg]{}", ctx));
+    }
     Err(VmError::Fatal(String::from("abstract/native method called")))
 }
 fn native_identity(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -3043,8 +3112,8 @@ fn parse_f64(s: &str) -> f64 {
     if i != bytes.len() { return f64::NAN; }
     if neg { -val } else { val }
 }
-fn native_current_time_millis(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
-    Ok(Val::Long(0))
+fn native_current_time_millis(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    Ok(Val::Long(vm.host.wall_ms()))
 }
 fn native_math_max(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Int(args[0].as_int().max(args[1].as_int())))
@@ -5485,39 +5554,52 @@ fn coll_contains_val(vm: &mut Vm, coll: u32, v: Val) -> bool {
         Err(_) => false,
     }
 }
+fn coll_items(vm: &mut Vm, r: u32) -> Vec<Val> {
+    // Generic collection snapshot using the object's own iterator.
+    let mut out: Vec<Val> = Vec::new();
+    if r == 0 { return out; }
+    if let Ok(it) = vm.invoke_virtual(r, "iterator()Ljava/util/Iterator;", &[]) {
+        let itr = it.as_ref();
+        if itr != 0 {
+            loop {
+                match vm.invoke_virtual(itr, "hasNext()Z", &[]) {
+                    Ok(v) if v.as_int() != 0 => {}
+                    _ => break,
+                }
+                match vm.invoke_virtual(itr, "next()Ljava/lang/Object;", &[]) {
+                    Ok(v) => out.push(v),
+                    Err(_) => break,
+                }
+                if out.len() > 1_000_000 { break; }
+            }
+        }
+    }
+    out
+}
 fn native_coll_remove_all(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let other = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
     if other == 0 { return Ok(Val::Int(0)); }
-    let size = match vm.get_instance_field(r, "size") { Ok(Val::Int(n)) => n, _ => 0 };
-    let data = match vm.get_instance_field(r, "data") { Ok(Val::Ref(d)) => d, _ => 0 };
-    let mut keep: Vec<Val> = Vec::new();
+    let vals = coll_items(vm, r);
     let mut removed = 0;
-    if data != 0 {
-        let vals: Vec<Val> = match vm.obj(data)?.data { crate::vm::ObjData::Array(ref a) => a.clone(), _ => Vec::new() };
-        for i in 0..(size as usize).min(vals.len()) {
-            if coll_contains_val(vm, other, vals[i]) { removed += 1; } else { keep.push(vals[i]); }
+    for v in vals {
+        if coll_contains_val(vm, other, v) {
+            if vm.invoke_virtual(r, "remove(Ljava/lang/Object;)Z", &[v]).map(|x| x.as_int() != 0).unwrap_or(false) { removed += 1; }
         }
-        if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(data)?.data { for (i, v) in keep.iter().enumerate() { a[i] = *v; } }
     }
-    vm.set_instance_field(r, "size", Val::Int(keep.len() as i32))?;
     Ok(Val::Int(if removed > 0 { 1 } else { 0 }))
 }
 fn native_coll_retain_all(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let other = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
-    let size = match vm.get_instance_field(r, "size") { Ok(Val::Int(n)) => n, _ => 0 };
-    let data = match vm.get_instance_field(r, "data") { Ok(Val::Ref(d)) => d, _ => 0 };
-    let mut keep: Vec<Val> = Vec::new();
+    if other == 0 { return Ok(Val::Int(0)); }
+    let vals = coll_items(vm, r);
     let mut removed = 0;
-    if data != 0 {
-        let vals: Vec<Val> = match vm.obj(data)?.data { crate::vm::ObjData::Array(ref a) => a.clone(), _ => Vec::new() };
-        for i in 0..(size as usize).min(vals.len()) {
-            if coll_contains_val(vm, other, vals[i]) { keep.push(vals[i]); } else { removed += 1; }
+    for v in vals {
+        if !coll_contains_val(vm, other, v) {
+            if vm.invoke_virtual(r, "remove(Ljava/lang/Object;)Z", &[v]).map(|x| x.as_int() != 0).unwrap_or(false) { removed += 1; }
         }
-        if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(data)?.data { for (i, v) in keep.iter().enumerate() { a[i] = *v; } }
     }
-    vm.set_instance_field(r, "size", Val::Int(keep.len() as i32))?;
     Ok(Val::Int(if removed > 0 { 1 } else { 0 }))
 }
 fn native_coll_contains(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -5556,8 +5638,8 @@ fn native_coll_equals(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let a = args[0].as_ref(); let b = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
     if a == b { return Ok(Val::Int(1)); }
     if b == 0 { return Ok(Val::Int(0)); }
-    let na = match vm.get_instance_field(a, "size") { Ok(Val::Int(n)) => n, _ => -1 };
-    let nb = match vm.get_instance_field(b, "size") { Ok(Val::Int(n)) => n, _ => -2 };
+    let na = vm.invoke_virtual(a, "size()I", &[]).map(|v| v.as_int()).unwrap_or(-1);
+    let nb = vm.invoke_virtual(b, "size()I", &[]).map(|v| v.as_int()).unwrap_or(-2);
     Ok(Val::Int(if na == nb { 1 } else { 0 }))
 }
 fn native_coll_hash(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {

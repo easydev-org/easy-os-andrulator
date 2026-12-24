@@ -117,6 +117,8 @@ pub trait Host {
     fn get_color(&mut self, _res_id: u32) -> Option<u32> { None }
     /// Monotonic millisecond clock for message queues / uptime APIs.
     fn now_ms(&mut self) -> i64 { 0 }
+    /// Wall-clock milliseconds since the Unix epoch (System.currentTimeMillis).
+    fn wall_ms(&mut self) -> i64 { 1_700_000_000_000 }
     /// Block the calling task for `ms` milliseconds (used by delayed message
     /// waits and Animator/Choreographer pacing). Default: no-op.
     fn sleep_ms(&mut self, _ms: i64) {}
@@ -312,6 +314,7 @@ impl<'a> Host for ResHost<'a> {
     fn get_string(&mut self, id: u32) -> Option<String> { self.strings.get(&id).cloned().or_else(|| self.inner.get_string(id)) }
     fn get_color(&mut self, id: u32) -> Option<u32> { self.colors.get(&id).copied().or_else(|| self.inner.get_color(id)) }
     fn now_ms(&mut self) -> i64 { self.inner.now_ms() }
+    fn wall_ms(&mut self) -> i64 { self.inner.wall_ms() }
     fn sleep_ms(&mut self, ms: i64) { self.inner.sleep_ms(ms) }
     fn arg(&mut self, idx: usize) -> Option<String> { self.inner.arg(idx) }
     fn next_input(&mut self) -> Option<(i32, f32, f32)> { self.inner.next_input() }
@@ -475,6 +478,8 @@ pub struct Vm<'h> {
     /// Scheduled synthetic input taps: (frame number, x, y) consumed by
     /// ActivityThread.doFrame via nativeTakeTap (ANDR_TAPS="frame:x,y;...").
     pub pending_taps: Vec<(u32, f32, f32)>,
+    /// Monotonic counter for UUID.randomUUID uniqueness (never touches `steps`).
+    pub uuid_counter: u64,
     /// Extra GC roots pushed by native code while holding references only in
     /// Rust locals (e.g. collection mutations). Saved/restored by GC.
     pub gc_roots: Vec<Ref>,
@@ -576,6 +581,7 @@ impl<'h> Vm<'h> {
             gc_threshold: 200_000,
             gc_requested: false,
             pending_taps: Vec::new(),
+            uuid_counter: 1,
             gc_roots: Vec::new(),
             gc_frame_ptrs: Vec::new(),
             method_cache: BTreeMap::new(),
@@ -1484,6 +1490,10 @@ impl<'h> Vm<'h> {
             }
         }
         if let Some(r) = self.main_thread { roots.push(r); }
+        // VM-held thread identities must stay alive: Thread.currentThread()
+        // hands them out to app code and cached references would dangle.
+        if let Some(r) = self.worker_thread { roots.push(r); }
+        if let Some(r) = self.current_thread { roots.push(r); }
         for fp in self.gc_frame_ptrs.iter() {
             let fr = unsafe { &**fp };
             for v in fr.regs.iter() {

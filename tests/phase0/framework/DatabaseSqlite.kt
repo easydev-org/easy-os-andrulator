@@ -61,7 +61,7 @@ open class SQLiteDatabase : SQLiteClosable() {
     var readOnlyValue: Boolean = false
 
     interface CursorFactory {
-        fun newCursor(db: SQLiteDatabase?, driver: SQLiteCursorDriver?, editTable: String?, query: SQLiteProgram?): Cursor
+        fun newCursor(db: SQLiteDatabase?, driver: SQLiteCursorDriver?, editTable: String?, query: SQLiteQuery?): Cursor
     }
     interface CustomFunction { }
 
@@ -143,12 +143,10 @@ open class SQLiteDatabase : SQLiteClosable() {
     fun rawQuery(sql: String, selectionArgs: Array<String>?, cancellationSignal: Any?): Cursor =
         rawQueryWithFactory(null, sql, selectionArgs, null)
     fun rawQueryWithFactory(factory: CursorFactory?, sql: String, selectionArgs: Array<String>?, editTable: String?): Cursor {
-        val args: Array<Any?>? = if (selectionArgs != null) Array(selectionArgs.size) { i -> selectionArgs[i] as Any? } else null
-        val cur = SQLiteCursor(null, sql)
-        cur.database = this
-        cur.sqlText = sql
-        cur.bindArgs = args ?: emptyArray()
-        return cur
+        val args: Array<Any?> = if (selectionArgs != null) Array(selectionArgs.size) { i -> selectionArgs[i] as Any? } else emptyArray()
+        val q = SQLiteQuery(this, sql, args)
+        if (factory != null) return factory.newCursor(this, null, editTable, q)
+        return SQLiteCursor(null, editTable, q)
     }
     fun rawQueryWithFactory(factory: CursorFactory?, sql: String, selectionArgs: Array<String>?, editTable: String?, cancellationSignal: Any?): Cursor =
         rawQueryWithFactory(factory, sql, selectionArgs, editTable)
@@ -237,6 +235,14 @@ open class SQLiteProgram : SQLiteClosable() {
     open fun bindBlob(index: Int, value: ByteArray?) { setArg(index, value) }
     fun getUniqueId(): Int = handle.toInt()
     override fun onAllReferencesReleased() { }
+}
+
+open class SQLiteQuery : SQLiteProgram {
+    constructor(database: SQLiteDatabase, sqlText: String, args: Array<Any?>) : super() {
+        initProgram(database, sqlText)
+        bindArgs = args
+    }
+    fun fillWindow(window: android.database.CursorWindow) { }
 }
 
 open class SQLiteStatement : SQLiteProgram {
@@ -362,6 +368,11 @@ open class SQLiteCursor : android.database.Cursor {
         sqlText = sql ?: ""
     }
     constructor(driver: SQLiteCursorDriver?, editTable: String?, query: SQLiteProgram?) : super() {
+        if (query != null) {
+            database = query.db; sqlText = query.sql; bindArgs = query.bindArgs
+        }
+    }
+    constructor(driver: SQLiteCursorDriver?, editTable: String?, query: SQLiteQuery?) : super() {
         if (query != null) {
             database = query.db; sqlText = query.sql; bindArgs = query.bindArgs
         }

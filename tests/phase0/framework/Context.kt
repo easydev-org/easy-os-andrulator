@@ -34,6 +34,7 @@ open class Context {
         @JvmField val UI_MODE_SERVICE = "uimode"
         @JvmField val DEVICE_POLICY_SERVICE = "device_policy"
         @JvmField val AUTOFILL_SERVICE = "autofill"
+        @JvmField val USER_SERVICE = "user"
     }
 
     // Kotlin properties compile to the Java-style getters (getResources, getPackageName,
@@ -70,6 +71,8 @@ open class Context {
             simple.endsWith("InputMethodManager") -> INPUT_METHOD_SERVICE
             simple.endsWith("DisplayManager") -> DISPLAY_SERVICE
             simple.endsWith("AutofillManager") -> AUTOFILL_SERVICE
+            simple.endsWith("UserManager") -> USER_SERVICE
+            simple.endsWith("JobScheduler") -> "jobscheduler"
             else -> null
         }
         if (mapped != null) return getSystemService(mapped)
@@ -92,6 +95,8 @@ open class Context {
         ACTIVITY_SERVICE -> android.app.ActivityManager(this)
         NOTIFICATION_SERVICE -> android.app.NotificationManager(this)
         "audio" -> ensureService("Landroid/media/AudioManager;")
+        USER_SERVICE -> ensureService("Landroid/os/UserManager;")
+        "jobscheduler" -> ensureService("Landroid/app/job/JobScheduler;")
         else -> ensureService("Landroid/content/" + name + ";")
     }
 
@@ -118,6 +123,12 @@ open class Context {
     fun getCacheDirPath(): String = getDataDirPath() + "/cache"
     fun getDatabasePathPath(name: String): String = getDataDirPath() + "/databases/" + name
     private var packageManagerValue: android.content.pm.PackageManager? = null
+    fun getApplicationInfo(): android.content.pm.ApplicationInfo {
+        val ai = android.content.pm.ApplicationInfo(packageName, packageName)
+        ai.processName = packageName
+        return ai
+    }
+    fun getApplicationInfo(flags: Int): android.content.pm.ApplicationInfo = getApplicationInfo()
     fun getPackageManager(): android.content.pm.PackageManager {
         var pm = packageManagerValue
         if (pm == null) { pm = android.content.pm.PackageManager(this); packageManagerValue = pm }

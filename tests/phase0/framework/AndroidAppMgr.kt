@@ -53,4 +53,5 @@ open class ActivityManager(private val context: Context?) {
     fun isLowRamDevice(): Boolean = false
     fun getDeviceConfigurationInfo(): Any? = null
     fun clearApplicationUserData(): Boolean = true
+    fun getHistoricalProcessExitReasons(packageName: String?, pid: Int, maxNum: Int): MutableList<Any?> = ArrayList<Any?>()
 }

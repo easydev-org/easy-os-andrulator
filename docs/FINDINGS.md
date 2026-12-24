@@ -1203,3 +1203,46 @@ HTTP/socket support to download the index. Our VM has no `java.net.Socket` /
 `HttpURLConnection` / OkHttp native transport yet, so the fetch cannot complete and
 the UI stays on "Fetching app repositories…". This is the next work item
 (network layer), independent of Compose rendering.
+
+## FIXED: WorkManager scheduling chain — F-Droid's RepoUpdateWorker now runs (2026-12-24)
+
+A chain of foundation bugs blocked WorkManager from ever starting `RepoUpdateWorker`:
+
+1. `java.util.concurrent.TimeUnit.convert(J,TimeUnit)` missing and `toX()` were
+   identity. Implemented real nanosecond-based scaling for all `to*` and `convert`.
+2. `java.util.HashSet.<init>(I)` (capacity) was routed to `native_set_init` which
+   treated the integer capacity as a `Collection` reference, producing
+   `field size not found in Ljava/util/HashSet;`. Now only `Val::Ref` is treated
+   as a collection. `Collection.removeAll/retainAll/equals` rewritten to use the
+   object's `iterator()`/`size()` instead of raw `size`/`data` fields (which Sets
+   do not have).
+3. `android.os.UserManager.isUserUnlocked()` returned false (generated stub) →
+   WorkManager threw "can't be accessed from direct boot". Now true;
+   `Context.getSystemService("user")`/("jobscheduler") mapped.
+4. `android.app.job.JobScheduler.getAllPendingJobs/enqueue/cancel/forNamespace`
+   and `JobInfo/JobInfo.Builder` were stubs. Implemented in-memory scheduling.
+   `ActivityManager.getHistoricalProcessExitReasons()` added.
+5. `SQLiteDatabase.rawQueryWithFactory` ignored the `CursorFactory`, so Room's
+   bound query args (`LIMIT ?`) were dropped and SQLite failed with
+   `datatype mismatch`. Implemented `SQLiteQuery : SQLiteProgram`, pass it to
+   `factory.newCursor(this, null, editTable, q)`; `CursorFactory.newCursor` now
+   takes `SQLiteQuery?`; added `SQLiteCursor(driver, editTable, SQLiteQuery?)`.
+6. `java.io.ByteArrayInputStream` lacked `mark/reset/skip`; `java.io.DataInputStream`
+   lacked `readShort/readUnsignedShort/readChar/readUnsignedByte/readFully/skipBytes`.
+7. VM GC did not root `worker_thread`/`current_thread` → `dangling reference`
+   in Room's `runBlocking` event loop. Both are now GC roots.
+8. `System.currentTimeMillis()` returned 0 and `UUID.randomUUID()` always
+   returned the zero UUID (with `toString()` always zeros, `fromString` missing).
+   All three WorkManager unique-work names therefore collided onto one WorkSpec.
+   Added `Host::wall_ms()` (real Unix time in apkrun), unique v4 UUIDs, and
+   `UUID.fromString/equals/hashCode/getMostSignificantBits/getLeastSignificantBits`.
+9. `Context.getApplicationInfo()` and `Application.getProcessName()` were missing,
+   so `ProcessUtils.isDefaultProcess()` was false and GreedyScheduler ignored
+   every work request. Implemented both; `Process.myPid/myTid` = 1000.
+
+Result: F-Droid's WorkManager DB now holds 3 distinct WorkSpecs
+(`repoAutoUpdate` periodic, `autoAppUpdate` periodic, `repoUpdateAll` one-time);
+GreedyScheduler starts the one-time work, `WorkerWrapper.runWorker` runs and
+constructs `RepoUpdateWorker`. The worker's `doWork` suspend still has not
+completed at the end of the main loop (needs more frames / next investigation:
+`WorkerWrapper$runWorker$result$1` hand-off + `CoroutineWorker.startWork`).

@@ -280,6 +280,11 @@ open class Application : android.content.ContextWrapper {
     private val activityLifecycleCallbacks: ArrayList<ActivityLifecycleCallbacks> = ArrayList()
     open fun onCreate() { }
     open fun onTerminate() { }
+    companion object {
+        @JvmStatic fun getProcessName(): String? {
+            return try { android.content.pm.PackageManager(null).nativeGetPackageName() } catch (e: Throwable) { null }
+        }
+    }
     fun registerActivityLifecycleCallbacks(cb: ActivityLifecycleCallbacks?) { if (cb != null && !activityLifecycleCallbacks.contains(cb)) activityLifecycleCallbacks.add(cb) }
     fun unregisterActivityLifecycleCallbacks(cb: ActivityLifecycleCallbacks?) { activityLifecycleCallbacks.remove(cb) }
     internal fun dispatchActivityCreated(a: Activity, b: Bundle?) {
