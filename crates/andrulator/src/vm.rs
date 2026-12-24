@@ -455,6 +455,12 @@ pub struct Vm<'h> {
     pub pending_activity: Option<String>,
     /// Theme style resource id of the launched activity (from the manifest).
     pub theme_res_id: u32,
+    /// Cached `DefaultExecutor.INSTANCE` object (kotlinx.coroutines event loop).
+    pub default_executor: Option<Ref>,
+    /// Cached `CoroutineScheduler` instances discovered from kotlinx schedulers.
+    pub coroutine_schedulers: Vec<Ref>,
+    /// Cached worker Thread identity used while running background coroutine tasks.
+    pub worker_thread: Option<Ref>,
     /// Number of completed GC cycles and live objects at the last cycle.
     pub gc_cycles: u64,
     pub gc_live: usize,
@@ -557,6 +563,9 @@ impl<'h> Vm<'h> {
             granted_permissions: Vec::new(),
             pending_activity: None,
             theme_res_id: 0,
+            default_executor: None,
+            coroutine_schedulers: Vec::new(),
+            worker_thread: None,
             gc_cycles: 0,
             gc_live: 0,
             gc_free: 0,
@@ -2575,6 +2584,119 @@ impl<'h> Vm<'h> {
             self.log_lines.drain(0..drop);
         }
         self.log_lines.push(line);
+    }
+
+    /// Run queued kotlinx.coroutines background tasks (Dispatchers.Default / IO
+    /// and the DefaultExecutor event loop). The VM is single-threaded, so the
+    /// daemon worker threads that would normally drain these queues never run;
+    /// the frame pump calls this each frame instead, executing tasks under a
+    /// dedicated worker Thread identity so `Thread.currentThread()` checks see
+    /// an off-main-thread caller.
+    pub fn pump_background_tasks(&mut self, max_tasks: usize) -> usize {
+        if !self.classes.contains_key("Lkotlinx/coroutines/scheduling/CoroutineScheduler;")
+            && !self.classes.contains_key("Lkotlinx/coroutines/DefaultExecutor;") {
+            return 0;
+        }
+        let root_mark = self.gc_roots.len();
+        let ran = self.pump_background_tasks_inner(max_tasks);
+        self.gc_roots.truncate(root_mark);
+        ran
+    }
+
+    fn pump_background_tasks_inner(&mut self, max_tasks: usize) -> usize {
+        let mut ran = 0usize;
+        // 1. Drain the CoroutineScheduler global queues (Dispatchers.Default/IO).
+        let sched = self.coroutine_scheduler();
+        if let Some(s) = sched {
+            self.gc_roots.push(s);
+            for qname in ["globalCpuQueue", "globalBlockingQueue"] {
+                if ran >= max_tasks { break; }
+                let q = match self.get_instance_field(s, qname) { Ok(Val::Ref(r)) if r != 0 => r, _ => continue };
+                loop {
+                    if ran >= max_tasks { break; }
+                    let task = match self.invoke_virtual(q, "removeFirstOrNull()Ljava/lang/Object;", &[]) {
+                        Ok(Val::Ref(t)) if t != 0 => t,
+                        _ => break,
+                    };
+                    self.gc_roots.push(task);
+                    self.run_background_runnable(task);
+                    self.gc_roots.pop();
+                    ran += 1;
+                }
+            }
+        }
+        // 2. Drain the kotlinx DefaultExecutor event loop (delays / timeouts).
+        let de = self.default_executor_obj();
+        if let Some(d) = de {
+            self.gc_roots.push(d);
+            loop {
+                if ran >= max_tasks { break; }
+                let _ = self.invoke_virtual(d, "enqueueDelayedTasks()V", &[]);
+                let task = match self.invoke_virtual(d, "dequeue()Ljava/lang/Runnable;", &[]) {
+                    Ok(Val::Ref(t)) if t != 0 => t,
+                    _ => break,
+                };
+                self.gc_roots.push(task);
+                self.run_background_runnable(task);
+                self.gc_roots.pop();
+                ran += 1;
+            }
+        }
+        ran
+    }
+
+    fn coroutine_scheduler(&mut self) -> Option<Ref> {
+        if let Some(s) = self.coroutine_schedulers.last().copied() { if s != 0 { return Some(s); } }
+        let inst = match self.get_static_field("Lkotlinx/coroutines/scheduling/DefaultScheduler;", "INSTANCE") {
+            Ok(Val::Ref(r)) if r != 0 => r,
+            _ => return None,
+        };
+        let sched = match self.get_instance_field(inst, "coroutineScheduler") {
+            Ok(Val::Ref(r)) if r != 0 => r,
+            _ => return None,
+        };
+        self.coroutine_schedulers.push(sched);
+        Some(sched)
+    }
+
+    fn default_executor_obj(&mut self) -> Option<Ref> {
+        if let Some(s) = self.default_executor { if s != 0 { return Some(s); } }
+        let inst = match self.get_static_field("Lkotlinx/coroutines/DefaultExecutor;", "INSTANCE") {
+            Ok(Val::Ref(r)) if r != 0 => r,
+            _ => return None,
+        };
+        self.default_executor = Some(inst);
+        Some(inst)
+    }
+
+    fn run_background_runnable(&mut self, task: Ref) {
+        let w = match self.worker_thread {
+            Some(t) if t != 0 => t,
+            _ => {
+                let t = match self.alloc_obj("Ljava/lang/Thread;") {
+                    Ok(t) => t,
+                    Err(_) => { let _ = self.invoke_virtual(task, "run()V", &[]); return; }
+                };
+                let n = self.alloc_string("kotlinx-dispatcher-worker");
+                let _ = self.set_instance_field(t, "name", Val::Ref(n));
+                let _ = self.set_instance_field(t, "daemon", Val::Int(1));
+                let _ = self.set_instance_field(t, "tid", Val::Int(3));
+                self.worker_thread = Some(t);
+                t
+            }
+        };
+        let prev = self.current_thread;
+        self.current_thread = Some(w);
+        if let Err(e) = self.invoke_virtual(task, "run()V", &[]) {
+            if self.throw_trace {
+                let msg = match &e {
+                    VmError::Throw(r) => self.exc_message(*r),
+                    VmError::Fatal(s) => s.clone(),
+                };
+                self.log_lines.push(alloc::format!("[bg-throw] {}", msg));
+            }
+        }
+        self.current_thread = prev;
     }
 
     pub fn alloc_class_obj(&mut self, desc: &str) -> Result<Ref, VmError> {

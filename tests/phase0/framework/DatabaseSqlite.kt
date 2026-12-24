@@ -240,6 +240,13 @@ open class SQLiteProgram : SQLiteClosable() {
 }
 
 open class SQLiteStatement : SQLiteProgram {
+    // Query state for statements used as cursors (androidx Room reads rows with
+    // compileStatement(sql).step()/getText()/getLong()/isNull()/reset()).
+    private var queryLoaded: Boolean = false
+    private var queryColumns: Array<String> = emptyArray()
+    private var queryRows: ArrayList<Array<Any?>> = ArrayList()
+    private var queryPos: Int = -1
+
     constructor(database: SQLiteDatabase, sqlText: String) : super() { initProgram(database, sqlText) }
     constructor(program: SQLiteProgram) : super() {
         databasePath = program.databasePath; handle = program.handle; sql = program.sql; db = program.db; bindArgs = program.bindArgs
@@ -254,8 +261,93 @@ open class SQLiteStatement : SQLiteProgram {
         if (d.handle == 0L) return 0
         return DatabaseSqliteNativeKt.nativeSqliteExec(d.handle, sql, bindArgs).toInt()
     }
-    fun simpleQueryForLong(): Long = 0L
-    fun simpleQueryForString(): String? = null
+    fun simpleQueryForLong(): Long {
+        ensureQuery()
+        if (queryPos < 0 || queryPos >= queryRows.size) return 0L
+        val v = queryRows[queryPos].getOrNull(0)
+        return when (v) { is Long -> v; is Int -> v.toLong(); is Double -> v.toLong(); is String -> v.toLongOrNull() ?: 0L; else -> 0L }
+    }
+    fun simpleQueryForString(): String? {
+        ensureQuery()
+        if (queryPos < 0 || queryPos >= queryRows.size) return null
+        val v = queryRows[queryPos].getOrNull(0) ?: return null
+        return v.toString()
+    }
+    private fun ensureQuery() {
+        if (queryLoaded) return
+        queryLoaded = true
+        val d = db ?: return
+        if (d.handle == 0L) return
+        val res = try { DatabaseSqliteNativeKt.nativeSqliteQuery(d.handle, sql, bindArgs) } catch (e: Throwable) { return }
+        if (res.isEmpty()) return
+        @Suppress("UNCHECKED_CAST")
+        queryColumns = res[0] as? Array<String> ?: emptyArray()
+        for (i in 1 until res.size) {
+            @Suppress("UNCHECKED_CAST")
+            val r = res[i] as? Array<Any?> ?: continue
+            queryRows.add(r)
+        }
+    }
+    fun step(): Boolean {
+        ensureQuery()
+        queryPos++
+        return queryPos < queryRows.size
+    }
+    fun reset() { queryPos = -1 }
+    fun clearBindingsAndReset() { clearBindings(); reset() }
+    fun getColumnCount(): Int { ensureQuery(); return queryColumns.size }
+    fun getColumnName(index: Int): String = if (index in queryColumns.indices) queryColumns[index] else ""
+    fun getColumnIndex(name: String): Int {
+        for (i in queryColumns.indices) if (queryColumns[i].equals(name, ignoreCase = true)) return i
+        return -1
+    }
+    fun getColumnNames(): Array<String> { ensureQuery(); return queryColumns }
+    private fun cell(columnIndex: Int): Any? {
+        ensureQuery()
+        if (queryPos < 0 || queryPos >= queryRows.size) return null
+        val row = queryRows[queryPos]
+        return if (columnIndex in row.indices) row[columnIndex] else null
+    }
+    fun isNull(columnIndex: Int): Boolean = cell(columnIndex) == null
+    fun getText(columnIndex: Int): String? {
+        val v = cell(columnIndex) ?: return null
+        return if (v is ByteArray) String(v) else v.toString()
+    }
+    fun getString(columnIndex: Int): String? = getText(columnIndex)
+    fun getLong(columnIndex: Int): Long {
+        val v = cell(columnIndex) ?: return 0L
+        return when (v) {
+            is Long -> v
+            is Int -> v.toLong()
+            is Double -> v.toLong()
+            is String -> v.toLongOrNull() ?: 0L
+            else -> 0L
+        }
+    }
+    fun getInt(columnIndex: Int): Int = getLong(columnIndex).toInt()
+    fun getShort(columnIndex: Int): Short = getLong(columnIndex).toShort()
+    fun getDouble(columnIndex: Int): Double {
+        val v = cell(columnIndex) ?: return 0.0
+        return when (v) {
+            is Double -> v
+            is Long -> v.toDouble()
+            is Int -> v.toDouble()
+            is String -> v.toDoubleOrNull() ?: 0.0
+            else -> 0.0
+        }
+    }
+    fun getFloat(columnIndex: Int): Float = getDouble(columnIndex).toFloat()
+    fun getBlob(columnIndex: Int): ByteArray? = cell(columnIndex) as? ByteArray
+    fun getType(columnIndex: Int): Int {
+        val v = cell(columnIndex) ?: return 0
+        return when (v) {
+            is String -> 3
+            is Long, is Int -> 1
+            is Double -> 2
+            is ByteArray -> 4
+            else -> 0
+        }
+    }
 }
 
 open class SQLiteCursor : android.database.Cursor {

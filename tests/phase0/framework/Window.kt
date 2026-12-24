@@ -166,14 +166,24 @@ open class ViewRootImpl {
     var traversalCount: Int = 0
     private val pendingFrameCallbacks = ArrayList<Any?>()
     var windowFocus: Boolean = false
+    private var attachDispatched: Boolean = false
+    private val traversalCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (traversalScheduled) performTraversals()
+        }
+    }
 
     constructor(width: Int, height: Int) { rootWidth = width; rootHeight = height }
     constructor() { }
 
     fun setView(v: View) {
         root = v
-        v.setAttachedRecursive(true)
-        // Attach the root view to window -> dispatch onAttachedToWindow then schedule traversal.
+        // As on Android, setView() only schedules a traversal. The window attach
+        // (dispatchAttachedToWindow -> onAttachedToWindow) is dispatched inside the
+        // first performTraversals(), immediately before measure. This ordering is
+        // observable: Compose creates its initial composition during attach, so it
+        // must run in the same traversal as the first measure, before any frame
+        // callback (Recomposer) can recompose state ahead of that first measure.
         requestLayout()
     }
     fun getView(): View? = root
@@ -182,7 +192,12 @@ open class ViewRootImpl {
 
     fun scheduleTraversals() {
         if (root == null) return
+        if (traversalScheduled) return
         traversalScheduled = true
+        // Post the traversal as a Choreographer frame callback, as Android does.
+        // Callbacks run in FIFO order within a frame, so a traversal scheduled at
+        // attach time runs before frame callbacks posted later (e.g. Recomposer).
+        Choreographer.postFrameCallback(traversalCallback)
     }
     fun requestLayout() {
         val v = root
@@ -194,11 +209,16 @@ open class ViewRootImpl {
     /** Run one full traversal (measure -> layout -> draw -> render). */
     fun performTraversals(): Boolean {
         val v = root ?: return false
+        traversalScheduled = false
+        Choreographer.removeFrameCallback(traversalCallback)
+        if (!attachDispatched) {
+            attachDispatched = true
+            v.setAttachedRecursive(true)
+        }
         val wspec = View.MeasureSpec.makeMeasureSpec(rootWidth, View.MeasureSpec.EXACTLY)
         val hspec = View.MeasureSpec.makeMeasureSpec(rootHeight, View.MeasureSpec.EXACTLY)
         v.measure(wspec, hspec)
         v.layout(0, 0, rootWidth, rootHeight)
-        traversalScheduled = false
         traversalCount++
         lastTraversalTime = Looper.now()
         // dispatch pre-draw / global layout observers

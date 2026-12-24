@@ -3746,6 +3746,7 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/os/SystemClock;", "nativeElapsedRealtimeNanos", "()J", native_elapsed_realtime_nanos);
     vm.register_native("Landroid/os/Looper;", "nativeNowMillis", "()J", native_uptime_ms);
     vm.register_native("Landroid/app/ActivityThread;", "sleepMillis", "(J)V", native_sleep_millis);
+    vm.register_native("Landroid/app/ActivityThread;", "nativePumpBackgroundTasks", "(I)I", native_pump_background_tasks);
     vm.register_native("Landroid/app/ActivityThread;", "nativeGetApplicationClass", "()Ljava/lang/String;", native_get_application_class);
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetPackageName", "()Ljava/lang/String;", native_pm_package_name);
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetActivities", "()[Ljava/lang/String;", native_pm_activities);
@@ -4087,6 +4088,11 @@ fn native_uptime_ms(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_elapsed_realtime_nanos(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Long(vm.host.now_ms().saturating_mul(1_000_000)))
+}
+fn native_pump_background_tasks(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let max = args.get(0).map(|v| v.as_int()).unwrap_or(8).clamp(0, 64) as usize;
+    let n = vm.pump_background_tasks(max);
+    Ok(Val::Int(n as i32))
 }
 fn native_sleep_millis(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let ms = args.get(1).map(|v| v.as_long()).unwrap_or(0).max(0);
@@ -5089,10 +5095,25 @@ fn native_class_get_method(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
         }
         cur = vm.superclass_of(&d);
     }
-    // Try native fallback stubs: synthesize the key from the requested descriptor.
-    let synth = alloc::format!("{}({})Ljava/lang/Object;", name, params);
-    let r = make_method_obj(vm, &desc, &synth)?;
-    Ok(Val::Ref(r))
+    // Native-fallback registrations (android.* framework methods implemented in
+    // Rust) are not in the class method table; check the native_methods map for
+    // a matching name+params before reporting NoSuchMethodException.
+    let mut cur = Some(desc.clone());
+    let mut depth = 0;
+    while let Some(d) = cur {
+        depth += 1;
+        if depth > 64 { break; }
+        let prefix = alloc::format!("{}.{}({}", d, name, params);
+        if vm.native_methods.keys().any(|k| k.starts_with(&prefix)) {
+            let synth = alloc::format!("{}({})Ljava/lang/Object;", name, params);
+            let r = make_method_obj(vm, &d, &synth)?;
+            return Ok(Val::Ref(r));
+        }
+        cur = vm.superclass_of(&d);
+    }
+    // Match real java.lang.Class semantics: a missing method throws
+    // NoSuchMethodException (androidx probes optional hidden APIs this way).
+    Err(vm.make_exception("Ljava/lang/NoSuchMethodException;", &alloc::format!("{}.{}", desc, name)))
 }
 
 fn jv_empty_str(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { let r = vm.alloc_string(""); Ok(Val::Ref(r)) }

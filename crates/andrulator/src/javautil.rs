@@ -125,6 +125,10 @@ pub fn register(vm: &mut Vm) {
     vm.reg_class("Ljava/lang/reflect/InvocationTargetException;", Some("Ljava/lang/ReflectiveOperationException;"), &[], ACC_PUBLIC);
     vm.reg_class("Ljava/lang/StackTraceElement;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     vm.reg_class("Ljava/lang/ref/Reference;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_method("Ljava/lang/ref/Reference;", "get", "()Ljava/lang/Object;", ACC_PUBLIC, native_wr_get);
+    vm.reg_method("Ljava/lang/ref/Reference;", "clear", "()V", ACC_PUBLIC, native_wr_clear);
+    vm.reg_method("Ljava/lang/ref/Reference;", "enqueue", "()Z", ACC_PUBLIC, native_false2);
+    vm.reg_method("Ljava/lang/ref/Reference;", "isEnqueued", "()Z", ACC_PUBLIC, native_false2);
     vm.reg_class("Ljava/lang/ref/ReferenceQueue;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     vm.reg_method("Ljava/lang/ref/ReferenceQueue;", "<init>", "()V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/lang/ref/ReferenceQueue;", "poll", "()Ljava/lang/ref/Reference;", ACC_PUBLIC, native_null_ref);
@@ -348,17 +352,25 @@ pub fn register(vm: &mut Vm) {
     vm.reg_class("Ljava/lang/Thread$UncaughtExceptionHandler;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_class("Ljava/lang/Thread$State;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
 
-    vm.reg_class("Ljava/lang/ref/WeakReference;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/ref/WeakReference;", Some("Ljava/lang/ref/Reference;"), &[], ACC_PUBLIC);
     vm.reg_inst_field("Ljava/lang/ref/WeakReference;", "referent", "Ljava/lang/Object;");
+    vm.reg_inst_field("Ljava/lang/ref/WeakReference;", "queue", "Ljava/lang/ref/ReferenceQueue;");
     vm.reg_method("Ljava/lang/ref/WeakReference;", "<init>", "(Ljava/lang/Object;)V", ACC_PUBLIC, native_wr_init);
+    vm.reg_method("Ljava/lang/ref/WeakReference;", "<init>", "(Ljava/lang/Object;Ljava/lang/ref/ReferenceQueue;)V", ACC_PUBLIC, native_wr_init_queue);
     vm.reg_method("Ljava/lang/ref/WeakReference;", "get", "()Ljava/lang/Object;", ACC_PUBLIC, native_wr_get);
     vm.reg_method("Ljava/lang/ref/WeakReference;", "clear", "()V", ACC_PUBLIC, native_wr_clear);
-    vm.reg_class("Ljava/lang/ref/SoftReference;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/ref/SoftReference;", Some("Ljava/lang/ref/Reference;"), &[], ACC_PUBLIC);
     vm.reg_inst_field("Ljava/lang/ref/SoftReference;", "referent", "Ljava/lang/Object;");
+    vm.reg_inst_field("Ljava/lang/ref/SoftReference;", "queue", "Ljava/lang/ref/ReferenceQueue;");
     vm.reg_method("Ljava/lang/ref/SoftReference;", "<init>", "(Ljava/lang/Object;)V", ACC_PUBLIC, native_wr_init);
+    vm.reg_method("Ljava/lang/ref/SoftReference;", "<init>", "(Ljava/lang/Object;Ljava/lang/ref/ReferenceQueue;)V", ACC_PUBLIC, native_wr_init_queue);
     vm.reg_method("Ljava/lang/ref/SoftReference;", "get", "()Ljava/lang/Object;", ACC_PUBLIC, native_wr_get);
     vm.reg_method("Ljava/lang/ref/SoftReference;", "clear", "()V", ACC_PUBLIC, native_wr_clear);
     vm.reg_class("Ljava/lang/ref/Reference;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_method("Ljava/lang/ref/Reference;", "get", "()Ljava/lang/Object;", ACC_PUBLIC, native_wr_get);
+    vm.reg_method("Ljava/lang/ref/Reference;", "clear", "()V", ACC_PUBLIC, native_wr_clear);
+    vm.reg_method("Ljava/lang/ref/Reference;", "enqueue", "()Z", ACC_PUBLIC, native_false2);
+    vm.reg_method("Ljava/lang/ref/Reference;", "isEnqueued", "()Z", ACC_PUBLIC, native_false2);
     vm.reg_inst_field("Ljava/lang/ref/Reference;", "referent", "Ljava/lang/Object;");
 
     // ---- java.util.Objects / Collections helpers ----
@@ -999,8 +1011,8 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_class("Ljava/util/function/Predicate;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_method("Ljava/util/function/Predicate;", "test", "(Ljava/lang/Object;)Z", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
     vm.reg_class("Ljava/util/Locale$Category;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
-    vm.reg_class("Ljava/lang/ref/WeakReference;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
-    vm.reg_class("Ljava/lang/ref/SoftReference;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/ref/WeakReference;", Some("Ljava/lang/ref/Reference;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/lang/ref/SoftReference;", Some("Ljava/lang/ref/Reference;"), &[], ACC_PUBLIC);
 
     // java.util.WeakHashMap: delegates to HashMap-like storage on the same fields
     vm.reg_class("Ljava/util/ServiceLoader;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
@@ -1521,6 +1533,11 @@ fn native_thread_set_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 // ---- WeakReference ----
 fn native_wr_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     vm.set_instance_field(args[0].as_ref(), "referent", args.get(1).copied().unwrap_or(Val::Ref(0)))?;
+    Ok(Val::Int(0))
+}
+fn native_wr_init_queue(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    vm.set_instance_field(args[0].as_ref(), "referent", args.get(1).copied().unwrap_or(Val::Ref(0)))?;
+    vm.set_instance_field(args[0].as_ref(), "queue", args.get(2).copied().unwrap_or(Val::Ref(0)))?;
     Ok(Val::Int(0))
 }
 fn native_wr_clear(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {

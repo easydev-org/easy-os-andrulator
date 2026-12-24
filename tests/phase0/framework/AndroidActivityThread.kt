@@ -161,6 +161,9 @@ open class ActivityThread {
             Choreographer.doFrame(frameTimeNanos)
             worked = true
         }
+        // Run queued kotlinx.coroutines background tasks (Dispatchers.Default / IO):
+        // the VM is single-threaded, so the daemon worker threads never run on their own.
+        if (nativePumpBackgroundTasks(8) > 0) worked = true
         val top = getTopActivity()
         if (top != null) {
             val root = top.rootView
@@ -215,6 +218,7 @@ open class ActivityThread {
     fun getFrameCount(): Int = frameCount
     fun getFrameTimeNanos(): Long = frameTimeNanos
     external fun sleepMillis(ms: Long)
+    external fun nativePumpBackgroundTasks(max: Int): Int
 
     companion object {
         private var current: ActivityThread? = null

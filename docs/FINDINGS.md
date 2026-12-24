@@ -1069,3 +1069,43 @@ clean-room VM/class-library work; they are not requirements on the new design.
   before being initialized!`, because a lookahead measure pass reaches the
   exiting branch without a prior lookahead size assignment - tracked next).
 
+
+## F-Droid lookaheadSize crash root cause + follow-on blockers (2026-12-24)
+
+* **Root cause of `lookaheadSize accessed before being initialized!`**:
+  our `ViewRootImpl.setView()` dispatched `dispatchAttachedToWindow`
+  (`onAttachedToWindow`) synchronously during `onCreate`, so Compose created
+  its initial composition (with `CapturedAnimatedVisibility(isExiting=false)`)
+  before any frame. On the first `ActivityThread.doFrame`, the Recomposer
+  frame callback ran *before* `ViewRootImpl.performTraversals`, flipping
+  `isExiting=true`; the first-ever lookahead measure then hit the exiting
+  branch with `_lookaheadSize` unset. Android attaches inside the first
+  `performTraversals` and schedules traversal as a Choreographer callback
+  (FIFO before later Recomposer callbacks).
+  Fix in `tests/phase0/framework/Window.kt`: defer `setAttachedRecursive`
+  to the first `performTraversals`, and post traversal via
+  `Choreographer.postFrameCallback` (removing it when traversed).
+* **Follow-on blockers fixed while pushing F-Droid forward**:
+  * `WeakReference`/`SoftReference` must extend `java.lang.ref.Reference`
+    and accept `(Object, ReferenceQueue)` (added `native_wr_init_queue`,
+    `Reference.get/clear/enqueue/isEnqueued`).
+  * `Class.getDeclaredMethod`/`getMethod` must throw `NoSuchMethodException`
+    for genuinely missing methods (androidx `FrameworkSQLiteDatabase` probes
+    `SQLiteDatabase.getThreadSession()` this way; a synthesized Method made
+    it take the API-30 path and NPE).
+  * kotlinx.coroutines `Dispatchers.Default`/`IO` tasks are queued into
+    `CoroutineScheduler` global queues but its daemon workers never run in
+    our single-threaded VM. Added `Vm::pump_background_tasks()` called from
+    `ActivityThread.doFrame` (native `ActivityThread.nativePumpBackgroundTasks`),
+    running tasks under a worker `Thread` identity.
+  * `android.database.sqlite.SQLiteStatement` needed the Room statement API
+    (`step/reset/getText/getLong/isNull/getBlob/getColumn*`); without it Room
+    read repository JSON columns as `"0"` and `Json.decodeFromString` threw
+    `JsonDecodingException: Unexpected JSON token`.
+* **Current state**: F-Droid now runs full Room DB open + migrations +
+  repository JSON decode + `DatabaseOpenState.markAsOpen`; `DiscoverModel`
+  advances from `DbClosedDiscoverModel` to `FirstStartDiscoverModel`
+  (first-start onboarding). Remaining gap: the outer `DiscoverKt.Discover`
+  restart group is not yet re-invoked after the collected model state changes
+  (the state read happens in the nested `DiscoverPresenter` restart group),
+  so the rendered screen still shows the previous model.
