@@ -987,3 +987,52 @@ clean-room VM/class-library work; they are not requirements on the new design.
   `SlotTableKt.search` over `ArrayList<GapAnchor>` and `Intrinsics.compare` must be
   verified next).
 
+### Anchor/location mismatch identified as the trigger (2026-12-24, further analysis)
+
+* Added env-gated diagnostics (`ANDR_COMPOSE_DBG=1`) for
+  `RecomposeScopeImpl.setAnchor`, `GapAnchor.setLocation`, and `SlotWriter.updateAnchors`.
+* During the failing recomposition:
+  - The recomposed invalidation list contains scope Ref(47492) with location 349; the
+    reader is repositioned to 349 (`SlotReader.reposition(349)` sets parent=346).
+  - The scope's stored anchor location is 349, but the group currently at slot 349 has key
+    `-224058233` (BottomBar lambda), while the scope's lambda emits restart key
+    `-330823412` (NavEntry Content). This key mismatch drives `startReplaceGroup` into the
+    delete + re-insert path (`recordDelete` -> `removeCurrentGroup` -> `recordSlotEditing`
+    pushes reader.parent=346 onto `startedGroups`).
+  - The re-inserted groups under 346 end via the `inserting` branch of `GapComposer.end()`
+    which never calls `endCurrentGroup()`; `recomposeToGroupEnd` then calls
+    `restoreParent(152)` + `skipToGroupEnd()`, and the outer NavDisplay restart group ends
+    with reader.parent=152 while `startedGroups.top=346` -> `Missed recording an endGroup`.
+* Therefore the actual divergence is stale/mis-updated **anchor locations** in the slot
+  table (slots moved/inserted by earlier recompositions while the scope anchor still points
+  at 349). `SlotWriter.updateAnchors` was only invoked 3 times in the whole run
+  (a1/a2 = 176/171, 222/225, 491/493). Next step: verify that `SlotWriter` move/insert paths
+  inside applyChanges invoke `updateAnchors` with the correct ranges (and that
+  `ArrayList.add(int, E)` / anchor ordering used by `SlotTableKt.search` match the real
+  runtime), so scope anchors keep pointing at their own group and the invalidating scope
+  does not trigger the delete/re-insert path.
+
+### Anchor-location vs group-key mismatch at the failing invalidation (2026-12-24)
+
+* `RecomposeScopeImpl.setAnchor` trace: failing scope Ref(47492) gets anchor Ref(58052).
+  - initially anchor location 4, then 175, then 352, then 349 after
+    `SlotWriter.updateAnchors(222, 225)` shifts anchors by -3.
+  - when the invalidation list is recomposed, location 349 is used: `SlotReader.reposition(349)`
+    sets reader parent=346, then the scope lambda starts `startRestartGroup(-330823412)`.
+  - but group 349 in the slot table has key `-224058233` (BottomBar lambda) instead of
+    `-330823412` (NavEntry Content). That key mismatch sends `startReplaceGroup` down the
+    delete + re-insert path (`removeCurrentGroup` -> `recordSlotEditing` pushes parent 346),
+    and because the re-inserted group ends through the `inserting` branch of `GapComposer.end`
+    (which does not call `endCurrentGroup`), the 346 entry stays on `startedGroups` and
+    `endCurrentGroup` later throws `Missed recording an endGroup`.
+* So the remaining VM-level defect is in anchor position maintenance / slot ordering:
+  anchor 58052 should still resolve to the restart group of scope 47492, but after slot
+  inserts/moves it points at the neighbouring group 349. Candidate VM areas to verify next:
+  `ArrayList.add(int, E)`/`remove(int)` behavior used by `SlotWriter.moveAnchors` and
+  `SlotTableKt.search` (binary search over sorted anchors), `SlotWriter.moveAnchors` range
+  boundaries (`start`/`end`/`count` from `moveFrom`/`insertSlots`), and `SlotWriter.insert`
+  invocations of `updateAnchors`.
+* Diagnostics added (env-gated behind `ANDR_COMPOSE_DBG=1`): `RecomposeScopeImpl.setAnchor`,
+  `GapAnchor.setLocation`, `SlotWriter.updateAnchors`.
+* Regression status: F-Droid `REALAPP_RENDER_PASS` (hash unchanged), all 9 host phases PASS.
+

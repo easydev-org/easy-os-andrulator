@@ -2414,7 +2414,11 @@ impl<'h> Vm<'h> {
             | ("Landroidx/compose/runtime/GapComposer;", "enterGroup(ZLandroidx/compose/runtime/GapPending;)V")
             | ("Landroidx/compose/runtime/GapComposer;", "exitGroup(IZ)V")
             | ("Landroidx/compose/runtime/composer/gapbuffer/SlotReader;", "startGroup()V")
-            | ("Landroidx/compose/runtime/composer/gapbuffer/SlotReader;", "endGroup()V"));
+            | ("Landroidx/compose/runtime/composer/gapbuffer/SlotReader;", "endGroup()V")
+            | ("Landroidx/compose/runtime/RecomposeScopeImpl;", "setAnchor(Landroidx/compose/runtime/Anchor;)V")
+            | ("Landroidx/compose/runtime/composer/gapbuffer/GapAnchor;", "setLocation$androidx_compose_runtime_runtime(I)V")
+            | ("Landroidx/compose/runtime/composer/gapbuffer/SlotWriter;", "updateAnchors(II)V")
+            | ("Landroidx/compose/runtime/composer/gapbuffer/SlotWriter;", "updateAnchors(III)V"));
         if !interesting { return; }
         let r = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
         if r == 0 { return; }
@@ -2422,6 +2426,26 @@ impl<'h> Vm<'h> {
             match vm.get_instance_field(r, name) { Ok(Val::Int(v)) => v, _ => -999 }
         };
         let arg1 = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+        if owner.contains("RecomposeScopeImpl") {
+            let scope = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
+            let anc = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+            let loc = if anc != 0 { match self.get_instance_field(anc, "location") { Ok(Val::Int(v)) => v, _ => -999 } } else { -1 };
+            self.log_lines.push(format!("[cdbg] setAnchor scope={} anchor={} loc={}", scope, anc, loc));
+            return;
+        }
+        if owner.contains("GapAnchor") {
+            let anc = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
+            let loc = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+            self.log_lines.push(format!("[cdbg] setLocation anchor={} loc={}", anc, loc));
+            return;
+        }
+        if owner.contains("SlotWriter") {
+            let w = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
+            let a1 = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+            let a2 = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+            self.log_lines.push(format!("[cdbg] updateAnchors writer={} a1={} a2={}", w, a1, a2));
+            return;
+        }
         if owner.contains("SlotReader") {
             let msg = format!("[cdbg] SlotReader.{} arg={} currentGroup={} parent={} currentEnd={} currentSlot={} emptyCount={}",
                 key.split('(').next().unwrap_or(key), arg1,
