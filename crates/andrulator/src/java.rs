@@ -1009,6 +1009,16 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/concurrent/locks/ReentrantLock;", "isHeldByCurrentThread", "()Z", ACC_PUBLIC, native_true);
     vm.reg_method("Ljava/util/concurrent/locks/ReentrantLock;", "getHoldCount", "()I", ACC_PUBLIC, native_zero);
     vm.reg_class("Ljava/util/concurrent/locks/Condition;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_class("Ljava/util/concurrent/locks/LockSupport;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "park", "()V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "park", "(Ljava/lang/Object;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "parkNanos", "(J)V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "parkNanos", "(Ljava/lang/Object;J)V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "parkUntil", "(J)V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "parkUntil", "(Ljava/lang/Object;J)V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "unpark", "(Ljava/lang/Thread;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "getBlocker", "(Ljava/lang/Thread;)Ljava/lang/Object;", ACC_PUBLIC | ACC_STATIC, jv_null_ref);
+    vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "setCurrentBlocker", "(Ljava/lang/Object;)V", ACC_PUBLIC, native_noop);
     vm.reg_class("Ljava/util/concurrent/atomic/AtomicLongFieldUpdater;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
     vm.reg_method("Ljava/util/concurrent/atomic/AtomicLongFieldUpdater;", "newUpdater", "(Ljava/lang/Class;Ljava/lang/String;)Ljava/util/concurrent/atomic/AtomicLongFieldUpdater;", ACC_PUBLIC | ACC_STATIC, native_updater_new2);
     vm.reg_inst_field("Ljava/util/concurrent/atomic/AtomicLongFieldUpdater;", "field", "Ljava/lang/String;");

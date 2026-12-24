@@ -66,8 +66,9 @@ open class PorterDuffColorFilter {
     constructor(i: Int, landroidgraphicsporterduffmode: android.graphics.PorterDuff.Mode)
 }
 
-open class RecordingCanvas {
-    constructor()
+open class RecordingCanvas : android.graphics.Canvas {
+    constructor() : super()
+    constructor(bitmap: android.graphics.Bitmap) : super(bitmap)
 }
 
 open class SurfaceTexture {

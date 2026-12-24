@@ -1339,7 +1339,19 @@ fn native_thread_state(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Ref(0))
 }
 fn native_thread_start(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
-    // Single-threaded Phase 1 VM: run the target inline when it is a Runnable.
+    // Single-threaded VM: run the Thread's run() inline. A Thread subclass
+    // (e.g. kotlinx.coroutines scheduling Worker) overrides run(); the default
+    // Thread.run() delegates to the Runnable target in `target`.
+    let r = args[0].as_ref();
+    if r != 0 {
+        let _ = vm.invoke_virtual(r, "run()V", &[]);
+    }
+    Ok(Val::Int(0))
+}
+fn native_thread_run(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // Default Thread.run(): execute the Runnable target, if any. Subclasses
+    // (e.g. kotlinx.coroutines Worker) override run() and are dispatched by
+    // invoke_virtual from native_thread_start.
     let r = args[0].as_ref();
     let target = match vm.get_instance_field(r, "target")? { Val::Ref(t) => t, _ => 0 };
     if target != 0 {
@@ -1347,7 +1359,6 @@ fn native_thread_start(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     }
     Ok(Val::Int(0))
 }
-fn native_thread_run(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { native_thread_start(vm, args) }
 fn native_thread_current(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     if let Some(t) = vm.main_thread {
         return Ok(Val::Ref(t));

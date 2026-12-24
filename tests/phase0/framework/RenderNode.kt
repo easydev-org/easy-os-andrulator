@@ -21,7 +21,8 @@ class RenderNode(name: String) {
     var outlineValue: Outline? = null
     var valid: Boolean = true
     private var mMatrix: Matrix = Matrix()
-    var recordingCanvas: Canvas? = null
+    var recordingCanvas: RecordingCanvas? = null
+    val commands: ArrayList<DrawCommand> = ArrayList()
 
     fun setPivotX(v: Float) { pivotXValue = v }
     fun setPivotY(v: Float) { pivotYValue = v }
@@ -64,18 +65,32 @@ class RenderNode(name: String) {
     fun setRenderEffect(e: RenderEffect?) { effect = e }
     fun setOutline(o: Outline?) { outlineValue = o }
     fun getMatrix(): Matrix = mMatrix
+    fun getMatrix(out: Matrix) {
+        out.reset()
+        val v = out.values
+        val sx = scaleXValue; val sy = scaleYValue
+        val rad = rotationValue * kotlin.math.PI.toFloat() / 180f
+        val cs = kotlin.math.cos(rad); val sn = kotlin.math.sin(rad)
+        // translate(tx + pivot) * rotate * scale * translate(-pivot)
+        v[0] = cs * sx; v[1] = -sn * sy; v[2] = translationXValue + pivotXValue - (cs * sx * pivotXValue - sn * sy * pivotYValue)
+        v[3] = sn * sx; v[4] = cs * sy; v[5] = translationYValue + pivotYValue - (sn * sx * pivotXValue + cs * sy * pivotYValue)
+        v[6] = 0f; v[7] = 0f; v[8] = 1f
+    }
     fun getInverseMatrix(): Matrix = mMatrix
     fun isValid(): Boolean = valid
     fun hasDisplayList(): Boolean = true
     fun getUniqueId(): Long = 0
-    fun start(width: Int, height: Int): Canvas {
-        val c = Canvas()
+    fun start(width: Int, height: Int): RecordingCanvas {
+        val c = RecordingCanvas()
         c.canvasWidth = width; c.canvasHeight = height
+        c.recordTarget = this
+        commands.clear()
         recordingCanvas = c
         return c
     }
-    fun beginRecording(width: Int, height: Int): Canvas = start(width, height)
-    fun endRecording() { }
+    fun beginRecording(): RecordingCanvas = start(right - left, bottom - top)
+    fun beginRecording(width: Int, height: Int): RecordingCanvas = start(width, height)
+    fun endRecording() { recordingCanvas?.recordTarget = null }
     fun end() { }
     fun discardDisplayList() { }
     fun destroyDisplayListData() { }

@@ -523,7 +523,19 @@ class Region {
     fun getBounds(out: Rect) { }
 }
 
-class Canvas {
+class DrawCommand {
+    var kind: Int = 0 // 0 rect, 1 line, 2 circle, 3 text, 4 bitmap, 6 renderNode
+    var l: Float = 0f; var t: Float = 0f; var r: Float = 0f; var b: Float = 0f
+    var color: Int = 0
+    var stroke: Float = 1f
+    var text: String = ""
+    var size: Float = 12f
+    var bitmap: Bitmap? = null
+    var node: android.graphics.RenderNode? = null
+    var clipL: Float = 0f; var clipT: Float = 0f; var clipR: Float = 0f; var clipB: Float = 0f
+}
+
+open class Canvas {
     var handle: Long = 0
     var canvasWidth: Int = 0
     var canvasHeight: Int = 0
@@ -533,6 +545,12 @@ class Canvas {
     private var pendingText: ArrayList<String> = ArrayList()
     private val saveMatrixStack: ArrayList<FloatArray> = ArrayList()
     private val saveClipStack: ArrayList<FloatArray> = ArrayList()
+    var recordTarget: android.graphics.RenderNode? = null
+
+    private fun appendCmd(c: DrawCommand) {
+        c.clipL = clipRect.left; c.clipT = clipRect.top; c.clipR = clipRect.right; c.clipB = clipRect.bottom
+        recordTarget?.commands?.add(c)
+    }
 
     constructor() { }
     constructor(bitmap: Bitmap) { canvasWidth = bitmap.widthValue; canvasHeight = bitmap.heightValue }
@@ -565,6 +583,12 @@ class Canvas {
         nativeDrawRectColor(handle, kotlin.math.floor(l).toInt(), kotlin.math.floor(t).toInt(), kotlin.math.ceil(r).toInt(), kotlin.math.ceil(b).toInt(), color)
     }
     private fun drawLocalRect(l: Float, t: Float, r: Float, b: Float, color: Int) {
+        if ((color ushr 24) == 0) return
+        if (recordTarget != null) {
+            val c = DrawCommand(); c.kind = 0
+            c.l = minOf(l, r); c.t = minOf(t, b); c.r = maxOf(l, r); c.b = maxOf(t, b); c.color = color
+            appendCmd(c); return
+        }
         // Transform all four corners (supports translate/scale/rotation).
         val x0 = mapX(l, t); val y0 = mapY(l, t)
         val x1 = mapX(r, t); val y1 = mapY(r, t)
@@ -594,26 +618,42 @@ class Canvas {
         drawLocalRect(l, t, r, b, paint.getColor())
     }
     fun drawRoundRect(rect: RectF, rx: Float, ry: Float, paint: Paint) { drawRect(rect, paint) }
-    fun drawCircle(cx: Float, cy: Float, radius: Float, paint: Paint) {
+    private fun drawCircleColor(cx: Float, cy: Float, radius: Float, color: Int) {
+        if ((color ushr 24) == 0) return
+        if (recordTarget != null) {
+            val c = DrawCommand(); c.kind = 2
+            c.l = cx; c.t = cy; c.r = radius; c.color = color
+            appendCmd(c); return
+        }
         val sy = scaleDet()
         val ccx = mapX(cx, cy); val ccy = mapY(cx, cy)
         val rr = radius * sy
         if (ccx + rr < clipRect.left || ccx - rr > clipRect.right || ccy + rr < clipRect.top || ccy - rr > clipRect.bottom) return
-        nativeDrawCircleColor(handle, ccx.toInt(), ccy.toInt(), rr.toInt(), paint.getColor())
+        nativeDrawCircleColor(handle, ccx.toInt(), ccy.toInt(), rr.toInt(), color)
     }
+    fun drawCircle(cx: Float, cy: Float, radius: Float, paint: Paint) { drawCircleColor(cx, cy, radius, paint.getColor()) }
     fun drawOval(oval: RectF, paint: Paint) { drawRoundRect(oval.left, oval.top, oval.right, oval.bottom, 0f, 0f, paint) }
     fun drawOval(l: Float, t: Float, r: Float, b: Float, paint: Paint) { drawLocalRect(l, t, r, b, paint.getColor()) }
     fun drawArc(oval: RectF, startAngle: Float, sweepAngle: Float, useCenter: Boolean, paint: Paint) { drawLocalRect(oval.left, oval.top, oval.right, oval.bottom, paint.getColor()) }
-    fun drawLine(startX: Float, startY: Float, stopX: Float, stopY: Float, paint: Paint) {
-        val w = if (paint.getStrokeWidth() > 0f) paint.getStrokeWidth() else 1f
+    private fun drawLineColor(startX: Float, startY: Float, stopX: Float, stopY: Float, w: Float, color: Int) {
+        if ((color ushr 24) == 0) return
+        if (recordTarget != null) {
+            val c = DrawCommand(); c.kind = 1
+            c.l = startX; c.t = startY; c.r = stopX; c.b = stopY; c.stroke = w; c.color = color
+            appendCmd(c); return
+        }
         val x0 = mapX(startX, startY); val y0 = mapY(startX, startY)
         val x1 = mapX(stopX, stopY); val y1 = mapY(stopX, stopY)
         val half = w * scaleDet() * 0.5f
         if (kotlin.math.abs(y1 - y0) >= kotlin.math.abs(x1 - x0)) {
-            drawDeviceRect(minOf(x0, x1) - half, minOf(y0, y1), maxOf(x0, x1) + half, maxOf(y0, y1), paint.getColor())
+            drawDeviceRect(minOf(x0, x1) - half, minOf(y0, y1), maxOf(x0, x1) + half, maxOf(y0, y1), color)
         } else {
-            drawDeviceRect(minOf(x0, x1), minOf(y0, y1) - half, maxOf(x0, x1), maxOf(y0, y1) + half, paint.getColor())
+            drawDeviceRect(minOf(x0, x1), minOf(y0, y1) - half, maxOf(x0, x1), maxOf(y0, y1) + half, color)
         }
+    }
+    fun drawLine(startX: Float, startY: Float, stopX: Float, stopY: Float, paint: Paint) {
+        val w = if (paint.getStrokeWidth() > 0f) paint.getStrokeWidth() else 1f
+        drawLineColor(startX, startY, stopX, stopY, w, paint.getColor())
     }
     fun drawLines(pts: FloatArray, offset: Int, count: Int, paint: Paint) { }
     fun drawPoint(x: Float, y: Float, paint: Paint) { drawDeviceRect(mapX(x, y), mapY(x, y), mapX(x, y) + 1f, mapY(x, y) + 1f, paint.getColor()) }
@@ -643,6 +683,11 @@ class Canvas {
     }
     fun drawBitmap(bitmap: Bitmap, left: Float, top: Float, paint: Paint?) {
         val p = paint ?: Paint()
+        if (recordTarget != null) {
+            val c = DrawCommand(); c.kind = 4
+            c.bitmap = bitmap; c.l = left; c.t = top; c.color = p.getColor()
+            appendCmd(c); return
+        }
         val w = bitmap.widthValue; val h = bitmap.heightValue
         if (w > 0 && h > 0) {
             // blit bitmap pixels as horizontal runs (mapped through the canvas matrix)
@@ -667,14 +712,21 @@ class Canvas {
     fun drawColor(color: Int, mode: PorterDuff.Mode) { nativeClearColor(handle, color) }
     fun drawColor(color: Long) { nativeClearColor(handle, color.toInt()) }
     fun drawPaint(paint: Paint) { nativeClearColor(handle, paint.getColor()) }
-    private fun drawTextMapped(text: String, x: Float, y: Float, paint: Paint) {
+    private fun drawTextAbsolute(text: String, x: Float, y: Float, size: Float, color: Int) {
         if (text.isEmpty()) return
-        val color = paint.getColor()
         if ((color ushr 24) == 0) return
+        if (recordTarget != null) {
+            val c = DrawCommand(); c.kind = 3
+            c.text = text; c.l = x; c.t = y; c.size = size; c.color = color
+            appendCmd(c); return
+        }
         val dx = mapX(x, y); val dy = mapY(x, y)
-        val size = paint.getTextSize() * scaleDet()
-        if (dx > clipRect.right || dy - size > clipRect.bottom || dy < clipRect.top - size) return
-        nativeDrawTextSized(handle, dx.toInt(), dy.toInt(), color, text, size)
+        val sz = size * scaleDet()
+        if (dx > clipRect.right || dy - sz > clipRect.bottom || dy < clipRect.top - sz) return
+        nativeDrawTextSized(handle, dx.toInt(), dy.toInt(), color, text, sz)
+    }
+    private fun drawTextMapped(text: String, x: Float, y: Float, paint: Paint) {
+        drawTextAbsolute(text, x, y, paint.getTextSize(), paint.getColor())
     }
     fun drawText(text: String, x: Float, y: Float, paint: Paint) { drawTextMapped(text, x, y, paint) }
     fun drawText(text: CharArray, index: Int, count: Int, x: Float, y: Float, paint: Paint) { drawTextMapped(String(text, index, count), x, y, paint) }
@@ -693,7 +745,41 @@ class Canvas {
         drawTextMapped(text.subSequence(start, end).toString(), x, y, paint)
     }
     fun drawPicture(picture: Picture) { }
-    fun drawRenderNode(node: android.graphics.RenderNode) { }
+    fun drawRenderNode(node: android.graphics.RenderNode) {
+        if (recordTarget != null) {
+            val c = DrawCommand(); c.kind = 6; c.node = node
+            appendCmd(c); return
+        }
+        val cmds = node.commands
+        if (cmds.isEmpty()) return
+        val savedMatrix = canvasMatrix.values.copyOf()
+        val savedClip = floatArrayOf(clipRect.left, clipRect.top, clipRect.right, clipRect.bottom)
+        if (node.clipToBoundsValue && node.right > node.left && node.bottom > node.top) {
+            clipMapped(node.left.toFloat(), node.top.toFloat(), node.right.toFloat(), node.bottom.toFloat())
+        }
+        for (c in cmds) {
+            val beforeClip = floatArrayOf(clipRect.left, clipRect.top, clipRect.right, clipRect.bottom)
+            clipMapped(c.clipL, c.clipT, c.clipR, c.clipB)
+            when (c.kind) {
+                0 -> drawLocalRect(c.l, c.t, c.r, c.b, c.color)
+                1 -> drawLineColor(c.l, c.t, c.r, c.b, c.stroke, c.color)
+                2 -> drawCircleColor(c.l, c.t, c.r, c.color)
+                3 -> drawTextAbsolute(c.text, c.l, c.t, c.size, c.color)
+                4 -> {
+                    val bmp = c.bitmap
+                    if (bmp != null) {
+                        val bp = Paint(); bp.setColor(c.color)
+                        drawBitmap(bmp, c.l, c.t, bp)
+                    }
+                }
+                6 -> { val n = c.node; if (n != null) drawRenderNode(n) }
+                else -> { }
+            }
+            clipRect.set(beforeClip[0], beforeClip[1], beforeClip[2], beforeClip[3])
+        }
+        clipRect.set(savedClip[0], savedClip[1], savedClip[2], savedClip[3])
+        canvasMatrix.setValues(savedMatrix)
+    }
     fun drawDisplayList(node: Any?) { }
     fun drawVertices(mode: VertexMode, vertexCount: Int, verts: FloatArray?, vertOffset: Int, texs: FloatArray?, texOffset: Int, colors: IntArray?, colorOffset: Int, indices: ShortArray?, indexOffset: Int, indexCount: Int, paint: Paint) { }
     fun save(): Int {
