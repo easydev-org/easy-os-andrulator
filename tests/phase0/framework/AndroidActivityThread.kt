@@ -176,6 +176,7 @@ open class ActivityThread {
             }
         }
         // Synthetic input taps scheduled by the host (ANDR_TAPS="frame:x,y;...").
+        var tappedThisFrame = false
         while (true) {
             val tap = nativeTakeTap(frameCount) ?: break
             val comma = tap.indexOf(',')
@@ -186,9 +187,15 @@ open class ActivityThread {
                 if (top != null && top.rootView != null) {
                     InputDispatcher.dispatchTap(top.rootView, x, y, now, now)
                     worked = true
+                    tappedThisFrame = true
                 }
             }
         }
+        // A synthetic tap usually starts a click handler coroutine that schedules
+        // more work (WorkManager workers, DB transactions) on the main Handler and
+        // Dispatchers.Default/IO. Drain those chains without waiting for another
+        // rendered frame; only after a tap so startup frames are unaffected.
+        if (tappedThisFrame) pumpWork(80)
         flushPendingStarts()
         while (top != null && top.isFinishing() && !top.isDestroyed()) {
             finish(top)
@@ -196,6 +203,36 @@ open class ActivityThread {
             break
         }
         return worked
+    }
+
+    /**
+     * Deliver ready main-Looper messages and drain kotlinx.coroutines background
+     * queues without rendering a frame. Many app operations (WorkManager workers,
+     * Room transactions, click-handler coroutines) are chains of coroutines that
+     * bounce between the main Handler and Dispatchers.Default/IO; each hop needs
+     * only message/queue pumping, not a full traversal. Returns the number of
+     * rounds that made progress.
+     */
+    fun pumpWork(maxRounds: Int): Int {
+        var rounds = 0
+        while (rounds < maxRounds) {
+            var worked = false
+            // Deliver messages whose due time is within a short lookahead window
+            // by passing a virtual "now" to the queue: the deterministic main
+            // loop's clock only advances via sleepMillis(), so delayed
+            // continuations (WorkManager executor postings / postDelayed chains)
+            // would otherwise never become deliverable. Bounded so periodic /
+            // daily timers cannot spin the loop.
+            val nextWhen = Looper.nextMainWhen()
+            val now0 = Looper.nativeNowMillis()
+            var effNow = now0
+            if (nextWhen != Long.MAX_VALUE && nextWhen > now0 && nextWhen - now0 <= 60000) effNow = nextWhen
+            if (Looper.drainMain(effNow, 8) > 0) worked = true
+            if (nativePumpBackgroundTasks(16) > 0) worked = true
+            if (!worked) break
+            rounds++
+        }
+        return rounds
     }
 
     /** Pump frames until the activity finishes, the looper is empty and no frames remain. */
@@ -212,7 +249,13 @@ open class ActivityThread {
             var wakeAt = Long.MAX_VALUE
             if (Choreographer.hasCallbacks() || nativeHasPendingTaps()) wakeAt = nextFrameMs
             if (nextWhen < wakeAt) wakeAt = nextWhen
-            if (wakeAt != Long.MAX_VALUE && wakeAt > nowMs) sleepMillis(wakeAt - nowMs)
+            // Never block the deterministic main loop for a far-future delayed
+            // message (WorkManager/JobScheduler post minutes/hours ahead): cap
+            // the wait to one frame interval and let the frame budget advance.
+            if (wakeAt != Long.MAX_VALUE && wakeAt > nowMs) {
+                val wait = wakeAt - nowMs
+                sleepMillis(if (wait > 16) 16 else wait)
+            }
             val nowNanos = Looper.nativeNowMillis() * 1000000L
             nextFrameMs = Looper.nativeNowMillis() + frameNanos / 1000000L
             val worked = doFrame(nowNanos)
