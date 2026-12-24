@@ -928,8 +928,8 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/Collections;", "unmodifiableSet", "(Ljava/util/Set;)Ljava/util/Set;", ACC_PUBLIC | ACC_STATIC, native_identity);
     vm.reg_method("Ljava/util/Collections;", "unmodifiableMap", "(Ljava/util/Map;)Ljava/util/Map;", ACC_PUBLIC | ACC_STATIC, native_identity);
     vm.reg_method("Ljava/util/Collections;", "unmodifiableCollection", "(Ljava/util/Collection;)Ljava/util/Collection;", ACC_PUBLIC | ACC_STATIC, native_identity);
-    vm.reg_method("Ljava/util/Collections;", "sort", "(Ljava/util/List;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
-    vm.reg_method("Ljava/util/Collections;", "sort", "(Ljava/util/List;Ljava/util/Comparator;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/util/Collections;", "sort", "(Ljava/util/List;)V", ACC_PUBLIC | ACC_STATIC, native_coll_sort_null);
+    vm.reg_method("Ljava/util/Collections;", "sort", "(Ljava/util/List;Ljava/util/Comparator;)V", ACC_PUBLIC | ACC_STATIC, native_coll_sort);
     vm.reg_method("Ljava/util/Collections;", "reverse", "(Ljava/util/List;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
     vm.reg_method("Ljava/util/Collections;", "shuffle", "(Ljava/util/List;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
     vm.reg_method("Ljava/util/Collections;", "shuffle", "(Ljava/util/List;Ljava/util/Random;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
@@ -2245,7 +2245,68 @@ fn native_al_sub_list(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     vm.set_instance_field(list, "data", Val::Ref(arr))?;
     Ok(Val::Ref(list))
 }
-fn native_al_sort(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
+fn list_sort_values(vm: &mut Vm, r: u32, cmp: u32) -> Result<Val, VmError> {
+    let (size, data) = al_state(vm, r);
+    if size <= 1 || data == 0 { return Ok(Val::Int(0)); }
+    let mut vals: Vec<Val> = {
+        let a = match vm.obj(data)?.data { crate::vm::ObjData::Array(ref a) => a.clone(), _ => Vec::new() };
+        a.into_iter().take(size as usize).collect()
+    };
+    let n = vals.len();
+    if n <= 1 { return Ok(Val::Int(0)); }
+    let mut buf: Vec<Val> = alloc::vec![Val::Ref(0); n];
+    let mut width = 1usize;
+    while width < n {
+        let mut i = 0usize;
+        while i < n {
+            let mid = (i + width).min(n);
+            let end = (i + 2 * width).min(n);
+            let (mut l, mut rr, mut k) = (i, mid, i);
+            while l < mid && rr < end {
+                let c = if cmp != 0 {
+                    vm.invoke_virtual(cmp, "compare(Ljava/lang/Object;Ljava/lang/Object;)I", &[vals[l], vals[rr]]).map(|v| v.as_int()).unwrap_or(0)
+                } else {
+                    list_default_cmp(vm, vals[l], vals[rr])
+                };
+                if c <= 0 { buf[k] = vals[l]; l += 1; } else { buf[k] = vals[rr]; rr += 1; }
+                k += 1;
+            }
+            while l < mid { buf[k] = vals[l]; l += 1; k += 1; }
+            while rr < end { buf[k] = vals[rr]; rr += 1; k += 1; }
+            i += 2 * width;
+        }
+        core::mem::swap(&mut vals, &mut buf);
+        width *= 2;
+    }
+    if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(data)?.data {
+        for (idx, v) in vals.into_iter().enumerate() { if idx < a.len() { a[idx] = v; } }
+    }
+    Ok(Val::Int(0))
+}
+fn list_default_cmp(vm: &mut Vm, a: Val, b: Val) -> i32 {
+    let ar = a.as_ref(); let br = b.as_ref();
+    if ar == br { return 0; }
+    if ar == 0 { return -1; }
+    if br == 0 { return 1; }
+    if let Ok(v) = vm.invoke_virtual(ar, "compareTo(Ljava/lang/Object;)I", &[b]) { return v.as_int(); }
+    let an = match vm.get_instance_field(ar, "value") { Ok(v) => v.as_long(), Err(_) => 0 };
+    let bn = match vm.get_instance_field(br, "value") { Ok(v) => v.as_long(), Err(_) => 0 };
+    if an < bn { -1 } else if an > bn { 1 } else { 0 }
+}
+fn native_al_sort(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let cmp = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    list_sort_values(vm, r, cmp)
+}
+fn native_coll_sort(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let cmp = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    list_sort_values(vm, r, cmp)
+}
+fn native_coll_sort_null(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    list_sort_values(vm, r, 0)
+}
 fn native_al_hash(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(1)) }
 fn native_al_tostring(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = svm_list_size(vm, args[0].as_ref());

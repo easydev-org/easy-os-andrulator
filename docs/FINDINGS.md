@@ -954,3 +954,36 @@ clean-room VM/class-library work; they are not requirements on the new design.
   `SlotReader`/`SlotWriter`/`GapComposer`/`ComposerChangeListWriter` state
   transitions. Both are no-ops unless the env var is set.
 * Regressions: phase7/8/9/10/11/13/14/15/16 host all PASS.
+
+### Follow-up analysis and VM sort fixes (2026-12-24, continued)
+
+* Audited the VM builtins heavily used by Compose slot-table and invalidation code:
+  `Collections.sort(list, comparator)`, `Collections.sort(list)`, `ArrayList.sort(comparator)`
+  and `Arrays.sort(Object[], int, int, Comparator)` were all registered as **no-ops**.
+  Compose's `GapComposer.updateComposerInvalidations` calls
+  `invalidations.sortWith(InvalidationLocationAscending)` and relies on the list being
+  location-sorted for `firstInRange`/`removeRange`; Kotlin's `MutableVector.sortWith` also
+  funnels into `Arrays.sort(Object[],int,int,Comparator)`.
+  Both were implemented with an iterative stable merge sort that invokes
+  `Comparator.compare` (or `Comparable.compareTo`/boxed `value` fallback) and writes back in
+  place (`crates/andrulator/src/java.rs` `list_sort_values`/`native_coll_sort*`,
+  `crates/andrulator/src/javautil.rs` `arrays_sort_range`/`native_arrays_sort_o*`).
+* Note: `invalidations` lists in F-Droid's failing composition were size 0/1 at the observed
+  `sortWith` calls, so sorting alone did not change the `Missed recording an endGroup`
+  failure; the sort gap was still a real VM bug worth fixing.
+* Group-table dump around the failing `recomposeToGroupEnd` confirmed the slot layout:
+  group 346 (`k=974293026`, size 72) has children 347..350 and 351 (`k=125`, size 67).
+  `SlotReader.restoreParent(152)` + `skipToGroupEnd` leave reader parent=152 while
+  `ComposerChangeListWriter.startedGroups` still has 346 (pushed by
+  `recordSlotEditing` during `insertSlots`/`removeCurrentGroup` inside the recomposed
+  scope). The group at 346 is itself an *inserted* group during this recompose, so its
+  `GapComposer.end()` takes the `inserting` branch and never calls `endCurrentGroup()` to
+  pop the 346 entry; when the outer `NavDisplay` restart group (at reader slot 152) ends,
+  `endCurrentGroup` asserts `startedGroups.top <= reader.parent` (346 <= 152) and throws.
+  The remaining work is to understand why the insertion path leaves `startedGroups`
+  unbalanced versus Compose's expected sequence (likely an earlier divergence in
+  `GapComposer.start`/`recordSlotEditing` around `insertSlots`/`endInsert` or an
+  `Anchor`/`GapAnchor` identity/location difference — anchor allocation/cache via
+  `SlotTableKt.search` over `ArrayList<GapAnchor>` and `Intrinsics.compare` must be
+  verified next).
+

@@ -474,7 +474,77 @@ pub fn register(vm: &mut Vm) {
 
     // ---- Arrays extra: fill/sort/binarySearch/copy ----
 fn native_noop3(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
-fn native_arrays_sort_o_range(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
+fn arrays_sort_range(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let arr = args[0].as_ref();
+    let from = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let to = args.get(2).map(|v| v.as_int()).unwrap_or(i32::MAX);
+    let cmp = args.get(3).map(|v| v.as_ref()).unwrap_or(0);
+    let vals: Vec<Val> = {
+        let o = vm.obj(arr)?;
+        match &o.data {
+            ObjData::Array(a) => a.clone(),
+            _ => return Ok(Val::Int(0)),
+        }
+    };
+    let len = vals.len() as i32;
+    let start = from.clamp(0, len);
+    let end = to.clamp(start, len);
+    if end - start <= 1 { return Ok(Val::Int(0)); }
+    let mut seg: Vec<Val> = vals[start as usize..end as usize].to_vec();
+    let n = seg.len();
+    let mut buf: Vec<Val> = alloc::vec![Val::Ref(0); n];
+    let mut width = 1usize;
+    while width < n {
+        let mut i = 0usize;
+        while i < n {
+            let mid = (i + width).min(n);
+            let e = (i + 2 * width).min(n);
+            let (mut l, mut rr, mut k) = (i, mid, i);
+            while l < mid && rr < e {
+                let c = if cmp != 0 {
+                    vm.invoke_virtual(cmp, "compare(Ljava/lang/Object;Ljava/lang/Object;)I", &[seg[l], seg[rr]]).map(|v| v.as_int()).unwrap_or(0)
+                } else {
+                    arrays_default_cmp(vm, seg[l], seg[rr])
+                };
+                if c <= 0 { buf[k] = seg[l]; l += 1; } else { buf[k] = seg[rr]; rr += 1; }
+                k += 1;
+            }
+            while l < mid { buf[k] = seg[l]; l += 1; k += 1; }
+            while rr < e { buf[k] = seg[rr]; rr += 1; k += 1; }
+            i += 2 * width;
+        }
+        core::mem::swap(&mut seg, &mut buf);
+        width *= 2;
+    }
+    if let ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data {
+        for (i, v) in seg.into_iter().enumerate() { a[start as usize + i] = v; }
+    }
+    Ok(Val::Int(0))
+}
+fn arrays_default_cmp(vm: &mut Vm, a: Val, b: Val) -> i32 {
+    let ar = a.as_ref(); let br = b.as_ref();
+    if ar == br { return 0; }
+    if ar == 0 { return -1; }
+    if br == 0 { return 1; }
+    if let Ok(v) = vm.invoke_virtual(ar, "compareTo(Ljava/lang/Object;)I", &[b]) { return v.as_int(); }
+    let an = match vm.get_instance_field(ar, "value") { Ok(v) => v.as_long(), Err(_) => 0 };
+    let bn = match vm.get_instance_field(br, "value") { Ok(v) => v.as_long(), Err(_) => 0 };
+    if an < bn { -1 } else if an > bn { 1 } else { 0 }
+}
+fn native_arrays_sort_o_range(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    if args.len() >= 4 {
+        arrays_sort_range(vm, args)
+    } else if args.len() == 3 {
+        // Arrays.sort(Object[] a, int fromIndex, int toIndex) — no comparator
+        arrays_sort_range(vm, &[args[0], args[1], args[2], Val::Ref(0)])
+    } else if args.len() == 2 {
+        // Arrays.sort(Object[] a, Comparator c)
+        let len = match vm.obj(args[0].as_ref())?.data { ObjData::Array(ref a) => a.len() as i32, _ => 0 };
+        arrays_sort_range(vm, &[args[0], Val::Int(0), Val::Int(len), args[1]])
+    } else {
+        arrays_sort_range(vm, args)
+    }
+}
 fn native_arrays_sort_i_range(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let arr = args[0].as_ref();
     let from = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
@@ -591,7 +661,10 @@ fn native_arrays_sort_l(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     if let ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data { for (i, v) in vals.iter().enumerate() { a[i] = Val::Long(*v); } }
     Ok(Val::Int(0))
 }
-fn native_arrays_sort_o(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
+fn native_arrays_sort_o(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let len = match vm.obj(args[0].as_ref())?.data { ObjData::Array(ref a) => a.len() as i32, _ => 0 };
+    arrays_sort_range(vm, &[args[0], Val::Int(0), Val::Int(len), Val::Ref(0)])
+}
 fn native_arrays_bsearch_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let arr = args[0].as_ref(); let key = args[1].as_int();
     let vals: Vec<i32> = match vm.obj(arr)?.data { ObjData::Array(ref a) => a.iter().map(|v| v.as_int()).collect(), _ => Vec::new() };
