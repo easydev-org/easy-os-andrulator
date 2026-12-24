@@ -34,6 +34,7 @@ open class ActivityThread {
     fun getTaskCount(): Int = taskStack.size
 
     fun attach(activity: Activity, intent: Intent?) {
+        try { val p = android.content.pm.PackageManager(activity).nativeGetPackageName(); if (p.isNotEmpty()) activity.packageName = p } catch (e: Throwable) { }
         applicationBaseContext = activity
         activity.setIntent(intent ?: Intent())
         activities.add(activity)
@@ -236,8 +237,12 @@ open class ActivityThread {
                 } catch (e: Throwable) { }
             }
             if (a == null) a = Application()
+            try {
+                val realPkg = android.content.pm.PackageManager(null).nativeGetPackageName()
+                if (realPkg.isNotEmpty()) a.packageName = realPkg
+            } catch (e: Throwable) { }
             val top = current?.let { it.getTopActivity() }
-            if (top != null) a.packageName = top.packageName
+            if (top != null && a.packageName.isEmpty()) a.packageName = top.packageName
             applicationInstance = a
             try { a.attachBaseContext(applicationBaseContext ?: a) } catch (e: Throwable) { }
             try { a.onCreate() } catch (e: Throwable) { }

@@ -187,16 +187,26 @@ open class SQLiteDatabase : SQLiteClosable() {
     fun update(table: String, values: ContentValues?, whereClause: String?, whereArgs: Array<String>?): Int = 0
     fun delete(table: String, whereClause: String?, whereArgs: Array<String>?): Int = 0
 
-    fun beginTransaction() { execSQL("BEGIN EXCLUSIVE;"); transactionDepth++ }
-    fun beginTransactionNonExclusive() { execSQL("BEGIN IMMEDIATE;"); transactionDepth++ }
-    fun beginTransactionWithListener(listener: SQLiteTransactionListener?) { beginTransaction() }
-    fun beginTransactionWithListenerNonExclusive(listener: SQLiteTransactionListener?) { beginTransactionNonExclusive() }
+    fun beginTransaction() { beginTransactionLocked(true) }
+    fun beginTransactionNonExclusive() { beginTransactionLocked(false) }
+    fun beginTransactionWithListener(listener: SQLiteTransactionListener?) { beginTransaction(); listener?.onBegin() }
+    fun beginTransactionWithListenerNonExclusive(listener: SQLiteTransactionListener?) { beginTransactionNonExclusive(); listener?.onBegin() }
+    private fun beginTransactionLocked(exclusive: Boolean) {
+        // Nested transactions are supported: only the outermost executes BEGIN.
+        if (transactionDepth == 0) {
+            execSQL(if (exclusive) "BEGIN EXCLUSIVE;" else "BEGIN IMMEDIATE;")
+            transactionSuccessful = false
+        }
+        transactionDepth++
+    }
     fun setTransactionSuccessful() { transactionSuccessful = true }
     fun endTransaction() {
         if (transactionDepth <= 0) return
         transactionDepth--
-        if (transactionSuccessful) execSQL("COMMIT;") else execSQL("ROLLBACK;")
-        transactionSuccessful = false
+        if (transactionDepth == 0) {
+            if (transactionSuccessful) execSQL("COMMIT;") else execSQL("ROLLBACK;")
+            transactionSuccessful = false
+        }
     }
     fun inTransaction(): Boolean = transactionDepth > 0
 }
@@ -212,7 +222,11 @@ open class SQLiteProgram : SQLiteClosable() {
         db = database; databasePath = database.databasePath; handle = database.handle; sql = sqlText
     }
     open fun clearBindings() { bindArgs = emptyArray() }
-    private fun setArg(i: Int, v: Any?) {
+    private fun setArg(index: Int, v: Any?) {
+        // Android's SQLiteProgram bind indices are 1-based; nativeSqlite* takes
+        // a 0-based argument array.
+        val i = index - 1
+        if (i < 0) return
         if (bindArgs.size <= i) bindArgs = bindArgs.copyOf(i + 1)
         bindArgs[i] = v
     }
@@ -339,15 +353,18 @@ open class SQLiteOpenHelper {
         // re-enter the helper and must see the open database.
         db = nd
         try {
+            // Set the schema version before running callbacks: callbacks may
+            // open the same database again (e.g. F-Droid's fixture callback),
+            // and a nested helper must not re-run onCreate on the same file.
             if (current == 0) {
+                nd.setVersion(version)
                 onConfigure(nd)
                 onCreate(nd)
-                nd.setVersion(version)
             } else if (current != version) {
+                nd.setVersion(version)
                 onConfigure(nd)
                 if (current < version) onUpgrade(nd, current, version)
                 else onDowngrade(nd, current, version)
-                nd.setVersion(version)
             } else {
                 onConfigure(nd)
             }

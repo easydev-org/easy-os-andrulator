@@ -5,7 +5,15 @@ import android.util.TypedValue
 
 /** Real resource access backed by the APK's resources.arsc (host hooks). */
 open class Resources {
-    private val metrics: DisplayMetrics = DisplayMetrics()
+    private val metrics: DisplayMetrics = DisplayMetrics().also {
+        it.densityDpi = android.util.DisplayInfo.densityDpi()
+        it.density = it.densityDpi / 160.0f
+        it.scaledDensity = it.density
+        it.widthPixels = android.util.DisplayInfo.width()
+        it.heightPixels = android.util.DisplayInfo.height()
+        it.xdpi = it.densityDpi.toFloat()
+        it.ydpi = it.densityDpi.toFloat()
+    }
     private val config: Configuration = Configuration()
     external fun nativeGetString(id: Int): String
     external fun nativeGetColor(id: Int): Int
@@ -366,10 +374,10 @@ class Configuration {
         uiMode = other.uiMode; screenLayout = other.screenLayout; keyboardHidden = other.keyboardHidden
         hardKeyboardHidden = other.hardKeyboardHidden; locales = other.locales
     }
-    var densityDpi: Int = 160
-    var screenWidthDp: Int = 180
-    var screenHeightDp: Int = 320
-    var smallestScreenWidthDp: Int = 180
+    var densityDpi: Int = android.util.DisplayInfo.densityDpi()
+    var screenWidthDp: Int = (android.util.DisplayInfo.width() * 160 / android.util.DisplayInfo.densityDpi().coerceAtLeast(1))
+    var screenHeightDp: Int = (android.util.DisplayInfo.height() * 160 / android.util.DisplayInfo.densityDpi().coerceAtLeast(1))
+    var smallestScreenWidthDp: Int = (minOf(android.util.DisplayInfo.width(), android.util.DisplayInfo.height()) * 160 / android.util.DisplayInfo.densityDpi().coerceAtLeast(1))
     var fontScale: Float = 1.0f
     var fontWeightAdjustment: Int = 0
     var orientation: Int = 1

@@ -291,4 +291,17 @@ interface SurfaceHolder {
 }
 class Display {
     fun getRefreshRate(): Float = 60f
+    fun getMode(): Mode = Mode(android.util.DisplayInfo.width(), android.util.DisplayInfo.height(), 60f)
+    fun getRealMetrics(outMetrics: android.util.DisplayMetrics) { fill(outMetrics) }
+    fun getMetrics(outMetrics: android.util.DisplayMetrics) { fill(outMetrics) }
+    private fun fill(m: android.util.DisplayMetrics) {
+        m.densityDpi = android.util.DisplayInfo.densityDpi()
+        m.density = m.densityDpi / 160.0f
+        m.scaledDensity = m.density
+        m.widthPixels = android.util.DisplayInfo.width()
+        m.heightPixels = android.util.DisplayInfo.height()
+    }
+    class Mode(val physicalWidth: Int, val physicalHeight: Int, private val rate: Float) {
+        fun getRefreshRate(): Float = rate
+    }
 }

@@ -529,6 +529,21 @@ fn buf_clear(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
     vm.set_instance_field(r, "pos", Val::Int(0))?;
     Ok(Val::Ref(r))
 }
+fn buf_compact(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref();
+    let pos = buf_pos(vm, r);
+    let lim = buf_lim(vm, r);
+    let cap = buf_cap(vm, r);
+    let data = buf_bytes(vm, r);
+    let rem = lim.saturating_sub(pos);
+    for i in 0..rem {
+        let b = data.get(pos + i).copied().unwrap_or(0);
+        set_buf_byte(vm, r, i, b)?;
+    }
+    vm.set_instance_field(r, "pos", Val::Int(rem as i32))?;
+    vm.set_instance_field(r, "lim", Val::Int(cap as i32))?;
+    Ok(Val::Ref(r))
+}
 fn buf_rewind(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
     let r = a[0].as_ref();
     vm.set_instance_field(r, "pos", Val::Int(0))?;
@@ -1184,6 +1199,16 @@ pub fn register(vm: &mut Vm) {
 
     // ByteBuffer + MappedByteBuffer
     vm.reg_class("Ljava/nio/Buffer;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_method("Ljava/nio/Buffer;", "position", "()I", ACC_PUBLIC, buf_position_get);
+    vm.reg_method("Ljava/nio/Buffer;", "position", "(I)Ljava/nio/Buffer;", ACC_PUBLIC, buf_position_set);
+    vm.reg_method("Ljava/nio/Buffer;", "limit", "()I", ACC_PUBLIC, buf_limit_get);
+    vm.reg_method("Ljava/nio/Buffer;", "limit", "(I)Ljava/nio/Buffer;", ACC_PUBLIC, buf_limit_set);
+    vm.reg_method("Ljava/nio/Buffer;", "capacity", "()I", ACC_PUBLIC, buf_capacity);
+    vm.reg_method("Ljava/nio/Buffer;", "remaining", "()I", ACC_PUBLIC, buf_remaining);
+    vm.reg_method("Ljava/nio/Buffer;", "hasRemaining", "()Z", ACC_PUBLIC, buf_has_remaining);
+    vm.reg_method("Ljava/nio/Buffer;", "flip", "()Ljava/nio/Buffer;", ACC_PUBLIC, buf_flip);
+    vm.reg_method("Ljava/nio/Buffer;", "clear", "()Ljava/nio/Buffer;", ACC_PUBLIC, buf_clear);
+    vm.reg_method("Ljava/nio/Buffer;", "rewind", "()Ljava/nio/Buffer;", ACC_PUBLIC, buf_rewind);
     vm.reg_class("Ljava/nio/ByteBuffer;", Some("Ljava/nio/Buffer;"), &["Ljava/lang/Comparable;"], ACC_PUBLIC | ACC_ABSTRACT);
     vm.reg_inst_field("Ljava/nio/ByteBuffer;", "hb", "[B");
     vm.reg_inst_field("Ljava/nio/ByteBuffer;", "pos", "I");
@@ -1200,14 +1225,20 @@ pub fn register(vm: &mut Vm) {
         vm.reg_method(cls, "allocateDirect", "(I)Ljava/nio/ByteBuffer;", ACC_PUBLIC | ACC_STATIC, wrap_alloc_direct);
         vm.reg_method(cls, "position", "()I", ACC_PUBLIC, buf_position_get);
         vm.reg_method(cls, "position", "(I)Ljava/nio/ByteBuffer;", ACC_PUBLIC, buf_position_set);
+        vm.reg_method(cls, "position", "(I)Ljava/nio/Buffer;", ACC_PUBLIC, buf_position_set);
         vm.reg_method(cls, "limit", "()I", ACC_PUBLIC, buf_limit_get);
         vm.reg_method(cls, "limit", "(I)Ljava/nio/ByteBuffer;", ACC_PUBLIC, buf_limit_set);
+        vm.reg_method(cls, "limit", "(I)Ljava/nio/Buffer;", ACC_PUBLIC, buf_limit_set);
         vm.reg_method(cls, "capacity", "()I", ACC_PUBLIC, buf_capacity);
         vm.reg_method(cls, "remaining", "()I", ACC_PUBLIC, buf_remaining);
         vm.reg_method(cls, "hasRemaining", "()Z", ACC_PUBLIC, buf_has_remaining);
         vm.reg_method(cls, "flip", "()Ljava/nio/ByteBuffer;", ACC_PUBLIC, buf_flip);
+        vm.reg_method(cls, "flip", "()Ljava/nio/Buffer;", ACC_PUBLIC, buf_flip);
+        vm.reg_method(cls, "compact", "()Ljava/nio/ByteBuffer;", ACC_PUBLIC, buf_compact);
         vm.reg_method(cls, "clear", "()Ljava/nio/ByteBuffer;", ACC_PUBLIC, buf_clear);
+        vm.reg_method(cls, "clear", "()Ljava/nio/Buffer;", ACC_PUBLIC, buf_clear);
         vm.reg_method(cls, "rewind", "()Ljava/nio/ByteBuffer;", ACC_PUBLIC, buf_rewind);
+        vm.reg_method(cls, "rewind", "()Ljava/nio/Buffer;", ACC_PUBLIC, buf_rewind);
         vm.reg_method(cls, "get", "()B", ACC_PUBLIC, buf_get_byte);
         vm.reg_method(cls, "get", "(I)B", ACC_PUBLIC, buf_get_byte_at);
         vm.reg_method(cls, "get", "([B)Ljava/nio/ByteBuffer;", ACC_PUBLIC, buf_get_bytes);
@@ -1310,6 +1341,7 @@ pub fn register(vm: &mut Vm) {
         vm.reg_method(e, "<init>", "()V", ACC_PUBLIC, noop);
         vm.reg_method(e, "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, noop);
     }
+    register_charset(vm);
 }
 
 fn wrap_alloc(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { allocate_buf(vm, a, false) }
@@ -1324,4 +1356,563 @@ pub fn register_android(vm: &mut Vm) {
     vm.register_native(cls, "nativeSqliteQuery", "(JLjava/lang/String;[Ljava/lang/Object;)[Ljava/lang/Object;", sqlite_query_fn);
     vm.register_native(cls, "nativeSqliteUserVersion", "(J)I", sqlite_user_version);
     vm.register_native(cls, "nativeSqliteSetUserVersion", "(JI)V", sqlite_set_user_version);
+}
+
+// ---------------------------------------------------------------------------
+// java.nio.CharBuffer + java.nio.charset.{CoderResult,CodingErrorAction,
+// CharsetDecoder,CharsetEncoder,MalformedInputException,...}
+// ---------------------------------------------------------------------------
+
+fn alloc_char_buffer(vm: &mut Vm, arr: u32, off: usize, cap: usize, pos: usize, lim: usize) -> Result<u32, VmError> {
+    vm.ensure_hierarchy("Ljava/nio/CharBuffer;")?;
+    let r = vm.alloc_obj("Ljava/nio/CharBuffer;")?;
+    vm.set_instance_field(r, "hb", Val::Ref(arr))?;
+    vm.set_instance_field(r, "off", Val::Int(off as i32))?;
+    vm.set_instance_field(r, "cap", Val::Int(cap as i32))?;
+    vm.set_instance_field(r, "pos", Val::Int(pos as i32))?;
+    vm.set_instance_field(r, "lim", Val::Int(lim as i32))?;
+    Ok(r)
+}
+
+fn char_array_data(vm: &Vm, arr: u32) -> Vec<u16> {
+    match vm.obj(arr) {
+        Ok(o) => match &o.data {
+            ObjData::Array(a) => a.iter().map(|v| v.as_int() as u16).collect(),
+            _ => Vec::new(),
+        },
+        Err(_) => Vec::new(),
+    }
+}
+
+fn cb_arr(vm: &Vm, r: u32) -> u32 {
+    match vm.get_instance_field(r, "hb") { Ok(Val::Ref(a)) => a, _ => 0 }
+}
+fn cb_off(vm: &Vm, r: u32) -> usize { match vm.get_instance_field(r, "off") { Ok(Val::Int(v)) => v.max(0) as usize, _ => 0 } }
+fn cb_pos(vm: &Vm, r: u32) -> usize { match vm.get_instance_field(r, "pos") { Ok(Val::Int(v)) => v.max(0) as usize, _ => 0 } }
+fn cb_lim(vm: &Vm, r: u32) -> usize { match vm.get_instance_field(r, "lim") { Ok(Val::Int(v)) => v.max(0) as usize, _ => 0 } }
+fn cb_cap(vm: &Vm, r: u32) -> usize { match vm.get_instance_field(r, "cap") { Ok(Val::Int(v)) => v.max(0) as usize, _ => 0 } }
+fn cb_set_pos(vm: &mut Vm, r: u32, v: usize) -> Result<(), VmError> { vm.set_instance_field(r, "pos", Val::Int(v as i32)) }
+fn cb_set_lim(vm: &mut Vm, r: u32, v: usize) -> Result<(), VmError> { vm.set_instance_field(r, "lim", Val::Int(v as i32)) }
+fn cb_get_at(vm: &Vm, r: u32, idx: usize) -> u16 {
+    let a = cb_arr(vm, r);
+    let data = char_array_data(vm, a);
+    data.get(cb_off(vm, r) + idx).copied().unwrap_or(0)
+}
+
+fn cb_wrap_arr(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let arr = a.get(0).map(|v| v.as_ref()).unwrap_or(0);
+    let data = char_array_data(vm, arr);
+    let (off, len) = if a.len() >= 3 {
+        (a[1].as_int().max(0) as usize, a[2].as_int().max(0) as usize)
+    } else { (0, data.len()) };
+    let end = (off + len).min(data.len());
+    let r = alloc_char_buffer(vm, arr, off, data.len(), 0, end.saturating_sub(off))?;
+    Ok(Val::Ref(r))
+}
+fn cb_wrap_seq(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let s = a.get(0).and_then(|v| vm.str_of(v.as_ref())).map(String::from).unwrap_or_default();
+    let chars: Vec<u16> = s.encode_utf16().collect();
+    let arr = vm.alloc_array("[C", chars.len(), Val::Int(0))?;
+    if let ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data {
+        for (i, c) in chars.iter().enumerate() { v[i] = Val::Int(*c as i32); }
+    }
+    let (start, end) = if a.len() >= 3 {
+        let st = a[1].as_int().max(0) as usize;
+        let en = a[2].as_int().max(0) as usize;
+        (st.min(chars.len()), en.min(chars.len()).max(st.min(chars.len())))
+    } else { (0, chars.len()) };
+    let r = alloc_char_buffer(vm, arr, start, chars.len(), 0, end - start)?;
+    Ok(Val::Ref(r))
+}
+fn cb_allocate(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let n = a.get(0).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let arr = vm.alloc_array("[C", n, Val::Int(0))?;
+    let r = alloc_char_buffer(vm, arr, 0, n, 0, n)?;
+    Ok(Val::Ref(r))
+}
+fn cb_slice(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref();
+    let arr = cb_arr(vm, r);
+    let off = cb_off(vm, r) + cb_pos(vm, r);
+    let rem = cb_lim(vm, r).saturating_sub(cb_pos(vm, r));
+    let nr = alloc_char_buffer(vm, arr, off, rem, 0, rem)?;
+    Ok(Val::Ref(nr))
+}
+fn cb_position_get(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(cb_pos(vm, a[0].as_ref()) as i32)) }
+fn cb_position_set(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref();
+    let v = a[1].as_int().max(0).min(cb_lim(vm, r) as i32) as usize;
+    cb_set_pos(vm, r, v)?;
+    Ok(Val::Ref(r))
+}
+fn cb_limit_get(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(cb_lim(vm, a[0].as_ref()) as i32)) }
+fn cb_limit_set(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref();
+    let v = a[1].as_int().max(0).min(cb_cap(vm, r) as i32) as usize;
+    cb_set_lim(vm, r, v)?;
+    if cb_pos(vm, r) > v { cb_set_pos(vm, r, v)?; }
+    Ok(Val::Ref(r))
+}
+fn cb_capacity(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(cb_cap(vm, a[0].as_ref()) as i32)) }
+fn cb_remaining(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref();
+    Ok(Val::Int(cb_lim(vm, r).saturating_sub(cb_pos(vm, r)) as i32))
+}
+fn cb_has_remaining(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref();
+    Ok(Val::Int(if cb_pos(vm, r) < cb_lim(vm, r) { 1 } else { 0 }))
+}
+fn cb_flip(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref();
+    let pos = cb_pos(vm, r);
+    cb_set_lim(vm, r, pos)?;
+    cb_set_pos(vm, r, 0)?;
+    Ok(Val::Ref(r))
+}
+fn cb_clear(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref();
+    let cap = cb_cap(vm, r);
+    cb_set_lim(vm, r, cap)?;
+    cb_set_pos(vm, r, 0)?;
+    Ok(Val::Ref(r))
+}
+fn cb_rewind(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref();
+    cb_set_pos(vm, r, 0)?;
+    Ok(Val::Ref(r))
+}
+fn cb_get(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref();
+    let pos = cb_pos(vm, r);
+    if pos >= cb_lim(vm, r) { return Err(vm.make_exception("Ljava/nio/BufferUnderflowException;", "underflow")); }
+    let c = cb_get_at(vm, r, pos);
+    cb_set_pos(vm, r, pos + 1)?;
+    Ok(Val::Int(c as i32))
+}
+fn cb_put_at(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref();
+    let idx = a[1].as_int().max(0) as usize;
+    let ch = a[2].as_int() as u16;
+    let arr = cb_arr(vm, r);
+    let w = cb_off(vm, r) + idx;
+    if let ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data {
+        if w < v.len() { v[w] = Val::Int(ch as i32); }
+    }
+    Ok(Val::Ref(r))
+}
+fn cb_array(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let arr = cb_arr(vm, a[0].as_ref());
+    Ok(Val::Ref(arr))
+}
+fn cb_array_offset(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(cb_off(vm, a[0].as_ref()) as i32)) }
+fn cb_has_array(_vm: &mut Vm, _a: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(1)) }
+fn cb_to_string(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref();
+    let pos = cb_pos(vm, r);
+    let lim = cb_lim(vm, r);
+    let mut units: Vec<u16> = Vec::new();
+    for i in pos..lim { units.push(cb_get_at(vm, r, i)); }
+    let s = String::from_utf16_lossy(&units);
+    let sr = vm.alloc_string(&s);
+    Ok(Val::Ref(sr))
+}
+fn cb_char_at(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref();
+    let idx = a[1].as_int().max(0) as usize;
+    Ok(Val::Int(cb_get_at(vm, r, idx) as i32))
+}
+fn cb_length(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref();
+    Ok(Val::Int(cb_lim(vm, r).saturating_sub(cb_pos(vm, r)) as i32))
+}
+fn cb_subsequence(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref();
+    let st = a[1].as_int().max(0) as usize;
+    let en = a[2].as_int().max(0) as usize;
+    let mut units: Vec<u16> = Vec::new();
+    for i in st..en { units.push(cb_get_at(vm, r, i)); }
+    let s = String::from_utf16_lossy(&units);
+    let sr = vm.alloc_string(&s);
+    Ok(Val::Ref(sr))
+}
+
+// --- CoderResult ---
+fn coder_result(vm: &mut Vm, kind: &str) -> Result<u32, VmError> {
+    let r = vm.alloc_obj("Ljava/nio/charset/CoderResult;")?;
+    let s = vm.alloc_string(kind);
+    vm.set_instance_field(r, "kind", Val::Ref(s))?;
+    Ok(r)
+}
+fn cr_is_underflow(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let ok = matches!(vm.get_instance_field(a[0].as_ref(), "kind"), Ok(Val::Ref(s)) if vm.str_of(s) == Some("underflow"));
+    Ok(Val::Int(if ok { 1 } else { 0 }))
+}
+fn cr_is_overflow(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let ok = matches!(vm.get_instance_field(a[0].as_ref(), "kind"), Ok(Val::Ref(s)) if vm.str_of(s) == Some("overflow"));
+    Ok(Val::Int(if ok { 1 } else { 0 }))
+}
+fn cr_throw_exception(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let kind = match vm.get_instance_field(a[0].as_ref(), "kind") { Ok(Val::Ref(s)) => vm.str_of(s).map(String::from).unwrap_or_default(), _ => String::new() };
+    if kind == "malformed" {
+        return Err(vm.make_exception("Ljava/nio/charset/MalformedInputException;", "malformed input"));
+    }
+    if kind == "unmappable" {
+        return Err(vm.make_exception("Ljava/nio/charset/UnmappableCharacterException;", "unmappable character"));
+    }
+    Ok(Val::Int(0))
+}
+
+// --- CharsetDecoder ---
+fn decoder_charset(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    match vm.get_instance_field(a[0].as_ref(), "cs") { Ok(v @ Val::Ref(_)) => Ok(v), _ => Ok(Val::Ref(0)) }
+}
+fn decoder_identity(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(a[0].as_ref())) }
+fn decoder_reset(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    vm.set_instance_field(a[0].as_ref(), "stateful", Val::Int(0))?;
+    Ok(Val::Ref(a[0].as_ref()))
+}
+
+fn cs_name_of(vm: &Vm, cs: u32) -> String {
+    match vm.get_instance_field(cs, "name") { Ok(Val::Ref(s)) => vm.str_of(s).map(String::from).unwrap_or_default(), _ => String::new() }
+}
+
+fn decode_utf8_some(bytes: &[u8], pos: usize, lim: usize, out: &mut Vec<u16>, max_out: usize, end_of_input: bool, replace: bool) -> (usize, bool, bool) {
+    // returns (bytes_consumed, overflow, malformed)
+    let mut i = pos;
+    let mut n_out = 0usize;
+    let mut malformed = false;
+    while i < lim {
+        if n_out >= max_out { return (i - pos, true, malformed); }
+        let b0 = bytes[i];
+        if b0 < 0x80 { out.push(b0 as u16); i += 1; n_out += 1; continue; }
+        let (need, cp_min): (usize, u32) = if b0 & 0xE0 == 0xC0 { (2, 0x80) } else if b0 & 0xF0 == 0xE0 { (3, 0x800) } else if b0 & 0xF8 == 0xF0 { (4, 0x10000) } else { (0, 0) };
+        if need == 0 || b0 >= 0xF5 {
+            if replace { out.push(0xFFFD); i += 1; n_out += 1; malformed = true; continue; }
+            return (i - pos, false, true);
+        }
+        if i + need > lim {
+            if end_of_input {
+                if replace { out.push(0xFFFD); i = lim; n_out += 1; malformed = true; continue; }
+                return (i - pos, false, true);
+            }
+            // need more bytes: leave incomplete sequence unconsumed
+            break;
+        }
+        let mut cp: u32 = (b0 as u32) & (0xFF >> (need + 1));
+        let mut ok = true;
+        for k in 1..need {
+            let b = bytes[i + k];
+            if b & 0xC0 != 0x80 { ok = false; break; }
+            cp = (cp << 6) | (b as u32 & 0x3F);
+        }
+        if !ok || cp < cp_min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) {
+            if replace { out.push(0xFFFD); i += 1; n_out += 1; malformed = true; continue; }
+            return (i - pos, false, true);
+        }
+        i += need;
+        if cp <= 0xFFFF {
+            out.push(cp as u16); n_out += 1;
+        } else {
+            if n_out + 2 > max_out { return (i - need - pos, true, malformed); }
+            let v = cp - 0x10000;
+            out.push((0xD800 + (v >> 10)) as u16);
+            out.push((0xDC00 + (v & 0x3FF)) as u16);
+            n_out += 2;
+        }
+    }
+    (i - pos, false, malformed)
+}
+
+fn decoder_decode_step(vm: &mut Vm, dec: u32, bb: u32, cb: u32, end_input: bool) -> Result<(u32, bool, bool), VmError> {
+    let cs = match vm.get_instance_field(dec, "cs") { Ok(Val::Ref(c)) => c, _ => 0 };
+    let name = cs_name_of(vm, cs);
+    let bytes = buf_bytes(vm, bb);
+    let bpos = buf_pos(vm, bb);
+    let blim = buf_lim(vm, bb);
+    let cpos = cb_pos(vm, cb);
+    let clim = cb_lim(vm, cb);
+    let max_out = clim.saturating_sub(cpos);
+    let arr = cb_arr(vm, cb);
+    let off = cb_off(vm, cb);
+    let mut out: Vec<u16> = Vec::new();
+    let replace = match vm.get_instance_field(dec, "replace", ) { Ok(Val::Int(v)) => v != 0, _ => true };
+    let upper = name.to_uppercase();
+    let (consumed, overflow, malformed) = if upper.contains("ISO-8859-1") || upper.contains("LATIN1") || upper.contains("US-ASCII") || upper.contains("ASCII") {
+        let mut i = 0usize;
+        let mut ov = false;
+        while bpos + i < blim {
+            if i >= max_out { ov = true; break; }
+            let b = bytes[bpos + i];
+            if upper.contains("ASCII") && b >= 0x80 { out.push(0xFFFD); } else { out.push(b as u16); }
+            i += 1;
+        }
+        (i, ov, false)
+    } else if upper.contains("UTF-16") {
+        // handle BOM-less UTF-16BE/LE (best effort)
+        let little = upper.contains("LE");
+        let mut i = 0usize;
+        let mut ov = false;
+        while bpos + i + 2 <= blim {
+            if i / 2 >= max_out { ov = true; break; }
+            let (a, b) = (bytes[bpos + i], bytes[bpos + i + 1]);
+            let u = if little { ((b as u16) << 8) | a as u16 } else { ((a as u16) << 8) | b as u16 };
+            out.push(u);
+            i += 2;
+        }
+        (i, ov, false)
+    } else {
+        decode_utf8_some(&bytes, bpos, blim, &mut out, max_out, end_input, replace)
+    };
+    // write out into char buffer at off+cpos
+    let wdata: Vec<u16> = out;
+    if let ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data {
+        for (k, ch) in wdata.iter().enumerate() {
+            let w = off + cpos + k;
+            if w < v.len() { v[w] = Val::Int(*ch as i32); }
+        }
+    }
+    buf_set_pos(vm, bb, bpos + consumed)?;
+    cb_set_pos(vm, cb, cpos + wdata.len())?;
+    Ok((if overflow { 1 } else if malformed { 2 } else { 0 }, overflow, malformed))
+}
+
+fn buf_set_pos(vm: &mut Vm, r: u32, v: usize) -> Result<(), VmError> {
+    vm.set_instance_field(r, "pos", Val::Int(v as i32))
+}
+
+fn decoder_decode3(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let dec = a[0].as_ref();
+    let bb = a[1].as_ref();
+    let cb = a[2].as_ref();
+    let end = a[3].as_int() != 0;
+    let (_k, overflow, malformed) = decoder_decode_step(vm, dec, bb, cb, end)?;
+    let kind = if overflow { "overflow" } else if malformed { "malformed" } else { "underflow" };
+    let r = coder_result(vm, kind)?;
+    Ok(Val::Ref(r))
+}
+fn decoder_decode1(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let dec = a[0].as_ref();
+    let bb = a[1].as_ref();
+    let bytes = buf_bytes(vm, bb);
+    let bpos = buf_pos(vm, bb);
+    let blim = buf_lim(vm, bb);
+    let mut out: Vec<u16> = Vec::new();
+    let _ = decode_utf8_some(&bytes, bpos, blim, &mut out, usize::MAX, true, true);
+    let arr = vm.alloc_array("[C", out.len(), Val::Int(0))?;
+    if let ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data {
+        for (i, c) in out.iter().enumerate() { v[i] = Val::Int(*c as i32); }
+    }
+    buf_set_pos(vm, bb, blim)?;
+    let cb = alloc_char_buffer(vm, arr, 0, out.len(), 0, out.len())?;
+    Ok(Val::Ref(cb))
+}
+
+// --- CharsetEncoder ---
+fn encoder_charset(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    match vm.get_instance_field(a[0].as_ref(), "cs") { Ok(v @ Val::Ref(_)) => Ok(v), _ => Ok(Val::Ref(0)) }
+}
+fn encoder_identity(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(a[0].as_ref())) }
+fn encoder_max_bytes(_vm: &mut Vm, _a: &[Val]) -> Result<Val, VmError> { Ok(Val::Float(4.0)) }
+fn encoder_can_encode(_vm: &mut Vm, _a: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(1)) }
+fn encoder_encode1(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let dec = a[0].as_ref();
+    let cb = a[1].as_ref();
+    let cs = match vm.get_instance_field(dec, "cs") { Ok(Val::Ref(c)) => c, _ => 0 };
+    let name = cs_name_of(vm, cs).to_uppercase();
+    let pos = cb_pos(vm, cb);
+    let lim = cb_lim(vm, cb);
+    let mut s = String::new();
+    for i in pos..lim { s.push(char::from_u32(cb_get_at(vm, cb, i) as u32).unwrap_or('?')); }
+    let bytes: Vec<u8> = if name.contains("ISO-8859-1") {
+        s.chars().map(|c| { let u = c as u32; if u < 256 { u as u8 } else { b'?' } }).collect()
+    } else { s.into_bytes() };
+    buf_set_pos(vm, cb, lim)?;
+    let r = alloc_buffer_obj(vm, "Ljava/nio/ByteBuffer;", bytes, false)?;
+    Ok(Val::Ref(r))
+}
+fn encoder_encode3(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let dec = a[0].as_ref();
+    let cb = a[1].as_ref();
+    let bb = a[2].as_ref();
+    let cs = match vm.get_instance_field(dec, "cs") { Ok(Val::Ref(c)) => c, _ => 0 };
+    let name = cs_name_of(vm, cs).to_uppercase();
+    let cpos = cb_pos(vm, cb);
+    let clim = cb_lim(vm, cb);
+    let bpos = buf_pos(vm, bb);
+    let blim = buf_lim(vm, bb);
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = cpos;
+    while i < clim {
+        let ch = cb_get_at(vm, cb, i);
+        let mut tmp = [0u8; 4];
+        let st = if (0xD800..0xDC00).contains(&ch) && i + 1 < clim {
+            let lo = cb_get_at(vm, cb, i + 1);
+            let cp = 0x10000 + (((ch as u32 - 0xD800) << 10) | (lo as u32 - 0xDC00));
+            i += 2;
+            char::from_u32(cp).unwrap_or('\u{FFFD}').encode_utf8(&mut tmp)
+        } else if (0xDC00..0xE000).contains(&ch) {
+            i += 1; "\u{FFFD}".as_ref()
+        } else {
+            i += 1;
+            char::from_u32(ch as u32).unwrap_or('\u{FFFD}').encode_utf8(&mut tmp)
+        };
+        let enc: Vec<u8> = if name.contains("ISO-8859-1") {
+            st.chars().map(|c| { let u = c as u32; if u < 256 { u as u8 } else { b'?' } }).collect()
+        } else { st.as_bytes().to_vec() };
+        if bpos + out.len() + enc.len() > blim {
+            let r = coder_result(vm, "overflow")?;
+            return Ok(Val::Ref(r));
+        }
+        out.extend_from_slice(&enc);
+    }
+    for (k, b) in out.iter().enumerate() { set_buf_byte(vm, bb, bpos + k, *b)?; }
+    buf_set_pos(vm, bb, bpos + out.len())?;
+    cb_set_pos(vm, cb, i)?;
+    let r = coder_result(vm, "underflow")?;
+    Ok(Val::Ref(r))
+}
+
+fn new_charset_obj(vm: &mut Vm, name: &str) -> Result<u32, VmError> {
+    vm.ensure_hierarchy("Ljava/nio/charset/Charset;")?;
+    let r = vm.alloc_obj("Ljava/nio/charset/Charset;")?;
+    let sr = vm.alloc_string(name);
+    vm.set_instance_field(r, "name", Val::Ref(sr))?;
+    Ok(r)
+}
+fn charset_new_decoder(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let cs = a[0].as_ref();
+    vm.ensure_hierarchy("Ljava/nio/charset/CharsetDecoder;")?;
+    let r = vm.alloc_obj("Ljava/nio/charset/CharsetDecoder;")?;
+    vm.set_instance_field(r, "cs", Val::Ref(cs))?;
+    vm.set_instance_field(r, "replace", Val::Int(1))?;
+    Ok(Val::Ref(r))
+}
+fn charset_new_encoder(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let cs = a[0].as_ref();
+    vm.ensure_hierarchy("Ljava/nio/charset/CharsetEncoder;")?;
+    let r = vm.alloc_obj("Ljava/nio/charset/CharsetEncoder;")?;
+    vm.set_instance_field(r, "cs", Val::Ref(cs))?;
+    Ok(Val::Ref(r))
+}
+fn charset_display_name(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref();
+    let n = cs_name_of(vm, r);
+    let sr = vm.alloc_string(&n);
+    Ok(Val::Ref(sr))
+}
+fn charset_equals(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let n1 = cs_name_of(vm, a[0].as_ref()).to_uppercase();
+    let n2 = cs_name_of(vm, a.get(1).map(|v| v.as_ref()).unwrap_or(0)).to_uppercase();
+    Ok(Val::Int(if !n1.is_empty() && n1 == n2 { 1 } else { 0 }))
+}
+fn charset_is_supported(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let n = vm.str_of(a.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default().to_uppercase();
+    let ok = n.contains("UTF") || n.contains("ASCII") || n.contains("ISO-8859-1") || n.contains("LATIN1");
+    Ok(Val::Int(if ok { 1 } else { 0 }))
+}
+
+pub fn register_charset(vm: &mut Vm) {
+    // CharBuffer
+    vm.reg_class("Ljava/nio/CharBuffer;", Some("Ljava/nio/Buffer;"), &["Ljava/lang/Comparable;", "Ljava/lang/CharSequence;", "Ljava/lang/Appendable;", "Ljava/lang/Readable;"], ACC_PUBLIC | ACC_ABSTRACT);
+    for f in ["hb", "off", "pos", "lim", "cap"] {
+        match f {
+            "hb" => vm.reg_inst_field("Ljava/nio/CharBuffer;", "hb", "[C"),
+            _ => vm.reg_inst_field("Ljava/nio/CharBuffer;", f, "I"),
+        }
+    }
+    vm.reg_method("Ljava/nio/CharBuffer;", "wrap", "([C)Ljava/nio/CharBuffer;", ACC_PUBLIC | ACC_STATIC, cb_wrap_arr);
+    vm.reg_method("Ljava/nio/CharBuffer;", "wrap", "([CII)Ljava/nio/CharBuffer;", ACC_PUBLIC | ACC_STATIC, cb_wrap_arr);
+    vm.reg_method("Ljava/nio/CharBuffer;", "wrap", "(Ljava/lang/CharSequence;II)Ljava/nio/CharBuffer;", ACC_PUBLIC | ACC_STATIC, cb_wrap_seq);
+    vm.reg_method("Ljava/nio/CharBuffer;", "allocate", "(I)Ljava/nio/CharBuffer;", ACC_PUBLIC | ACC_STATIC, cb_allocate);
+    vm.reg_method("Ljava/nio/CharBuffer;", "position", "()I", ACC_PUBLIC, cb_position_get);
+    vm.reg_method("Ljava/nio/CharBuffer;", "position", "(I)Ljava/nio/CharBuffer;", ACC_PUBLIC, cb_position_set);
+    vm.reg_method("Ljava/nio/CharBuffer;", "position", "(I)Ljava/nio/Buffer;", ACC_PUBLIC, cb_position_set);
+    vm.reg_method("Ljava/nio/CharBuffer;", "limit", "()I", ACC_PUBLIC, cb_limit_get);
+    vm.reg_method("Ljava/nio/CharBuffer;", "limit", "(I)Ljava/nio/CharBuffer;", ACC_PUBLIC, cb_limit_set);
+    vm.reg_method("Ljava/nio/CharBuffer;", "limit", "(I)Ljava/nio/Buffer;", ACC_PUBLIC, cb_limit_set);
+    vm.reg_method("Ljava/nio/CharBuffer;", "capacity", "()I", ACC_PUBLIC, cb_capacity);
+    vm.reg_method("Ljava/nio/CharBuffer;", "remaining", "()I", ACC_PUBLIC, cb_remaining);
+    vm.reg_method("Ljava/nio/CharBuffer;", "hasRemaining", "()Z", ACC_PUBLIC, cb_has_remaining);
+    vm.reg_method("Ljava/nio/CharBuffer;", "flip", "()Ljava/nio/CharBuffer;", ACC_PUBLIC, cb_flip);
+    vm.reg_method("Ljava/nio/CharBuffer;", "flip", "()Ljava/nio/Buffer;", ACC_PUBLIC, cb_flip);
+    vm.reg_method("Ljava/nio/CharBuffer;", "clear", "()Ljava/nio/CharBuffer;", ACC_PUBLIC, cb_clear);
+    vm.reg_method("Ljava/nio/CharBuffer;", "clear", "()Ljava/nio/Buffer;", ACC_PUBLIC, cb_clear);
+    vm.reg_method("Ljava/nio/CharBuffer;", "rewind", "()Ljava/nio/CharBuffer;", ACC_PUBLIC, cb_rewind);
+    vm.reg_method("Ljava/nio/CharBuffer;", "rewind", "()Ljava/nio/Buffer;", ACC_PUBLIC, cb_rewind);
+    vm.reg_method("Ljava/nio/CharBuffer;", "slice", "()Ljava/nio/CharBuffer;", ACC_PUBLIC, cb_slice);
+    vm.reg_method("Ljava/nio/CharBuffer;", "get", "()C", ACC_PUBLIC, cb_get);
+    vm.reg_method("Ljava/nio/CharBuffer;", "put", "(IC)Ljava/nio/CharBuffer;", ACC_PUBLIC, cb_put_at);
+    vm.reg_method("Ljava/nio/CharBuffer;", "put", "(C)Ljava/nio/CharBuffer;", ACC_PUBLIC, cb_put_at);
+    vm.reg_method("Ljava/nio/CharBuffer;", "array", "()[C", ACC_PUBLIC, cb_array);
+    vm.reg_method("Ljava/nio/CharBuffer;", "arrayOffset", "()I", ACC_PUBLIC, cb_array_offset);
+    vm.reg_method("Ljava/nio/CharBuffer;", "hasArray", "()Z", ACC_PUBLIC, cb_has_array);
+    vm.reg_method("Ljava/nio/CharBuffer;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, cb_to_string);
+    vm.reg_method("Ljava/nio/CharBuffer;", "charAt", "(I)C", ACC_PUBLIC, cb_char_at);
+    vm.reg_method("Ljava/nio/CharBuffer;", "length", "()I", ACC_PUBLIC, cb_length);
+    vm.reg_method("Ljava/nio/CharBuffer;", "subSequence", "(II)Ljava/lang/CharSequence;", ACC_PUBLIC, cb_subsequence);
+    vm.reg_method("Ljava/nio/CharBuffer;", "subSequence", "(II)Ljava/nio/CharBuffer;", ACC_PUBLIC, cb_subsequence);
+    vm.reg_method("Ljava/nio/CharBuffer;", "read", "(Ljava/nio/CharBuffer;)I", ACC_PUBLIC, zero_i);
+
+    // CoderResult / CodingErrorAction / exceptions
+    vm.reg_class("Ljava/nio/charset/CoderResult;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_inst_field("Ljava/nio/charset/CoderResult;", "kind", "Ljava/lang/String;");
+    vm.reg_static_field("Ljava/nio/charset/CoderResult;", "UNDERFLOW", "Ljava/nio/charset/CoderResult;");
+    vm.reg_static_field("Ljava/nio/charset/CoderResult;", "OVERFLOW", "Ljava/nio/charset/CoderResult;");
+    let uf = coder_result(vm, "underflow").unwrap_or(0);
+    let of = coder_result(vm, "overflow").unwrap_or(0);
+    let _ = vm.set_static_field("Ljava/nio/charset/CoderResult;", "UNDERFLOW", Val::Ref(uf));
+    let _ = vm.set_static_field("Ljava/nio/charset/CoderResult;", "OVERFLOW", Val::Ref(of));
+    vm.reg_method("Ljava/nio/charset/CoderResult;", "isUnderflow", "()Z", ACC_PUBLIC, cr_is_underflow);
+    vm.reg_method("Ljava/nio/charset/CoderResult;", "isOverflow", "()Z", ACC_PUBLIC, cr_is_overflow);
+    vm.reg_method("Ljava/nio/charset/CoderResult;", "throwException", "()V", ACC_PUBLIC, cr_throw_exception);
+    vm.reg_method("Ljava/nio/charset/CoderResult;", "malformedForLength", "(I)Ljava/nio/charset/CoderResult;", ACC_PUBLIC | ACC_STATIC, cr_is_overflow);
+
+    vm.reg_class("Ljava/nio/charset/CodingErrorAction;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    for a in ["REPORT", "IGNORE", "REPLACE"] {
+        vm.reg_static_field("Ljava/nio/charset/CodingErrorAction;", a, "Ljava/nio/charset/CodingErrorAction;");
+        let o = vm.alloc_obj("Ljava/nio/charset/CodingErrorAction;").unwrap_or(0);
+        let _ = vm.set_static_field("Ljava/nio/charset/CodingErrorAction;", a, Val::Ref(o));
+    }
+    for e in ["Ljava/nio/charset/CharacterCodingException;", "Ljava/nio/charset/MalformedInputException;", "Ljava/nio/charset/UnmappableCharacterException;"] {
+        vm.reg_class(e, Some("Ljava/io/IOException;"), &[], ACC_PUBLIC);
+        vm.reg_method(e, "<init>", "()V", ACC_PUBLIC, noop);
+        vm.reg_method(e, "<init>", "(I)V", ACC_PUBLIC, noop);
+        vm.reg_method(e, "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, noop);
+    }
+    vm.reg_method("Ljava/nio/charset/CharacterCodingException;", "<init>", "()V", ACC_PUBLIC, noop);
+
+    // CharsetDecoder
+    vm.reg_class("Ljava/nio/charset/CharsetDecoder;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_inst_field("Ljava/nio/charset/CharsetDecoder;", "cs", "Ljava/nio/charset/Charset;");
+    vm.reg_inst_field("Ljava/nio/charset/CharsetDecoder;", "replace", "I");
+    vm.reg_inst_field("Ljava/nio/charset/CharsetDecoder;", "stateful", "B");
+    vm.reg_method("Ljava/nio/charset/CharsetDecoder;", "charset", "()Ljava/nio/charset/Charset;", ACC_PUBLIC, decoder_charset);
+    vm.reg_method("Ljava/nio/charset/CharsetDecoder;", "onMalformedInput", "(Ljava/nio/charset/CodingErrorAction;)Ljava/nio/charset/CharsetDecoder;", ACC_PUBLIC, decoder_identity);
+    vm.reg_method("Ljava/nio/charset/CharsetDecoder;", "onUnmappableCharacter", "(Ljava/nio/charset/CodingErrorAction;)Ljava/nio/charset/CharsetDecoder;", ACC_PUBLIC, decoder_identity);
+    vm.reg_method("Ljava/nio/charset/CharsetDecoder;", "replaceWith", "(Ljava/lang/String;)Ljava/nio/charset/CharsetDecoder;", ACC_PUBLIC, decoder_identity);
+    vm.reg_method("Ljava/nio/charset/CharsetDecoder;", "reset", "()Ljava/nio/charset/CharsetDecoder;", ACC_PUBLIC, decoder_reset);
+    vm.reg_method("Ljava/nio/charset/CharsetDecoder;", "decode", "(Ljava/nio/ByteBuffer;Ljava/nio/CharBuffer;Z)Ljava/nio/charset/CoderResult;", ACC_PUBLIC, decoder_decode3);
+    vm.reg_method("Ljava/nio/charset/CharsetDecoder;", "decode", "(Ljava/nio/ByteBuffer;)Ljava/nio/CharBuffer;", ACC_PUBLIC, decoder_decode1);
+    vm.reg_method("Ljava/nio/charset/CharsetDecoder;", "malformedInputAction", "()Ljava/nio/charset/CodingErrorAction;", ACC_PUBLIC, zero_i);
+    vm.reg_method("Ljava/nio/charset/CharsetDecoder;", "unmappableCharacterAction", "()Ljava/nio/charset/CodingErrorAction;", ACC_PUBLIC, zero_i);
+
+    // CharsetEncoder
+    vm.reg_class("Ljava/nio/charset/CharsetEncoder;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_inst_field("Ljava/nio/charset/CharsetEncoder;", "cs", "Ljava/nio/charset/Charset;");
+    vm.reg_method("Ljava/nio/charset/CharsetEncoder;", "charset", "()Ljava/nio/charset/Charset;", ACC_PUBLIC, encoder_charset);
+    vm.reg_method("Ljava/nio/charset/CharsetEncoder;", "onMalformedInput", "(Ljava/nio/charset/CodingErrorAction;)Ljava/nio/charset/CharsetEncoder;", ACC_PUBLIC, encoder_identity);
+    vm.reg_method("Ljava/nio/charset/CharsetEncoder;", "onUnmappableCharacter", "(Ljava/nio/charset/CodingErrorAction;)Ljava/nio/charset/CharsetEncoder;", ACC_PUBLIC, encoder_identity);
+    vm.reg_method("Ljava/nio/charset/CharsetEncoder;", "maxBytesPerChar", "()F", ACC_PUBLIC, encoder_max_bytes);
+    vm.reg_method("Ljava/nio/charset/CharsetEncoder;", "canEncode", "(C)Z", ACC_PUBLIC, encoder_can_encode);
+    vm.reg_method("Ljava/nio/charset/CharsetEncoder;", "canEncode", "(Ljava/lang/CharSequence;)Z", ACC_PUBLIC, encoder_can_encode);
+    vm.reg_method("Ljava/nio/charset/CharsetEncoder;", "encode", "(Ljava/nio/CharBuffer;Ljava/nio/ByteBuffer;Z)Ljava/nio/charset/CoderResult;", ACC_PUBLIC, encoder_encode3);
+    vm.reg_method("Ljava/nio/charset/CharsetEncoder;", "encode", "(Ljava/nio/CharBuffer;)Ljava/nio/ByteBuffer;", ACC_PUBLIC, encoder_encode1);
+
+    // Charset extra methods
+    vm.reg_method("Ljava/nio/charset/Charset;", "newDecoder", "()Ljava/nio/charset/CharsetDecoder;", ACC_PUBLIC, charset_new_decoder);
+    vm.reg_method("Ljava/nio/charset/Charset;", "newEncoder", "()Ljava/nio/charset/CharsetEncoder;", ACC_PUBLIC, charset_new_encoder);
+    vm.reg_method("Ljava/nio/charset/Charset;", "displayName", "()Ljava/lang/String;", ACC_PUBLIC, charset_display_name);
+    vm.reg_method("Ljava/nio/charset/Charset;", "isSupported", "(Ljava/lang/String;)Z", ACC_PUBLIC | ACC_STATIC, charset_is_supported);
+    vm.reg_method("Ljava/nio/charset/Charset;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, charset_equals);
+    vm.reg_method("Ljava/nio/charset/Charset;", "encode", "(Ljava/lang/String;)Ljava/nio/ByteBuffer;", ACC_PUBLIC, zero_i);
 }

@@ -291,6 +291,7 @@ impl SqliteHost for HostFsSqlite {
         }
     }
     fn query(&mut self, handle: i64, sql: &str, args: &[SqlArg]) -> Result<SqlResult, String> {
+        if std::env::var("ANDR_SQLITE_TRACE").is_ok() { eprintln!("SQLITE QUERY [{}] {:?} args={:?}", handle, sql, args); }
         let api = match &self.api { Some(a) => a, None => return Err(String::from("libsqlite3 unavailable")) };
         let db = *self.dbs.get(&handle).ok_or_else(|| String::from("invalid database handle"))? as Sqlite3;
         let csql = CString::new(sql).map_err(|_| String::from("SQL contains NUL"))?;

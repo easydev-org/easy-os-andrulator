@@ -33,6 +33,11 @@ fn blend_over(dst: u32, src: u32) -> u32 {
 }
 
 pub struct FramebufferHost {
+    /// Display width/height in pixels (configurable per host; defaults to FB_W/FB_H).
+    pub w: usize,
+    pub h: usize,
+    /// Display density in dpi (160 => density 1.0).
+    pub density_dpi: i32,
     pub pixels: Vec<u32>,
     pub logs: Vec<alloc::string::String>,
     pub rendered: bool,
@@ -75,6 +80,9 @@ pub struct FramebufferHost {
 impl FramebufferHost {
     pub fn new() -> FramebufferHost {
         FramebufferHost {
+            w: FB_W,
+            h: FB_H,
+            density_dpi: 160,
             pixels: vec![0u32; FB_W * FB_H],
             logs: Vec::new(),
             rendered: false,
@@ -97,6 +105,19 @@ impl FramebufferHost {
             fs: None,
             sqlite: None,
         }
+    }
+    /// Create a framebuffer host with a custom display geometry.
+    pub fn with_size(w: usize, h: usize) -> FramebufferHost {
+        let mut f = FramebufferHost::new();
+        f.set_size(w, h);
+        f
+    }
+    pub fn set_size(&mut self, w: usize, h: usize) {
+        let w = w.max(1);
+        let h = h.max(1);
+        self.w = w;
+        self.h = h;
+        self.pixels = vec![0u32; w * h];
     }
 }
 
@@ -121,6 +142,8 @@ pub struct ResData {
     pub theme_id: u32,
     /// META-INF/services entries: interface name -> provider class names.
     pub services: alloc::collections::BTreeMap<String, Vec<String>>,
+    /// APK assets (path relative to assets/ -> bytes).
+    pub assets: alloc::collections::BTreeMap<String, Vec<u8>>,
 }
 
 impl ResData {
@@ -128,6 +151,9 @@ impl ResData {
 }
 
 impl Host for FramebufferHost {
+    fn display_width(&mut self) -> i32 { self.w as i32 }
+    fn display_height(&mut self) -> i32 { self.h as i32 }
+    fn display_density_dpi(&mut self) -> i32 { self.density_dpi }
     fn log(&mut self, tag: &str, msg: &str) {
         self.logs.push(alloc::format!("{}:{}", tag, msg));
     }
@@ -192,6 +218,25 @@ impl Host for FramebufferHost {
     }
     fn res_file(&mut self, id: u32) -> Option<Vec<u8>> { self.res.files.get(&id).cloned() }
     fn res_layout(&mut self, id: u32) -> Option<String> { self.res.layouts.get(&id).cloned() }
+    fn asset_open(&mut self, name: &str) -> Option<Vec<u8>> {
+        let key = name.trim_start_matches('/');
+        if let Some(v) = self.res.assets.get(key) { return Some(v.clone()); }
+        self.res.assets.iter().find(|(k, _)| k.as_str() == key).map(|(_, v)| v.clone())
+    }
+    fn asset_list(&mut self, path: &str) -> Vec<String> {
+        let p = path.trim_matches('/');
+        let prefix = if p.is_empty() { String::new() } else { alloc::format!("{}/", p) };
+        let mut seen: Vec<String> = Vec::new();
+        let mut out: Vec<String> = Vec::new();
+        for k in self.res.assets.keys() {
+            if let Some(rest) = k.strip_prefix(prefix.as_str()) {
+                let first = String::from(rest.split('/').next().unwrap_or(""));
+                if !first.is_empty() && !seen.contains(&first) { seen.push(first.clone()); out.push(first); }
+            }
+        }
+        out.sort();
+        out
+    }
     fn theme_res_id(&mut self) -> u32 { self.res.theme_id }
     fn service_providers(&mut self, interface: &str) -> Vec<String> {
         self.res.services.get(interface).cloned().unwrap_or_default()
@@ -212,11 +257,11 @@ impl Host for FramebufferHost {
         if a == 0 { return; }
         let x0 = l.max(0) as usize;
         let y0 = t.max(0) as usize;
-        let x1 = (r.max(0) as usize).min(FB_W);
-        let y1 = (b.max(0) as usize).min(FB_H);
+        let x1 = (r.max(0) as usize).min(self.w);
+        let y1 = (b.max(0) as usize).min(self.h);
         for y in y0..y1 {
             for x in x0..x1 {
-                let i = y * FB_W + x;
+                let i = y * self.w + x;
                 self.pixels[i] = blend_over(self.pixels[i], color);
             }
         }
@@ -225,12 +270,12 @@ impl Host for FramebufferHost {
         let a = (color >> 24) & 0xff;
         if a == 0 { return; }
         let r2 = (radius as i64) * (radius as i64);
-        for y in 0..FB_H as i32 {
-            for x in 0..FB_W as i32 {
+        for y in 0..self.h as i32 {
+            for x in 0..self.w as i32 {
                 let dx = (x - cx) as i64;
                 let dy = (y - cy) as i64;
                 if dx * dx + dy * dy <= r2 {
-                    let i = (y as usize) * FB_W + (x as usize);
+                    let i = (y as usize) * self.w + (x as usize);
                     self.pixels[i] = blend_over(self.pixels[i], color);
                 }
             }
@@ -253,11 +298,11 @@ impl Host for FramebufferHost {
     fn draw_text(&mut self, _handle: i64, x: i32, y: i32, color: u32, text: &str, size: f32) {
         let size = if size <= 0.0 { 12.0 } else { size };
         match crate::font::Font::new(crate::font::DEFAULT_TTF) {
-            Some(f) => f.draw_text(&mut self.pixels, FB_W, FB_H, x as f32, y as f32, color, text, size),
+            Some(f) => f.draw_text(&mut self.pixels, self.w, self.h, x as f32, y as f32, color, text, size),
             None => {
                 let mut cx = x;
                 for ch in text.chars() {
-                    draw_glyph(&mut self.pixels, cx, y - 7, ch, color);
+                    draw_glyph(&mut self.pixels, self.w, self.h, cx, y - 7, ch, color);
                     cx += 6;
                 }
             }
@@ -349,15 +394,15 @@ fn glyph_rows(c: char) -> [u8; 7] {
         _ => [0x1F,0x11,0x11,0x11,0x11,0x11,0x1F],
     }
 }
-fn draw_glyph(pixels: &mut [u32], x: i32, y: i32, ch: char, color: u32) {
+fn draw_glyph(pixels: &mut [u32], w: usize, h: usize, x: i32, y: i32, ch: char, color: u32) {
     let rows = glyph_rows(ch);
     for (ry, bits) in rows.iter().enumerate() {
         for rx in 0..5 {
             if (bits >> (4 - rx)) & 1 != 0 {
                 let px = x + rx as i32;
                 let py = y + ry as i32;
-                if px >= 0 && py >= 0 && (px as usize) < FB_W && (py as usize) < FB_H {
-                    pixels[(py as usize) * FB_W + (px as usize)] = color;
+                if px >= 0 && py >= 0 && (px as usize) < w && (py as usize) < h {
+                    pixels[(py as usize) * w + (px as usize)] = color;
                 }
             }
         }

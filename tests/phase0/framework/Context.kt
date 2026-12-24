@@ -39,6 +39,12 @@ open class Context {
     // Kotlin properties compile to the Java-style getters (getResources, getPackageName,
     // getApplicationContext) that Android DEX code calls directly.
     open val resources: Resources = Resources()
+    private var assetsValue: android.content.res.AssetManager? = null
+    open fun getAssets(): android.content.res.AssetManager {
+        var a = assetsValue
+        if (a == null) { a = android.content.res.AssetManager(); assetsValue = a }
+        return a
+    }
     var packageName: String = "app.hello"
     var applicationContext: Context = this
     private val serviceCache: MutableMap<String, Any?> = java.util.HashMap()

@@ -579,6 +579,7 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/String;", "replace", "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Ljava/lang/String;", ACC_PUBLIC, native_string_replace_seq);
     vm.reg_method("Ljava/lang/String;", "trim", "()Ljava/lang/String;", ACC_PUBLIC, native_string_trim);
     vm.reg_method("Ljava/lang/String;", "toCharArray", "()[C", ACC_PUBLIC, native_string_to_char_array);
+    vm.reg_method("Ljava/lang/String;", "getChars", "(II[CI)V", ACC_PUBLIC, native_string_get_chars);
     vm.reg_method("Ljava/lang/String;", "getBytes", "()[B", ACC_PUBLIC, native_string_get_bytes);
     vm.reg_method("Ljava/lang/String;", "getBytes", "(Ljava/lang/String;)[B", ACC_PUBLIC, native_string_get_bytes);
     vm.reg_method("Ljava/lang/String;", "getBytes", "(Ljava/nio/charset/Charset;)[B", ACC_PUBLIC, native_string_get_bytes);
@@ -1135,6 +1136,9 @@ pub fn call_native(vm: &mut Vm, id: u32, args: &[Val]) -> Result<Val, VmError> {
     f(vm, args)
 }
 
+fn native_display_width(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(vm.host.display_width())) }
+fn native_display_height(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(vm.host.display_height())) }
+fn native_display_density(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(vm.host.display_density_dpi())) }
 fn native_noop(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
 /// Populate java.util.Collections EMPTY_LIST/EMPTY_SET/EMPTY_MAP and common
 /// static constants.
@@ -1665,6 +1669,25 @@ fn native_string_to_char_array(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError
         for (i, c) in chars.iter().enumerate() { a[i] = Val::Int(*c as i32); }
     }
     Ok(Val::Ref(arr))
+}
+fn native_string_get_chars(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = str_arg(vm, args, 0);
+    let begin = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let end = args.get(2).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let dst = args.get(3).map(|v| v.as_ref()).unwrap_or(0);
+    let dst_begin = args.get(4).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    // UTF-16 code units (matches Java semantics; astral chars take 2 slots).
+    let units: Vec<u16> = s.encode_utf16().collect();
+    let end = end.min(units.len());
+    if begin <= end && dst != 0 {
+        if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(dst)?.data {
+            for (i, u) in units[begin..end].iter().enumerate() {
+                let w = dst_begin + i;
+                if w < a.len() { a[w] = Val::Int(*u as i32); }
+            }
+        }
+    }
+    Ok(Val::Int(0))
 }
 fn native_string_get_bytes(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let s = str_arg(vm, args, 0);
@@ -2432,9 +2455,48 @@ fn jv_identity_arg1(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val
 fn native_new_executor(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let r = vm.alloc_obj("Ljava/util/concurrent/ThreadPoolExecutor;")?; Ok(Val::Ref(r))
 }
+fn run_on_worker_thread(vm: &mut Vm, task: u32) {
+    // Executor tasks run "off the main thread" as far as app code can tell:
+    // swap Thread.currentThread() to a worker Thread identity while running
+    // (Room's assertNotMainThread, ArchTaskExecutor.isMainThread, etc.).
+    let prev = vm.current_thread;
+    let worker = if let Some(t) = prev {
+        if Some(t) != vm.main_thread && vm.get_instance_field(t, "daemon").map(|v| v.as_int() == 0).unwrap_or(true) {
+            Some(t)
+        } else { None }
+    } else { None };
+    let w = match worker {
+        Some(t) => t,
+        None => {
+            // Create a fresh Thread object for the task; the main thread object
+            // (if any) must not match this identity.
+            let t = match vm.alloc_obj("Ljava/lang/Thread;") {
+                Ok(t) => t,
+                Err(_) => { let _ = vm.invoke_virtual(task, "run()V", &[]); return; }
+            };
+            let n = vm.alloc_string("pool-1-thread-1");
+            let _ = vm.set_instance_field(t, "name", Val::Ref(n));
+            let _ = vm.set_instance_field(t, "tid", Val::Int(2));
+            t
+        }
+    };
+    vm.current_thread = Some(w);
+    if let Err(e) = vm.invoke_virtual(task, "run()V", &[]) {
+        // Exceptions from executor tasks are swallowed (as with a worker pool);
+        // record them for diagnostics when throw tracing is on.
+        if vm.throw_trace {
+            let msg = match &e {
+                VmError::Throw(r) => vm.exc_message(*r),
+                VmError::Fatal(s) => s.clone(),
+            };
+            vm.log_lines.push(alloc::format!("[executor-throw] {}", msg));
+        }
+    }
+    vm.current_thread = prev;
+}
 fn native_execute(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let task = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
-    if task != 0 { let _ = vm.invoke_virtual(task, "run()V", &[]); }
+    if task != 0 { run_on_worker_thread(vm, task); }
     Ok(Val::Int(0))
 }
 fn native_empty_set(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
@@ -2467,7 +2529,7 @@ fn native_empty_list(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_submit(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let task = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
-    if task != 0 { let _ = vm.invoke_virtual(task, "run()V", &[]); }
+    if task != 0 { run_on_worker_thread(vm, task); }
     let r = vm.alloc_obj("Ljava/util/concurrent/FutureTask;")?;
     Ok(Val::Ref(r))
 }
@@ -3478,6 +3540,9 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.reg_method("Landroid/os/SystemProperties;", "addChangeCallback", "(Ljava/lang/Runnable;Ljava/util/concurrent/Executor;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
     vm.reg_method("Landroid/os/SystemProperties;", "addChangeCallback", "(Ljava/lang/Runnable;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
     register_extra_view_natives(vm);
+    vm.register_native("Landroid/util/DisplayInfo;", "nativeWidth", "()I", native_display_width);
+    vm.register_native("Landroid/util/DisplayInfo;", "nativeHeight", "()I", native_display_height);
+    vm.register_native("Landroid/util/DisplayInfo;", "nativeDensityDpi", "()I", native_display_density);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetString", "(I)Ljava/lang/String;", native_get_string);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetColor", "(I)I", native_get_color);
     vm.register_native("Landroid/content/res/Resources;", "nativeResolve", "(I)[Ljava/lang/Object;", native_res_resolve);
@@ -3493,6 +3558,8 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/content/res/Resources;", "nativeInflateXml", "(I)Ljava/lang/String;", native_res_inflate_xml);
     vm.register_native("Landroid/view/LayoutInflater;", "nativeInflate", "(I)Ljava/lang/String;", native_layout_inflate);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetThemeResId", "()I", native_res_theme_id);
+    vm.register_native("Landroid/content/res/AssetManager;", "nativeOpen", "(Ljava/lang/String;)[B", native_asset_open);
+    vm.register_native("Landroid/content/res/AssetManager;", "nativeList", "(Ljava/lang/String;)[Ljava/lang/String;", native_asset_list);
     vm.register_native("Landroid/os/SystemClock;", "nativeUptimeMillis", "()J", native_uptime_ms);
     vm.register_native("Landroid/os/SystemClock;", "nativeElapsedRealtimeNanos", "()J", native_elapsed_realtime_nanos);
     vm.register_native("Landroid/os/Looper;", "nativeNowMillis", "()J", native_uptime_ms);
@@ -3805,6 +3872,29 @@ fn native_layout_inflate(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
         Some(s) => { let r = vm.alloc_string(&s); Ok(Val::Ref(r)) }
         None => Ok(Val::Ref(0)),
     }
+}
+fn native_asset_open(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let name = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    match vm.host.asset_open(&name) {
+        Some(bytes) => {
+            let arr = vm.alloc_array("[B", bytes.len(), Val::Int(0))?;
+            if let crate::vm::ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data {
+                for (i, b) in bytes.iter().enumerate() { v[i] = Val::Int(*b as i8 as i32); }
+            }
+            Ok(Val::Ref(arr))
+        }
+        None => Ok(Val::Ref(0)),
+    }
+}
+fn native_asset_list(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let path = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let items = vm.host.asset_list(&path);
+    let arr = vm.alloc_array("[Ljava/lang/String;", items.len(), Val::Ref(0))?;
+    for (i, it) in items.iter().enumerate() {
+        let sr = vm.alloc_string(it);
+        if let crate::vm::ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data { v[i] = Val::Ref(sr); }
+    }
+    Ok(Val::Ref(arr))
 }
 fn native_res_theme_id(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let id = vm.theme_res_id;

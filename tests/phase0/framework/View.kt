@@ -209,7 +209,7 @@ open class View : ViewParent {
     open fun postOnAnimation(action: Runnable) { action.run() }
     open fun removeCallbacks(action: Runnable) { }
     open fun requestApplyInsets() { }
-    open fun getWindowVisibleDisplayFrame(outRect: android.graphics.Rect) { outRect.set(0, 0, 180, 320) }
+    open fun getWindowVisibleDisplayFrame(outRect: android.graphics.Rect) { outRect.set(0, 0, android.util.DisplayInfo.width(), android.util.DisplayInfo.height()) }
     open fun getRootWindowInsets(): android.view.WindowInsets = android.view.WindowInsets()
     open fun getWindowInsets(): android.view.WindowInsets = android.view.WindowInsets()
     open fun onApplyWindowInsets(insets: android.view.WindowInsets): android.view.WindowInsets = insets

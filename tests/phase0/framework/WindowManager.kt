@@ -26,8 +26,8 @@ class WindowManager(private val context: Context?) {
     private var focused: View? = null
     private var focusedRoot: ViewRootImpl? = null
     private val added: ArrayList<View> = ArrayList()
-    private var displayWidth: Int = 180
-    private var displayHeight: Int = 320
+    private var displayWidth: Int = android.util.DisplayInfo.width()
+    private var displayHeight: Int = android.util.DisplayInfo.height()
 
     fun getDisplayWidth(): Int = displayWidth
     fun getDisplayHeight(): Int = displayHeight

@@ -140,6 +140,15 @@ fn fill_res_data(res: &mut andrulator::android::ResData, apk: &Apk, arsc: &andru
         }
     }
     res.theme_id = theme;
+    // APK assets (assets/...) for AssetManager.open/list.
+    for e in apk.entries.iter() {
+        if let Some(rel) = e.name.strip_prefix("assets/") {
+            if rel.is_empty() || rel.ends_with('/') { continue; }
+            if let Ok(bytes) = apk.read(&e.name) {
+                res.assets.insert(String::from(rel), bytes);
+            }
+        }
+    }
     // ServiceLoader provider configuration from META-INF/services/<interface>.
     for e in apk.entries.iter() {
         if let Some(iface) = e.name.strip_prefix("META-INF/services/") {
@@ -298,6 +307,15 @@ fn main() {
     };
     println!("launching {}", main_class);
     let mut host = FramebufferHost::new();
+    if let Ok(v) = std::env::var("ANDR_DISPLAY") {
+        // ANDR_DISPLAY=WxH or WxH@DPI (e.g. 360x640@320)
+        let (wh, dpi) = match v.split_once('@') { Some((a, b)) => (a, b.parse::<i32>().ok()), None => (v.as_str(), None) };
+        let mut it = wh.split('x');
+        if let (Some(w), Some(h)) = (it.next().and_then(|x| x.parse::<usize>().ok()), it.next().and_then(|x| x.parse::<usize>().ok())) {
+            host.set_size(w, h);
+        }
+        if let Some(d) = dpi { host.density_dpi = d; }
+    }
     apkrun_init_clock();
     host.clock_hook = Some(apkrun_now_ms);
     host.sleep_hook = Some(apkrun_sleep);
@@ -339,6 +357,7 @@ fn main() {
         vm.activities = activities.clone();
         vm.trace = trace;
         if let Ok(m) = std::env::var("ANDR_TRACE_MATCH") { vm.trace_match = Some(m); }
+        if std::env::var("ANDR_THROW_TRACE").is_ok() { vm.throw_trace = true; }
         if let Ok(v) = std::env::var("ANDR_STEP_LIMIT") { if let Ok(n) = v.parse::<u64>() { vm.step_limit = n; } }
         let r = vm.run_main_class(&main_class);
         if let Err(andrulator::vm::VmError::Throw(ex)) = &r { exc_msg = vm.exc_message(*ex); }
@@ -359,7 +378,7 @@ fn main() {
             println!("view {}x{} rendered={} lit_pixels={} fb_hash={:016x}", host.view_w, host.view_h, host.rendered, fb_lit(&host), fb_hash(&host));
             if std::env::var("ANDR_STUB_REPORT").is_ok() { for l in stub_report.iter() { println!("{}", l); } }
             if let Ok(path) = std::env::var("ANDR_DUMP_FB") {
-                let mut out = format!("P3\n{} {}\n255\n", andrulator::android::FB_W, andrulator::android::FB_H);
+                let mut out = format!("P3\n{} {}\n255\n", host.w, host.h);
                 for p in host.pixels.iter() {
                     out.push_str(&format!("{} {} {} ", (p >> 16) & 255, (p >> 8) & 255, p & 255));
                 }

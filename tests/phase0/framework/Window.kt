@@ -8,8 +8,8 @@ open class Window {
     private var contentViewValue: View? = null
     private var decorViewValue: ViewGroup = FrameLayout()
     private var callbackValue: Callback? = null
-    var layoutWidth: Int = 180
-    var layoutHeight: Int = 320
+    var layoutWidth: Int = android.util.DisplayInfo.width()
+    var layoutHeight: Int = android.util.DisplayInfo.height()
     private var statusBarColorValue: Int = 0
     private var navigationBarColorValue: Int = 0
 
@@ -157,8 +157,8 @@ open class LinearLayout : ViewGroup {
 }
 
 open class ViewRootImpl {
-    var rootWidth: Int = 180
-    var rootHeight: Int = 320
+    var rootWidth: Int = android.util.DisplayInfo.width()
+    var rootHeight: Int = android.util.DisplayInfo.height()
     var root: View? = null
     var viewRootImpl: View? = null
     var traversalScheduled: Boolean = false

@@ -40,6 +40,16 @@ class SparseIntArray {
     fun clear() { map.clear() }
 }
 
+object DisplayInfo {
+    external fun nativeWidth(): Int
+    external fun nativeHeight(): Int
+    external fun nativeDensityDpi(): Int
+    fun width(): Int { val w = nativeWidth(); return if (w > 0) w else 180 }
+    fun height(): Int { val h = nativeHeight(); return if (h > 0) h else 320 }
+    fun densityDpi(): Int { val d = nativeDensityDpi(); return if (d > 0) d else 160 }
+    fun density(): Float = densityDpi() / 160.0f
+}
+
 class DisplayMetrics {
     @JvmField var density: Float = 1.0f
     @JvmField var densityDpi: Int = 160
@@ -73,7 +83,15 @@ class TypedValue {
         @JvmField val COMPLEX_UNIT_PT: Int = 3
         @JvmField val COMPLEX_UNIT_IN: Int = 4
         @JvmField val COMPLEX_UNIT_MM: Int = 5
-        @JvmStatic fun applyDimension(unit: Int, value: Float, metrics: DisplayMetrics): Float = value
+        @JvmStatic fun applyDimension(unit: Int, value: Float, metrics: DisplayMetrics): Float = when (unit) {
+            COMPLEX_UNIT_PX -> value
+            COMPLEX_UNIT_DIP -> value * metrics.density
+            COMPLEX_UNIT_SP -> value * metrics.scaledDensity
+            COMPLEX_UNIT_PT -> value * metrics.xdpi / 72f
+            COMPLEX_UNIT_IN -> value * metrics.xdpi
+            COMPLEX_UNIT_MM -> value * metrics.xdpi / 25.4f
+            else -> value
+        }
     }
 }
 

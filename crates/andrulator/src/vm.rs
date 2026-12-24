@@ -104,6 +104,9 @@ impl Val {
 
 /// Host services supplied by the environment (easyos backend, tests).
 pub trait Host {
+    fn display_width(&mut self) -> i32 { crate::android::FB_W as i32 }
+    fn display_height(&mut self) -> i32 { crate::android::FB_H as i32 }
+    fn display_density_dpi(&mut self) -> i32 { 160 }
     fn log(&mut self, tag: &str, msg: &str);
     fn create_view(&mut self, width: i32, height: i32) -> i64;
     fn render_view(&mut self, handle: i64) -> bool;
@@ -148,6 +151,10 @@ pub trait Host {
     fn res_file(&mut self, _id: u32) -> Option<Vec<u8>> { None }
     /// Pre-parsed layout tree for a layout resource id (line-based encoding).
     fn res_layout(&mut self, _id: u32) -> Option<String> { None }
+    /// Read an APK asset by path relative to assets/ (e.g. "default_repos.json").
+    fn asset_open(&mut self, _name: &str) -> Option<Vec<u8>> { None }
+    /// List asset entries directly under `path` (relative to assets/), sorted.
+    fn asset_list(&mut self, _path: &str) -> Vec<String> { Vec::new() }
     /// Initial theme style resource id from the app manifest.
     fn theme_res_id(&mut self) -> u32 { 0 }
     /// ServiceLoader providers from META-INF/services/<interface>.
@@ -295,6 +302,9 @@ pub struct ResHost<'a> {
     pub colors: BTreeMap<u32, u32>,
 }
 impl<'a> Host for ResHost<'a> {
+    fn display_width(&mut self) -> i32 { self.inner.display_width() }
+    fn display_height(&mut self) -> i32 { self.inner.display_height() }
+    fn display_density_dpi(&mut self) -> i32 { self.inner.display_density_dpi() }
     fn log(&mut self, tag: &str, msg: &str) { self.inner.log(tag, msg) }
     fn create_view(&mut self, w: i32, h: i32) -> i64 { self.inner.create_view(w, h) }
     fn render_view(&mut self, h: i64) -> bool { self.inner.render_view(h) }
@@ -317,6 +327,8 @@ impl<'a> Host for ResHost<'a> {
     fn res_find(&mut self, typ: &str, name: &str) -> Option<u32> { self.inner.res_find(typ, name) }
     fn res_file(&mut self, id: u32) -> Option<Vec<u8>> { self.inner.res_file(id) }
     fn res_layout(&mut self, id: u32) -> Option<String> { self.inner.res_layout(id) }
+    fn asset_open(&mut self, name: &str) -> Option<Vec<u8>> { self.inner.asset_open(name) }
+    fn asset_list(&mut self, path: &str) -> Vec<String> { self.inner.asset_list(path) }
     fn theme_res_id(&mut self) -> u32 { self.inner.theme_res_id() }
     fn service_providers(&mut self, interface: &str) -> Vec<String> { self.inner.service_providers(interface) }
     fn draw_rect_color(&mut self, h: i64, l: i32, t: i32, r: i32, b: i32, color: u32) { self.inner.draw_rect_color(h, l, t, r, b, color) }
@@ -424,6 +436,7 @@ pub struct Vm<'h> {
     pub current_thread: Option<Ref>,
     /// Optional substring filter for trace lines (e.g. one method name).
     pub trace_match: Option<String>,
+    pub throw_trace: bool,
     /// Installed app package name (set by the host before running the activity).
     pub package_name: String,
     /// Declared Application class name (manifest android:name).
@@ -531,6 +544,7 @@ impl<'h> Vm<'h> {
             main_thread: None,
             current_thread: None,
             trace_match: None,
+            throw_trace: false,
             package_name: String::from("app.hello"),
             application_class: String::new(),
             activities: Vec::new(),
@@ -1307,7 +1321,7 @@ impl<'h> Vm<'h> {
         Ok(slot)
     }
 
-    fn call_def(&mut self, owner: &str, key: &str, args: &[Val]) -> Result<Val, VmError> {
+    pub fn call_def(&mut self, owner: &str, key: &str, args: &[Val]) -> Result<Val, VmError> {
         let found = {
             let c = self.classes.get(owner).ok_or_else(|| VmError::Fatal(format!("class not found: {}", owner)))?;
             c.methods.get(key).map(|m| match &m.kind {
@@ -1975,7 +1989,7 @@ impl<'h> Vm<'h> {
                         0x6e => { // invoke-virtual
                             let recv = args[0].as_ref();
                             if recv == NULL {
-                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("virtual call {}.{} on null", mid_class, key)));
+                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("virtual call {}.{} on null (in {} pc={:x})", mid_class, key, owner, pc)));
                             }
                             let cls = self.obj(recv)?.class.clone();
                             let owner = match self.resolve_virtual(&cls, &key) {
@@ -2052,7 +2066,7 @@ impl<'h> Vm<'h> {
                         0x74 => { // invoke-virtual/range
                             let recv = args[0].as_ref();
                             if recv == NULL {
-                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("virtual call {}.{} on null", mid_class, key)));
+                                return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("virtual call {}.{} on null (in {} pc={:x})", mid_class, key, owner, pc)));
                             }
                             let cls = self.obj(recv)?.class.clone();
                             let o = match self.resolve_virtual(&cls, &key) {
@@ -2116,6 +2130,13 @@ impl<'h> Vm<'h> {
                     match res {
                         Ok(v) => { fr.result = v; }
                         Err(VmError::Throw(ex)) => {
+                            if self.throw_trace {
+                                let mut m = self.exc_message(ex);
+                                if let Ok(Val::Ref(s)) = self.get_instance_field(ex, "detailMessage") {
+                                    if let Some(t) = self.str_of(s) { m.push_str(" :: "); m.push_str(t); }
+                                }
+                                self.log_lines.push(format!("[throw] {} at {} pc={:x}", m, owner, pc));
+                            }
                             // try/catch tables
                             if self.try_catch(owner, code, pc, ex, fr)? { continue; }
                             return Err(VmError::Throw(ex));
@@ -2360,7 +2381,7 @@ impl<'h> Vm<'h> {
     /// Append a diagnostic line, keeping only the most recent lines so a
     /// long traced run cannot exhaust the host/pod memory.
     pub fn trace_push(&mut self, line: String) {
-        if let Some(m) = &self.trace_match { if !line.contains(m.as_str()) { return; } }
+        if let Some(m) = &self.trace_match { if !m.split('|').any(|p| !p.is_empty() && line.contains(p)) { return; } }
         const TRACE_MAX: usize = 4096;
         if self.log_lines.len() >= TRACE_MAX {
             let drop = TRACE_MAX / 2;

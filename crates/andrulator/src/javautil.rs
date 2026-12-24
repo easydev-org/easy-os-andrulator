@@ -79,7 +79,7 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Throwable;", "getMessage", "()Ljava/lang/String;", ACC_PUBLIC, native_throwable_message);
     vm.reg_method("Ljava/lang/Throwable;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_throwable_tostring);
     vm.reg_method("Ljava/lang/Throwable;", "getStackTrace", "()[Ljava/lang/StackTraceElement;", ACC_PUBLIC, native_empty_stacktrace);
-    vm.reg_method("Ljava/lang/Throwable;", "getCause", "()Ljava/lang/Throwable;", ACC_PUBLIC, native_null_ref);
+    vm.reg_method("Ljava/lang/Throwable;", "getCause", "()Ljava/lang/Throwable;", ACC_PUBLIC, native_throwable_get_cause);
     vm.reg_method("Ljava/lang/Throwable;", "initCause", "(Ljava/lang/Throwable;)Ljava/lang/Throwable;", ACC_PUBLIC, native_identity_arg1);
     vm.reg_method("Ljava/lang/Throwable;", "addSuppressed", "(Ljava/lang/Throwable;)V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/lang/Throwable;", "getSuppressed", "()[Ljava/lang/Throwable;", ACC_PUBLIC, native_empty_throwables);
@@ -230,6 +230,8 @@ pub fn register(vm: &mut Vm) {
     vm.reg_inst_field("Ljava/lang/Thread;", "target", "Ljava/lang/Runnable;");
     vm.reg_inst_field("Ljava/lang/Thread;", "name", "Ljava/lang/String;");
     vm.reg_inst_field("Ljava/lang/Thread;", "tid", "I");
+    vm.reg_inst_field("Ljava/lang/Thread;", "daemon", "Z");
+    vm.reg_inst_field("Ljava/lang/Thread;", "started", "Z");
     vm.reg_method("Ljava/lang/Thread;", "<init>", "()V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/lang/Thread;", "<init>", "(Ljava/lang/Runnable;)V", ACC_PUBLIC, native_thread_init);
     vm.reg_method("Ljava/lang/Thread;", "<init>", "(Ljava/lang/Runnable;Ljava/lang/String;)V", ACC_PUBLIC, native_thread_init_named);
@@ -239,13 +241,15 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Thread;", "currentThread", "()Ljava/lang/Thread;", ACC_PUBLIC | ACC_STATIC, native_thread_current);
     vm.reg_method("Ljava/lang/Thread;", "isInterrupted", "()Z", ACC_PUBLIC, native_false);
     vm.reg_method("Ljava/lang/Thread;", "interrupt", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/lang/Thread;", "interrupted", "()Z", ACC_PUBLIC | ACC_STATIC, native_false);
+    vm.reg_method("Ljava/lang/Thread;", "sleep", "(J)V", ACC_PUBLIC | ACC_STATIC, native_noop);
     vm.reg_method("Ljava/lang/Thread;", "getName", "()Ljava/lang/String;", ACC_PUBLIC, native_thread_get_name);
     vm.reg_method("Ljava/lang/Thread;", "setName", "(Ljava/lang/String;)V", ACC_PUBLIC, native_thread_set_name);
     vm.reg_method("Ljava/lang/Thread;", "getId", "()J", ACC_PUBLIC, native_thread_get_id);
     vm.reg_method("Ljava/lang/Thread;", "sleep", "(J)V", ACC_PUBLIC | ACC_STATIC, native_noop);
     vm.reg_method("Ljava/lang/Thread;", "yield", "()V", ACC_PUBLIC | ACC_STATIC, native_noop);
-    vm.reg_method("Ljava/lang/Thread;", "setDaemon", "(Z)V", ACC_PUBLIC, native_noop);
-    vm.reg_method("Ljava/lang/Thread;", "isDaemon", "()Z", ACC_PUBLIC, native_false2);
+    vm.reg_method("Ljava/lang/Thread;", "setDaemon", "(Z)V", ACC_PUBLIC, native_thread_set_daemon);
+    vm.reg_method("Ljava/lang/Thread;", "isDaemon", "()Z", ACC_PUBLIC, native_thread_is_daemon);
     vm.reg_method("Ljava/lang/Thread;", "setPriority", "(I)V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/lang/Thread;", "getPriority", "()I", ACC_PUBLIC, native_thread_priority);
     vm.reg_method("Ljava/lang/Thread;", "setContextClassLoader", "(Ljava/lang/ClassLoader;)V", ACC_PUBLIC, native_noop);
@@ -910,7 +914,11 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/nio/charset/Charset;", "name", "()Ljava/lang/String;", ACC_PUBLIC, native_charset_name);
     vm.reg_inst_field("Ljava/nio/charset/Charset;", "name", "Ljava/lang/String;");
     vm.reg_class("Ljava/nio/charset/StandardCharsets;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
-    vm.reg_static_field("Ljava/nio/charset/StandardCharsets;", "UTF_8", "Ljava/nio/charset/Charset;");
+    for (f, name) in [("UTF_8", "UTF-8"), ("ISO_8859_1", "ISO-8859-1"), ("US_ASCII", "US-ASCII"), ("UTF_16", "UTF-16"), ("UTF_16BE", "UTF-16BE"), ("UTF_16LE", "UTF-16LE")] {
+        vm.reg_static_field("Ljava/nio/charset/StandardCharsets;", f, "Ljava/nio/charset/Charset;");
+        let o = match vm.ensure_hierarchy("Ljava/nio/charset/Charset;").and_then(|_| { let r = vm.alloc_obj("Ljava/nio/charset/Charset;")?; let sr = vm.alloc_string(name); vm.set_instance_field(r, "name", Val::Ref(sr))?; Ok(r) }) { Ok(r) => r, Err(_) => 0 };
+        let _ = vm.set_static_field("Ljava/nio/charset/StandardCharsets;", f, Val::Ref(o));
+    }
     vm.reg_class("Ljava/util/function/Supplier;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_method("Ljava/util/function/Supplier;", "get", "()Ljava/lang/Object;", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
     vm.reg_class("Ljava/util/function/Consumer;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
@@ -1147,8 +1155,25 @@ fn native_file_equals(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let b = file_path_str(vm, ob);
     Ok(Val::Int(if a == b { 1 } else { 0 }))
 }
+fn native_throwable_get_cause(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    match vm.get_instance_field(r, "cause") { Ok(v) => Ok(v), Err(_) => Ok(Val::Ref(0)) }
+}
 fn native_throwable_message(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
-    match vm.get_instance_field(args[0].as_ref(), "detailMessage")? { Val::Ref(r) => Ok(Val::Ref(r)), _ => Ok(Val::Ref(0)) }
+    let r = args[0].as_ref();
+    match vm.get_instance_field(r, "detailMessage") { Ok(Val::Ref(x)) if x != 0 => return Ok(Val::Ref(x)), _ => {} }
+    // Some exception subclasses (e.g. ComposeRuntimeError) override getMessage
+    // in DEX; call it when invoked through Throwable.getMessage().
+    let cls = vm.class_of(r).map(String::from).unwrap_or_default();
+    let key = "getMessage()Ljava/lang/String;";
+    if let Some((owner, _)) = vm.find_method(&cls, key) {
+        if owner != "Ljava/lang/Throwable;" {
+            let mut full = Vec::with_capacity(1);
+            full.push(Val::Ref(r));
+            return vm.call_def(&owner, key, &full);
+        }
+    }
+    Ok(Val::Ref(0))
 }
 fn native_empty_stacktrace(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let r = vm.alloc_array("[Ljava/lang/StackTraceElement;", 0, Val::Ref(0))?; Ok(Val::Ref(r))
@@ -1338,6 +1363,18 @@ fn native_thread_state(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     }
     Ok(Val::Ref(0))
 }
+fn native_thread_set_daemon(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let v = args.get(1).map(|x| x.as_int()).unwrap_or(0);
+    vm.set_instance_field(r, "daemon", Val::Int(if v != 0 { 1 } else { 0 }))?;
+    Ok(Val::Int(0))
+}
+fn native_thread_is_daemon(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    match vm.get_instance_field(args[0].as_ref(), "daemon") {
+        Ok(Val::Int(v)) => Ok(Val::Int(if v != 0 { 1 } else { 0 })),
+        _ => Ok(Val::Int(0)),
+    }
+}
 fn native_thread_start(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     // Single-threaded VM: run the Thread's run() inline. A Thread subclass
     // (e.g. kotlinx.coroutines scheduling Worker) overrides run(); the default
@@ -1345,12 +1382,24 @@ fn native_thread_start(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     // Swap Thread.currentThread() identity while running so code that checks
     // "am I on the main thread?" (Room, WorkManager) sees a worker thread.
     let r = args[0].as_ref();
-    if r != 0 {
-        let prev = vm.current_thread;
-        vm.current_thread = Some(r);
-        let _ = vm.invoke_virtual(r, "run()V", &[]);
-        vm.current_thread = prev;
+    if r == 0 { return Ok(Val::Int(0)); }
+    if let Ok(Val::Int(1)) = vm.get_instance_field(r, "started") {
+        // Thread.start() called twice on an already started thread.
+        return Err(vm.make_exception("Ljava/lang/IllegalThreadStateException;", "thread already started"));
     }
+    vm.set_instance_field(r, "started", Val::Int(1))?;
+    // Daemon event-loop threads (kotlinx.coroutines DefaultExecutor and
+    // CoroutineScheduler workers) never return from run(): do not execute
+    // them inline in this single-threaded VM. Code that dispatches to them
+    // is driven by the main/blocking path or frame pump instead.
+    let daemon = matches!(vm.get_instance_field(r, "daemon"), Ok(Val::Int(v)) if v != 0);
+    if daemon {
+        return Ok(Val::Int(0));
+    }
+    let prev = vm.current_thread;
+    vm.current_thread = Some(r);
+    let _ = vm.invoke_virtual(r, "run()V", &[]);
+    vm.current_thread = prev;
     Ok(Val::Int(0))
 }
 fn native_thread_run(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -2509,9 +2558,21 @@ fn native_duration_of_millis(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> 
 fn native_duration_to_millis(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     match vm.get_instance_field(args[0].as_ref(), "seconds") { Ok(Val::Long(v)) => Ok(Val::Long(v)), _ => Ok(Val::Long(0)) }
 }
-fn native_charset_for_name(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+fn native_charset_for_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let mut name = String::from("UTF-8");
+    if let Some(v) = args.get(1) {
+        if let Some(s) = vm.str_of(v.as_ref()) {
+            let u = s.to_uppercase();
+            name = if u.contains("ISO-8859-1") || u.contains("LATIN1") { String::from("ISO-8859-1") }
+                else if u.contains("ASCII") { String::from("US-ASCII") }
+                else if u.contains("UTF-16LE") { String::from("UTF-16LE") }
+                else if u.contains("UTF-16BE") { String::from("UTF-16BE") }
+                else if u.contains("UTF-16") { String::from("UTF-16") }
+                else { String::from("UTF-8") };
+        }
+    }
     let r = vm.alloc_obj("Ljava/nio/charset/Charset;")?;
-    let sr = vm.alloc_string("UTF-8");
+    let sr = vm.alloc_string(&name);
     vm.set_instance_field(r, "name", Val::Ref(sr))?;
     Ok(Val::Ref(r))
 }
