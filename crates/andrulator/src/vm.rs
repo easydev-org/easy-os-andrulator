@@ -480,6 +480,8 @@ pub struct Vm<'h> {
     pub pending_taps: Vec<(u32, f32, f32)>,
     /// Monotonic counter for UUID.randomUUID uniqueness (never touches `steps`).
     pub uuid_counter: u64,
+    /// Max frames the ActivityThread main loop runs (ANDR_MAX_FRAMES).
+    pub max_frames: i32,
     /// Extra GC roots pushed by native code while holding references only in
     /// Rust locals (e.g. collection mutations). Saved/restored by GC.
     pub gc_roots: Vec<Ref>,
@@ -582,6 +584,7 @@ impl<'h> Vm<'h> {
             gc_requested: false,
             pending_taps: Vec::new(),
             uuid_counter: 1,
+            max_frames: 60,
             gc_roots: Vec::new(),
             gc_frame_ptrs: Vec::new(),
             method_cache: BTreeMap::new(),
@@ -2796,7 +2799,7 @@ impl<'h> Vm<'h> {
         if has_thread && self.driver_enabled {
             let intent = self.alloc_obj("Landroid/content/Intent;")?;
             let _ = self.invoke_virtual(intent, "<init>()V", &[]);
-            let frames = self.invoke_static("Landroid/app/ActivityThread;", "main(Landroid/app/Activity;Landroid/content/Intent;I)I", &[Val::Ref(obj), Val::Ref(intent), Val::Int(60)]);
+            let frames = self.invoke_static("Landroid/app/ActivityThread;", "main(Landroid/app/Activity;Landroid/content/Intent;I)I", &[Val::Ref(obj), Val::Ref(intent), Val::Int(self.max_frames)]);
             return frames.map(|_| ());
         }
         let _ = self.invoke_virtual(obj, "onCreate(Landroid/os/Bundle;)V", &[Val::Ref(NULL)])?;

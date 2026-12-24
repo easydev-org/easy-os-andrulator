@@ -364,6 +364,7 @@ fn main() {
         if std::env::var("ANDR_THROW_TRACE").is_ok() { vm.throw_trace = true; }
         if std::env::var("ANDR_COMPOSE_DBG").is_ok() { vm.compose_dbg = true; }
         if let Ok(v) = std::env::var("ANDR_STEP_LIMIT") { if let Ok(n) = v.parse::<u64>() { vm.step_limit = n; } }
+        if let Ok(v) = std::env::var("ANDR_MAX_FRAMES") { if let Ok(n) = v.parse::<i32>() { vm.max_frames = n; } }
         if let Ok(v) = std::env::var("ANDR_TAPS") {
             for part in v.split(';') {
                 let part = part.trim();
