@@ -472,6 +472,9 @@ pub struct Vm<'h> {
     pub gc_threshold: usize,
     /// Set when the guest called System.gc().
     pub gc_requested: bool,
+    /// Scheduled synthetic input taps: (frame number, x, y) consumed by
+    /// ActivityThread.doFrame via nativeTakeTap (ANDR_TAPS="frame:x,y;...").
+    pub pending_taps: Vec<(u32, f32, f32)>,
     /// Extra GC roots pushed by native code while holding references only in
     /// Rust locals (e.g. collection mutations). Saved/restored by GC.
     pub gc_roots: Vec<Ref>,
@@ -572,6 +575,7 @@ impl<'h> Vm<'h> {
             gc_freed_total: 0,
             gc_threshold: 200_000,
             gc_requested: false,
+            pending_taps: Vec::new(),
             gc_roots: Vec::new(),
             gc_frame_ptrs: Vec::new(),
             method_cache: BTreeMap::new(),

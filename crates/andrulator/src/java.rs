@@ -3779,6 +3779,7 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/os/Looper;", "nativeNowMillis", "()J", native_uptime_ms);
     vm.register_native("Landroid/app/ActivityThread;", "sleepMillis", "(J)V", native_sleep_millis);
     vm.register_native("Landroid/app/ActivityThread;", "nativePumpBackgroundTasks", "(I)I", native_pump_background_tasks);
+    vm.register_native("Landroid/app/ActivityThread;", "nativeTakeTap", "(I)Ljava/lang/String;", native_take_tap);
     vm.register_native("Landroid/app/ActivityThread;", "nativeGetApplicationClass", "()Ljava/lang/String;", native_get_application_class);
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetPackageName", "()Ljava/lang/String;", native_pm_package_name);
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetActivities", "()[Ljava/lang/String;", native_pm_activities);
@@ -4125,6 +4126,16 @@ fn native_pump_background_tasks(vm: &mut Vm, args: &[Val]) -> Result<Val, VmErro
     let max = args.get(0).map(|v| v.as_int()).unwrap_or(8).clamp(0, 64) as usize;
     let n = vm.pump_background_tasks(max);
     Ok(Val::Int(n as i32))
+}
+fn native_take_tap(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let frame = args.get(0).map(|v| v.as_int()).unwrap_or(0).max(0) as u32;
+    if let Some(pos) = vm.pending_taps.iter().position(|(f, _, _)| *f <= frame) {
+        let (_, x, y) = vm.pending_taps.remove(pos);
+        let s = alloc::format!("{},{}", x, y);
+        let r = vm.alloc_string(&s);
+        return Ok(Val::Ref(r));
+    }
+    Ok(Val::Ref(0))
 }
 fn native_sleep_millis(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let ms = args.get(1).map(|v| v.as_long()).unwrap_or(0).max(0);

@@ -175,6 +175,20 @@ open class ActivityThread {
                 }
             }
         }
+        // Synthetic input taps scheduled by the host (ANDR_TAPS="frame:x,y;...").
+        while (true) {
+            val tap = nativeTakeTap(frameCount) ?: break
+            val comma = tap.indexOf(',')
+            if (comma > 0) {
+                val x = tap.substring(0, comma).toFloat()
+                val y = tap.substring(comma + 1).toFloat()
+                val now = Looper.nativeNowMillis()
+                if (top != null && top.rootView != null) {
+                    InputDispatcher.dispatchTap(top.rootView, x, y, now, now)
+                    worked = true
+                }
+            }
+        }
         flushPendingStarts()
         while (top != null && top.isFinishing() && !top.isDestroyed()) {
             finish(top)
@@ -219,6 +233,7 @@ open class ActivityThread {
     fun getFrameTimeNanos(): Long = frameTimeNanos
     external fun sleepMillis(ms: Long)
     external fun nativePumpBackgroundTasks(max: Int): Int
+    external fun nativeTakeTap(frame: Int): String?
 
     companion object {
         private var current: ActivityThread? = null

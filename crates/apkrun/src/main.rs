@@ -360,6 +360,19 @@ fn main() {
         if std::env::var("ANDR_THROW_TRACE").is_ok() { vm.throw_trace = true; }
         if std::env::var("ANDR_COMPOSE_DBG").is_ok() { vm.compose_dbg = true; }
         if let Ok(v) = std::env::var("ANDR_STEP_LIMIT") { if let Ok(n) = v.parse::<u64>() { vm.step_limit = n; } }
+        if let Ok(v) = std::env::var("ANDR_TAPS") {
+            for part in v.split(';') {
+                let part = part.trim();
+                if part.is_empty() { continue; }
+                if let Some((fr, xy)) = part.split_once(':') {
+                    if let Some((xs, ys)) = xy.split_once(',') {
+                        if let (Ok(f), Ok(x), Ok(y)) = (fr.parse::<u32>(), xs.parse::<f32>(), ys.parse::<f32>()) {
+                            vm.pending_taps.push((f, x, y));
+                        }
+                    }
+                }
+            }
+        }
         let r = vm.run_main_class(&main_class);
         if let Err(andrulator::vm::VmError::Throw(ex)) = &r { exc_msg = vm.exc_message(*ex); }
         let mut lines = vm.log_lines.clone();
