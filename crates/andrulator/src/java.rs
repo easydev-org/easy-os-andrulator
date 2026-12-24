@@ -1089,6 +1089,25 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/List;", "listIterator", "(I)Ljava/util/ListIterator;", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
     vm.reg_method("Ljava/util/List;", "listIterator", "()Ljava/util/ListIterator;", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
     vm.reg_method("Ljava/util/ArrayList;", "subList", "(II)Ljava/util/List;", ACC_PUBLIC, native_al_sub_list);
+    // ArrayList$SubList: a live view over a range of the parent list (real Java semantics).
+    vm.reg_class("Ljava/util/ArrayList$SubList;", Some("Ljava/util/AbstractList;"), &["Ljava/util/List;"], ACC_PUBLIC);
+    vm.reg_inst_field("Ljava/util/ArrayList$SubList;", "parent", "Ljava/util/ArrayList;");
+    vm.reg_inst_field("Ljava/util/ArrayList$SubList;", "offset", "I");
+    vm.reg_inst_field("Ljava/util/ArrayList$SubList;", "size", "I");
+    vm.reg_method("Ljava/util/ArrayList$SubList;", "size", "()I", ACC_PUBLIC, native_sub_size);
+    vm.reg_method("Ljava/util/ArrayList$SubList;", "isEmpty", "()Z", ACC_PUBLIC, native_sub_is_empty);
+    vm.reg_method("Ljava/util/ArrayList$SubList;", "get", "(I)Ljava/lang/Object;", ACC_PUBLIC, native_sub_get);
+    vm.reg_method("Ljava/util/ArrayList$SubList;", "set", "(ILjava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC, native_sub_set);
+    vm.reg_method("Ljava/util/ArrayList$SubList;", "add", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_sub_add);
+    vm.reg_method("Ljava/util/ArrayList$SubList;", "add", "(ILjava/lang/Object;)V", ACC_PUBLIC, native_sub_add_at);
+    vm.reg_method("Ljava/util/ArrayList$SubList;", "remove", "(I)Ljava/lang/Object;", ACC_PUBLIC, native_sub_remove_at);
+    vm.reg_method("Ljava/util/ArrayList$SubList;", "remove", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_al_remove_obj);
+    vm.reg_method("Ljava/util/ArrayList$SubList;", "clear", "()V", ACC_PUBLIC, native_sub_clear);
+    vm.reg_method("Ljava/util/ArrayList$SubList;", "contains", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_sub_contains);
+    vm.reg_method("Ljava/util/ArrayList$SubList;", "indexOf", "(Ljava/lang/Object;)I", ACC_PUBLIC, native_sub_index_of);
+    vm.reg_method("Ljava/util/ArrayList$SubList;", "iterator", "()Ljava/util/Iterator;", ACC_PUBLIC, native_sub_iterator);
+    vm.reg_method("Ljava/util/ArrayList$SubList;", "subList", "(II)Ljava/util/List;", ACC_PUBLIC, native_sub_sub_list);
+    vm.reg_method("Ljava/util/ArrayList$SubList;", "toArray", "()[Ljava/lang/Object;", ACC_PUBLIC, native_sub_to_array);
     vm.reg_method("Ljava/util/ArrayList;", "sort", "(Ljava/util/Comparator;)V", ACC_PUBLIC, native_al_sort);
     vm.reg_method("Ljava/util/ArrayList;", "hashCode", "()I", ACC_PUBLIC, native_al_hash);
     vm.reg_method("Ljava/util/ArrayList;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_al_tostring);
@@ -2229,21 +2248,123 @@ fn native_al_contains_all(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     }
     Ok(Val::Int(1))
 }
+fn sub_state(vm: &Vm, r: u32) -> (u32, i32, i32) {
+    let parent = match vm.get_instance_field(r, "parent") { Ok(Val::Ref(p)) => p, _ => 0 };
+    let offset = match vm.get_instance_field(r, "offset") { Ok(Val::Int(v)) => v, _ => 0 };
+    let size = match vm.get_instance_field(r, "size") { Ok(Val::Int(v)) => v, _ => 0 };
+    (parent, offset, size)
+}
+fn sub_bounds(vm: &mut Vm, r: u32, i: i32) -> Result<(u32, i32, i32), VmError> {
+    let (parent, offset, size) = sub_state(vm, r);
+    if i < 0 || i >= size { return Err(vm.make_exception("Ljava/lang/IndexOutOfBoundsException;", "SubList")); }
+    Ok((parent, offset, size))
+}
+fn native_sub_size(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (_, _, size) = sub_state(vm, args[0].as_ref());
+    Ok(Val::Int(size))
+}
+fn native_sub_is_empty(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (_, _, size) = sub_state(vm, args[0].as_ref());
+    Ok(Val::Int(if size == 0 { 1 } else { 0 }))
+}
+fn native_sub_get(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let (parent, offset, _) = sub_bounds(vm, args[0].as_ref(), i)?;
+    native_al_get(vm, &[Val::Ref(parent), Val::Int(offset + i)])
+}
+fn native_sub_set(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let (parent, offset, _) = sub_bounds(vm, args[0].as_ref(), i)?;
+    native_al_set(vm, &[Val::Ref(parent), Val::Int(offset + i), args.get(2).copied().unwrap_or(Val::Ref(0))])
+}
+fn native_sub_add(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (parent, offset, size) = sub_state(vm, args[0].as_ref());
+    native_al_add_at(vm, &[Val::Ref(parent), Val::Int(offset + size), args.get(1).copied().unwrap_or(Val::Ref(0))])?;
+    vm.set_instance_field(args[0].as_ref(), "size", Val::Int(size + 1))?;
+    Ok(Val::Int(1))
+}
+fn native_sub_add_at(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let (parent, offset, size) = sub_state(vm, args[0].as_ref());
+    if i < 0 || i > size { return Err(vm.make_exception("Ljava/lang/IndexOutOfBoundsException;", "SubList.add")); }
+    native_al_add_at(vm, &[Val::Ref(parent), Val::Int(offset + i), args.get(2).copied().unwrap_or(Val::Ref(0))])?;
+    vm.set_instance_field(args[0].as_ref(), "size", Val::Int(size + 1))?;
+    Ok(Val::Int(0))
+}
+fn native_sub_remove_at(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let (parent, offset, size) = sub_bounds(vm, args[0].as_ref(), i)?;
+    let removed = native_al_remove_at(vm, &[Val::Ref(parent), Val::Int(offset + i)])?;
+    vm.set_instance_field(args[0].as_ref(), "size", Val::Int(size - 1))?;
+    Ok(removed)
+}
+fn native_sub_clear(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (parent, offset, size) = sub_state(vm, args[0].as_ref());
+    for _ in 0..size {
+        native_al_remove_at(vm, &[Val::Ref(parent), Val::Int(offset)])?;
+    }
+    vm.set_instance_field(args[0].as_ref(), "size", Val::Int(0))?;
+    Ok(Val::Int(0))
+}
+fn native_sub_contains(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let idx = native_sub_index_of(vm, args)?.as_int();
+    Ok(Val::Int(if idx >= 0 { 1 } else { 0 }))
+}
+fn native_sub_index_of(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (parent, offset, size) = sub_state(vm, args[0].as_ref());
+    let needle = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    for i in 0..size {
+        let v = match vm.invoke_virtual(parent, "get(I)Ljava/lang/Object;", &[Val::Int(offset + i)]) {
+            Ok(v) => v, Err(_) => Val::Ref(0) };
+        let vr = v.as_ref();
+        if vr == needle { return Ok(Val::Int(i)); }
+        if vr != 0 && needle != 0 && vm.str_of(vr).is_some() && vm.str_of(vr) == vm.str_of(needle) { return Ok(Val::Int(i)); }
+    }
+    Ok(Val::Int(-1))
+}
+fn native_sub_iterator(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (parent, offset, size) = sub_state(vm, args[0].as_ref());
+    let view = vm.alloc_obj("Ljava/util/ArrayList;")?;
+    vm.set_instance_field(view, "size", Val::Int(size))?;
+    let arr = vm.alloc_array("[Ljava/lang/Object;", size.max(0) as usize, Val::Ref(0))?;
+    for i in 0..size {
+        let v = match vm.invoke_virtual(parent, "get(I)Ljava/lang/Object;", &[Val::Int(offset + i)]) { Ok(v) => v, Err(_) => Val::Ref(0) };
+        if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data { a[i as usize] = v; }
+    }
+    vm.set_instance_field(view, "data", Val::Ref(arr))?;
+    native_al_iterator(vm, &[Val::Ref(view)])
+}
+fn native_sub_sub_list(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (parent, offset, size) = sub_state(vm, args[0].as_ref());
+    let from = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let to = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    if from < 0 || to > size || from > to { return Err(vm.make_exception("Ljava/lang/IndexOutOfBoundsException;", "SubList.subList")); }
+    let sub = vm.alloc_obj("Ljava/util/ArrayList$SubList;")?;
+    vm.set_instance_field(sub, "parent", Val::Ref(parent))?;
+    vm.set_instance_field(sub, "offset", Val::Int(offset + from))?;
+    vm.set_instance_field(sub, "size", Val::Int(to - from))?;
+    Ok(Val::Ref(sub))
+}
+fn native_sub_to_array(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (parent, offset, size) = sub_state(vm, args[0].as_ref());
+    let out = vm.alloc_array("[Ljava/lang/Object;", size.max(0) as usize, Val::Ref(0))?;
+    for i in 0..size {
+        let v = match vm.invoke_virtual(parent, "get(I)Ljava/lang/Object;", &[Val::Int(offset + i)]) { Ok(v) => v, Err(_) => Val::Ref(0) };
+        if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(out)?.data { a[i as usize] = v; }
+    }
+    Ok(Val::Ref(out))
+}
 fn native_al_sub_list(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
-    let (size, data) = al_state(vm, r);
-    let from = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0).min(size);
-    let to = args.get(2).map(|v| v.as_int()).unwrap_or(0).max(from).min(size);
-    let list = vm.alloc_obj("Ljava/util/ArrayList;")?;
-    let n = (to - from) as usize;
-    let arr = vm.alloc_array("[Ljava/lang/Object;", n, Val::Ref(0))?;
-    for i in 0..n {
-        let v = if let crate::vm::ObjData::Array(ref a) = vm.obj(data)?.data { a[(from as usize) + i] } else { Val::Ref(0) };
-        if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data { a[i] = v; }
-    }
-    vm.set_instance_field(list, "size", Val::Int(n as i32))?;
-    vm.set_instance_field(list, "data", Val::Ref(arr))?;
-    Ok(Val::Ref(list))
+    let (size, _) = al_state(vm, r);
+    let from = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let to = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    if from < 0 || to > size || from > to { return Err(vm.make_exception("Ljava/lang/IndexOutOfBoundsException;", "ArrayList.subList")); }
+    let sub = vm.alloc_obj("Ljava/util/ArrayList$SubList;")?;
+    vm.set_instance_field(sub, "parent", Val::Ref(r))?;
+    vm.set_instance_field(sub, "offset", Val::Int(from))?;
+    vm.set_instance_field(sub, "size", Val::Int(to - from))?;
+    Ok(Val::Ref(sub))
 }
 fn list_sort_values(vm: &mut Vm, r: u32, cmp: u32) -> Result<Val, VmError> {
     let (size, data) = al_state(vm, r);

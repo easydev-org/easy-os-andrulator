@@ -2446,6 +2446,30 @@ impl<'h> Vm<'h> {
             self.log_lines.push(format!("[cdbg] updateAnchors writer={} a1={} a2={}", w, a1, a2));
             return;
         }
+        if owner.contains("GapComposer") && key.starts_with("recomposeToGroupEnd") {
+            let mut inv = String::new();
+            if let Ok(Val::Ref(lst)) = self.get_instance_field(r, "invalidations") {
+                if lst != 0 {
+                    let sz = match self.get_instance_field(lst, "size") { Ok(Val::Int(v)) => v, _ => 0 };
+                    let data = match self.get_instance_field(lst, "data") { Ok(Val::Ref(d)) => d, _ => 0 };
+                    if data != 0 {
+                        if let Ok(crate::vm::ObjData::Array(ref a)) = self.obj(data).map(|o| &o.data) {
+                            for i in 0..(sz.min(12) as usize) {
+                                if let Some(Val::Ref(iv)) = a.get(i) {
+                                    if *iv != 0 {
+                                        let sc = match self.get_instance_field(*iv, "scope") { Ok(Val::Ref(v)) => v, _ => 0 };
+                                        let loc = match self.get_instance_field(*iv, "location") { Ok(Val::Int(v)) => v, _ => -1 };
+                                        inv.push_str(&format!(" [{}(loc={})]", sc, loc));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            self.log_lines.push(format!("[cdbg] INVALIDATIONS{}", inv));
+            return;
+        }
         if owner.contains("SlotReader") {
             let msg = format!("[cdbg] SlotReader.{} arg={} currentGroup={} parent={} currentEnd={} currentSlot={} emptyCount={}",
                 key.split('(').next().unwrap_or(key), arg1,

@@ -1036,3 +1036,36 @@ clean-room VM/class-library work; they are not requirements on the new design.
   `GapAnchor.setLocation`, `SlotWriter.updateAnchors`.
 * Regression status: F-Droid `REALAPP_RENDER_PASS` (hash unchanged), all 9 host phases PASS.
 
+## Waydroid (real Android 13 / LineageOS 20) comparison baseline (2026-12-24)
+
+* Source: `ghcr.io/easydev-org/easyvm-linux:waydroid-lineage20` (the
+  `easyvm-android` repo itself only hosts BlissOS Android-x86 disks; Waydroid is
+  published from `easyvm-linux`). The published 2.58 GB `.raw.zst` is a qcow2
+  Debian 13 + cage + waydroid disk that already ran `waydroid init`:
+  `/var/lib/waydroid/images/system.img` (1.83 GB, LineageOS 20 = Android 13) and
+  `vendor.img` (562 MB). Extracted at `/root/wd/waydroid-lineage20.qcow2`.
+* Booted under QEMU/KVM on the `ehypdev-fork4` pod (`q35`, OVMF, 3 GB, 4 vCPU,
+  virtio-vga 1280x800, serial socket + QMP screendump). Boot reaches
+  `sys.boot_completed=1`; screendump shows the real Android 13 notification shade.
+  (Note: `/usr/bin/sudo` in the image lacked the setuid bit; fixed with
+  `debugfs -w -R "set_inode_field /usr/bin/sudo mode 0104755"` on the ext4
+  partition to make `waydroid app install` work from the vmuser shell.)
+* Installed the same F-Droid APK (`/tmp/realapps/fdroid.apk`, 2.1.0-alpha1) via
+  `waydroid app install` and launched `org.fdroid.fdroid`:
+  - First launch shows the **Permissions onboarding screen** ("F-Droid needs
+    these permissions to function properly": Install apps / Notifications /
+    Background checks + "Skip for now"), NOT the "Migrating database" screen.
+  - After tapping "Skip for now" the **Discover home** is shown:
+    "Fetching app repositories..." with the F-Droid logo and Version 2.1.0-alpha1
+    text.
+  - Evidence saved: `docs/evidence-waydroid-fdroid-permissions.png`,
+    `docs/evidence-waydroid-fdroid-discover.png`.
+* This is the behavioral reference for the andrulator target: on our VM F-Droid
+  currently stays on the "Migrating database..." screen (DbClosedDiscoverModel)
+  and never reaches either the onboarding or the Discover screen; after the
+  `ArrayList.subList` live-view fix the recomposition `Missed recording an
+  endGroup` error is gone and the VM now proceeds into Compose layout (failing
+  later at `CapturedAnimatedEnterExitMeasurePolicy` `lookaheadSize accessed
+  before being initialized!`, because a lookahead measure pass reaches the
+  exiting branch without a prior lookahead size assignment - tracked next).
+
