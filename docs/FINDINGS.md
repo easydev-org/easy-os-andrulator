@@ -1109,3 +1109,13 @@ clean-room VM/class-library work; they are not requirements on the new design.
   restart group is not yet re-invoked after the collected model state changes
   (the state read happens in the nested `DiscoverPresenter` restart group),
   so the rendered screen still shows the previous model.
+* **Next blocker (in progress)**: the `MutableState` holding the Discover model
+  (`ref 57263`) is written with `FirstStartDiscoverModel` via
+  `SnapshotMutableStateImpl.setValue` + `SnapshotKt.notifyWrite` +
+  `sendApplyNotifications`; `Recomposer.performRecompose` then runs, but the
+  restart group in `DiscoverEntryKt.$r8$lambda$ziWNR7...` (which read the state
+  via `collectAsStateWithLifecycle`) is not re-executed, so
+  `DiscoverKt.Discover` is never called with the new model and the framebuffer
+  stays on `DbClosedDiscoverModel` ("Migrating database…"). Needs investigation
+  of `RecomposeScopeImpl.recordRead` / `SnapshotStateObserver` invalidation for
+  the scope that read the collected state.
