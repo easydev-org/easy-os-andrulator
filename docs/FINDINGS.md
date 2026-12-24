@@ -1147,3 +1147,29 @@ Traced `CompositionImpl.invalidate(scope 47941, MutableState 57263)` end-to-end:
   invalidations for those scopes are dropped. Both the ScopeMap drop and the anchor
   ordering corruption are in the SlotWriter/ScopeMap DEX emulation path (not in
   framework Kotlin).
+
+## FIXED: F-Droid recomposition — ArrayList.addAll(int, Collection) ignored index (2026-12-24)
+
+The recompose-scope invalidation was NOT being dropped: `invalidateChecked`
+inserted it into the CompositionImpl invalidations ScopeMap fine. The real
+defect was in our `java.util.ArrayList` emulation:
+
+* `ArrayList.addAll(int index, Collection)` was registered to
+  `native_coll_add_all`, which ignored the index and appended at the end.
+* Compose `SlotWriter.moveFrom` calls
+  `toWriter.anchors.addAll(insertLocation, anchors)` to splice moved anchors
+  into its sorted `anchors` list. Appending them at the end left the list
+  **unsorted** after `insertGroups` moved the gap (e.g. effective locations
+  `... 169 170 222 223 224 171 173 ... 220`).
+* `SlotTableKt.search` binary-searches `anchors`, so `SlotTable.ownsAnchor`
+  returned false for many scopes (e.g. anchor 57960 loc=202 resolved to the
+  wrong element). Invalidations were then silently dropped (IGNORED) and
+  restart groups were never re-executed.
+* Fix: register `ArrayList.addAll(ILjava/util/Collection;)Z` to a new
+  `native_al_add_all_at` that materialises the source and inserts each element
+  at `index + k` via `native_al_add_at`.
+
+Result: F-Droid now recomposes past the "Migrating database…" screen and renders
+the real first-start onboarding UI ("To get started, sync app repositories" /
+"You're on mobile data and more than 10 MB will be downloaded. Tap Fetch
+repositories to start anyway." / "Fetch repositories" button).

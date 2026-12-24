@@ -1083,6 +1083,7 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/ArrayList;", "set", "(ILjava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC, native_al_set);
     vm.reg_method("Ljava/util/ArrayList;", "remove", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_al_remove_obj);
     vm.reg_method("Ljava/util/ArrayList;", "addAll", "(Ljava/util/Collection;)Z", ACC_PUBLIC, native_al_add_all);
+    vm.reg_method("Ljava/util/ArrayList;", "addAll", "(ILjava/util/Collection;)Z", ACC_PUBLIC, native_al_add_all_at);
     vm.reg_method("Ljava/util/ArrayList;", "containsAll", "(Ljava/util/Collection;)Z", ACC_PUBLIC, native_al_contains_all);
     vm.reg_method("Ljava/util/ArrayList;", "listIterator", "()Ljava/util/ListIterator;", ACC_PUBLIC, native_al_iterator);
     vm.reg_method("Ljava/util/ArrayList;", "listIterator", "(I)Ljava/util/ListIterator;", ACC_PUBLIC, native_al_list_iterator_at);
@@ -2231,6 +2232,37 @@ fn native_al_add_all(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
         if has == 0 { break; }
         let v = vm.invoke_virtual(it.as_ref(), "next()Ljava/lang/Object;", &[])?;
         native_al_add(vm, &[Val::Ref(r), v])?;
+    }
+    Ok(Val::Int(1))
+}
+fn native_al_add_all_at(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // ArrayList.addAll(int index, Collection c): insert all elements at index,
+    // preserving order. SlotWriter.moveFrom relies on this to keep its anchors
+    // list sorted (binary-searched by SlotTableKt.search).
+    let r = args[0].as_ref();
+    let idx = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let other = args.get(2).map(|v| v.as_ref()).unwrap_or(0);
+    let (size, _) = al_state(vm, r);
+    if idx < 0 || idx > size { return Err(vm.make_exception("Ljava/lang/IndexOutOfBoundsException;", "ArrayList.addAll")); }
+    if other == 0 { return Ok(Val::Int(0)); }
+    // Materialise source elements first (source may be this list or a view).
+    let mut vals: Vec<Val> = Vec::new();
+    let ssize = match vm.get_instance_field(other, "size") { Ok(Val::Int(n)) => n, _ => -1 };
+    let sdata = match vm.get_instance_field(other, "data") { Ok(Val::Ref(d)) => d, _ => 0 };
+    if sdata != 0 && ssize >= 0 {
+        let arr: Vec<Val> = match vm.obj(sdata)?.data { crate::vm::ObjData::Array(ref a) => a.clone(), _ => Vec::new() };
+        for i in 0..(ssize as usize).min(arr.len()) { vals.push(arr[i]); }
+    } else {
+        let it = vm.invoke_virtual(other, "iterator()Ljava/util/Iterator;", &[])?;
+        loop {
+            let has = vm.invoke_virtual(it.as_ref(), "hasNext()Z", &[])?.as_int();
+            if has == 0 { break; }
+            vals.push(vm.invoke_virtual(it.as_ref(), "next()Ljava/lang/Object;", &[])?);
+        }
+    }
+    if vals.is_empty() { return Ok(Val::Int(0)); }
+    for (k, v) in vals.iter().enumerate() {
+        native_al_add_at(vm, &[Val::Ref(r), Val::Int(idx + k as i32), *v])?;
     }
     Ok(Val::Int(1))
 }
