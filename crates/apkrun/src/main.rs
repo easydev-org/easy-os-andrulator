@@ -2,6 +2,7 @@
 //! loads our boot framework DEX, and runs the launcher activity.  Test tool
 //! for Linux iteration; the easyos server uses the same library code.
 
+mod hostfs;
 use andrulator::android::{fb_hash, fb_lit, FramebufferHost};
 use andrulator::dex::Dex;
 use andrulator::vm::{Host, ResHost, Vm};
@@ -301,6 +302,13 @@ fn main() {
     host.clock_hook = Some(apkrun_now_ms);
     host.sleep_hook = Some(apkrun_sleep);
     {
+        let data_root = std::env::var("ANDR_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from("/tmp/andr_data"));
+        let fs = hostfs::HostFsSqlite::new(data_root);
+        host.fs = Some(Box::new(fs));
+        let data_root2 = std::env::var("ANDR_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from("/tmp/andr_data"));
+        host.sqlite = Some(Box::new(hostfs::HostFsSqlite::new(data_root2)));
+    }
+    {
         let mut res = andrulator::android::ResData::new();
         fill_res_data(&mut res, &apk, &arsc, &root);
         // Build the flat string/color maps from the resolved resource values so
@@ -321,6 +329,8 @@ fn main() {
         for (id, l) in host.res.layouts.iter() { println!("layout {:#x}:\n{}", id, l); }
     }
     let mut exc_msg = String::new();
+    let show_logs = std::env::var("ANDR_SHOW_LOGS").is_ok();
+    let show_errors = std::env::var("ANDR_SHOW_ERRORS").is_ok();
     let (res, lines, stub_report) = {
         let mut rh = ResHost { inner: &mut host, strings, colors };
         let mut vm = Vm::new(&mut rh, dexs);
@@ -332,9 +342,16 @@ fn main() {
         if let Ok(v) = std::env::var("ANDR_STEP_LIMIT") { if let Ok(n) = v.parse::<u64>() { vm.step_limit = n; } }
         let r = vm.run_main_class(&main_class);
         if let Err(andrulator::vm::VmError::Throw(ex)) = &r { exc_msg = vm.exc_message(*ex); }
-        (r, vm.log_lines.clone(), vm.stub_report())
+        let mut lines = vm.log_lines.clone();
+        if show_errors || show_logs {
+            for l in lines.iter() { if l.starts_with("[") { eprintln!("{}", l); } }
+        }
+        if !trace { lines.retain(|l| l.starts_with("CAUGHT ") || l.starts_with("castfail")); }
+        (r, lines, vm.stub_report())
     };
-    for l in &lines { if trace || res.is_err() { eprintln!("{}", l); } }
+    if show_logs { for l in &lines { eprintln!("{}", l); } }
+    if trace { for l in &lines { eprintln!("{}", l); } }
+    else if res.is_err() { for l in &lines { eprintln!("{}", l); } }
     match res {
         Ok(()) => {
             println!("label={:?}", label);

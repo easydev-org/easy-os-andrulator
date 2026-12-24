@@ -76,9 +76,6 @@ open class ContentUris {
     }
 }
 
-open class ContentValues {
-    constructor()
-}
 
 open class DialogInterface {
     constructor()

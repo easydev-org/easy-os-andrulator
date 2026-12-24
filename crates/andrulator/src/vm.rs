@@ -188,6 +188,93 @@ pub trait Host {
         }
         (n, w)
     }
+    // ---- host filesystem ----
+    fn fs_exists(&mut self, path: &str) -> bool { let _ = path; false }
+    fn fs_is_file(&mut self, path: &str) -> bool { let _ = path; false }
+    fn fs_is_dir(&mut self, path: &str) -> bool { let _ = path; false }
+    fn fs_len(&mut self, path: &str) -> i64 { let _ = path; 0 }
+    fn fs_mtime(&mut self, path: &str) -> i64 { let _ = path; 0 }
+    fn fs_mkdir(&mut self, path: &str) -> bool { let _ = path; false }
+    fn fs_mkdirs(&mut self, path: &str) -> bool { let _ = path; false }
+    fn fs_delete(&mut self, path: &str) -> bool { let _ = path; false }
+    fn fs_create_new_file(&mut self, path: &str) -> bool { let _ = path; false }
+    fn fs_list(&mut self, path: &str) -> Vec<String> { let _ = path; Vec::new() }
+    fn fs_read(&mut self, path: &str) -> Option<Vec<u8>> { let _ = path; None }
+    fn fs_write(&mut self, path: &str, append: bool, data: &[u8]) -> bool { let _ = (path, append, data); false }
+    fn fs_rename(&mut self, from: &str, to: &str) -> bool { let _ = (from, to); false }
+    // ---- host SQLite ----
+    fn sqlite_open(&mut self, path: &str) -> i64 { let _ = path; 0 }
+    fn sqlite_close(&mut self, handle: i64) { let _ = handle; }
+    fn sqlite_exec(&mut self, handle: i64, sql: &str, args: &[SqlArg]) -> Result<SqlExecResult, String> {
+        let _ = (handle, sql, args);
+        Err(String::from("sqlite not available on this host"))
+    }
+    fn sqlite_query(&mut self, handle: i64, sql: &str, args: &[SqlArg]) -> Result<SqlResult, String> {
+        let _ = (handle, sql, args);
+        Err(String::from("sqlite not available on this host"))
+    }
+}
+
+/// SQLite bind argument (host-backed SQLite implementation).
+#[derive(Clone, Debug)]
+pub enum SqlArg {
+    Null,
+    Int(i64),
+    Float(f64),
+    Text(String),
+    Blob(Vec<u8>),
+}
+
+/// SQLite result cell value.
+#[derive(Clone, Debug)]
+pub enum SqlVal {
+    Null,
+    Int(i64),
+    Float(f64),
+    Text(String),
+    Blob(Vec<u8>),
+}
+
+pub struct SqlResult {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<SqlVal>>,
+}
+
+pub struct SqlExecResult {
+    pub changes: i64,
+    pub last_insert_rowid: i64,
+}
+
+/// Host-side filesystem provider (the VM itself has no OS syscalls).
+pub trait FsHost {
+    fn exists(&mut self, path: &str) -> bool { let _ = path; false }
+    fn is_file(&mut self, path: &str) -> bool { let _ = path; false }
+    fn is_dir(&mut self, path: &str) -> bool { let _ = path; false }
+    fn len(&mut self, path: &str) -> i64 { let _ = path; 0 }
+    fn mtime(&mut self, path: &str) -> i64 { let _ = path; 0 }
+    fn mkdir(&mut self, path: &str) -> bool { let _ = path; false }
+    fn mkdirs(&mut self, path: &str) -> bool { let _ = path; false }
+    fn delete(&mut self, path: &str) -> bool { let _ = path; false }
+    fn create_new_file(&mut self, path: &str) -> bool { let _ = path; false }
+    fn list(&mut self, path: &str) -> Vec<String> { let _ = path; Vec::new() }
+    fn read(&mut self, path: &str) -> Option<Vec<u8>> { let _ = path; None }
+    fn write(&mut self, path: &str, append: bool, data: &[u8]) -> bool { let _ = (path, append, data); false }
+    fn rename(&mut self, from: &str, to: &str) -> bool { let _ = (from, to); false }
+}
+
+/// Host-side SQLite provider. The clean-room VM calls into the host for
+/// database storage; hosts may implement this with any embedded engine.
+pub trait SqliteHost {
+    fn open(&mut self, path: &str) -> i64 { let _ = path; 0 }
+    fn close(&mut self, handle: i64) { let _ = handle; }
+    fn exec(&mut self, handle: i64, sql: &str, args: &[SqlArg]) -> Result<SqlExecResult, String> {
+        let _ = (handle, sql, args);
+        Err(String::from("sqlite not available on this host"))
+    }
+    fn query(&mut self, handle: i64, sql: &str, args: &[SqlArg]) -> Result<SqlResult, String> {
+        let _ = (handle, sql, args);
+        Err(String::from("sqlite not available on this host"))
+    }
 }
 
 pub type NativeFn = fn(&mut Vm, &[Val]) -> Result<Val, VmError>;
@@ -242,6 +329,27 @@ impl<'a> Host for ResHost<'a> {
     fn text_metrics(&mut self, size: f32) -> (f32, f32, f32) { self.inner.text_metrics(size) }
     fn break_text(&mut self, text: &str, start: usize, end: usize, max_width: f32, size: f32) -> (usize, f32) {
         self.inner.break_text(text, start, end, max_width, size)
+    }
+    fn fs_exists(&mut self, path: &str) -> bool { self.inner.fs_exists(path) }
+    fn fs_is_file(&mut self, path: &str) -> bool { self.inner.fs_is_file(path) }
+    fn fs_is_dir(&mut self, path: &str) -> bool { self.inner.fs_is_dir(path) }
+    fn fs_len(&mut self, path: &str) -> i64 { self.inner.fs_len(path) }
+    fn fs_mtime(&mut self, path: &str) -> i64 { self.inner.fs_mtime(path) }
+    fn fs_mkdir(&mut self, path: &str) -> bool { self.inner.fs_mkdir(path) }
+    fn fs_mkdirs(&mut self, path: &str) -> bool { self.inner.fs_mkdirs(path) }
+    fn fs_delete(&mut self, path: &str) -> bool { self.inner.fs_delete(path) }
+    fn fs_create_new_file(&mut self, path: &str) -> bool { self.inner.fs_create_new_file(path) }
+    fn fs_list(&mut self, path: &str) -> Vec<String> { self.inner.fs_list(path) }
+    fn fs_read(&mut self, path: &str) -> Option<Vec<u8>> { self.inner.fs_read(path) }
+    fn fs_write(&mut self, path: &str, append: bool, data: &[u8]) -> bool { self.inner.fs_write(path, append, data) }
+    fn fs_rename(&mut self, from: &str, to: &str) -> bool { self.inner.fs_rename(from, to) }
+    fn sqlite_open(&mut self, path: &str) -> i64 { self.inner.sqlite_open(path) }
+    fn sqlite_close(&mut self, handle: i64) { self.inner.sqlite_close(handle) }
+    fn sqlite_exec(&mut self, handle: i64, sql: &str, args: &[SqlArg]) -> Result<SqlExecResult, String> {
+        self.inner.sqlite_exec(handle, sql, args)
+    }
+    fn sqlite_query(&mut self, handle: i64, sql: &str, args: &[SqlArg]) -> Result<SqlResult, String> {
+        self.inner.sqlite_query(handle, sql, args)
     }
 }
 
@@ -313,6 +421,7 @@ pub struct Vm<'h> {
     pub trace: bool,
     /// Cached Thread object for the VM's main thread (Thread.currentThread()).
     pub main_thread: Option<Ref>,
+    pub current_thread: Option<Ref>,
     /// Optional substring filter for trace lines (e.g. one method name).
     pub trace_match: Option<String>,
     /// Installed app package name (set by the host before running the activity).
@@ -420,6 +529,7 @@ impl<'h> Vm<'h> {
             step_limit: 200_000_000,
             trace: false,
             main_thread: None,
+            current_thread: None,
             trace_match: None,
             package_name: String::from("app.hello"),
             application_class: String::new(),

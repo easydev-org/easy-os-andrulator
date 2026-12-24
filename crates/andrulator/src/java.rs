@@ -19,6 +19,7 @@ pub const ACC_ABSTRACT: u32 = 0x0400;
 pub fn register_builtins(vm: &mut Vm) {
     crate::javautil::register(vm);
     crate::javautil::register_map_helpers(vm);
+    crate::fileio::register(vm);
     // java.lang.Object
     vm.reg_class("Ljava/lang/Object;", None, &[], ACC_PUBLIC);
     vm.reg_method("Ljava/lang/Object;", "<init>", "()V", ACC_PUBLIC, native_object_init);
@@ -3509,6 +3510,7 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/app/ActivityThread;", "nativeStartActivity", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", native_start_activity);
     vm.register_native("Landroid/app/ActivityThread;", "nativeStartService", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", native_start_service);
     vm.register_native("Landroid/app/ActivityThread;", "nativeStopService", "(Ljava/lang/String;)Ljava/lang/String;", native_stop_service);
+    crate::fileio::register_android(vm);
 }
 
 fn native_log_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {

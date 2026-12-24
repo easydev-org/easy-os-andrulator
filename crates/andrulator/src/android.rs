@@ -7,7 +7,8 @@
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use crate::vm::Host;
+use crate::vm::{Host, SqlArg, SqlExecResult, SqlResult};
+use alloc::boxed::Box;
 
 pub const FB_W: usize = 180;
 pub const FB_H: usize = 320;
@@ -65,6 +66,10 @@ pub struct FramebufferHost {
     pub service_stops: Vec<String>,
     /// Resource table (resources.arsc) exposed to the framework.
     pub res: crate::android::ResData,
+    /// Optional host filesystem provider.
+    pub fs: Option<Box<dyn crate::vm::FsHost>>,
+    /// Optional host SQLite provider.
+    pub sqlite: Option<Box<dyn crate::vm::SqliteHost>>,
 }
 
 impl FramebufferHost {
@@ -89,6 +94,8 @@ impl FramebufferHost {
             service_requests: Vec::new(),
             service_stops: Vec::new(),
             res: ResData::new(),
+            fs: None,
+            sqlite: None,
         }
     }
 }
@@ -296,6 +303,27 @@ impl Host for FramebufferHost {
                 (n, w)
             }
         }
+    }
+    fn fs_exists(&mut self, path: &str) -> bool { if let Some(f) = self.fs.as_mut() { f.exists(path) } else { false } }
+    fn fs_is_file(&mut self, path: &str) -> bool { if let Some(f) = self.fs.as_mut() { f.is_file(path) } else { false } }
+    fn fs_is_dir(&mut self, path: &str) -> bool { if let Some(f) = self.fs.as_mut() { f.is_dir(path) } else { false } }
+    fn fs_len(&mut self, path: &str) -> i64 { if let Some(f) = self.fs.as_mut() { f.len(path) } else { 0 } }
+    fn fs_mtime(&mut self, path: &str) -> i64 { if let Some(f) = self.fs.as_mut() { f.mtime(path) } else { 0 } }
+    fn fs_mkdir(&mut self, path: &str) -> bool { if let Some(f) = self.fs.as_mut() { f.mkdir(path) } else { false } }
+    fn fs_mkdirs(&mut self, path: &str) -> bool { if let Some(f) = self.fs.as_mut() { f.mkdirs(path) } else { false } }
+    fn fs_delete(&mut self, path: &str) -> bool { if let Some(f) = self.fs.as_mut() { f.delete(path) } else { false } }
+    fn fs_create_new_file(&mut self, path: &str) -> bool { if let Some(f) = self.fs.as_mut() { f.create_new_file(path) } else { false } }
+    fn fs_list(&mut self, path: &str) -> Vec<String> { if let Some(f) = self.fs.as_mut() { f.list(path) } else { Vec::new() } }
+    fn fs_read(&mut self, path: &str) -> Option<Vec<u8>> { if let Some(f) = self.fs.as_mut() { f.read(path) } else { None } }
+    fn fs_write(&mut self, path: &str, append: bool, data: &[u8]) -> bool { if let Some(f) = self.fs.as_mut() { f.write(path, append, data) } else { false } }
+    fn fs_rename(&mut self, from: &str, to: &str) -> bool { if let Some(f) = self.fs.as_mut() { f.rename(from, to) } else { false } }
+    fn sqlite_open(&mut self, path: &str) -> i64 { if let Some(s) = self.sqlite.as_mut() { s.open(path) } else { 0 } }
+    fn sqlite_close(&mut self, handle: i64) { if let Some(s) = self.sqlite.as_mut() { s.close(handle); } }
+    fn sqlite_exec(&mut self, handle: i64, sql: &str, args: &[SqlArg]) -> Result<SqlExecResult, String> {
+        if let Some(s) = self.sqlite.as_mut() { s.exec(handle, sql, args) } else { Err(String::from("sqlite not available on this host")) }
+    }
+    fn sqlite_query(&mut self, handle: i64, sql: &str, args: &[SqlArg]) -> Result<SqlResult, String> {
+        if let Some(s) = self.sqlite.as_mut() { s.query(handle, sql, args) } else { Err(String::from("sqlite not available on this host")) }
     }
 }
 

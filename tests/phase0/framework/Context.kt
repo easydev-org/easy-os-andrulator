@@ -124,6 +124,25 @@ open class Context {
     fun getMainExecutor(): java.util.concurrent.Executor = java.util.concurrent.Executors.newSingleThreadExecutor()
     fun getSystemServiceName(serviceClass: Class<*>): String? = null
     fun getDatabasePath(name: String): Any? = java.io.File(getDatabasePathPath(name))
+    open fun openOrCreateDatabase(name: String, mode: Int, factory: Any?): Any =
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(getDatabasePathPath(name), null)
+    open fun openOrCreateDatabase(name: String, mode: Int, factory: Any?, errorHandler: Any?): Any =
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(getDatabasePathPath(name), null)
+    open fun openFileOutput(name: String, mode: Int): java.io.FileOutputStream {
+        val dir = java.io.File(getFilesDirPath())
+        if (!dir.exists()) dir.mkdirs()
+        val f = java.io.File(dir, name)
+        return if ((mode and MODE_APPEND) != 0) java.io.FileOutputStream(f, true) else java.io.FileOutputStream(f, false)
+    }
+    open fun openFileInput(name: String): java.io.FileInputStream = java.io.FileInputStream(java.io.File(getFilesDirPath(), name))
+    open fun deleteDatabase(name: String): Boolean {
+        val p = getDatabasePathPath(name)
+        java.io.File(p).delete()
+        java.io.File(p + "-journal").delete()
+        java.io.File(p + "-wal").delete()
+        java.io.File(p + "-shm").delete()
+        return true
+    }
     fun getFilesDir(): Any? = java.io.File(getFilesDirPath())
     fun getCacheDir(): Any? = java.io.File(getCacheDirPath())
     fun getExternalFilesDir(type: String?): Any? = java.io.File(getFilesDirPath())

@@ -1,0 +1,366 @@
+package android.database.sqlite
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.DatabaseErrorHandler
+import android.database.SQLException
+
+open class SQLiteClosable {
+    private var referenceCount: Int = 1
+    open fun close() { acquireReference(); releaseReference() }
+    fun acquireReference() { referenceCount++ }
+    fun releaseReference() { referenceCount--; if (referenceCount == 0) onAllReferencesReleased() }
+    protected open fun onAllReferencesReleased() { }
+}
+
+open class SQLiteException(msg: String?) : SQLException(msg) {
+    constructor() : this(null)
+}
+open class SQLiteDatabaseLockedException(msg: String?) : SQLiteException(msg)
+open class SQLiteFullException(msg: String?) : SQLiteException(msg)
+
+interface SQLiteCursorDriver {
+    fun query(factory: SQLiteDatabase.CursorFactory?, query: String?, bindArgs: Array<String>?): Cursor
+    fun setBindArguments(bindArgs: Array<String>)
+    fun cursorClosed()
+    fun cursorDeactivated()
+    fun cursorRequeried(cursor: Cursor?)
+}
+
+interface SQLiteTransactionListener {
+    fun onBegin()
+    fun onCommit()
+    fun onRollback()
+}
+
+/** Native-backed SQLite engine bridge implemented by the host runtime. */
+open class DatabaseSqliteNativeKt {
+    companion object {
+        @JvmStatic external fun nativeSqliteOpen(path: String): Long
+        @JvmStatic external fun nativeSqliteClose(handle: Long)
+        @JvmStatic external fun nativeSqliteExec(handle: Long, sql: String, args: Array<Any?>?): Long
+        @JvmStatic external fun nativeSqliteQuery(handle: Long, sql: String, args: Array<Any?>?): Array<Any?>
+        @JvmStatic external fun nativeSqliteLastInsertRowId(handle: Long): Long
+        @JvmStatic external fun nativeSqliteUserVersion(handle: Long): Int
+        @JvmStatic external fun nativeSqliteSetUserVersion(handle: Long, version: Int)
+    }
+}
+
+open class SQLiteDatabase : SQLiteClosable() {
+    var databasePath: String = ""
+    var handle: Long = 0
+    var versionValue: Int = 0
+    var transactionDepth: Int = 0
+    var transactionSuccessful: Boolean = false
+    var foreignKeysEnabled: Boolean = false
+    var walEnabled: Boolean = false
+    var pageSizeValue: Long = 4096
+    var maximumSizeValue: Long = 0
+    var openFlag: Boolean = true
+    var readOnlyValue: Boolean = false
+
+    interface CursorFactory {
+        fun newCursor(db: SQLiteDatabase?, driver: SQLiteCursorDriver?, editTable: String?, query: SQLiteProgram?): Cursor
+    }
+    interface CustomFunction { }
+
+    companion object {
+        @JvmStatic fun deleteDatabase(file: java.io.File): Boolean {
+            if (file.exists()) file.delete()
+            val p = file.absolutePath
+            java.io.File(p + "-journal").delete()
+            java.io.File(p + "-wal").delete()
+            java.io.File(p + "-shm").delete()
+            return true
+        }
+        @JvmStatic fun openDatabase(path: String, factory: CursorFactory?, flags: Int): SQLiteDatabase =
+            openOrCreateDatabase(path, factory)
+        @JvmStatic fun openOrCreateDatabase(path: String, factory: CursorFactory?): SQLiteDatabase {
+            val db = SQLiteDatabase()
+            db.databasePath = path
+            db.handle = DatabaseSqliteNativeKt.nativeSqliteOpen(path)
+            if (db.handle == 0L) throw SQLiteException("unable to open database file: " + path)
+            db.versionValue = DatabaseSqliteNativeKt.nativeSqliteUserVersion(db.handle)
+            return db
+        }
+        @JvmStatic fun openOrCreateDatabase(file: java.io.File?, factory: CursorFactory?, errorHandler: DatabaseErrorHandler?): SQLiteDatabase =
+            openOrCreateDatabase(file?.absolutePath ?: "", factory)
+        @JvmStatic fun create(factory: CursorFactory?): SQLiteDatabase = SQLiteDatabase()
+    }
+
+    fun getPath(): String = databasePath
+    fun getVersion(): Int = versionValue
+    fun setVersion(version: Int) {
+        versionValue = version
+        if (handle != 0L) DatabaseSqliteNativeKt.nativeSqliteSetUserVersion(handle, version)
+    }
+    fun needUpgrade(newVersion: Int): Boolean = newVersion > versionValue
+    fun isOpen(): Boolean = openFlag && handle != 0L
+    fun isReadOnly(): Boolean = readOnlyValue
+    fun isWriteAheadLoggingEnabled(): Boolean = walEnabled
+    fun enableWriteAheadLogging(): Boolean { walEnabled = true; return true }
+    fun disableWriteAheadLogging() { walEnabled = false }
+    fun setForeignKeyConstraintsEnabled(enabled: Boolean) {
+        foreignKeysEnabled = enabled
+        if (handle != 0L) try { execSQL("PRAGMA foreign_keys = " + (if (enabled) "ON" else "OFF")) } catch (e: Throwable) { }
+    }
+    fun setLocale(locale: java.util.Locale?) { }
+    fun setMaxSqlCacheSize(cacheSize: Int) { }
+    fun setPageSize(size: Long) { pageSizeValue = size }
+    fun getPageSize(): Long = pageSizeValue
+    fun setMaximumSize(size: Long): Long { val old = maximumSizeValue; maximumSizeValue = size; return old }
+    fun getMaximumSize(): Long = maximumSizeValue
+    fun isDatabaseIntegrityOk(): Boolean = true
+    fun isDbLockedByCurrentThread(): Boolean = false
+    fun yieldIfContendedSafely(): Boolean = false
+    fun yieldIfContendedSafely(sleepAfterYieldDelay: Long): Boolean = false
+    fun getAttachedDbs(): List<Pair<String, String>> = emptyList()
+
+    override fun close() {
+        if (handle != 0L) { DatabaseSqliteNativeKt.nativeSqliteClose(handle); handle = 0 }
+        openFlag = false
+    }
+    override fun onAllReferencesReleased() { close() }
+
+    fun execSQL(sql: String) {
+        if (handle == 0L) return
+        DatabaseSqliteNativeKt.nativeSqliteExec(handle, sql, null)
+    }
+    fun execSQL(sql: String, bindArgs: Array<Any?>?) {
+        if (handle == 0L) return
+        DatabaseSqliteNativeKt.nativeSqliteExec(handle, sql, bindArgs)
+    }
+    fun execPerConnectionSQL(sql: String, bindArgs: Array<Any?>?) { execSQL(sql, bindArgs) }
+
+    fun compileStatement(sql: String): SQLiteStatement {
+        val st = SQLiteStatement(this, sql)
+        return st
+    }
+
+    fun rawQuery(sql: String, selectionArgs: Array<String>?): Cursor =
+        rawQueryWithFactory(null, sql, selectionArgs, null)
+    fun rawQuery(sql: String, selectionArgs: Array<String>?, cancellationSignal: Any?): Cursor =
+        rawQueryWithFactory(null, sql, selectionArgs, null)
+    fun rawQueryWithFactory(factory: CursorFactory?, sql: String, selectionArgs: Array<String>?, editTable: String?): Cursor {
+        val args: Array<Any?>? = if (selectionArgs != null) Array(selectionArgs.size) { i -> selectionArgs[i] as Any? } else null
+        val cur = SQLiteCursor(null, sql)
+        cur.database = this
+        cur.sqlText = sql
+        cur.bindArgs = args ?: emptyArray()
+        return cur
+    }
+    fun rawQueryWithFactory(factory: CursorFactory?, sql: String, selectionArgs: Array<String>?, editTable: String?, cancellationSignal: Any?): Cursor =
+        rawQueryWithFactory(factory, sql, selectionArgs, editTable)
+
+    fun query(sql: String): Cursor = rawQuery(sql, null)
+    fun query(sql: String, bindArgs: Array<Any?>?): Cursor {
+        val cur = SQLiteCursor(null, sql)
+        cur.database = this; cur.sqlText = sql; cur.bindArgs = bindArgs ?: emptyArray()
+        return cur
+    }
+
+    fun insertWithOnConflict(table: String, nullColumnHack: String?, values: ContentValues?, conflictAlgorithm: Int): Long {
+        if (values == null || values.size() == 0) {
+            DatabaseSqliteNativeKt.nativeSqliteExec(handle, "INSERT INTO " + table + " DEFAULT VALUES", null)
+            return DatabaseSqliteNativeKt.nativeSqliteLastInsertRowId(handle)
+        }
+        val conflict = when (conflictAlgorithm) {
+            2 -> " OR ROLLBACK "; 3 -> " OR ABORT "; 4 -> " OR FAIL "; 5 -> " OR IGNORE "; 1 -> " OR REPLACE "; else -> ""
+        }
+        val keys = ArrayList<String>()
+        val args = ArrayList<Any?>()
+        for (k in values.keySet()) { keys.add(k); args.add(values.get(k)) }
+        val sb = StringBuilder("INSERT")
+        sb.append(conflict).append(" INTO ").append(table).append(" (")
+        for (i in keys.indices) { if (i > 0) sb.append(','); sb.append(keys[i]) }
+        sb.append(") VALUES (")
+        for (i in keys.indices) { if (i > 0) sb.append(','); sb.append('?') }
+        sb.append(')')
+        DatabaseSqliteNativeKt.nativeSqliteExec(handle, sb.toString(), args.toTypedArray())
+        return DatabaseSqliteNativeKt.nativeSqliteLastInsertRowId(handle)
+    }
+    fun insert(table: String, nullColumnHack: String?, values: ContentValues?): Long =
+        insertWithOnConflict(table, nullColumnHack, values, 0)
+    fun replace(table: String, nullColumnHack: String?, values: ContentValues?): Long =
+        insertWithOnConflict(table, nullColumnHack, values, 1)
+    fun update(table: String, values: ContentValues?, whereClause: String?, whereArgs: Array<String>?): Int = 0
+    fun delete(table: String, whereClause: String?, whereArgs: Array<String>?): Int = 0
+
+    fun beginTransaction() { execSQL("BEGIN EXCLUSIVE;"); transactionDepth++ }
+    fun beginTransactionNonExclusive() { execSQL("BEGIN IMMEDIATE;"); transactionDepth++ }
+    fun beginTransactionWithListener(listener: SQLiteTransactionListener?) { beginTransaction() }
+    fun beginTransactionWithListenerNonExclusive(listener: SQLiteTransactionListener?) { beginTransactionNonExclusive() }
+    fun setTransactionSuccessful() { transactionSuccessful = true }
+    fun endTransaction() {
+        if (transactionDepth <= 0) return
+        transactionDepth--
+        if (transactionSuccessful) execSQL("COMMIT;") else execSQL("ROLLBACK;")
+        transactionSuccessful = false
+    }
+    fun inTransaction(): Boolean = transactionDepth > 0
+}
+
+open class SQLiteProgram : SQLiteClosable() {
+    var databasePath: String = ""
+    var handle: Long = 0
+    var sql: String = ""
+    var bindArgs: Array<Any?> = emptyArray()
+    var db: SQLiteDatabase? = null
+
+    internal fun initProgram(database: SQLiteDatabase, sqlText: String) {
+        db = database; databasePath = database.databasePath; handle = database.handle; sql = sqlText
+    }
+    open fun clearBindings() { bindArgs = emptyArray() }
+    private fun setArg(i: Int, v: Any?) {
+        if (bindArgs.size <= i) bindArgs = bindArgs.copyOf(i + 1)
+        bindArgs[i] = v
+    }
+    open fun bindNull(index: Int) { setArg(index, null) }
+    open fun bindLong(index: Int, value: Long) { setArg(index, java.lang.Long.valueOf(value)) }
+    open fun bindDouble(index: Int, value: Double) { setArg(index, java.lang.Double.valueOf(value)) }
+    open fun bindString(index: Int, value: String?) { setArg(index, value) }
+    open fun bindBlob(index: Int, value: ByteArray?) { setArg(index, value) }
+    fun getUniqueId(): Int = handle.toInt()
+    override fun onAllReferencesReleased() { }
+}
+
+open class SQLiteStatement : SQLiteProgram {
+    constructor(database: SQLiteDatabase, sqlText: String) : super() { initProgram(database, sqlText) }
+    constructor(program: SQLiteProgram) : super() {
+        databasePath = program.databasePath; handle = program.handle; sql = program.sql; db = program.db; bindArgs = program.bindArgs
+    }
+    fun execute() {
+        val d = db ?: return
+        if (d.handle == 0L) return
+        DatabaseSqliteNativeKt.nativeSqliteExec(d.handle, sql, bindArgs)
+    }
+    fun executeUpdateDelete(): Int {
+        val d = db ?: return 0
+        if (d.handle == 0L) return 0
+        return DatabaseSqliteNativeKt.nativeSqliteExec(d.handle, sql, bindArgs).toInt()
+    }
+    fun simpleQueryForLong(): Long = 0L
+    fun simpleQueryForString(): String? = null
+}
+
+open class SQLiteCursor : android.database.Cursor {
+    var sqlText: String = ""
+    var bindArgs: Array<Any?> = emptyArray()
+    var loaded: Boolean = false
+    var database: SQLiteDatabase? = null
+
+    constructor() : super()
+    constructor(columns: Array<String>?, sql: String?) : super() {
+        if (columns != null) setColumnNamesForRuntime(columns)
+        sqlText = sql ?: ""
+    }
+    constructor(driver: SQLiteCursorDriver?, editTable: String?, query: SQLiteProgram?) : super() {
+        if (query != null) {
+            database = query.db; sqlText = query.sql; bindArgs = query.bindArgs
+        }
+    }
+
+    fun setFillWindowForwardOnly(f: Boolean) { }
+
+    private fun ensureLoaded() {
+        if (loaded) return
+        loaded = true
+        val d = database
+        if (d == null || d.handle == 0L) return
+        val res = try {
+            DatabaseSqliteNativeKt.nativeSqliteQuery(d.handle, sqlText, bindArgs)
+        } catch (e: Throwable) { return }
+        if (res.isEmpty()) return
+        @Suppress("UNCHECKED_CAST")
+        val cols = res[0] as? Array<String> ?: emptyArray()
+        setColumnNamesForRuntime(cols)
+        for (i in 1 until res.size) {
+            @Suppress("UNCHECKED_CAST")
+            val r = res[i] as? Array<Any?> ?: continue
+            rows.add(r)
+        }
+    }
+    override fun getCount(): Int { ensureLoaded(); return super.getCount() }
+    override fun moveToPosition(position: Int): Boolean { ensureLoaded(); return super.moveToPosition(position) }
+    override fun moveToNext(): Boolean { ensureLoaded(); return super.moveToNext() }
+    override fun moveToFirst(): Boolean { ensureLoaded(); return super.moveToFirst() }
+    override fun moveToLast(): Boolean { ensureLoaded(); return super.moveToLast() }
+    override fun moveToPrevious(): Boolean { ensureLoaded(); return super.moveToPrevious() }
+    override fun getColumnNames(): Array<String> { ensureLoaded(); return super.getColumnNames() }
+    override fun getColumnCount(): Int { ensureLoaded(); return super.getColumnCount() }
+    override fun getColumnName(index: Int): String { ensureLoaded(); return super.getColumnName(index) }
+    override fun getColumnIndex(name: String): Int { ensureLoaded(); return super.getColumnIndex(name) }
+    override fun getString(columnIndex: Int): String? { ensureLoaded(); return super.getString(columnIndex) }
+    override fun getInt(columnIndex: Int): Int { ensureLoaded(); return super.getInt(columnIndex) }
+    override fun getLong(columnIndex: Int): Long { ensureLoaded(); return super.getLong(columnIndex) }
+    override fun getDouble(columnIndex: Int): Double { ensureLoaded(); return super.getDouble(columnIndex) }
+    override fun getBlob(columnIndex: Int): ByteArray? { ensureLoaded(); return super.getBlob(columnIndex) }
+    override fun isNull(columnIndex: Int): Boolean { ensureLoaded(); return super.isNull(columnIndex) }
+    override fun requery(): Boolean { loaded = false; rows.clear(); ensureLoaded(); return true }
+}
+
+open class SQLiteOpenHelper {
+    var context: Context? = null
+    var name: String? = null
+    var version: Int = 1
+    var walSetting: Boolean = false
+    private var db: SQLiteDatabase? = null
+
+    constructor(context: Context?, name: String?, factory: SQLiteDatabase.CursorFactory?, version: Int) {
+        this.context = context; this.name = name; this.version = version
+    }
+    constructor(context: Context?, name: String?, factory: SQLiteDatabase.CursorFactory?, version: Int, errorHandler: DatabaseErrorHandler?) {
+        this.context = context; this.name = name; this.version = version
+    }
+    fun getDatabaseName(): String? = name
+    fun setWriteAheadLoggingEnabled(enabled: Boolean) { walSetting = enabled; db?.enableWriteAheadLogging() }
+
+    open fun onCreate(db: SQLiteDatabase) { }
+    open fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { }
+    open fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { onUpgrade(db, oldVersion, newVersion) }
+    open fun onOpen(db: SQLiteDatabase) { }
+    open fun onConfigure(db: SQLiteDatabase) { }
+
+    private fun getDatabaseLocked(writable: Boolean): SQLiteDatabase {
+        var d = db
+        if (d != null && d.isOpen()) return d
+        val n = name
+        val file = if (n != null) context?.getDatabasePath(n) as? java.io.File else null
+        if (file != null) {
+            val parent = file.getParentFile()
+            if (parent != null && !parent.exists()) parent.mkdirs()
+        }
+        val path = file?.absolutePath ?: ""
+        val nd = SQLiteDatabase.openOrCreateDatabase(path, null)
+        nd.versionValue = DatabaseSqliteNativeKt.nativeSqliteUserVersion(nd.handle)
+        val current = nd.versionValue
+        // Publish the handle before callbacks: onCreate/migrations may
+        // re-enter the helper and must see the open database.
+        db = nd
+        try {
+            if (current == 0) {
+                onConfigure(nd)
+                onCreate(nd)
+                nd.setVersion(version)
+            } else if (current != version) {
+                onConfigure(nd)
+                if (current < version) onUpgrade(nd, current, version)
+                else onDowngrade(nd, current, version)
+                nd.setVersion(version)
+            } else {
+                onConfigure(nd)
+            }
+            onOpen(nd)
+        } catch (e: Throwable) {
+            db = null
+            nd.close()
+            throw e
+        }
+        if (walSetting) nd.enableWriteAheadLogging()
+        return nd
+    }
+    open fun getWritableDatabase(): SQLiteDatabase = getDatabaseLocked(true)
+    open fun getReadableDatabase(): SQLiteDatabase = getDatabaseLocked(false)
+    open fun close() { db?.close(); db = null }
+}

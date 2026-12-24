@@ -1342,9 +1342,14 @@ fn native_thread_start(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     // Single-threaded VM: run the Thread's run() inline. A Thread subclass
     // (e.g. kotlinx.coroutines scheduling Worker) overrides run(); the default
     // Thread.run() delegates to the Runnable target in `target`.
+    // Swap Thread.currentThread() identity while running so code that checks
+    // "am I on the main thread?" (Room, WorkManager) sees a worker thread.
     let r = args[0].as_ref();
     if r != 0 {
+        let prev = vm.current_thread;
+        vm.current_thread = Some(r);
         let _ = vm.invoke_virtual(r, "run()V", &[]);
+        vm.current_thread = prev;
     }
     Ok(Val::Int(0))
 }
@@ -1360,6 +1365,9 @@ fn native_thread_run(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Int(0))
 }
 fn native_thread_current(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    if let Some(t) = vm.current_thread {
+        return Ok(Val::Ref(t));
+    }
     if let Some(t) = vm.main_thread {
         return Ok(Val::Ref(t));
     }
