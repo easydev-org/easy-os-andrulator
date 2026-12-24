@@ -9,10 +9,13 @@ open class TextPaint : Paint {
     @JvmField var underlineColor: Int = 0
     @JvmField var drawableState: IntArray = IntArray(0)
     @JvmField var density: Float = 1.0f
+    private var locales: android.os.LocaleList? = null
     constructor() : super()
     constructor(flags: Int) : super()
     constructor(p: Paint) : super(p)
     fun setUnderlineText(color: Int) { underlineColor = color }
+    open fun getTextLocales(): android.os.LocaleList = locales ?: android.os.LocaleList.getDefault()
+    open fun setTextLocales(l: android.os.LocaleList?) { locales = l }
 }
 
 interface CharSequence2
@@ -56,6 +59,8 @@ open class SpannableString(text: CharSequence) : Spannable {
     override fun removeSpan(what: Any?) { spans.removeAll { it.what == what } }
     fun nextSpanTransition(start: Int, limit: Int, type: Class<*>?): Int = limit
     override fun toString(): String = text.toString()
+    fun charAt(i: Int): Char = text[i]
+    fun subSequence(start: Int, end: Int): CharSequence = text.subSequence(start, end)
 }
 class Annotation(private val keyValue: String, private val valueValue: String) {
     fun getKey(): String = keyValue
@@ -256,10 +261,11 @@ class StaticLayout : Layout {
 
     class Builder(source: CharSequence, paint: TextPaint, width: Int) {
         var layout: StaticLayout = StaticLayout(source, paint, width, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, true)
+        constructor(source: CharSequence, start: Int, end: Int, paint: TextPaint, width: Int) : this(source.subSequence(start, end), paint, width)
         fun setJustificationMode(m: Int): Builder { layout.justificationMode = m; return this }
         fun setUseLineSpacingFromFallbacks(b: Boolean): Builder { layout.useLineSpacingFromFallbacks = b; return this }
         fun setLineBreakConfig(c: Any?): Builder { layout.lineBreakConfig = c; return this }
-        fun setTextDirection(d: Any?): Builder { layout.textDirection = d; return this }
+        fun setTextDirection(d: TextDirectionHeuristic?): Builder { layout.textDirection = d; return this }
         fun setAlignment(a: Layout.Alignment): Builder { layout.alignment = a; return this }
         fun setMaxLines(m: Int): Builder { layout.maxLines = m; layout.setMaxLinesInternal(m); return this }
         fun setEllipsize(e: Any?): Builder { layout.ellipsize = e; return this }
@@ -269,9 +275,11 @@ class StaticLayout : Layout {
         fun setBreakStrategy(s: Int): Builder { layout.breakStrategy = s; return this }
         fun setHyphenationFrequency(f: Int): Builder { layout.hyphenationFrequency = f; return this }
         fun setIndents(l: Int, r: Int): Builder { return this }
+        fun setIndents(l: IntArray, r: IntArray): Builder { return this }
         fun build(): StaticLayout = layout
         companion object {
             @JvmStatic fun obtain(source: CharSequence, paint: TextPaint, width: Int): Builder = Builder(source, paint, width)
+            @JvmStatic fun obtain(source: CharSequence, start: Int, end: Int, paint: TextPaint, width: Int): Builder = Builder(source, start, end, paint, width)
         }
     }
 }
@@ -299,8 +307,38 @@ open class BoringLayout : Layout {
         var top: Int = 0
     }
     companion object {
-        @JvmStatic fun isBoring(text: CharSequence, paint: TextPaint): BoringLayout.Metrics? = BoringLayout.Metrics()
-        @JvmStatic fun isBoring(text: CharSequence, paint: TextPaint, metrics: BoringLayout.Metrics): BoringLayout.Metrics? = metrics
+        @JvmStatic fun measureMetrics(text: CharSequence, paint: TextPaint): BoringLayout.Metrics {
+            val m = BoringLayout.Metrics()
+            val s = text.toString()
+            m.width = kotlin.math.ceil(paint.measureText(s).toDouble()).toInt()
+            val fm = paint.getFontMetricsInt()
+            m.ascent = fm.ascent
+            m.descent = fm.descent
+            m.top = fm.top
+            m.bottom = fm.bottom
+            m.leading = fm.leading
+            return m
+        }
+        @JvmStatic fun isBoring(text: CharSequence, paint: TextPaint): BoringLayout.Metrics? {
+            if (text.indexOf('\n') >= 0) return null
+            return measureMetrics(text, paint)
+        }
+        @JvmStatic fun isBoring(text: CharSequence, paint: TextPaint, metrics: BoringLayout.Metrics?): BoringLayout.Metrics? {
+            if (text.indexOf('\n') >= 0) return null
+            val m = metrics ?: BoringLayout.Metrics()
+            val fresh = measureMetrics(text, paint)
+            m.width = fresh.width; m.ascent = fresh.ascent; m.descent = fresh.descent
+            m.top = fresh.top; m.bottom = fresh.bottom; m.leading = fresh.leading
+            return m
+        }
+        @JvmStatic fun isBoring(text: CharSequence, paint: TextPaint, heuristic: TextDirectionHeuristic?, includePad: Boolean, metrics: BoringLayout.Metrics?): BoringLayout.Metrics? {
+            if (heuristic != null && heuristic.isRtl(text, 0, text.length)) return null
+            return isBoring(text, paint, metrics)
+        }
+        @JvmStatic fun isBoring(text: CharSequence, paint: TextPaint, heuristic: TextDirectionHeuristic?): BoringLayout.Metrics? {
+            if (heuristic != null && heuristic.isRtl(text, 0, text.length)) return null
+            return isBoring(text, paint)
+        }
     }
 }
 

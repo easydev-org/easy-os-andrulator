@@ -28,6 +28,7 @@ open class Paint {
     private var mDescent: Float = 3f
     private var mUnderline: Boolean = false
     private var mStrikeThru: Boolean = false
+    private var mFlags: Int = 0
 
     constructor() { }
     constructor(flags: Int) { }
@@ -74,9 +75,10 @@ open class Paint {
     open fun getStrokeMiter(): Float = mStrokeMiter
     open fun setFilterBitmap(b: Boolean) { mFilterBitmap = b }
     open fun isFilterBitmap(): Boolean = mFilterBitmap
-    open fun setColorFilter(f: ColorFilter?) { mColorFilter = f }
+    open fun setColorFilter(f: ColorFilter?): ColorFilter? { val prev = mColorFilter; mColorFilter = f; return prev }
     open fun getColorFilter(): ColorFilter? = mColorFilter
-    open fun setShader(s: Shader?) { mShader = s }
+    open fun setShader(s: Shader?): Shader? { val prev = mShader; mShader = s; return prev }
+    open fun getShader(): Shader? = mShader
     open fun setPathEffect(e: PathEffect?) { mPathEffect = e }
     open fun setXfermode(x: Any?) { mXfermode = x }
     open fun setBlendMode(m: BlendMode?) { }
@@ -99,7 +101,7 @@ open class Paint {
     open fun getTextSkewX(): Float = mTextSkewX
     open fun setLetterSpacing(s: Float) { mLetterSpacing = s }
     open fun getLetterSpacing(): Float = mLetterSpacing
-    open fun setTypeface(t: Typeface?) { mTypeface = t }
+    open fun setTypeface(t: Typeface?): Typeface? { val prev = mTypeface; mTypeface = t; return prev }
     open fun getTypeface(): Typeface? = mTypeface
     open fun setTextLocale(l: java.util.Locale?) { mTextLocale = l }
     open fun getTextLocale(): java.util.Locale? = mTextLocale
@@ -114,7 +116,8 @@ open class Paint {
     open fun setLinearText(b: Boolean) { }
     open fun setElegantTextHeight(b: Boolean) { }
     open fun setHinting(h: Int) { }
-    open fun setFlags(f: Int) { }
+    open fun setFlags(f: Int) { mFlags = f }
+    open fun getFlags(): Int = mFlags
     open fun set(p: Paint) {
         mColor = p.getColor(); mStrokeWidth = p.getStrokeWidth(); mStyle = p.getStyle(); mAlpha = p.getAlpha()
         mAntiAlias = p.isAntiAlias(); mTextSize = p.getTextSize(); mTextScaleX = p.getTextScaleX()
@@ -124,6 +127,23 @@ open class Paint {
     open fun setDither(b: Boolean) { }
     open fun setFakeBoldText(b: Boolean) { }
     open fun clearShadowLayer() { }
+    open fun getTextBounds(text: String, start: Int, end: Int, bounds: Rect) {
+        if (end <= start) { bounds.set(0, 0, 0, 0); return }
+        val sub = text.substring(start, end)
+        val w = kotlin.math.ceil(measureText(sub).toDouble()).toInt()
+        val fm = getFontMetricsInt()
+        bounds.set(0, fm.ascent, w, fm.descent)
+    }
+    open fun getTextBounds(text: CharSequence, start: Int, end: Int, bounds: Rect) {
+        if (end <= start) { bounds.set(0, 0, 0, 0); return }
+        val sub = text.subSequence(start, end).toString()
+        val w = kotlin.math.ceil(measureText(sub).toDouble()).toInt()
+        val fm = getFontMetricsInt()
+        bounds.set(0, fm.ascent, w, fm.descent)
+    }
+    open fun getTextBounds(text: CharArray, index: Int, count: Int, bounds: Rect) {
+        getTextBounds(String(text, index, count), 0, count, bounds)
+    }
     open fun getFontMetricsInt(m: FontMetricsInt): Int {
         refreshMetrics()
         m.ascent = mAscent.toInt(); m.descent = mDescent.toInt()
@@ -409,6 +429,7 @@ class Typeface {
         const val BOLD_ITALIC = 3
         @JvmStatic fun create(family: String?, style: Int): Typeface = Typeface()
         @JvmStatic fun create(family: Typeface?, style: Int): Typeface = Typeface()
+        @JvmStatic fun create(family: Typeface?, style: Int, italic: Boolean): Typeface = Typeface()
         @JvmStatic fun defaultFromStyle(style: Int): Typeface = Typeface()
     }
 }
