@@ -915,3 +915,42 @@ clean-room VM/class-library work; they are not requirements on the new design.
   the activity layout; the remaining gap is androidx widget behaviour.
 * Regression: host phase7/8/9/10/11/13/14/15/16 pass; QEMU easyos phase8,
   phase9, phase15, phase16 pass.
+
+## F-Droid main-UI transition: root cause of recomposer failure (2026-12-24)
+
+* After assets/charset/thread/executor/sqlite fixes, F-Droid populates its
+  Room DB and `DatabaseOpenState.markAsOpen$app()` sets `_isOpen=true`;
+  `DiscoverViewModel` produces `FirstStartDiscoverModel` and the
+  `collectAsStateWithLifecycle` state (Ref 57318) is updated. The main
+  composition is invalidated and `Recomposer` calls `recompose()`.
+* However the recomposition immediately throws
+  `ComposeRuntimeError: ... (Missed recording an endGroup)` from
+  `ComposerChangeListWriter.endCurrentGroup`, so `Recomposer.processCompositionError`
+  removes the composition and the old "Migrating database" UI stays on screen.
+* Call path: `Recomposer.runRecomposeAndApplyChanges` ->
+  `CompositionImpl.recompose` -> `GapComposer.recomposeToGroupEnd` (inside
+  `AnimatedEnterExitImpl`'s `Composer.skipToGroupEnd()`) ->
+  `RecomposeScopeImpl.compose` -> new screen lambda ->
+  `GapComposer.endRestartGroup` -> `end(false)` -> `ComposerChangeListWriter.endCurrentGroup`.
+* With `ANDR_COMPOSE_DBG=1` (VM-level slot table tracing, env-gated, zero
+  cost when off) the failing sequence is visible:
+  - `SlotReader.restoreParent(152)` + `SlotReader.reposition(350)` while
+    `startedGroups.tos=1 top=346` (pushed by `recordSlotEditing` in an earlier
+    slot edit at `rParent=346`),
+  - the skipped/recomposed group ends with
+    `GC.endRestartGroup rGroup=491 rParent=152 startedGroups.tos=1 top=346`,
+  - `endCurrentGroup` requires `startedGroups.peekOr(-1) <= reader.parent`
+    (346 <= 152 is false) and throws.
+* The group-stack mismatch is in the interaction between `SlotReader`
+  repositioning (skipToGroupEnd/restoreParent) and startedGroups tracking; it
+  is the blocker for F-Droid's transition from the migration screen to the real
+  Discover screen. Next step: compare the DEX `GapComposer.recomposeToGroupEnd`
+  / `skipToGroupEnd` / `ComposerChangeListWriter.recordSlotEditing` against
+  Compose runtime semantics (and check helper intrinsics such as
+  `Intrinsics.areEqual`, enum `hashCode`, `Long.rotate*`, `Arrays.copyOf`)
+  to find which VM semantic makes the group stack diverge.
+* Diagnostics added (env-gated): `ANDR_THROW_TRACE=1` logs every thrown
+  exception with message and call stack; `ANDR_COMPOSE_DBG=1` logs Compose
+  `SlotReader`/`SlotWriter`/`GapComposer`/`ComposerChangeListWriter` state
+  transitions. Both are no-ops unless the env var is set.
+* Regressions: phase7/8/9/10/11/13/14/15/16 host all PASS.

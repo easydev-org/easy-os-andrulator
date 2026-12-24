@@ -437,6 +437,8 @@ pub struct Vm<'h> {
     /// Optional substring filter for trace lines (e.g. one method name).
     pub trace_match: Option<String>,
     pub throw_trace: bool,
+    pub compose_dbg: bool,
+    pub call_names: Vec<String>,
     /// Installed app package name (set by the host before running the activity).
     pub package_name: String,
     /// Declared Application class name (manifest android:name).
@@ -545,6 +547,8 @@ impl<'h> Vm<'h> {
             current_thread: None,
             trace_match: None,
             throw_trace: false,
+            compose_dbg: false,
+            call_names: Vec::new(),
             package_name: String::from("app.hello"),
             application_class: String::new(),
             activities: Vec::new(),
@@ -1354,6 +1358,7 @@ impl<'h> Vm<'h> {
             for v in args.iter() { a.push_str(&format!("{:?} ", v)); }
             self.trace_push(format!("CALL {}.{} [{}]", owner, key, a));
         }
+        self.compose_dbg_log(owner, key, args);
         if is_native {
             let nid = if native_id == u32::MAX {
                 match self.native_methods.get(&format!("{}.{}", owner, key)) {
@@ -1378,7 +1383,13 @@ impl<'h> Vm<'h> {
             self.call_depth -= 1;
             return Err(VmError::Fatal(format!("call depth limit exceeded at {}.{}", owner, key)));
         }
+        if self.throw_trace && self.call_names.len() < 256 {
+            self.call_names.push(format!("{}.{}", owner, key));
+        }
         let res = self.exec_method(dex_idx, owner, &code, &proto, args);
+        if self.throw_trace && !self.call_names.is_empty() {
+            self.call_names.pop();
+        }
         self.call_depth -= 1;
         res
     }
@@ -2135,7 +2146,12 @@ impl<'h> Vm<'h> {
                                 if let Ok(Val::Ref(s)) = self.get_instance_field(ex, "detailMessage") {
                                     if let Some(t) = self.str_of(s) { m.push_str(" :: "); m.push_str(t); }
                                 }
-                                self.log_lines.push(format!("[throw] {} at {} pc={:x}", m, owner, pc));
+                                if let Ok(Val::Ref(s)) = self.get_instance_field(ex, "message") {
+                                    if s != 0 { if let Some(t) = self.str_of(s) { m.push_str(" :: "); m.push_str(t); } }
+                                }
+                                let mut stk = String::new();
+                                for f in self.call_names.iter().rev().take(48) { stk.push_str(" <- "); stk.push_str(f); }
+                                self.log_lines.push(format!("[throw] {} at {} pc={:x}{}", m, owner, pc, stk));
                             }
                             // try/catch tables
                             if self.try_catch(owner, code, pc, ex, fr)? { continue; }
@@ -2380,6 +2396,129 @@ impl<'h> Vm<'h> {
     /// long traced run cannot exhaust the host/pod memory.
     /// Append a diagnostic line, keeping only the most recent lines so a
     /// long traced run cannot exhaust the host/pod memory.
+    fn compose_dbg_log(&mut self, owner: &str, key: &str, args: &[Val]) {
+        if !self.compose_dbg { return; }
+        let interesting = matches!((owner, key),
+            ("Landroidx/compose/runtime/GapComposer;", "startRestartGroup(I)Landroidx/compose/runtime/Composer;")
+            | ("Landroidx/compose/runtime/GapComposer;", "startReplaceGroup(I)V")
+            | ("Landroidx/compose/runtime/GapComposer;", "endRestartGroup()Landroidx/compose/runtime/ScopeUpdateScope;")
+            | ("Landroidx/compose/runtime/GapComposer;", "end(Z)V")
+            | ("Landroidx/compose/runtime/composer/gapbuffer/SlotReader;", "reposition(I)V")
+            | ("Landroidx/compose/runtime/composer/gapbuffer/SlotReader;", "restoreParent(I)V")
+            | ("Landroidx/compose/runtime/composer/gapbuffer/SlotReader;", "skipToGroupEnd()V")
+            | ("Landroidx/compose/runtime/composer/gapbuffer/changelist/ComposerChangeListWriter;", "recordSlotEditing()V")
+            | ("Landroidx/compose/runtime/composer/gapbuffer/changelist/ComposerChangeListWriter;", "endCurrentGroup()V")
+            | ("Landroidx/compose/runtime/GapComposer;", "skipToGroupEnd()V")
+            | ("Landroidx/compose/runtime/GapComposer;", "skipReaderToGroupEnd()V")
+            | ("Landroidx/compose/runtime/GapComposer;", "recomposeToGroupEnd()V")
+            | ("Landroidx/compose/runtime/GapComposer;", "enterGroup(ZLandroidx/compose/runtime/GapPending;)V")
+            | ("Landroidx/compose/runtime/GapComposer;", "exitGroup(IZ)V")
+            | ("Landroidx/compose/runtime/composer/gapbuffer/SlotReader;", "startGroup()V")
+            | ("Landroidx/compose/runtime/composer/gapbuffer/SlotReader;", "endGroup()V"));
+        if !interesting { return; }
+        let r = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
+        if r == 0 { return; }
+        let geti = |vm: &Vm, name: &str| -> i32 {
+            match vm.get_instance_field(r, name) { Ok(Val::Int(v)) => v, _ => -999 }
+        };
+        let arg1 = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+        if owner.contains("SlotReader") {
+            let msg = format!("[cdbg] SlotReader.{} arg={} currentGroup={} parent={} currentEnd={} currentSlot={} emptyCount={}",
+                key.split('(').next().unwrap_or(key), arg1,
+                geti(self, "currentGroup"), geti(self, "parent"), geti(self, "currentEnd"), geti(self, "currentSlot"), geti(self, "emptyCount"));
+            self.log_lines.push(msg);
+        } else if owner.contains("SlotWriter") {
+            let msg = format!("[cdbg] SlotWriter.{} parent={}", key, geti(self, "parent"));
+            self.log_lines.push(msg);
+        } else if owner.contains("ComposerChangeListWriter") {
+            let mut tos = -999i32;
+            let mut top = -999i32;
+            if let Ok(Val::Ref(sg)) = self.get_instance_field(r, "startedGroups") {
+                if sg != 0 {
+                    if let Ok(Val::Int(t)) = self.get_instance_field(sg, "tos") { tos = t; }
+                    if let Ok(Val::Ref(arr)) = self.get_instance_field(sg, "slots") {
+                        if arr != 0 && tos >= 1 {
+                            if let Ok(crate::vm::ObjData::Array(ref a)) = self.obj(arr).map(|o| &o.data) {
+                                if let Some(Val::Int(v)) = a.get((tos - 1) as usize) { top = *v; }
+                            }
+                        }
+                    }
+                }
+            }
+            let reader = match self.get_instance_field(r, "composer") { Ok(Val::Ref(c)) if c != 0 => {
+                match self.get_instance_field(c, "reader") { Ok(Val::Ref(rd)) if rd != 0 => {
+                    let gp = |vm: &Vm, n: &str| match vm.get_instance_field(rd, n) { Ok(Val::Int(v)) => v, _ => -999 };
+                    format!("rGroup={} rParent={} rEnd={}", gp(self, "currentGroup"), gp(self, "parent"), gp(self, "currentEnd"))
+                }, _ => String::new() }
+            }, _ => String::new() };
+            let mut ctx = String::new();
+            for f in self.call_names.iter().rev().take(10) { ctx.push_str(" <- "); ctx.push_str(f); }
+            self.log_lines.push(format!("[cdbg] CCLW.{} startedGroups.tos={} top={} {} {}", key.split('(').next().unwrap_or(key), tos, top, reader, ctx));
+        } else {
+            // GapComposer
+            let mut rs = String::new();
+            let mut ws = String::new();
+            let mut tos = -999i32;
+            if let Ok(Val::Ref(rd)) = self.get_instance_field(r, "reader") {
+                if rd != 0 {
+                    let gp = |vm: &Vm, n: &str| match vm.get_instance_field(rd, n) { Ok(Val::Int(v)) => v, _ => -999 };
+                    rs = format!("rGroup={} rParent={} rEnd={} rEmpty={}", gp(self, "currentGroup"), gp(self, "parent"), gp(self, "currentEnd"), gp(self, "emptyCount"));
+                }
+            }
+            if let Ok(Val::Ref(wr)) = self.get_instance_field(r, "writer") {
+                if wr != 0 {
+                    let gp = |vm: &Vm, n: &str| match vm.get_instance_field(wr, n) { Ok(Val::Int(v)) => v, _ => -999 };
+                    ws = format!("wParent={} wGroup={}", gp(self, "parent"), gp(self, "currentGroup"));
+                }
+            }
+            if let Ok(Val::Ref(clw)) = self.get_instance_field(r, "changeListWriter") {
+                if clw != 0 { if let Ok(Val::Ref(sg)) = self.get_instance_field(clw, "startedGroups") {
+                    if sg != 0 { if let Ok(Val::Int(t)) = self.get_instance_field(sg, "tos") { tos = t; } }
+                }}
+            }
+            let ins = match self.get_instance_field(r, "inserting") { Ok(Val::Int(v)) => v, _ => -999 };
+            let nidx = match self.get_instance_field(r, "nodeIndex") { Ok(Val::Int(v)) => v, _ => -999 };
+            let gidx = match self.get_instance_field(r, "rGroupIndex") { Ok(Val::Int(v)) => v, _ => -999 };
+            let mut top = -999i32;
+            if let Ok(Val::Ref(clw)) = self.get_instance_field(r, "changeListWriter") {
+                if clw != 0 {
+                    if let Ok(Val::Ref(sg)) = self.get_instance_field(clw, "startedGroups") {
+                        if sg != 0 {
+                            if let Ok(Val::Ref(arr)) = self.get_instance_field(sg, "slots") {
+                                if arr != 0 && tos >= 1 {
+                                    if let Ok(crate::vm::ObjData::Array(ref a)) = self.obj(arr).map(|o| &o.data) {
+                                        if let Some(Val::Int(v)) = a.get((tos - 1) as usize) { top = *v; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let gnc = match self.get_instance_field(r, "groupNodeCount") { Ok(Val::Int(v)) => v, _ => -999 };
+            let mut gkey = -999i32;
+            if let Ok(Val::Ref(rd)) = self.get_instance_field(r, "reader") {
+                if rd != 0 {
+                    let cg = match self.get_instance_field(rd, "currentGroup") { Ok(Val::Int(v)) => v, _ => -1 };
+                    let gsz = match self.get_instance_field(rd, "groupsSize") { Ok(Val::Int(v)) => v, _ => 0 };
+                    if cg >= 0 && cg < gsz {
+                        if let Ok(Val::Ref(ga)) = self.get_instance_field(rd, "groups") {
+                            if ga != 0 {
+                                if let Ok(crate::vm::ObjData::Array(ref a)) = self.obj(ga).map(|o| &o.data) {
+                                    if let Some(Val::Int(v)) = a.get((cg * 5) as usize) { gkey = *v; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let mut ctx = String::new();
+            for f in self.call_names.iter().rev().skip(1).take(5) { ctx.push_str(" <- "); ctx.push_str(f); }
+            self.log_lines.push(format!("[cdbg] GC.{} arg={} ins={} nodeIdx={} rGroupIdx={} gnc={} gkey={} startedGroups.tos={} top={} {} {} {}",
+                key.split('(').next().unwrap_or(key), arg1, ins, nidx, gidx, gnc, gkey, tos, top, rs, ws, ctx));
+        }
+    }
+
     pub fn trace_push(&mut self, line: String) {
         if let Some(m) = &self.trace_match { if !m.split('|').any(|p| !p.is_empty() && line.contains(p)) { return; } }
         const TRACE_MAX: usize = 4096;
