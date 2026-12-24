@@ -1194,3 +1194,12 @@ Result: `ANDR_TAPS="58:180,420"` on F-Droid's first-start onboarding taps
 "Fetch repositories", `handleDownEvent`/`handleUpEvent` fire, and the app transitions
 to the "Fetching app repositories…" screen (fb_hash `7cd43bd14c4997b4`), matching
 the Waydroid baseline Discover loading stage.
+
+## Next blocker after tapping "Fetch repositories": HTTP stack (2026-12-24)
+
+With tap injection working, F-Droid's click handler launches the repository update
+coroutine. It constructs `io.ktor.client.engine.okhttp.OkHttpEngine` and needs real
+HTTP/socket support to download the index. Our VM has no `java.net.Socket` /
+`HttpURLConnection` / OkHttp native transport yet, so the fetch cannot complete and
+the UI stays on "Fetching app repositories…". This is the next work item
+(network layer), independent of Compose rendering.
