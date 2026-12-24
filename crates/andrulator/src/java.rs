@@ -3780,6 +3780,7 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/app/ActivityThread;", "sleepMillis", "(J)V", native_sleep_millis);
     vm.register_native("Landroid/app/ActivityThread;", "nativePumpBackgroundTasks", "(I)I", native_pump_background_tasks);
     vm.register_native("Landroid/app/ActivityThread;", "nativeTakeTap", "(I)Ljava/lang/String;", native_take_tap);
+    vm.register_native("Landroid/app/ActivityThread;", "nativeHasPendingTaps", "()Z", native_has_pending_taps);
     vm.register_native("Landroid/app/ActivityThread;", "nativeGetApplicationClass", "()Ljava/lang/String;", native_get_application_class);
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetPackageName", "()Ljava/lang/String;", native_pm_package_name);
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetActivities", "()[Ljava/lang/String;", native_pm_activities);
@@ -4127,8 +4128,12 @@ fn native_pump_background_tasks(vm: &mut Vm, args: &[Val]) -> Result<Val, VmErro
     let n = vm.pump_background_tasks(max);
     Ok(Val::Int(n as i32))
 }
+fn native_has_pending_taps(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    Ok(Val::Int(if vm.has_pending_taps() { 1 } else { 0 }))
+}
 fn native_take_tap(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
-    let frame = args.get(0).map(|v| v.as_int()).unwrap_or(0).max(0) as u32;
+    // Instance method: args[0] is the receiver, args[1] is the frame number.
+    let frame = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0) as u32;
     if let Some(pos) = vm.pending_taps.iter().position(|(f, _, _)| *f <= frame) {
         let (_, x, y) = vm.pending_taps.remove(pos);
         let s = alloc::format!("{},{}", x, y);

@@ -1173,3 +1173,24 @@ Result: F-Droid now recomposes past the "Migrating database…" screen and rende
 the real first-start onboarding UI ("To get started, sync app repositories" /
 "You're on mobile data and more than 10 MB will be downloaded. Tap Fetch
 repositories to start anyway." / "Fetch repositories" button).
+
+## FIXED: synthetic tap injection (ANDR_TAPS) — two bugs (2026-12-24)
+
+1. `ActivityThread.nativeTakeTap` is an instance method, so `args[0]` is the receiver;
+   the frame number is `args[1]`. Reading `args[0]` made every tap fire on frame 1.
+2. `runMainLoop` exited after ~6 empty frames once no Choreographer callbacks / delayed
+   messages / traversals remained, so taps scheduled for later frames never ran.
+   Added `ActivityThread.nativeHasPendingTaps()` and kept the loop alive while taps
+   are queued.
+
+Also learned (for future input work): the drawn button rect in F-Droid's onboarding
+screen is at y≈404..440, while the *layout* position of that node reports y=334 —
+i.e. there is a ~70px discrepancy between Compose layout coordinates and the
+software canvas drawing offset for this subtree (likely the app-bar/insets padding
+or a layer translation that our software canvas does not apply to coordinates).
+Tapping the **drawn** position (180,420) hits `ClickableNode` and fires the click.
+
+Result: `ANDR_TAPS="58:180,420"` on F-Droid's first-start onboarding taps
+"Fetch repositories", `handleDownEvent`/`handleUpEvent` fire, and the app transitions
+to the "Fetching app repositories…" screen (fb_hash `7cd43bd14c4997b4`), matching
+the Waydroid baseline Discover loading stage.

@@ -2580,6 +2580,10 @@ impl<'h> Vm<'h> {
         }
     }
 
+    /// True when a synthetic tap is still queued (used by ActivityThread.runMainLoop
+    /// to keep pumping frames until scheduled taps have been delivered).
+    pub fn has_pending_taps(&self) -> bool { !self.pending_taps.is_empty() }
+
     pub fn trace_push(&mut self, line: String) {
         if let Some(m) = &self.trace_match { if !m.split('|').any(|p| !p.is_empty() && line.contains(p)) { return; } }
         const TRACE_MAX: usize = 4096;

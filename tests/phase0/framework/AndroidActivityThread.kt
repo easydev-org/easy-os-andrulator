@@ -210,7 +210,7 @@ open class ActivityThread {
             // Pace frames at ~60 Hz when a frame callback is pending, and wake
             // for the next due Looper message (postDelayed) whichever is first.
             var wakeAt = Long.MAX_VALUE
-            if (Choreographer.hasCallbacks()) wakeAt = nextFrameMs
+            if (Choreographer.hasCallbacks() || nativeHasPendingTaps()) wakeAt = nextFrameMs
             if (nextWhen < wakeAt) wakeAt = nextWhen
             if (wakeAt != Long.MAX_VALUE && wakeAt > nowMs) sleepMillis(wakeAt - nowMs)
             val nowNanos = Looper.nativeNowMillis() * 1000000L
@@ -224,7 +224,7 @@ open class ActivityThread {
             val v = root?.getView()
             val pendingTraversal = root != null && (root.traversalScheduled || (v != null && (v.isLayoutRequested() || v.isDirty())))
             val hasDelayed = Looper.hasMainMessages()
-            if (!Choreographer.hasCallbacks() && !hasDelayed && !pendingTraversal && emptyRounds >= 2) break
+            if (!Choreographer.hasCallbacks() && !nativeHasPendingTaps() && !hasDelayed && !pendingTraversal && emptyRounds >= 2) break
         }
         return frames
     }
@@ -234,6 +234,7 @@ open class ActivityThread {
     external fun sleepMillis(ms: Long)
     external fun nativePumpBackgroundTasks(max: Int): Int
     external fun nativeTakeTap(frame: Int): String?
+    external fun nativeHasPendingTaps(): Boolean
 
     companion object {
         private var current: ActivityThread? = null
