@@ -1119,3 +1119,31 @@ clean-room VM/class-library work; they are not requirements on the new design.
   stays on `DbClosedDiscoverModel` ("Migrating database…"). Needs investigation
   of `RecomposeScopeImpl.recordRead` / `SnapshotStateObserver` invalidation for
   the scope that read the collected state.
+
+## Recompose blocker narrowed to SlotWriter anchor-list corruption (2026-12-24, later)
+
+Traced `CompositionImpl.invalidate(scope 47941, MutableState 57263)` end-to-end:
+
+* `invalidate` succeeds: `slotStorage.ownsRecomposeScope(scope)` -> `SlotTable.ownsAnchor(anchor 57960, loc=202)` returns true,
+  `invalidateChecked` inserts the scope into `CompositionImpl.invalidations` (ScopeMap).
+* The invalidation IS taken by `Recomposer.performRecompose(composition 30520)` ->
+  `GapComposer.recompose(...)` -> `updateComposerInvalidations(...)` (which lists
+  scopes 58151 loc=231, 58233 loc=233, 58284 loc=236) and `GapComposer.recomposeToGroupEnd()`.
+* **The 47941 entry is missing from the `takeInvalidations` ScopeMap** even though
+  `invalidateChecked` ran for it (`invForResult scope=47941 ... val=Ref(57263)` and
+  `CMP.invalidateChecked comp=30520 scope=47941 anchorLoc=202 block=1`). In the
+  same batch, the scopes for 58284/58151/58233 are present, so the scope is being
+  dropped/overwritten inside `ScopeMap.set`/`MutableScatterMap.set` for that key, OR
+  `invalidateForResult` returned early. The debug instrumentation confirmed
+  `RecomposeScopeImpl.block != 0`, `owner = 30520`, `anchor.valid`, and
+  `ownsRecomposeScope == true`, so the only remaining check before insertion is
+  `getDefaultsInScope`/`canRecompose` (both pass).
+* Separately, `SlotWriter` anchor bookkeeping was instrumented and shows the anchors
+  `ArrayList` becoming **unsorted** after `SlotWriter.updateAnchors(222, 225)`:
+  entries with effective locations 222/223/224 (raw -5/-4/-3) are left in the array
+  *before* entries with effective location 171..220. `SlotTableKt.search` (binary
+  search over the anchors list) then returns `-1` for locations such as 236/233/231
+  after `insertGroups` moves the gap (capacity 256 -> 512), so `ownsAnchor` fails and
+  invalidations for those scopes are dropped. Both the ScopeMap drop and the anchor
+  ordering corruption are in the SlotWriter/ScopeMap DEX emulation path (not in
+  framework Kotlin).
