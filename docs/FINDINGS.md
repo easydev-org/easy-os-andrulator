@@ -1246,3 +1246,35 @@ GreedyScheduler starts the one-time work, `WorkerWrapper.runWorker` runs and
 constructs `RepoUpdateWorker`. The worker's `doWork` suspend still has not
 completed at the end of the main loop (needs more frames / next investigation:
 `WorkerWrapper$runWorker$result$1` hand-off + `CoroutineWorker.startWork`).
+
+## INVESTIGATION: WorkManager worker continuation never resumes (`WorkerWrapper.runWorker`)
+
+After fixing the scheduling chain (commit 323f755), the one-time `repoUpdateAll`
+WorkSpec reaches `RUNNING` in `androidx.work.workdb` and `WorkerWrapper.launch()` /
+`WorkerWrapper.runWorker()` are invoked, `RepoUpdateWorker` is constructed, and
+`withContext(workTaskExecutor)` dispatches `WorkerWrapper$runWorker$result$1` onto
+`WorkManagerTaskExecutor`'s main-thread `Handler` (ref 6771). However the
+`result$1.invokeSuspend` body (which calls `workForeground(...)` then
+`ListenableWorker.startWork()` → `CoroutineWorker.startWork` → `RepoUpdateWorker.doWork`)
+never runs.
+
+Evidence:
+- Trace shows `DispatchedContinuation` posted via `Handler.post(6771, 200725)` with
+  `whenMillis ≈ 55234` while the simulated main-loop clock is only ≈ 17–18 s.
+- `AndroidActivityThread.doFrame` only sleeps ≤ 16 ms per frame and the default
+  frame budget is 60, so the simulated clock never reaches 55 s.
+- Added a post-tap `pumpWork()` that drains Looper messages (with a bounded
+  virtual-"now" lookahead) and `nativePumpBackgroundTasks`; it drains the two
+  immediately-due `DispatchedContinuation`s (`drain=2`, `drain=1`) but on the
+  third probe `Looper.nextMainWhen()` jumps from ~17681 to 13510875 — the 55234
+  message is no longer in the queue, so the continuation silently vanishes
+  (suspected Looper.enqueue insertion-sort/grow bug or a message removed by
+  cancel/`removeCallbacks`, which is currently a no-op in `Handler`).
+- `CoroutineWorker.startWork`, `CoroutineWorker.doWork`, `RepoUpdateWorker.doWork`,
+  `workForeground`, `awaitWithin`, `onWorkFinished` are never called.
+
+Next: find why the queued `Looper.Message` at `whenMillis ≈ 55234` disappears
+after `pumpWork` round 1 (inspect `Looper.enqueue`'s array growth / ordering and
+`Handler` message removal), or make `WorkManagerTaskExecutor`'s main-thread
+executor drain immediately instead of relying on the virtual clock. Then the
+fetch will proceed to the (still missing) HTTP transport.
