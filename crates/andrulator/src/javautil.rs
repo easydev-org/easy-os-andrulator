@@ -489,6 +489,26 @@ pub fn register(vm: &mut Vm) {
     vm.reg_class("Ljava/text/DecimalFormat;", Some("Ljava/text/NumberFormat;"), &[], ACC_PUBLIC);
     vm.reg_inst_field("Ljava/text/DecimalFormat;", "pattern", "Ljava/lang/String;");
     vm.reg_method("Ljava/text/DecimalFormat;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_df_init);
+    // java.text.Collator (F-Droid sorts categories/app lists with it)
+    vm.reg_class("Ljava/text/Collator;", Some("Ljava/lang/Object;"), &["Ljava/util/Comparator;", "Ljava/lang/Cloneable;"], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_static_field("Ljava/text/Collator;", "PRIMARY", "I");
+    vm.reg_static_field("Ljava/text/Collator;", "SECONDARY", "I");
+    vm.reg_static_field("Ljava/text/Collator;", "TERTIARY", "I");
+    vm.reg_static_field("Ljava/text/Collator;", "IDENTICAL", "I");
+    let _ = vm.set_static_field("Ljava/text/Collator;", "PRIMARY", Val::Int(0));
+    let _ = vm.set_static_field("Ljava/text/Collator;", "SECONDARY", Val::Int(1));
+    let _ = vm.set_static_field("Ljava/text/Collator;", "TERTIARY", Val::Int(2));
+    let _ = vm.set_static_field("Ljava/text/Collator;", "IDENTICAL", Val::Int(3));
+    vm.reg_method("Ljava/text/Collator;", "getInstance", "()Ljava/text/Collator;", ACC_PUBLIC | ACC_STATIC, native_collator_instance);
+    vm.reg_method("Ljava/text/Collator;", "getInstance", "(Ljava/util/Locale;)Ljava/text/Collator;", ACC_PUBLIC | ACC_STATIC, native_collator_instance);
+    vm.reg_method("Ljava/text/Collator;", "compare", "(Ljava/lang/String;Ljava/lang/String;)I", ACC_PUBLIC, native_collator_compare);
+    vm.reg_method("Ljava/text/Collator;", "compare", "(Ljava/lang/Object;Ljava/lang/Object;)I", ACC_PUBLIC, native_collator_compare_obj);
+    vm.reg_method("Ljava/text/Collator;", "setStrength", "(I)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/text/Collator;", "getStrength", "()I", ACC_PUBLIC, native_zero2);
+    vm.reg_method("Ljava/text/Collator;", "setDecomposition", "(I)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/text/Collator;", "getDecomposition", "()I", ACC_PUBLIC, native_zero2);
+    vm.reg_method("Ljava/text/Collator;", "getCollationKey", "(Ljava/lang/String;)Ljava/text/CollationKey;", ACC_PUBLIC, native_collator_key);
+    vm.reg_class("Ljava/text/CollationKey;", Some("Ljava/lang/Object;"), &["Ljava/lang/Comparable;"], ACC_PUBLIC);
     vm.reg_class("Ljava/text/SimpleDateFormat;", Some("Ljava/text/DateFormat;"), &[], ACC_PUBLIC);
     vm.reg_method("Ljava/text/SimpleDateFormat;", "<init>", "()V", ACC_PUBLIC, native_df_init);
     vm.reg_method("Ljava/text/SimpleDateFormat;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_df_init);
@@ -1506,6 +1526,32 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     // Collections.reverse etc. not needed yet
 }
 
+fn native_collator_instance(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let o = vm.alloc_obj("Ljava/text/Collator;")?;
+    Ok(Val::Ref(o))
+}
+fn collator_cmp(a: &str, b: &str) -> i32 {
+    // Case-insensitive primary comparison with tie-break on original order.
+    let la = a.to_lowercase(); let lb = b.to_lowercase();
+    match la.cmp(&lb) { core::cmp::Ordering::Less => -1, core::cmp::Ordering::Greater => 1, core::cmp::Ordering::Equal => match a.cmp(b) { core::cmp::Ordering::Less => -1, core::cmp::Ordering::Greater => 1, core::cmp::Ordering::Equal => 0 } }
+}
+fn native_collator_compare(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let b = vm.str_of(args.get(2).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    Ok(Val::Int(collator_cmp(&a, &b)))
+}
+fn native_collator_compare_obj(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let b = vm.str_of(args.get(2).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    Ok(Val::Int(collator_cmp(&a, &b)))
+}
+fn native_collator_key(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let k = vm.alloc_obj("Ljava/text/CollationKey;")?;
+    let kr = vm.alloc_string(&s);
+    vm.set_instance_field(k, "key", Val::Ref(kr))?;
+    Ok(Val::Ref(k))
+}
 fn native_abstract(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     if vm.throw_trace {
         let mut ctx = String::new();

@@ -3149,9 +3149,16 @@ fn native_ara_get_set(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     Ok(old)
 }
 fn native_ara_cas(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // compareAndSet(index, expect, update): write args[3], not args[2].
+    let a = ara_data(vm, args[0].as_ref());
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
     let cur = native_ara_get(vm, args)?.as_ref();
     let expect = args.get(2).map(|v| v.as_ref()).unwrap_or(0);
-    if cur == expect { native_ara_set(vm, args)?; Ok(Val::Int(1)) } else { Ok(Val::Int(0)) }
+    if cur == expect {
+        let upd = args.get(3).copied().unwrap_or(Val::Ref(0));
+        if a != 0 && i >= 0 { if let crate::vm::ObjData::Array(ref mut v) = vm.obj_mut(a)?.data { if (i as usize) < v.len() { v[i as usize] = upd; } } }
+        Ok(Val::Int(1))
+    } else { Ok(Val::Int(0)) }
 }
 fn native_identity_long(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Long(args.get(1).unwrap_or(&args[0]).as_long())) }
 fn native_timeunit_clinit(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
