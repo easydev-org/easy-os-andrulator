@@ -798,7 +798,12 @@ pub fn register_builtins(vm: &mut Vm) {
         vm.reg_method(cls, "toArray", "([Ljava/lang/Object;)[Ljava/lang/Object;", ACC_PUBLIC, native_coll_to_array_typed);
         vm.reg_method(cls, "forEach", "(Ljava/util/function/Consumer;)V", ACC_PUBLIC, native_coll_for_each);
         vm.reg_method(cls, "removeIf", "(Ljava/util/function/Predicate;)Z", ACC_PUBLIC, native_coll_remove_if);
-        vm.reg_method(cls, "contains", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_coll_contains);
+        // HashSet/LinkedHashSet/TreeSet implement Set over a backing map (or
+        // sorted array); their own native `contains` must not be replaced by
+        // the data-array-based generic collection check.
+        if !matches!(cls, "Ljava/util/HashSet;" | "Ljava/util/LinkedHashSet;" | "Ljava/util/TreeSet;" | "Ljava/util/concurrent/CopyOnWriteArraySet;") {
+            vm.reg_method(cls, "contains", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_coll_contains);
+        }
         vm.reg_method(cls, "addAll", "(Ljava/util/Collection;)Z", ACC_PUBLIC, native_coll_add_all);
         vm.reg_method(cls, "addAll", "(ILjava/util/Collection;)Z", ACC_PUBLIC, native_coll_add_all);
         vm.reg_method(cls, "removeAll", "(Ljava/util/Collection;)Z", ACC_PUBLIC, native_coll_remove_all);
