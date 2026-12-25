@@ -449,6 +449,10 @@ pub struct Class {
     pub method_annotations: BTreeMap<String, Vec<crate::dex::Annotation>>,
     /// Field name -> annotations declared on that field.
     pub field_annotations: BTreeMap<String, Vec<crate::dex::Annotation>>,
+    /// Superclasses from duplicate definitions of the same class in other DEX
+    /// files (e.g. an R8-rewritten class in the APK overriding the vendored
+    /// stdlib's superclass chain). Method/field lookup falls back to these.
+    pub alt_superclasses: Vec<String>,
 }
 
 pub struct MethodDef {
@@ -879,12 +883,13 @@ impl<'h> Vm<'h> {
     /// Ensure `desc` and its whole superclass/interface hierarchy are loaded.
     pub fn ensure_hierarchy(&mut self, desc: &str) -> Result<(), VmError> {
         self.ensure_class(desc)?;
-        let (sup, ifaces) = {
+        let (sup, ifaces, alts) = {
             let c = self.classes.get(desc).ok_or_else(|| VmError::Fatal(format!("class not found: {}", desc)))?;
-            (c.superclass.clone(), c.interfaces.clone())
+            (c.superclass.clone(), c.interfaces.clone(), c.alt_superclasses.clone())
         };
         if let Some(s) = sup { if s != desc { self.ensure_hierarchy(&s)?; } }
         for i in ifaces { if i != desc { self.ensure_hierarchy(&i)?; } }
+        for a in alts { if a != desc { let _ = self.ensure_hierarchy(&a); } }
         Ok(())
     }
 
@@ -942,6 +947,7 @@ impl<'h> Vm<'h> {
                         class_annotations: Vec::new(),
                         method_annotations: BTreeMap::new(),
                         field_annotations: BTreeMap::new(),
+                        alt_superclasses: Vec::new(),
                     };
                     self.classes.insert(String::from(desc), class);
                     if self.stub_classes.len() < 20000 { self.stub_classes.push(String::from(desc)); }
@@ -1057,11 +1063,21 @@ impl<'h> Vm<'h> {
                 }
             }
         }
+        let mut alt_superclasses: Vec<String> = Vec::new();
+        for (_d_idx, cdef) in extra_defs.iter() {
+            if let Some(sc) = &cdef.superclass {
+                if cdef.access & 0x0200 != 0 { continue; }
+                if Some(sc) != cd.superclass.as_ref() && !alt_superclasses.contains(sc) && sc != "Ljava/lang/Object;" {
+                    alt_superclasses.push(sc.clone());
+                }
+            }
+        }
         let class = Class {
             desc: String::from(desc),
             superclass: cd.superclass.clone(),
             interfaces: cd.interfaces.clone(),
             dex_idx: Some(dex_idx),
+            alt_superclasses,
             access: cd.access,
             inst_fields,
             static_fields,
@@ -1126,6 +1142,7 @@ impl<'h> Vm<'h> {
             class_annotations: Vec::new(),
             method_annotations: BTreeMap::new(),
             field_annotations: BTreeMap::new(),
+            alt_superclasses: Vec::new(),
         };
         self.classes.insert(String::from(desc), class);
     }
@@ -1141,6 +1158,7 @@ impl<'h> Vm<'h> {
                 inst_fields: Vec::new(), static_fields: Vec::new(), static_values: Vec::new(),
                 methods: BTreeMap::new(), initialized: true, auto_stub: false,
                 class_annotations: Vec::new(), method_annotations: BTreeMap::new(), field_annotations: BTreeMap::new(),
+                alt_superclasses: Vec::new(),
             };
             self.classes.insert(String::from(class), c);
         }
@@ -1280,6 +1298,37 @@ impl<'h> Vm<'h> {
                 if usable { return Some((d, m)); }
             }
             cur = c.superclass.clone();
+        }
+        // 1a. alternate superclasses from duplicate definitions in other DEX files.
+        // Collect from every class along the primary hierarchy (an R8-rewritten
+        // class may appear deeper, e.g. ArraysKt -> ArraysKt___ArraysKt).
+        {
+            let mut alt_stack: Vec<String> = Vec::new();
+            let mut cur = Some(String::from(class_desc));
+            let mut depth = 0;
+            while let Some(d) = cur {
+                depth += 1;
+                if depth > 64 { break; }
+                if let Some(c) = self.classes.get(&d) {
+                    for sc in c.alt_superclasses.iter() {
+                        if !alt_stack.contains(sc) { alt_stack.push(sc.clone()); }
+                    }
+                    cur = c.superclass.clone();
+                } else { break; }
+            }
+            let mut visited = 0usize;
+            while let Some(sup) = alt_stack.pop() {
+                visited += 1;
+                if visited > 64 { break; }
+                if sup == class_desc { continue; }
+                if let Some((o, m)) = self.find_method(&sup, key) {
+                    let usable = match &m.kind {
+                        MethodKind::Native(_) => true,
+                        MethodKind::Dex { code, .. } => code.is_some(),
+                    };
+                    if usable { return Some((o, m)); }
+                }
+            }
         }
         // 1b. native fallback stubs (only after the DEX hierarchy has no implementation)
         let mut cur = Some(String::from(class_desc));
