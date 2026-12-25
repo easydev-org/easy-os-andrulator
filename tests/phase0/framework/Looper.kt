@@ -3,7 +3,8 @@ package android.os
 import kotlin.jvm.JvmStatic
 
 /** Single-threaded message queue with delayed delivery and Handler targets. */
-class Looper {
+class Looper private constructor(isMain: Boolean) {
+    constructor() : this(false)
     class Message(var what: Int, var obj: Any?) {
         var target: Handler? = null
         var callback: Runnable? = null
@@ -23,7 +24,7 @@ class Looper {
     private var head: Int = 0
     private var tail: Int = 0
     private var quitting: Boolean = false
-    private val thread: Thread = Thread.currentThread()
+    private val thread: Thread = if (isMain) nativeMainThread() else Thread.currentThread()
     private val idleHandlers = ArrayList<Runnable>()
 
     fun getThread(): Thread = thread
@@ -102,10 +103,21 @@ class Looper {
     }
 
     companion object {
-        private val main = Looper()
+        @JvmStatic external fun nativeMainThread(): Thread
+        @JvmStatic external fun nativeEnterMainThread(): Thread?
+        @JvmStatic external fun nativeRestoreThread(prev: Thread?)
+        /** Run [block] with Thread.currentThread() reporting the main thread. */
+        @JvmStatic fun runOnMain(block: Runnable) {
+            val prev = nativeEnterMainThread()
+            try { block.run() } finally { nativeRestoreThread(prev) }
+        }
+        private val main = Looper(true)
         @JvmStatic fun getMainLooper(): Looper = main
         @JvmStatic fun getMainLooperOrNull(): Looper? = main
-        @JvmStatic fun myLooper(): Looper? = main
+        @JvmStatic fun myLooper(): Looper? {
+            if (Thread.currentThread() === main.thread) return main
+            return threadingLocal.get()
+        }
         @JvmStatic fun prepareMainLooper() { }
         @JvmStatic fun prepare() { threadingLocal.set(main) }
         private val threadingLocal = ThreadLocal<Looper?>()

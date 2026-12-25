@@ -59,49 +59,72 @@ open class ActivityThread {
 
     /** Start a new activity (same process) that the caller already constructed. */
     fun startActivityWith(caller: Activity?, intent: Intent, target: Activity): Boolean {
-        val prev = getTopActivity()
-        if (prev != null && prev !== target) { prev.markLifecycle("pause"); prev.onPause() }
-        // The new activity's window/decor is attached before onCreate, just like attach().
-        target.setThemeFromManifest()
-        target.registerWithWindowManager()
-        target.setIntent(intent)
-        activities.add(target)
-        taskStack.add(target.javaClass.name)
-        startedBy.add(intent)
-        deliverCreate(target)
-        deliverStart(target)
-        deliverResume(target)
-        val root = target.rootView
-        if (root != null) root.dispatchWindowFocusChanged(true)
-        target.onWindowFocusChanged(true)
-        target.onAttachedToWindow()
-        return true
+        // Activity lifecycle always runs on the main thread, even when
+        // startActivity() was invoked from a background Thread (e.g. a splash
+        // screen spawning a worker that starts MainActivity).
+        val prevThread = Looper.nativeEnterMainThread()
+        try {
+            val prev = getTopActivity()
+            if (prev != null && prev !== target) { prev.markLifecycle("pause"); prev.onPause() }
+            // The new activity's window/decor is attached before onCreate, just like attach().
+            target.setThemeFromManifest()
+            target.registerWithWindowManager()
+            target.setIntent(intent)
+            activities.add(target)
+            taskStack.add(target.javaClass.name)
+            startedBy.add(intent)
+            deliverCreate(target)
+            deliverStart(target)
+            deliverResume(target)
+            val root = target.rootView
+            if (root != null) root.dispatchWindowFocusChanged(true)
+            target.onWindowFocusChanged(true)
+            target.onAttachedToWindow()
+            return true
+        } finally {
+            Looper.nativeRestoreThread(prevThread)
+        }
     }
 
     fun deliverCreate(a: Activity) {
         a.markLifecycle("create")
-        ActivityThread.currentActivityThread().application()?.dispatchActivityCreated(a, null)
+        val app = ActivityThread.currentActivityThread().application()
+        app?.dispatchActivityPreCreated(a, null)
         a.onCreate(null)
+        app?.dispatchActivityCreated(a, null)
+        app?.dispatchActivityPostCreated(a, null)
     }
     fun deliverStart(a: Activity) {
         a.markLifecycle("start")
-        ActivityThread.currentActivityThread().application()?.dispatchActivityStarted(a)
+        val app = ActivityThread.currentActivityThread().application()
+        app?.dispatchActivityPreStarted(a)
         a.onStart(); a.onPostCreate(null)
+        app?.dispatchActivityStarted(a)
+        app?.dispatchActivityPostStarted(a)
     }
     fun deliverResume(a: Activity) {
         a.markLifecycle("resume")
-        ActivityThread.currentActivityThread().application()?.dispatchActivityResumed(a)
+        val app = ActivityThread.currentActivityThread().application()
+        app?.dispatchActivityPreResumed(a)
         a.onResume(); a.onPostResume()
+        app?.dispatchActivityResumed(a)
+        app?.dispatchActivityPostResumed(a)
     }
     fun deliverPause(a: Activity) {
         a.markLifecycle("pause")
-        ActivityThread.currentActivityThread().application()?.dispatchActivityPaused(a)
+        val app = ActivityThread.currentActivityThread().application()
+        app?.dispatchActivityPrePaused(a)
         a.onPause()
+        app?.dispatchActivityPaused(a)
+        app?.dispatchActivityPostPaused(a)
     }
     fun deliverStop(a: Activity) {
         a.markLifecycle("stop")
-        ActivityThread.currentActivityThread().application()?.dispatchActivityStopped(a)
+        val app = ActivityThread.currentActivityThread().application()
+        app?.dispatchActivityPreStopped(a)
         a.onStop()
+        app?.dispatchActivityStopped(a)
+        app?.dispatchActivityPostStopped(a)
     }
     fun deliverDestroy(a: Activity) {
         a.markLifecycle("destroy")

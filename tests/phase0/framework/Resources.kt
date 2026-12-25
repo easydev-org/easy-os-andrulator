@@ -98,30 +98,39 @@ open class Resources {
     }
     private fun buildLayerList(raw: String): android.graphics.drawable.LayerDrawable {
         val ld = android.graphics.drawable.LayerDrawable()
-        // parse the line-based tree: layers are direct children at depth 1
+        // Parse the line-based tree: <item> children at depth 1, each may have
+        // a nested drawable element at depth 2 and an android:id attribute.
         val lines = raw.split('\n')
+        var itemIndex = -1
         for (line in lines) {
             val parts = line.split('\u0001')
             if (parts.size < 2) continue
             val depth = parts[0].toIntOrNull() ?: -1
             val name = parts[1]
-            if (depth != 1) continue
             var id = 0
-            var childDrawable: Int = 0
             if (parts.size >= 3) {
                 for (kv in parts[2].split('\u0002')) {
                     val eq = kv.indexOf('=')
                     if (eq <= 0) continue
-                    val k = kv.substring(0, eq); val v = kv.substring(eq + 1)
+                    val k = kv.substring(0, eq); var v = kv.substring(eq + 1)
+                    val sep = v.lastIndexOf('\u0004')
+                    if (sep >= 0) v = v.substring(0, sep)
                     if (k == "\u0040id" || k == "16842960") {
                         id = if (v.startsWith("@")) v.substring(1).toIntOrNull() ?: 0 else v.toIntOrNull() ?: 0
                     }
                 }
             }
-            if (name == "item") {
-                val child = android.graphics.drawable.ColorDrawable()
-                // parse nested drawable child if present (e.g. shape/vector)
-                ld.addLayer(child, id)
+            if (depth == 1 && name == "item") {
+                itemIndex = ld.getNumberOfLayers()
+                ld.addLayer(android.graphics.drawable.ColorDrawable(), id)
+            } else if (depth == 2 && itemIndex >= 0) {
+                val child: android.graphics.drawable.Drawable = when (name) {
+                    "shape" -> android.graphics.drawable.GradientDrawable()
+                    "vector" -> android.graphics.drawable.VectorDrawable()
+                    "color" -> android.graphics.drawable.ColorDrawable()
+                    else -> android.graphics.drawable.ColorDrawable()
+                }
+                ld.setDrawable(itemIndex, child)
             }
         }
         return ld

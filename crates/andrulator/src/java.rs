@@ -3267,6 +3267,7 @@ fn native_new_executor(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let r = vm.alloc_obj("Ljava/util/concurrent/ThreadPoolExecutor;")?; Ok(Val::Ref(r))
 }
 fn run_on_worker_thread(vm: &mut Vm, task: u32) {
+    vm.log_lines.push(alloc::format!("WORKERTHR task={} prev={:?} main={:?}", task, vm.current_thread, vm.main_thread));
     // Executor tasks run "off the main thread" as far as app code can tell:
     // swap Thread.currentThread() to a worker Thread identity while running
     // (Room's assertNotMainThread, ArchTaskExecutor.isMainThread, etc.).
@@ -4569,6 +4570,12 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetInstalledApps", "()[Ljava/lang/String;", native_pm_installed_apps);
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeCheckPermission", "(Ljava/lang/String;Ljava/lang/String;)I", native_check_permission);
     vm.register_native("Landroid/content/Context;", "nativeCheckPermission", "(Ljava/lang/String;Ljava/lang/String;)I", native_check_permission);
+    vm.register_native("Landroid/os/Looper;", "nativeMainThread", "()Ljava/lang/Thread;", native_looper_main_thread);
+    vm.register_native("Landroid/os/Looper$Companion;", "nativeMainThread", "()Ljava/lang/Thread;", native_looper_main_thread);
+    vm.register_native("Landroid/os/Looper;", "nativeEnterMainThread", "()Ljava/lang/Thread;", native_looper_enter_main_thread);
+    vm.register_native("Landroid/os/Looper$Companion;", "nativeEnterMainThread", "()Ljava/lang/Thread;", native_looper_enter_main_thread);
+    vm.register_native("Landroid/os/Looper;", "nativeRestoreThread", "(Ljava/lang/Thread;)V", native_looper_restore_thread);
+    vm.register_native("Landroid/os/Looper$Companion;", "nativeRestoreThread", "(Ljava/lang/Thread;)V", native_looper_restore_thread);
     vm.register_native("Landroid/content/Context;", "nativeRequestPermission", "(Ljava/lang/String;Ljava/lang/String;)Z", native_request_permission);
     vm.register_native("Landroid/content/SharedPreferences;", "nativeLoad", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", native_prefs_load);
     vm.register_native("Landroid/content/SharedPreferences;", "nativeSave", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z", native_prefs_save);
@@ -4989,6 +4996,33 @@ fn fmt_desc_array(vm: &mut Vm, desc: &str, items: &[String]) -> Result<Val, VmEr
 fn native_pm_installed_apps(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let apps = vm.installed_apps.clone();
     fmt_desc_array(vm, "[Ljava/lang/String;", &apps)
+}
+fn native_looper_main_thread(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    if let Some(t) = vm.main_thread { if t != 0 { return Ok(Val::Ref(t)); } }
+    let r = vm.alloc_obj("Ljava/lang/Thread;")?;
+    let n = vm.alloc_string("main");
+    vm.set_instance_field(r, "name", Val::Ref(n))?;
+    vm.set_instance_field(r, "tid", Val::Int(1))?;
+    vm.main_thread = Some(r);
+    Ok(Val::Ref(r))
+}
+fn native_looper_enter_main_thread(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let prev = vm.current_thread;
+    if let Some(t) = vm.main_thread {
+        if t != 0 { vm.current_thread = Some(t); return Ok(Val::Ref(prev.unwrap_or(0))); }
+    }
+    let r = vm.alloc_obj("Ljava/lang/Thread;")?;
+    let n = vm.alloc_string("main");
+    vm.set_instance_field(r, "name", Val::Ref(n))?;
+    vm.set_instance_field(r, "tid", Val::Int(1))?;
+    vm.main_thread = Some(r);
+    vm.current_thread = Some(r);
+    Ok(Val::Ref(prev.unwrap_or(0)))
+}
+fn native_looper_restore_thread(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let prev = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
+    vm.current_thread = if prev != 0 { Some(prev) } else { None };
+    Ok(Val::Int(0))
 }
 fn native_check_permission(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let pkg = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
