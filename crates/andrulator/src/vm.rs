@@ -481,6 +481,10 @@ pub struct Vm<'h> {
     pub last_call: String,
     pub stat_from: u64,
     pub stat_every: u64,
+    /// Remaining idle park/wait allowance for background coordinator loops
+    /// (e.g. OkHttp TaskRunner). When it reaches zero the loop is aborted so
+    /// the single-threaded VM can return to the caller.
+    pub idle_wait_budget: u32,
     /// Cached Thread object for the VM's main thread (Thread.currentThread()).
     pub main_thread: Option<Ref>,
     pub current_thread: Option<Ref>,
@@ -613,6 +617,7 @@ impl<'h> Vm<'h> {
             last_call: String::new(),
             stat_from: 0,
             stat_every: 50000,
+            idle_wait_budget: 0,
             main_thread: None,
             current_thread: None,
             trace_match: None,

@@ -107,6 +107,8 @@ pub struct HostNet {
     last_error: String,
 }
 
+fn net_trace() -> bool { std::env::var("ANDR_NET_TRACE").is_ok() }
+
 impl HostNet {
     pub fn new() -> HostNet {
         let api = load_ssl();
@@ -118,33 +120,7 @@ impl HostNet {
         HostNet { api, conns: std::collections::HashMap::new(), next: 1, last_error: String::new() }
     }
     pub fn last_error(&self) -> &str { &self.last_error }
-}
-
-impl NetHost for HostNet {
-    fn connect(&mut self, host: &str, port: i32, timeout_ms: i32) -> i64 {
-        let timeout = if timeout_ms > 0 { Duration::from_millis(timeout_ms as u64) } else { Duration::from_secs(20) };
-        let addrs: Vec<SocketAddr> = match (host, port as u16).to_socket_addrs() {
-            Ok(it) => it.collect(),
-            Err(e) => { self.last_error = format!("resolve {}: {}", host, e); return -3; }
-        };
-        let mut last_err = String::new();
-        for addr in addrs {
-            match TcpStream::connect_timeout(&addr, timeout) {
-                Ok(s) => {
-                    let _ = s.set_nodelay(true);
-                    let _ = s.set_read_timeout(Some(Duration::from_secs(30)));
-                    let _ = s.set_write_timeout(Some(Duration::from_secs(30)));
-                    let h = self.next; self.next += 1;
-                    self.conns.insert(h, Stream::Tcp(s));
-                    return h;
-                }
-                Err(e) => { last_err = e.to_string(); }
-            }
-        }
-        self.last_error = format!("connect {}:{}: {}", host, port, last_err);
-        if last_err.contains("timed out") { -2 } else { -1 }
-    }
-    fn read(&mut self, handle: i64, buf: &mut [u8]) -> i32 {
+    fn read_impl(&mut self, handle: i64, buf: &mut [u8]) -> i32 {
         let api = match &self.api { Some(a) => a, None => return -1 };
         match self.conns.get_mut(&handle) {
             Some(Stream::Tcp(s)) => match s.read(buf) {
@@ -160,8 +136,43 @@ impl NetHost for HostNet {
             None => -1,
         }
     }
+}
+
+impl NetHost for HostNet {
+    fn connect(&mut self, host: &str, port: i32, timeout_ms: i32) -> i64 {
+        let timeout = if timeout_ms > 0 { Duration::from_millis(timeout_ms as u64) } else { Duration::from_secs(20) };
+        let addrs: Vec<SocketAddr> = match (host, port as u16).to_socket_addrs() {
+            Ok(it) => it.collect(),
+            Err(e) => { if net_trace() { eprintln!("NET resolve {}: {}", host, e); } self.last_error = format!("resolve {}: {}", host, e); return -3; }
+        };
+        if net_trace() { eprintln!("NET connect {}:{} addrs={:?}", host, port, addrs); }
+        let mut last_err = String::new();
+        for addr in addrs {
+            match TcpStream::connect_timeout(&addr, timeout) {
+                Ok(s) => {
+                    let _ = s.set_nodelay(true);
+                    let _ = s.set_read_timeout(Some(Duration::from_secs(30)));
+                    let _ = s.set_write_timeout(Some(Duration::from_secs(30)));
+                    let h = self.next; self.next += 1;
+                    if net_trace() { eprintln!("NET connected {}:{} handle={}", host, port, h); }
+                    self.conns.insert(h, Stream::Tcp(s));
+                    return h;
+                }
+                Err(e) => { last_err = e.to_string(); }
+            }
+        }
+        self.last_error = format!("connect {}:{}: {}", host, port, last_err);
+        if last_err.contains("timed out") { -2 } else { -1 }
+    }
+    fn read(&mut self, handle: i64, buf: &mut [u8]) -> i32 {
+        if self.api.is_none() { return -1; }
+        let r = self.read_impl(handle, buf);
+        if net_trace() { eprintln!("NET read handle={} max={} -> {}", handle, buf.len(), r); if r > 0 { eprintln!("NET read-data {:?}", String::from_utf8_lossy(&buf[..r.min(200) as usize])); } }
+        return r;
+    }
     fn write(&mut self, handle: i64, data: &[u8]) -> i32 {
         let api = match &self.api { Some(a) => a, None => return -1 };
+        if net_trace() { eprintln!("NET write handle={} len={} data={:?}", handle, data.len(), String::from_utf8_lossy(&data[..data.len().min(200)])); }
         match self.conns.get_mut(&handle) {
             Some(Stream::Tcp(s)) => match s.write(data) {
                 Ok(n) => n as i32,
@@ -195,6 +206,7 @@ impl NetHost for HostNet {
     }
     fn tls_start(&mut self, handle: i64, host: &str) -> bool {
         let api = match &self.api { Some(a) => a, None => return false };
+        if net_trace() { eprintln!("NET tls_start handle={} host={}", handle, host); }
         let tcp = match self.conns.remove(&handle) {
             Some(Stream::Tcp(s)) => s,
             Some(other) => { self.conns.insert(handle, other); return false; }

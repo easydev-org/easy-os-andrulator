@@ -77,6 +77,11 @@ pub fn register(vm: &mut Vm) {
     vm.reg_inst_field("Ljava/lang/Throwable;", "detailMessage", "Ljava/lang/String;");
     vm.reg_inst_field("Ljava/lang/Throwable;", "cause", "Ljava/lang/Throwable;");
     vm.reg_method("Ljava/lang/Throwable;", "getMessage", "()Ljava/lang/String;", ACC_PUBLIC, native_throwable_message);
+    vm.reg_method("Ljava/lang/Throwable;", "getLocalizedMessage", "()Ljava/lang/String;", ACC_PUBLIC, native_throwable_message);
+    vm.reg_method("Ljava/lang/Throwable;", "initCause", "(Ljava/lang/Throwable;)Ljava/lang/Throwable;", ACC_PUBLIC, native_throwable_init_cause);
+    vm.reg_method("Ljava/lang/Throwable;", "getCause", "()Ljava/lang/Throwable;", ACC_PUBLIC, native_throwable_get_cause);
+    vm.reg_method("Ljava/lang/Throwable;", "addSuppressed", "(Ljava/lang/Throwable;)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/lang/Throwable;", "getSuppressed", "()[Ljava/lang/Throwable;", ACC_PUBLIC, native_empty_suppressed);
     vm.reg_method("Ljava/lang/Throwable;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_throwable_tostring);
     vm.reg_method("Ljava/lang/Throwable;", "getStackTrace", "()[Ljava/lang/StackTraceElement;", ACC_PUBLIC, native_empty_stacktrace);
     vm.reg_method("Ljava/lang/Throwable;", "getCause", "()Ljava/lang/Throwable;", ACC_PUBLIC, native_throwable_get_cause);
@@ -303,6 +308,7 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Thread;", "<init>", "()V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/lang/Thread;", "<init>", "(Ljava/lang/Runnable;)V", ACC_PUBLIC, native_thread_init);
     vm.reg_method("Ljava/lang/Thread;", "<init>", "(Ljava/lang/Runnable;Ljava/lang/String;)V", ACC_PUBLIC, native_thread_init_named);
+    vm.reg_method("Ljava/lang/Thread;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_thread_init_name_only);
     vm.reg_method("Ljava/lang/Thread;", "start", "()V", ACC_PUBLIC, native_thread_start);
     vm.reg_method("Ljava/lang/Thread;", "run", "()V", ACC_PUBLIC, native_thread_run);
     vm.reg_method("Ljava/lang/Thread;", "join", "()V", ACC_PUBLIC, native_noop);
@@ -777,6 +783,20 @@ fn native_arrays_copy_generic(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     for i in 0..n.min(src.len()) { if let ObjData::Array(ref mut a) = vm.obj_mut(out)?.data { a[i] = src[i]; } }
     Ok(Val::Ref(out))
 }
+fn native_arrays_copy_range_generic(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let arr = args[0].as_ref();
+    let from = args[1].as_int().max(0) as usize;
+    let to = args[2].as_int().max(args[1].as_int().max(0)) as usize;
+    let n = to.saturating_sub(from);
+    let src: Vec<Val> = match vm.obj(arr)?.data { ObjData::Array(ref a) => a.clone(), _ => Vec::new() };
+    let elem = if src.first().map(|v| matches!(v, Val::Long(_) | Val::Double(_))).unwrap_or(false) { Val::Long(0) } else { Val::Int(0) };
+    // Pick the zero element based on the array descriptor: J/D use wide zero.
+    let cls = vm.obj(arr).map(|o| o.class.clone()).unwrap_or_default();
+    let init = if cls == "[J" { Val::Long(0) } else if cls == "[D" { Val::Double(0.0) } else if cls == "[F" { Val::Float(0.0) } else { elem };
+    let out = vm.alloc_array(&cls, n, init)?;
+    for i in 0..n { if from + i < src.len() { if let ObjData::Array(ref mut a) = vm.obj_mut(out)?.data { a[i] = src[from + i]; } } }
+    Ok(Val::Ref(out))
+}
 fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let arr = args[0].as_ref(); let from = args[1].as_int().max(0) as usize; let to = args[2].as_int().max(0) as usize;
     let n = to.saturating_sub(from);
@@ -1177,6 +1197,12 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/util/Arrays;", "binarySearch", "([II)I", ACC_PUBLIC | ACC_STATIC, native_arrays_bsearch_i);
     vm.reg_method("Ljava/util/Arrays;", "copyOf", "([II)[I", ACC_PUBLIC | ACC_STATIC, native_arrays_copy_i);
     vm.reg_method("Ljava/util/Arrays;", "copyOfRange", "([III)[I", ACC_PUBLIC | ACC_STATIC, native_arrays_copy_range_i);
+    for (desc, ret) in [("[B", "[B"), ("[C", "[C"), ("[J", "[J"), ("[S", "[S"), ("[Z", "[Z"), ("[F", "[F"), ("[D", "[D")] {
+        let k = alloc::format!("({}II){}", desc, ret);
+        vm.reg_method("Ljava/util/Arrays;", "copyOfRange", &k, ACC_PUBLIC | ACC_STATIC, native_arrays_copy_range_generic);
+        let k2 = alloc::format!("({}I){}", desc, ret);
+        vm.reg_method("Ljava/util/Arrays;", "copyOf", &k2, ACC_PUBLIC | ACC_STATIC, native_arrays_copy_generic);
+    }
     vm.reg_method("Ljava/util/Arrays;", "copyOfRange", "([Ljava/lang/Object;II)[Ljava/lang/Object;", ACC_PUBLIC | ACC_STATIC, native_arrays_copy_range_o);
     vm.reg_method("Ljava/util/Arrays;", "copyOf", "([BI)[B", ACC_PUBLIC | ACC_STATIC, native_arrays_copy_generic);
     vm.reg_method("Ljava/util/Arrays;", "copyOf", "([CI)[C", ACC_PUBLIC | ACC_STATIC, native_arrays_copy_generic);
@@ -1350,6 +1376,16 @@ fn native_throwable_init_msg(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> 
     vm.set_instance_field(args[0].as_ref(), "detailMessage", args.get(1).copied().unwrap_or(Val::Ref(0)))?;
     if let Some(c) = args.get(2) { vm.set_instance_field(args[0].as_ref(), "cause", *c)?; }
     Ok(Val::Int(0))
+}
+fn native_throwable_init_cause(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let c = args.get(1).copied().unwrap_or(Val::Ref(0));
+    vm.set_instance_field(r, "cause", c)?;
+    Ok(Val::Ref(r))
+}
+fn native_empty_suppressed(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let r = vm.alloc_array("[Ljava/lang/Throwable;", 0, Val::Ref(0))?;
+    Ok(Val::Ref(r))
 }
 fn native_throwable_tostring(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let cls = vm.class_of(args[0].as_ref()).map(String::from).unwrap_or_default();
@@ -1541,6 +1577,17 @@ fn native_thread_is_daemon(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
         Ok(Val::Int(v)) => Ok(Val::Int(if v != 0 { 1 } else { 0 })),
         _ => Ok(Val::Int(0)),
     }
+}
+fn native_thread_init_name_only(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let name = args.get(1).copied().unwrap_or(Val::Ref(0));
+    vm.set_instance_field(r, "name", name)?;
+    vm.set_instance_field(r, "daemon", Val::Int(0))?;
+    vm.set_instance_field(r, "started", Val::Int(0))?;
+    let tid = (vm.uuid_counter as i32).wrapping_add(1000);
+    vm.uuid_counter = vm.uuid_counter.wrapping_add(1);
+    vm.set_instance_field(r, "tid", Val::Int(tid))?;
+    Ok(Val::Int(0))
 }
 fn native_thread_start(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     // Single-threaded VM: run the Thread's run() inline. A Thread subclass

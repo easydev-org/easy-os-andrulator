@@ -17,13 +17,35 @@ pub const ACC_INTERFACE: u32 = 0x0200;
 pub const ACC_ABSTRACT: u32 = 0x0400;
 
 pub fn register_builtins(vm: &mut Vm) {
+    // java.lang.Object and the core marker interfaces must exist before any
+    // other class is registered/allocated (alloc_obj -> ensure_hierarchy walks
+    // the whole superclass/interface graph).
+    vm.reg_class("Ljava/lang/Object;", None, &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/lang/Object;", "<init>", "()V", ACC_PUBLIC, native_object_init);
+    for (desc, sup) in [
+        ("Ljava/lang/CharSequence;", "Ljava/lang/Object;"),
+        ("Ljava/lang/Comparable;", "Ljava/lang/Object;"),
+        ("Ljava/lang/Iterable;", "Ljava/lang/Object;"),
+        ("Ljava/lang/Appendable;", "Ljava/lang/Object;"),
+        ("Ljava/io/Serializable;", "Ljava/lang/Object;"),
+        ("Ljava/lang/Cloneable;", "Ljava/lang/Object;"),
+        ("Ljava/lang/AutoCloseable;", "Ljava/lang/Object;"),
+        ("Ljava/io/Closeable;", "Ljava/lang/AutoCloseable;"),
+        ("Ljava/lang/Runnable;", "Ljava/lang/Object;"),
+        ("Ljava/lang/Throwable;", "Ljava/lang/Object;"),
+        ("Ljava/lang/Exception;", "Ljava/lang/Throwable;"),
+        ("Ljava/lang/Error;", "Ljava/lang/Throwable;"),
+        ("Ljava/lang/RuntimeException;", "Ljava/lang/Exception;"),
+    ] {
+        if vm.class_info(desc).is_none() {
+            let iface = matches!(desc, "Ljava/lang/CharSequence;" | "Ljava/lang/Comparable;" | "Ljava/lang/Iterable;" | "Ljava/lang/Appendable;" | "Ljava/io/Serializable;" | "Ljava/lang/Cloneable;" | "Ljava/lang/AutoCloseable;" | "Ljava/io/Closeable;" | "Ljava/lang/Runnable;");
+            vm.reg_class(desc, Some(sup), &[], ACC_PUBLIC | if iface { ACC_INTERFACE | ACC_ABSTRACT } else { 0 });
+        }
+    }
     crate::javautil::register(vm);
     crate::javautil::register_map_helpers(vm);
     crate::fileio::register(vm);
     crate::net::register(vm);
-    // java.lang.Object
-    vm.reg_class("Ljava/lang/Object;", None, &[], ACC_PUBLIC);
-    vm.reg_method("Ljava/lang/Object;", "<init>", "()V", ACC_PUBLIC, native_object_init);
 
     // java.lang.String
     vm.reg_method("Ljava/lang/String;", "<init>", "()V", ACC_PUBLIC, native_noop);
@@ -1075,6 +1097,22 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/concurrent/locks/ReentrantLock;", "isHeldByCurrentThread", "()Z", ACC_PUBLIC, native_true);
     vm.reg_method("Ljava/util/concurrent/locks/ReentrantLock;", "getHoldCount", "()I", ACC_PUBLIC, native_zero);
     vm.reg_class("Ljava/util/concurrent/locks/Condition;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_method("Ljava/util/concurrent/locks/ReentrantLock;", "newCondition", "()Ljava/util/concurrent/locks/Condition;", ACC_PUBLIC, |vm, _args| {
+        let o = vm.alloc_obj("Ljava/util/concurrent/locks/Condition;")?;
+        let _ = vm.set_instance_field(o, "signaled", Val::Int(0));
+        Ok(Val::Ref(o))
+    });
+    vm.reg_method("Ljava/util/concurrent/locks/Condition;", "await", "()V", ACC_PUBLIC | ACC_ABSTRACT, native_cond_await);
+    vm.reg_method("Ljava/util/concurrent/locks/Condition;", "awaitNanos", "(J)J", ACC_PUBLIC | ACC_ABSTRACT, native_cond_await_nanos);
+    vm.reg_method("Ljava/util/concurrent/locks/Condition;", "await", "(JLjava/util/concurrent/TimeUnit;)Z", ACC_PUBLIC | ACC_ABSTRACT, native_cond_await_unit);
+    vm.reg_method("Ljava/util/concurrent/locks/Condition;", "signal", "()V", ACC_PUBLIC | ACC_ABSTRACT, native_cond_signal);
+    vm.reg_method("Ljava/util/concurrent/locks/Condition;", "signalAll", "()V", ACC_PUBLIC | ACC_ABSTRACT, native_cond_signal);
+    // Object.wait/notify: park point that lets queued background coroutines run.
+    vm.reg_method("Ljava/lang/Object;", "wait", "()V", ACC_PUBLIC | ACC_FINAL, native_object_wait);
+    vm.reg_method("Ljava/lang/Object;", "wait", "(J)V", ACC_PUBLIC | ACC_FINAL, native_object_wait);
+    vm.reg_method("Ljava/lang/Object;", "wait", "(JI)V", ACC_PUBLIC | ACC_FINAL, native_object_wait);
+    vm.reg_method("Ljava/lang/Object;", "notify", "()V", ACC_PUBLIC | ACC_FINAL, native_noop);
+    vm.reg_method("Ljava/lang/Object;", "notifyAll", "()V", ACC_PUBLIC | ACC_FINAL, native_noop);
     vm.reg_class("Ljava/util/concurrent/locks/LockSupport;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "park", "()V", ACC_PUBLIC | ACC_STATIC, native_locksupport_park);
     vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "park", "(Ljava/lang/Object;)V", ACC_PUBLIC | ACC_STATIC, native_locksupport_park);
@@ -1230,6 +1268,41 @@ fn native_display_width(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok
 fn native_display_height(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(vm.host.display_height())) }
 fn native_display_density(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(vm.host.display_density_dpi())) }
 fn native_noop(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
+fn native_cond_await(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    // Single-threaded VM: use the await point to run queued background tasks
+    // (the notification the caller is waiting for comes from one of them).
+    for _ in 0..8 { if vm.pump_background_tasks(64) == 0 { break; } }
+    idle_wait_check(vm)?;
+    Ok(Val::Int(0))
+}
+fn idle_wait_check(vm: &mut Vm) -> Result<(), VmError> {
+    if vm.idle_wait_budget > 0 {
+        vm.idle_wait_budget -= 1;
+        if vm.idle_wait_budget == 0 {
+            return Err(VmError::Fatal(String::from("idle coordinator loop aborted")));
+        }
+    }
+    Ok(())
+}
+fn native_cond_await_nanos(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let _ = native_cond_await(vm, args)?;
+    Ok(Val::Long(0))
+}
+fn native_cond_await_unit(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let signaled = vm.get_instance_field(r, "signaled").map(|v| v.as_int() != 0).unwrap_or(false);
+    native_cond_await(vm, args)?;
+    Ok(Val::Int(if signaled { 1 } else { 0 }))
+}
+fn native_cond_signal(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let _ = vm.set_instance_field(args[0].as_ref(), "signaled", Val::Int(1));
+    Ok(Val::Int(0))
+}
+fn native_object_wait(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    for _ in 0..8 { if vm.pump_background_tasks(64) == 0 { break; } }
+    idle_wait_check(vm)?;
+    Ok(Val::Int(0))
+}
 /// LockSupport.park/parkNanos/parkUntil: on a real JVM the calling thread would
 /// block while other threads make progress. The VM is single-threaded, so use
 /// the park point to drain queued background coroutine tasks (the ones that
@@ -1242,6 +1315,7 @@ fn native_locksupport_park(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
         if n == 0 { break; }
     }
     let _ = total;
+    idle_wait_check(vm)?;
     Ok(Val::Int(0))
 }
 /// Populate java.util.Collections EMPTY_LIST/EMPTY_SET/EMPTY_MAP and common
@@ -2989,7 +3063,33 @@ fn run_on_worker_thread(vm: &mut Vm, task: u32) {
 }
 fn native_execute(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let task = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
-    if task != 0 { run_on_worker_thread(vm, task); }
+    if task == 0 { return Ok(Val::Int(0)); }
+    // OkHttp's TaskRunner coordinator is an infinite loop on its own daemon
+    // thread. Run it inline (so queued tasks like TCP connects actually run)
+    // but arm an idle-wait budget: once it has nothing to do and parks a few
+    // times, abort the loop so the caller regains control.
+    let cls = vm.class_of(task).map(String::from).unwrap_or_default();
+    if cls == "Lokhttp3/internal/concurrent/TaskRunner$runnable$1;" {
+        let prev = vm.idle_wait_budget;
+        vm.idle_wait_budget = 16;
+        let prev_cur = vm.current_thread;
+        let t = vm.alloc_obj("Ljava/lang/Thread;").unwrap_or(0);
+        if t != 0 {
+            let n = vm.alloc_string("OkHttp TaskRunner");
+            let _ = vm.set_instance_field(t, "name", Val::Ref(n));
+            vm.current_thread = Some(t);
+        }
+        if let Err(e) = vm.invoke_virtual(task, "run()V", &[]) {
+            if vm.throw_trace {
+                let msg = match &e { VmError::Throw(r) => vm.exc_message(*r), VmError::Fatal(s) => s.clone() };
+                vm.log_lines.push(alloc::format!("[executor-throw] {}", msg));
+            }
+        }
+        vm.current_thread = prev_cur;
+        vm.idle_wait_budget = prev;
+        return Ok(Val::Int(0));
+    }
+    run_on_worker_thread(vm, task);
     Ok(Val::Int(0))
 }
 fn native_empty_set(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
