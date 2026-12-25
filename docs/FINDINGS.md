@@ -1352,3 +1352,53 @@ F-Droid status after this: `RepoUpdateManager.updateRepositoryInternal` →
 not reach `executeRequest` / OkHttp within the 20M-step budget. That mirror
 sorting is the next thing to investigate; OkHttp transport itself is verified
 via phase17 (plain + TLS).
+
+## FIXED: F-Droid reaches OkHttp/TLS and performs a real HTTPS request (2026-12-25)
+
+Root causes found and fixed while driving F-Droid past "Fetching app repositories…":
+
+1. **VM performance: quadratic GC allocation (`vm.rs`)** — `push_obj` scanned the whole
+   `objs` vector (`position(|x| x.class.is_empty())`) for a free slot on every
+   allocation once GC had freed anything (F-Droid reaches 200k objects), making the
+   interpreter ~10x slower. Replaced with an O(1) `gc_freelist` populated by
+   `gc_collect` (including already-vacant slots). `ANDR_STAT_TRACE=1` logs periodic
+   step/GC stats; `ANDR_INSN_TRACE=1` gates the formerly unconditional per-instruction
+   register dump (call-level tracing is now cheap).
+2. **Registration order (`java.rs`)** — `net::register` ran before `java/lang/Object`
+   and `java/io/Serializable` were registered, so `alloc_obj("...Proxy$Type;")` /
+   `alloc_obj("Ljava/net/Proxy;")` silently produced `0` and `Proxy.NO_PROXY`,
+   `Proxy$Type.DIRECT` were null. `Object` + core marker interfaces/exceptions are now
+   registered first.
+3. **Missing runtime APIs needed by OkHttp/Ktor/Okio**, now implemented:
+   - `java.security.MessageDigest` (SHA-256/SHA-1/MD5, `update`/`digest`/`reset`/`isEqual`)
+   - `Arrays.copyOfRange` for primitive arrays (`[B`, `[C`, `[J`, `[S`, `[Z`, `[F`, `[D`)
+   - `Thread(String)` ctor; `ReentrantLock.newCondition()` + `Condition.await*`/`signal*`;
+     `Object.wait/notify/notifyAll`; `LockSupport.park*`
+   - `TaskRunner` coordinator loop (OkHttp): runs inline with an `idle_wait_budget`
+     that aborts the infinite idle park loop once it has nothing left to do
+   - `Throwable.getLocalizedMessage/initCause/getCause/addSuppressed/getSuppressed`
+   - `java.util.TimeZone`, `java.text.Normalizer` + `Form`
+   - `java.net.ProxySelector` (DIRECT only), `java.util.concurrent.SynchronousQueue`
+   - `Character` surrogate/codePoint helpers, `Math.floorDiv/floorMod(JJ)`, exact ops
+   - `ArrayList.ensureCapacity/removeRange/removeAll/retainAll/equals`, `ByteChannel`
+   - `String.codePointAt/codePointBefore/codePointCount/offsetByCodePoints`
+   - `Class.forName` now throws `ClassNotFoundException` for unknown classes so optional
+     dependency probes (Conscrypt/BouncyCastle) take their no-dependency branch.
+4. **Host net trace**: `ANDR_NET_TRACE=1` logs connect/TLS/read/write at the host socket.
+
+Verified end-to-end against a **local HTTPS F-Droid mirror** (self-signed cert, seeded
+`CoreRepository.address`/`Mirror.url` to `https://localhost:18018/fdroid/repo`):
+- DNS → `HostNet.connect` → TLS handshake (TLSv1.3) → OkHttp `OkHostnameVerifier`
+  accepts the synthesized SAN → `CertificatePinner.sha256Hash` →
+  `CallServerInterceptor` writes `HEAD /fdroid/repo/entry.jar HTTP/1.1` →
+  server sees the request → OkHttp parses `404` → Ktor `ClientRequestException` →
+  F-Droid `NotFoundException` thrown and handled in `HttpManager.head`/`MirrorChooser`.
+- With unreachable real mirrors (`ANDR_TAPS`, no egress) the run now reaches
+  `Socket.connect` → `ConnectException: Failed to connect to f-droid.org:443` and
+  retries other mirrors; `ANDR_NO_NET=1` keeps the old fast baseline
+  (`fb_hash=7cd43bd14c4997b4`, 6.8s).
+
+Note: OKHttp's `TaskRunner` daemon coordinator is an infinite loop; running executors
+inline means OkHttp's 10s connect timeouts are real-time waits, so without network the
+tap run hits the real-clock 20M default step budget (~2.5 min) before finishing all
+mirror retries. Use `ANDR_NO_NET=1` for the deterministic render regression.
