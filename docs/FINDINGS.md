@@ -1402,3 +1402,105 @@ Note: OKHttp's `TaskRunner` daemon coordinator is an infinite loop; running exec
 inline means OkHttp's 10s connect timeouts are real-time waits, so without network the
 tap run hits the real-clock 20M default step budget (~2.5 min) before finishing all
 mirror retries. Use `ANDR_NO_NET=1` for the deterministic render regression.
+## FIXED: Fossify Clock and F-Droid Discover render real UI (2026-12-25)
+
+The batch of fixes between `9591a8b` and `15a5664` brought two real FOSS apps
+from "starts but blank/crashes" to rendering their actual UI, and re-verified all
+host regressions (`phase7`..`phase17`) green.
+
+### Main-thread identity and lifecycle ordering
+- `Looper.getMainLooper().getThread()` must be the same object as
+  `Thread.currentThread()` on the main path. `Looper` now has a private
+  `isMain` ctor and caches a VM main `Thread` via `Looper$Companion.nativeMainThread`;
+  `myLooper()` returns null on non-main threads.
+- Activity instantiation (`Class.forName(...).newInstance()`) and
+  `startActivityWith` run with `current_thread = main_thread`
+  (`Looper.nativeEnterMainThread`/`nativeRestoreThread`), because app code may
+  call `startActivity` from a background `Thread` (splash screen) and Android
+  still creates the activity on the main thread. This fixed
+  `LifecycleRegistry.addObserver` throwing "must be called on the main thread".
+- `Application.ActivityLifecycleCallbacks` dispatch is split into
+  `Pre*`/normal/`Post*`: `PreCreated → onCreate → Created → PostCreated` etc.
+  (Android order). Lifecycle's ReportFragment/API-29 callback path consumes
+  saved state in `onActivityPostCreated`, which must run after `onCreate`.
+- `getExternalFilesDirs` returns `[Ljava/io/File;` (not `[Ljava/lang/Object;`),
+  otherwise `ArraysKt.first()` NPEs on the stub result.
+- Real `android.content.ComponentName` (ctors, `getPackageName`,
+  `getClassName`, `flattenToString`, `unflattenFromString`, `equals/hashCode`);
+  `ActivityInfo` gained `parentActivityName`, `permission`, `configChanges`,
+  `launchMode`, `metaData`, `applicationInfo`; `PackageManager.getActivityInfo(ComponentName,int)`
+  synthesizes an `ActivityInfo` with the component's package/class when unknown.
+
+### Runtime reflection: DEX annotations
+- `dex.rs` parses the DEX `annotations_directory_item` (class, method, field
+  annotation sets), `encoded_annotation`/`encoded_array`/`annotation_item`,
+  enum encoded values (`EncodedValue::Enum`) and the `AnnotationDefault` system
+  annotation on annotation interfaces.
+- `Class`/`Method`/`Field.getAnnotation(s)`/`getDeclaredAnnotation(s)`/
+  `isAnnotationPresent` return proxy objects (`AnnotationInvocationHandler`
+  with a `HashMap` of element values + defaults). Proxy methods
+  (`annotationType`, element accessors, `toString`) dispatch through
+  `java::annotation_proxy_invoke`. This made EventBus `@Subscribe` discovery work.
+
+### Layout / measurement / resources
+- `ViewGroup.addView(child, index, params)` inserts directly (`addViewInner`
+  semantics) instead of dispatching through the virtual `addView(View,int)`;
+  `TabLayout`'s constructor adds internal views via `super.addView`, and a
+  virtual dispatch made them hit the `TabItem`-only check.
+- `ViewGroup.addView` assigns `generateDefaultLayoutParams()` and re-wraps with
+  `generateLayoutParams()` when missing/wrong type (Android `addViewInner`).
+  AndroidX `RecyclerView` casts child `getLayoutParams()` to
+  `RecyclerView.LayoutParams` straight away, so a missing LP is an NPE.
+- `ViewGroup` internal child management now includes `addViewInLayout(3&4 args)`
+  (the 3-arg overload must be overridden, not only the 4-arg one),
+  `attachViewToParent`/`detachViewFromParent`/`detachAllViewsFromParent`/
+  `removeDetachedView`/`removeViewAt`/`removeViews`/`removeAllViewsInLayout`.
+- `widget.LinearLayout/FrameLayout.LayoutParams` are real subclasses of
+  `ViewGroup.MarginLayoutParams` (gradle merge used `(II)`, `(IIF)`,
+  `(LayoutParams)`, `(MarginLayoutParams)`, `(Context,AttributeSet)`).
+- `getChildMeasureSpec`, `measureChildWithMargins`, `measureChild`,
+  `getSuggestedMinimumWidth/Height`, `MarginLayoutParams.getMarginStart/End`,
+  `Gravity.getAbsoluteGravity`, `View.addOnLayoutChangeListener`,
+  `ImageView.getDrawable/setImageDrawable` typed, `TypedArray.getDrawable`,
+  `Bundle.getParcelable(String,Class)`, `TextView.addTextChangedListener`,
+  `Configuration.getLocales` are real implementations.
+- `View.getWindowToken()`/`getApplicationWindowToken()` return a non-null
+  `Binder` once attached; `ViewPager.populate()` bails out early on a null token.
+- `ViewGroup.getFocusedChild()`/`findFocus()` are real (the auto-stub returned
+  a brand-new `View` with no LayoutParams, causing a `LinearLayoutManager` NPE);
+  `View.isFocused()` tracks focus state.
+- AXML attribute types (`<vtype>`) are carried into `LayoutNode.attrTypes`
+  and `LayoutAttrResolver.int/dimen` honor them: `layout_width="28dp"` is stored
+  as a complex dimension integer (`7169`), which was being used directly as
+  7169px. `dimenInt()` converts it via `parseDim`.
+- `Resources.resolveColor` follows full resource alias chains (type=1
+  references) and theme attr references up to 24 hops. `TypedArray.getColor`/
+  `getColorStateList` treat `@null` (type=1,data=0) as unset and resolve
+  alias/theme values.
+- `fill_res_data` keeps references into the framework package
+  (`0x0100_0000..0x0200_0000`) instead of collapsing them to type 0; the Rust
+  side has a `framework_color()` fallback table for common `android.R.color`
+  values (Fossify color `@color/you_neutral_text_color` → `@android:color/...`).
+  Without this `setTextColor(0)` made all page text transparent.
+- `TextView.onMeasure` (text width/height, wrap_content aware) and
+  `ImageView.onMeasure` (intrinsic drawable size) are real.
+- `View.getText` was fine but `TextClock` itself was missing; `MyTextClock`
+  extends `android.widget.TextClock`, which the auto-stubber had made a plain
+  `Object` subclass, so a `check-cast` to `MyTextView` failed. Real
+  `TextClock`/`DigitalClock`/`Chronometer`/`AnalogClock` added.
+- `TextClock` refreshes its time text on `onAttachedToWindow`/visibility
+  (Android behavior) via `String.format` + `System.currentTimeMillis`; it needed
+  `View.onVisibilityChanged` hook and `java.text.DateFormatSymbols`
+  (AM/PM, eras, weekdays, months, short variants, `getInstance`).
+- `android.database.Observable` + `DataSetObservable` (protected `mObservers`
+  list) were missing; RecyclerView's observer registration NPE'd.
+- `TextView.setText(CharSequence, BufferType)` overloads and `BufferType`
+  enum were missing, so `MyTextClock`'s override dropped its text.
+
+### Verified results
+- Fossify Clock (`ANDR_DATA_DIR=/tmp/andr_data_clk ANDR_NO_NET=1
+  ANDR_DISPLAY=360x640 ANDR_MAX_FRAMES=60`): `view 1440x640`,
+  `fb_hash=bedf3bba4675e2d0`, TEXT lines: `"13:14"` (clock page) and tabs
+  `"Clock"`, `"Alarm"`, `"Stopwatch"`, `"Timer"`.
+- F-Droid Discover: unchanged `fb_hash=7cc94dddbc968f98`, `AppMetadata=25`,
+  real cards/categories.
