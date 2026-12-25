@@ -1355,6 +1355,30 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/security/SecureRandom;", "<init>", "()V", ACC_PUBLIC, noop);
     vm.reg_method("Ljava/security/SecureRandom;", "nextBytes", "([B)V", ACC_PUBLIC, secure_random_next_bytes);
 
+    // ---- ProxySelector ----
+    vm.reg_class("Ljava/net/ProxySelector;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_method("Ljava/net/ProxySelector;", "getDefault", "()Ljava/net/ProxySelector;", ACC_PUBLIC | ACC_STATIC, |vm, _args| {
+        let o = vm.alloc_obj("Ljava/net/ProxySelector;")?;
+        Ok(Val::Ref(o))
+    });
+    vm.reg_method("Ljava/net/ProxySelector;", "select", "(Ljava/net/URI;)Ljava/util/List;", ACC_PUBLIC, |vm, _args| {
+        // Direct connection only: return [Proxy.NO_PROXY].
+        let np = vm.get_static_field("Ljava/net/Proxy;", "NO_PROXY").unwrap_or(Val::Ref(0));
+        let np = if np.as_ref() == 0 {
+            // Fallback: build a DIRECT Proxy directly.
+            let o = vm.alloc_obj("Ljava/net/Proxy;")?;
+            let direct = vm.get_static_field("Ljava/net/Proxy$Type;", "DIRECT").unwrap_or(Val::Ref(0));
+            vm.set_instance_field(o, "type", direct)?;
+            vm.set_instance_field(o, "address", Val::Ref(0))?;
+            Val::Ref(o)
+        } else { np };
+        let list = vm.alloc_obj("Ljava/util/ArrayList;")?;
+        let _ = vm.invoke_virtual(list, "<init>()V", &[]);
+        let _ = vm.invoke_virtual(list, "add(Ljava/lang/Object;)Z", &[np]);
+        Ok(Val::Ref(list))
+    });
+    vm.reg_method("Ljava/net/ProxySelector;", "connectFailed", "(Ljava/net/URI;Ljava/net/SocketAddress;Ljava/io/IOException;)V", ACC_PUBLIC, noop);
+
     // ---- URL / URI / encoders ----
     vm.reg_class("Ljava/net/URL;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;"], ACC_PUBLIC | ACC_FINAL);
     vm.reg_inst_field("Ljava/net/URL;", "spec", "Ljava/lang/String;");

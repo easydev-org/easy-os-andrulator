@@ -474,6 +474,13 @@ pub struct Vm<'h> {
     pub steps: u64,
     pub step_limit: u64,
     pub trace: bool,
+    /// Instruction-level tracing (very expensive); enabled only by ANDR_INSN_TRACE.
+    pub insn_trace: bool,
+    /// Periodic GC/step statistics to stderr (ANDR_STAT_TRACE).
+    pub stat_trace: bool,
+    pub last_call: String,
+    pub stat_from: u64,
+    pub stat_every: u64,
     /// Cached Thread object for the VM's main thread (Thread.currentThread()).
     pub main_thread: Option<Ref>,
     pub current_thread: Option<Ref>,
@@ -509,6 +516,8 @@ pub struct Vm<'h> {
     pub gc_live: usize,
     /// Number of object slots currently free (reused on allocation).
     pub gc_free: usize,
+    /// Indices (0-based) of swept object slots available for reuse.
+    pub gc_freelist: Vec<u32>,
     /// Object slots freed since the last GC cycle (allocation pressure).
     pub gc_freed_total: u64,
     /// Allocation threshold (live objects) before an automatic GC runs.
@@ -599,6 +608,11 @@ impl<'h> Vm<'h> {
             steps: 0,
             step_limit: 200_000_000,
             trace: false,
+            insn_trace: false,
+            stat_trace: false,
+            last_call: String::new(),
+            stat_from: 0,
+            stat_every: 50000,
             main_thread: None,
             current_thread: None,
             trace_match: None,
@@ -619,6 +633,7 @@ impl<'h> Vm<'h> {
             gc_cycles: 0,
             gc_live: 0,
             gc_free: 0,
+            gc_freelist: Vec::new(),
             gc_freed_total: 0,
             gc_threshold: 200_000,
             gc_requested: false,
@@ -735,14 +750,17 @@ impl<'h> Vm<'h> {
 
     /// Allocate an object slot, reusing a freed slot when available.
     fn push_obj(&mut self, o: Obj) -> Ref {
-        if self.gc_free > 0 {
-            if let Some(idx) = self.objs.iter().position(|x| x.class.is_empty()) {
+        // O(1) reuse via the free list populated by gc_collect (avoid scanning
+        // the whole heap for a tombstone on every allocation).
+        if let Some(idx) = self.gc_freelist.pop() {
+            let idx = idx as usize;
+            if idx < self.objs.len() && self.objs[idx].class.is_empty() {
                 self.objs[idx] = o;
-                self.gc_free -= 1;
+                self.gc_free = self.gc_freelist.len();
                 return (idx + 1) as Ref;
             }
-            self.gc_free = 0;
         }
+        self.gc_free = 0;
         self.objs.push(o);
         (self.objs.len()) as Ref
     }
@@ -1415,6 +1433,12 @@ impl<'h> Vm<'h> {
                 }
             }
         };
+        if self.stat_trace && self.call_depth > 0 {
+            self.last_call.clear();
+            self.last_call.push_str(owner);
+            self.last_call.push('.');
+            self.last_call.push_str(key);
+        }
         if self.trace {
             let mut a = String::new();
             for v in args.iter() {
@@ -1563,14 +1587,21 @@ impl<'h> Vm<'h> {
         self.gc_mark(&roots, &mut mark);
         let mut live = 0usize;
         let mut freed = 0usize;
+        self.gc_freelist.clear();
         for i in 0..n {
-            if self.objs[i].class.is_empty() { continue; }
+            if self.objs[i].class.is_empty() {
+                // Already-vacant slot: keep it on the reuse free list.
+                self.gc_freelist.push(i as u32);
+                continue;
+            }
             if mark[i] { live += 1; }
             else {
                 self.objs[i] = Obj { class: String::new(), fields: Vec::new(), data: ObjData::None };
+                self.gc_freelist.push(i as u32);
                 freed += 1;
             }
         }
+        self.gc_free = self.gc_freelist.len();
         // Drop dynamic stub fields belonging to swept objects so a reused slot
         // never inherits stale fields.
         if !self.stub_inst_fields.is_empty() {
@@ -1582,7 +1613,7 @@ impl<'h> Vm<'h> {
         }
         self.gc_cycles += 1;
         self.gc_live = live;
-        self.gc_free = freed;
+        self.gc_free = self.gc_freelist.len();
         self.gc_freed_total += freed as u64;
         // Grow the threshold with the live set so GC cost stays amortised O(1).
         let next = (live * 2).max(100_000);
@@ -1604,6 +1635,14 @@ impl<'h> Vm<'h> {
             if fr.pc >= len { return Err(VmError::Fatal(String::from("pc out of bounds"))); }
             self.steps += 1;
             if self.steps > self.step_limit { return Err(VmError::Fatal(String::from("step limit exceeded"))); }
+            if self.stat_trace && self.steps >= self.stat_from && self.steps % self.stat_every == 0 {
+                let line = alloc::format!("[STAT {}] steps={} objs={} gc_cycles={} gc_live={} gc_free={} thresh={} calls={} last={}\n",
+                    self.host.now_ms(), self.steps, self.objs.len(), self.gc_cycles, self.gc_live, self.gc_free, self.gc_threshold, self.call_depth, self.last_call);
+                unsafe {
+                    extern "C" { fn write(fd: i32, buf: *const u8, count: usize) -> isize; }
+                    let _ = write(2, line.as_ptr(), line.len());
+                }
+            }
             // Run a collection when the live allocation pressure exceeds the
             // adaptive threshold (or the guest called System.gc()). The
             // current frame's registers are strong roots while it runs.
@@ -1615,7 +1654,7 @@ impl<'h> Vm<'h> {
             let w0 = insns[pc as usize];
             let op = (w0 & 0xff) as u8;
             let aa = (w0 >> 8) as u8;
-            if self.trace {
+            if self.insn_trace {
                 self.trace_push(format!("  {} pc={:x} op={:02x} aa={} regs={:?}", owner, pc, op, aa, fr.regs));
             }
             let next = |n: u32| pc + n;
@@ -2653,6 +2692,7 @@ impl<'h> Vm<'h> {
             // ANDR_THROW_TRACE + ANDR_TRACE_MATCH: stream matching trace lines
             // live to stderr so a timeout/kill still leaves the evidence.
             let mut buf = String::new();
+            buf.push_str(&alloc::format!("[{}|{}] ", self.host.now_ms(), self.steps));
             buf.push_str(&line);
             buf.push('\n');
             unsafe {

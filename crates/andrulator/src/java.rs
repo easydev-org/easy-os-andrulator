@@ -288,6 +288,19 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Character;", "isSpaceChar", "(C)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_space_char);
     vm.reg_method("Ljava/lang/Character;", "isWhitespace", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_whitespace_int);
     vm.reg_method("Ljava/lang/Character;", "isAlphabetic", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_alphabetic);
+    vm.reg_method("Ljava/lang/Character;", "charCount", "(I)I", ACC_PUBLIC | ACC_STATIC, native_char_count);
+    vm.reg_method("Ljava/lang/Character;", "toChars", "(I)[C", ACC_PUBLIC | ACC_STATIC, native_char_to_chars);
+    vm.reg_method("Ljava/lang/Character;", "isHighSurrogate", "(C)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_high_surrogate);
+    vm.reg_method("Ljava/lang/Character;", "isLowSurrogate", "(C)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_low_surrogate);
+    vm.reg_method("Ljava/lang/Character;", "isSurrogate", "(C)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_surrogate);
+    vm.reg_method("Ljava/lang/Character;", "isSupplementaryCodePoint", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_supplementary);
+    vm.reg_method("Ljava/lang/Character;", "isValidCodePoint", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_valid_cp);
+    vm.reg_method("Ljava/lang/Character;", "toCodePoint", "(CC)I", ACC_PUBLIC | ACC_STATIC, native_char_to_code_point);
+    vm.reg_method("Ljava/lang/Character;", "highSurrogate", "(I)C", ACC_PUBLIC | ACC_STATIC, native_char_high_surrogate);
+    vm.reg_method("Ljava/lang/Character;", "lowSurrogate", "(I)C", ACC_PUBLIC | ACC_STATIC, native_char_low_surrogate);
+    vm.reg_method("Ljava/lang/Character;", "offsetByCodePoints", "(Ljava/lang/CharSequence;II)I", ACC_PUBLIC | ACC_STATIC, native_char_offset_by_cp);
+    vm.reg_method("Ljava/lang/Character;", "codePointAt", "(Ljava/lang/CharSequence;I)I", ACC_PUBLIC | ACC_STATIC, native_char_cp_at_cs);
+    vm.reg_method("Ljava/lang/Character;", "codePointBefore", "(Ljava/lang/CharSequence;I)I", ACC_PUBLIC | ACC_STATIC, native_char_cp_before_cs);
     vm.reg_method("Ljava/lang/Character;", "isIdeographic", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_zero);
     vm.reg_method("Ljava/lang/Character;", "isJavaIdentifierStart", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_alphabetic);
     vm.reg_method("Ljava/lang/Character;", "isJavaIdentifierPart", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_letter_or_digit_i);
@@ -367,6 +380,35 @@ pub fn register_builtins(vm: &mut Vm) {
         vm.reg_method(cls, "signum", "(F)F", ACC_PUBLIC | ACC_STATIC, native_math_signum_f);
         vm.reg_method(cls, "floorDiv", "(II)I", ACC_PUBLIC | ACC_STATIC, native_math_floor_div);
         vm.reg_method(cls, "floorMod", "(II)I", ACC_PUBLIC | ACC_STATIC, native_math_floor_mod);
+        vm.reg_method(cls, "floorDiv", "(JJ)J", ACC_PUBLIC | ACC_STATIC, native_math_floor_div_l);
+        vm.reg_method(cls, "floorMod", "(JJ)J", ACC_PUBLIC | ACC_STATIC, native_math_floor_mod_l);
+        vm.reg_method(cls, "addExact", "(II)I", ACC_PUBLIC | ACC_STATIC, native_math_add_exact_i);
+        vm.reg_method(cls, "addExact", "(JJ)J", ACC_PUBLIC | ACC_STATIC, native_math_add_exact_l);
+        vm.reg_method(cls, "subtractExact", "(II)I", ACC_PUBLIC | ACC_STATIC, native_math_sub_exact_i);
+        vm.reg_method(cls, "subtractExact", "(JJ)J", ACC_PUBLIC | ACC_STATIC, native_math_sub_exact_l);
+        vm.reg_method(cls, "multiplyExact", "(II)I", ACC_PUBLIC | ACC_STATIC, native_math_mul_exact_i);
+        vm.reg_method(cls, "multiplyExact", "(JJ)J", ACC_PUBLIC | ACC_STATIC, native_math_mul_exact_l);
+        vm.reg_method(cls, "negateExact", "(I)I", ACC_PUBLIC | ACC_STATIC, native_math_neg_exact_i);
+        vm.reg_method(cls, "negateExact", "(J)J", ACC_PUBLIC | ACC_STATIC, native_math_neg_exact_l);
+        vm.reg_method(cls, "toIntExact", "(J)I", ACC_PUBLIC | ACC_STATIC, native_math_to_int_exact);
+        vm.reg_method(cls, "copySign", "(DD)D", ACC_PUBLIC | ACC_STATIC, native_math_copy_sign_d);
+        vm.reg_method(cls, "copySign", "(FF)F", ACC_PUBLIC | ACC_STATIC, native_math_copy_sign_f);
+        vm.reg_method(cls, "getExponent", "(D)I", ACC_PUBLIC | ACC_STATIC, native_math_get_exponent_d);
+        vm.reg_method(cls, "nextAfter", "(DD)D", ACC_PUBLIC | ACC_STATIC, native_math_next_after);
+        vm.reg_method(cls, "ulp", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_ulp);
+        vm.reg_method(cls, "signum", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_signum_d);
+        vm.reg_method(cls, "signum", "(F)F", ACC_PUBLIC | ACC_STATIC, native_math_signum_f);
+        vm.reg_method(cls, "asinh", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_asinh);
+        vm.reg_method(cls, "acosh", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_acosh);
+        vm.reg_method(cls, "atanh", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_atanh);
+        vm.reg_method(cls, "hypot", "(DD)D", ACC_PUBLIC | ACC_STATIC, native_math_hypot);
+        vm.reg_method(cls, "sinh", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_sinh);
+        vm.reg_method(cls, "cosh", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_cosh);
+        vm.reg_method(cls, "tanh", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_tanh);
+        vm.reg_method(cls, "expm1", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_expm1);
+        vm.reg_method(cls, "log1p", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_log1p);
+        vm.reg_method(cls, "nextUp", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_next_up);
+        vm.reg_method(cls, "nextDown", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_next_down);
         vm.reg_method(cls, "copySign", "(DD)D", ACC_PUBLIC | ACC_STATIC, native_math_copy_sign_d);
         vm.reg_method(cls, "copySign", "(FF)F", ACC_PUBLIC | ACC_STATIC, native_math_copy_sign_f);
         vm.reg_method(cls, "toRadians", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_to_radians);
@@ -562,6 +604,10 @@ pub fn register_builtins(vm: &mut Vm) {
 
     // java.lang.String extra methods
     vm.reg_method("Ljava/lang/String;", "charAt", "(I)C", ACC_PUBLIC, native_string_char_at);
+    vm.reg_method("Ljava/lang/String;", "codePointAt", "(I)I", ACC_PUBLIC, native_string_codepoint_at);
+    vm.reg_method("Ljava/lang/String;", "codePointBefore", "(I)I", ACC_PUBLIC, native_string_codepoint_before);
+    vm.reg_method("Ljava/lang/String;", "codePointCount", "(II)I", ACC_PUBLIC, native_string_codepoint_count);
+    vm.reg_method("Ljava/lang/String;", "offsetByCodePoints", "(II)I", ACC_PUBLIC, native_string_offset_by_codepoints);
     vm.reg_method("Ljava/lang/String;", "indexOf", "(I)I", ACC_PUBLIC, native_string_index_of_char);
     vm.reg_method("Ljava/lang/String;", "indexOf", "(II)I", ACC_PUBLIC, native_string_index_of_char_from);
     vm.reg_method("Ljava/lang/String;", "indexOf", "(Ljava/lang/String;)I", ACC_PUBLIC, native_string_index_of_str);
@@ -817,7 +863,7 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_class("Ljava/util/Queue;", Some("Ljava/lang/Object;"), &["Ljava/util/Collection;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_class("Ljava/util/Deque;", Some("Ljava/lang/Object;"), &["Ljava/util/Queue;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     // ---- concurrent queues / collections used by real apps ----
-    for cls in ["Ljava/util/concurrent/LinkedBlockingQueue;", "Ljava/util/concurrent/ArrayBlockingQueue;",
+    for cls in ["Ljava/util/concurrent/SynchronousQueue;", "Ljava/util/concurrent/LinkedBlockingQueue;", "Ljava/util/concurrent/ArrayBlockingQueue;",
                 "Ljava/util/concurrent/ConcurrentLinkedQueue;", "Ljava/util/concurrent/LinkedBlockingDeque;",
                 "Ljava/util/ArrayDeque;"] {
         vm.reg_class(cls, Some("Ljava/lang/Object;"), &["Ljava/util/Queue;", "Ljava/util/Collection;"], ACC_PUBLIC);
@@ -1030,12 +1076,12 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/concurrent/locks/ReentrantLock;", "getHoldCount", "()I", ACC_PUBLIC, native_zero);
     vm.reg_class("Ljava/util/concurrent/locks/Condition;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_class("Ljava/util/concurrent/locks/LockSupport;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
-    vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "park", "()V", ACC_PUBLIC | ACC_STATIC, native_noop);
-    vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "park", "(Ljava/lang/Object;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
-    vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "parkNanos", "(J)V", ACC_PUBLIC | ACC_STATIC, native_noop);
-    vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "parkNanos", "(Ljava/lang/Object;J)V", ACC_PUBLIC | ACC_STATIC, native_noop);
-    vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "parkUntil", "(J)V", ACC_PUBLIC | ACC_STATIC, native_noop);
-    vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "parkUntil", "(Ljava/lang/Object;J)V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "park", "()V", ACC_PUBLIC | ACC_STATIC, native_locksupport_park);
+    vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "park", "(Ljava/lang/Object;)V", ACC_PUBLIC | ACC_STATIC, native_locksupport_park);
+    vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "parkNanos", "(J)V", ACC_PUBLIC | ACC_STATIC, native_locksupport_park);
+    vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "parkNanos", "(Ljava/lang/Object;J)V", ACC_PUBLIC | ACC_STATIC, native_locksupport_park);
+    vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "parkUntil", "(J)V", ACC_PUBLIC | ACC_STATIC, native_locksupport_park);
+    vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "parkUntil", "(Ljava/lang/Object;J)V", ACC_PUBLIC | ACC_STATIC, native_locksupport_park);
     vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "unpark", "(Ljava/lang/Thread;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
     vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "getBlocker", "(Ljava/lang/Thread;)Ljava/lang/Object;", ACC_PUBLIC | ACC_STATIC, jv_null_ref);
     vm.reg_method("Ljava/util/concurrent/locks/LockSupport;", "setCurrentBlocker", "(Ljava/lang/Object;)V", ACC_PUBLIC, native_noop);
@@ -1128,6 +1174,12 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/ArrayList$SubList;", "subList", "(II)Ljava/util/List;", ACC_PUBLIC, native_sub_sub_list);
     vm.reg_method("Ljava/util/ArrayList$SubList;", "toArray", "()[Ljava/lang/Object;", ACC_PUBLIC, native_sub_to_array);
     vm.reg_method("Ljava/util/ArrayList;", "sort", "(Ljava/util/Comparator;)V", ACC_PUBLIC, native_al_sort);
+    vm.reg_method("Ljava/util/ArrayList;", "ensureCapacity", "(I)V", ACC_PUBLIC, native_al_ensure_capacity);
+    vm.reg_method("Ljava/util/ArrayList;", "trimToSize", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/ArrayList;", "removeRange", "(II)V", ACC_PUBLIC, native_al_remove_range);
+    vm.reg_method("Ljava/util/ArrayList;", "removeAll", "(Ljava/util/Collection;)Z", ACC_PUBLIC, native_al_remove_all);
+    vm.reg_method("Ljava/util/ArrayList;", "retainAll", "(Ljava/util/Collection;)Z", ACC_PUBLIC, native_al_retain_all);
+    vm.reg_method("Ljava/util/ArrayList;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_abstract_list_equals);
     vm.reg_method("Ljava/util/ArrayList;", "hashCode", "()I", ACC_PUBLIC, native_al_hash);
     vm.reg_method("Ljava/util/ArrayList;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_al_tostring);
     // abstract/interface view of ArrayList methods for static type List calls is virtual dispatch; add interface defs above.
@@ -1178,6 +1230,20 @@ fn native_display_width(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok
 fn native_display_height(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(vm.host.display_height())) }
 fn native_display_density(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(vm.host.display_density_dpi())) }
 fn native_noop(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
+/// LockSupport.park/parkNanos/parkUntil: on a real JVM the calling thread would
+/// block while other threads make progress. The VM is single-threaded, so use
+/// the park point to drain queued background coroutine tasks (the ones that
+/// would complete the deferred/condition the caller is waiting for).
+fn native_locksupport_park(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let mut total = 0usize;
+    for _ in 0..8 {
+        let n = vm.pump_background_tasks(64);
+        total += n;
+        if n == 0 { break; }
+    }
+    let _ = total;
+    Ok(Val::Int(0))
+}
 /// Populate java.util.Collections EMPTY_LIST/EMPTY_SET/EMPTY_MAP and common
 /// static constants.
 pub fn init_collection_constants(vm: &mut Vm) {
@@ -1303,7 +1369,7 @@ fn native_vm_stats(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Ref(arr))
 }
 fn native_gc_stats(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
-    let vals = [vm.gc_cycles as i64, vm.gc_live as i64, vm.gc_free as i64, vm.gc_freed_total as i64, vm.objs.len() as i64];
+    let vals = [vm.gc_cycles as i64, vm.gc_live as i64, (vm.gc_free + vm.gc_freelist.len()) as i64, vm.gc_freed_total as i64, vm.objs.len() as i64];
     let arr = vm.alloc_array("[J", vals.len(), Val::Long(0))?;
     if let crate::vm::ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data {
         for (i, x) in vals.iter().enumerate() { v[i] = Val::Long(*x); }
@@ -1451,22 +1517,31 @@ fn native_class_get_package(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     vm.set_instance_field(p, "name", Val::Ref(s))?;
     Ok(Val::Ref(p))
 }
-fn native_class_for_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
-    let n = vm.str_of(args.get(args.len() - 1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default().replace('.', "/").replace('$', "$");
-    let _ = vm.ensure_hierarchy(&alloc::format!("L{};", n.replace('$', "$")));
-    let desc = alloc::format!("L{};", n);
-    if vm.class_info(&desc).is_none() && !desc.contains('/') {
-        return Err(vm.make_exception("Ljava/lang/ClassNotFoundException;", &n));
+fn class_for_name_impl(vm: &mut Vm, n: String) -> Result<Val, VmError> {
+    let desc = alloc::format!("L{};", n.replace('.', "/"));
+    // Unknown classes must raise ClassNotFoundException so optional-dependency
+    // probes (e.g. OkHttp's ConscryptSocketAdapter try/catch) take their
+    // no-dependency branch.
+    if vm.class_info(&desc).is_none() {
+        if let Err(e) = vm.ensure_hierarchy(&desc) {
+            let mut msg = String::new();
+            if let VmError::Fatal(s) = &e { msg.push_str(s); }
+            return Err(vm.make_exception("Ljava/lang/ClassNotFoundException;", if msg.is_empty() { &n } else { &msg }));
+        }
+        if vm.class_info(&desc).is_none() {
+            return Err(vm.make_exception("Ljava/lang/ClassNotFoundException;", &n));
+        }
     }
     let r = vm.alloc_class_obj(&desc)?;
     Ok(Val::Ref(r))
 }
+fn native_class_for_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let n = vm.str_of(args.get(args.len() - 1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    class_for_name_impl(vm, n)
+}
 fn native_class_for_name2(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
-    let n = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default().replace('.', "/");
-    let desc = alloc::format!("L{};", n);
-    let _ = vm.ensure_hierarchy(&desc);
-    let r = vm.alloc_class_obj(&desc)?;
-    Ok(Val::Ref(r))
+    let n = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    class_for_name_impl(vm, n)
 }
 fn native_classvalue_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
@@ -1566,6 +1641,60 @@ fn native_string_char_at(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
     let ch = s.chars().nth(i as usize).unwrap_or('\0');
     Ok(Val::Int(ch as i32))
+}
+fn native_string_codepoint_at(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let units: Vec<u16> = s.encode_utf16().collect();
+    if i >= units.len() { return Ok(Val::Int(-1)); }
+    let u = units[i];
+    if (0xD800..0xDC00).contains(&u) && i + 1 < units.len() {
+        let lo = units[i + 1];
+        if (0xDC00..0xE000).contains(&lo) {
+            let cp = 0x10000 + (((u as u32 - 0xD800) << 10) | (lo as u32 - 0xDC00));
+            return Ok(Val::Int(cp as i32));
+        }
+    }
+    Ok(Val::Int(u as i32))
+}
+fn native_string_codepoint_before(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let units: Vec<u16> = s.encode_utf16().collect();
+    if i == 0 || i > units.len() { return Ok(Val::Int(-1)); }
+    let u = units[i - 1];
+    if (0xDC00..0xE000).contains(&u) && i >= 2 {
+        let hi = units[i - 2];
+        if (0xD800..0xDC00).contains(&hi) {
+            let cp = 0x10000 + (((hi as u32 - 0xD800) << 10) | (u as u32 - 0xDC00));
+            return Ok(Val::Int(cp as i32));
+        }
+    }
+    Ok(Val::Int(u as i32))
+}
+fn native_string_codepoint_count(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let begin = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let end = args.get(2).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let units: Vec<u16> = s.encode_utf16().collect();
+    let end = end.min(units.len());
+    let mut n = 0i32;
+    let mut i = begin;
+    while i < end {
+        if (0xD800..0xDC00).contains(&units[i]) && i + 1 < end && (0xDC00..0xE000).contains(&units[i + 1]) { i += 2; } else { i += 1; }
+        n += 1;
+    }
+    Ok(Val::Int(n))
+}
+fn native_string_offset_by_codepoints(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let mut i = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let mut n = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    let units: Vec<u16> = s.encode_utf16().collect();
+    let len = units.len();
+    while n > 0 && i < len { if (0xD800..0xDC00).contains(&units[i]) && i + 1 < len { i += 2; } else { i += 1; } n -= 1; }
+    while n < 0 && i > 0 { i -= 1; if (0xDC00..0xE000).contains(&units[i]) && i > 0 && (0xD800..0xDC00).contains(&units[i - 1]) { i -= 1; } n += 1; }
+    Ok(Val::Int(i as i32))
 }
 fn native_string_value_of_object(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let o = args[0].as_ref();
@@ -2081,6 +2210,71 @@ fn native_al_size(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 fn native_al_is_empty(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let (size, _) = al_state(vm, args[0].as_ref());
     Ok(Val::Int(if size == 0 { 1 } else { 0 }))
+}
+fn native_al_ensure_capacity(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let min = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0);
+    al_ensure(vm, r, min)?;
+    Ok(Val::Int(0))
+}
+fn native_al_remove_range(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let (size, data) = al_state(vm, r);
+    let from = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let to = args.get(2).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let to = to.min(size as usize).max(from.min(size as usize));
+    let from = from.min(size as usize);
+    if from < to {
+        if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(data)?.data {
+            for i in from..(size as usize - (to - from)) { a[i] = a[i + (to - from)]; }
+            for i in (size as usize - (to - from))..size as usize { a[i] = Val::Ref(0); }
+        }
+        let ns = size - (to - from) as i32;
+        vm.set_instance_field(r, "size", Val::Int(ns))?;
+    }
+    Ok(Val::Int(0))
+}
+fn al_remove_matching(vm: &mut Vm, r: u32, other: u32, keep_matching: bool) -> Result<Val, VmError> {
+    let (size, data) = al_state(vm, r);
+    let mut keep: Vec<Val> = Vec::new();
+    let mut changed = false;
+    for i in 0..size as usize {
+        let v = match vm.obj(data)?.data { crate::vm::ObjData::Array(ref a) => a[i], _ => Val::Ref(0) };
+        let mut hit = false;
+        if other != 0 {
+            let osz = match vm.get_instance_field(other, "size") { Ok(Val::Int(n)) => n as usize, _ => 0 };
+            let mut odata = 0u32;
+            if let Ok(Val::Ref(d)) = vm.get_instance_field(other, "data") { odata = d; }
+            let mut j = 0usize;
+            while j < osz {
+                let ov = if odata != 0 { match vm.obj(odata)?.data { crate::vm::ObjData::Array(ref a) => a[j], _ => Val::Ref(0) } } else { Val::Ref(0) };
+                let eq = if v.as_ref() != 0 && ov.as_ref() != 0 {
+                    vm.invoke_virtual(v.as_ref(), "equals(Ljava/lang/Object;)Z", &[ov]).map(|x| x.as_int() != 0).unwrap_or(false)
+                } else { v.as_ref() == ov.as_ref() };
+                if eq { hit = true; break; }
+                j += 1;
+            }
+        }
+        if hit != keep_matching { keep.push(v); } else { changed = true; }
+    }
+    if changed {
+        if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(data)?.data {
+            for (i, v) in keep.iter().enumerate() { a[i] = *v; }
+            for i in keep.len()..size as usize { a[i] = Val::Ref(0); }
+        }
+        vm.set_instance_field(r, "size", Val::Int(keep.len() as i32))?;
+    }
+    Ok(Val::Int(if changed { 1 } else { 0 }))
+}
+fn native_al_remove_all(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let other = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    al_remove_matching(vm, r, other, false)
+}
+fn native_al_retain_all(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let other = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    al_remove_matching(vm, r, other, true)
 }
 fn native_al_add(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
@@ -3136,6 +3330,84 @@ fn parse_f64(s: &str) -> f64 {
 fn native_current_time_millis(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Long(vm.host.wall_ms()))
 }
+fn native_math_floor_div_l(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let (x, y) = (a[0].as_long(), a[1].as_long());
+    let q = x.wrapping_div(y); let r = x.wrapping_rem(y);
+    Ok(Val::Long(if (r != 0) && ((x ^ y) < 0) { q - 1 } else { q }))
+}
+fn native_math_floor_mod_l(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let (x, y) = (a[0].as_long(), a[1].as_long());
+    let r = x.wrapping_rem(y);
+    Ok(Val::Long(if (r != 0) && ((x ^ y) < 0) { r + y } else { r }))
+}
+fn native_math_add_exact_i(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let (x, y) = (a[0].as_int(), a[1].as_int());
+    x.checked_add(y).map(Val::Int).ok_or(VmError::Fatal(String::from("integer overflow")))
+}
+fn native_math_add_exact_l(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let (x, y) = (a[0].as_long(), a[1].as_long());
+    x.checked_add(y).map(Val::Long).ok_or(VmError::Fatal(String::from("long overflow")))
+}
+fn native_math_sub_exact_i(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let (x, y) = (a[0].as_int(), a[1].as_int());
+    x.checked_sub(y).map(Val::Int).ok_or(VmError::Fatal(String::from("integer overflow")))
+}
+fn native_math_sub_exact_l(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let (x, y) = (a[0].as_long(), a[1].as_long());
+    x.checked_sub(y).map(Val::Long).ok_or(VmError::Fatal(String::from("long overflow")))
+}
+fn native_math_mul_exact_i(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let (x, y) = (a[0].as_int(), a[1].as_int());
+    x.checked_mul(y).map(Val::Int).ok_or(VmError::Fatal(String::from("integer overflow")))
+}
+fn native_math_mul_exact_l(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let (x, y) = (a[0].as_long(), a[1].as_long());
+    x.checked_mul(y).map(Val::Long).ok_or(VmError::Fatal(String::from("long overflow")))
+}
+fn native_math_neg_exact_i(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    a[0].as_int().checked_neg().map(Val::Int).ok_or(VmError::Fatal(String::from("integer overflow")))
+}
+fn native_math_neg_exact_l(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    a[0].as_long().checked_neg().map(Val::Long).ok_or(VmError::Fatal(String::from("long overflow")))
+}
+fn native_math_to_int_exact(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let x = a[0].as_long();
+    if x < i32::MIN as i64 || x > i32::MAX as i64 { return Err(VmError::Fatal(String::from("integer overflow"))); }
+    Ok(Val::Int(x as i32))
+}
+fn native_math_get_exponent_d(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let bits = a[0].as_double().to_bits();
+    let exp = ((bits >> 52) & 0x7ff) as i32;
+    Ok(Val::Int(if exp == 0 { -1023 } else if exp == 0x7ff { 1024 } else { exp - 1023 }))
+}
+fn native_math_next_after(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let x = a[0].as_double(); let dir = a[1].as_double();
+    if x.is_nan() || dir.is_nan() { return Ok(Val::Double(f64::NAN)); }
+    if x == dir { return Ok(Val::Double(dir)); }
+    if x == 0.0 { return Ok(Val::Double(f64::from_bits(if dir > 0.0 { 1 } else { 0x8000_0000_0000_0001 }))); }
+    let mut bits = x.to_bits();
+    if (x > 0.0) == (dir > x) { bits = bits.wrapping_add(1); } else { bits = bits.wrapping_sub(1); }
+    Ok(Val::Double(f64::from_bits(bits)))
+}
+fn native_math_ulp(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let x = a[0].as_double();
+    if x.is_nan() { return Ok(Val::Double(f64::NAN)); }
+    if x.is_infinite() { return Ok(Val::Double(f64::INFINITY)); }
+    let bits = x.abs().to_bits();
+    let exp = ((bits >> 52) & 0x7ff) as i64;
+    let ulp_exp = if exp == 0 { 1i64 } else { exp } - 1023 - 52 + 1023;
+    if ulp_exp < -1022 { Ok(Val::Double(f64::from_bits(1))) } else { Ok(Val::Double(f64::from_bits((ulp_exp as u64) << 52))) }
+}
+fn native_math_asinh(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let x = a[0].as_double(); Ok(Val::Double(if x >= 0.0 { crate::mathutil::ln(x + crate::mathutil::sqrt(x * x + 1.0)) } else { -crate::mathutil::ln(-x + crate::mathutil::sqrt(x * x + 1.0)) })) }
+fn native_math_acosh(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let x = a[0].as_double(); Ok(Val::Double(crate::mathutil::ln(x + crate::mathutil::sqrt(x * x - 1.0)))) }
+fn native_math_atanh(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let x = a[0].as_double(); Ok(Val::Double(0.5 * crate::mathutil::ln((1.0 + x) / (1.0 - x)))) }
+fn native_math_sinh(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let x = a[0].as_double(); let e = crate::mathutil::pow(2.718281828459045, x); Ok(Val::Double((e - 1.0 / e) * 0.5)) }
+fn native_math_cosh(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let x = a[0].as_double(); let e = crate::mathutil::pow(2.718281828459045, x); Ok(Val::Double((e + 1.0 / e) * 0.5)) }
+fn native_math_tanh(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let x = a[0].as_double(); let e = crate::mathutil::pow(2.718281828459045, 2.0 * x); Ok(Val::Double((e - 1.0) / (e + 1.0))) }
+fn native_math_expm1(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let x = a[0].as_double(); Ok(Val::Double(crate::mathutil::pow(2.718281828459045, x) - 1.0)) }
+fn native_math_log1p(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let x = a[0].as_double(); Ok(Val::Double(crate::mathutil::ln(1.0 + x))) }
+fn native_math_next_up(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let x = a[0].as_double(); if x.is_nan() || x == f64::INFINITY { return Ok(Val::Double(x)); } let bits = if x == 0.0 { 1 } else if x > 0.0 { x.to_bits() + 1 } else { x.to_bits() - 1 }; Ok(Val::Double(f64::from_bits(bits))) }
+fn native_math_next_down(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let x = a[0].as_double(); if x.is_nan() || x == f64::NEG_INFINITY { return Ok(Val::Double(x)); } let bits = if x == 0.0 { 0x8000_0000_0000_0001 } else if x > 0.0 { x.to_bits() - 1 } else { x.to_bits() + 1 }; Ok(Val::Double(f64::from_bits(bits))) }
 fn native_math_max(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Int(args[0].as_int().max(args[1].as_int())))
 }
@@ -3666,6 +3938,67 @@ fn native_char_for_digit(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_true3(_vm: &mut Vm, _a: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(1)) }
 fn native_char_is_space_char(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let c = a[0].as_int() as u32; Ok(Val::Int(if char::from_u32(c).map(|ch| ch.is_whitespace() || ch == '\u{a0}').unwrap_or(false) { 1 } else { 0 })) }
+fn native_char_count(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let cp = a[0].as_int() as u32; Ok(Val::Int(if cp >= 0x10000 { 2 } else { 1 })) }
+fn native_char_to_chars(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let cp = a[0].as_int() as u32;
+    let arr = vm.alloc_array("[C", if cp >= 0x10000 { 2 } else { 1 }, Val::Int(0))?;
+    if let crate::vm::ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data {
+        if cp >= 0x10000 {
+            let x = cp - 0x10000;
+            v[0] = Val::Int((0xD800 + (x >> 10)) as i32);
+            v[1] = Val::Int((0xDC00 + (x & 0x3FF)) as i32);
+        } else { v[0] = Val::Int(cp as i32); }
+    }
+    Ok(Val::Ref(arr))
+}
+fn native_char_is_high_surrogate(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let c = a[0].as_int(); Ok(Val::Int(if (0xD800..0xDC00).contains(&c) { 1 } else { 0 })) }
+fn native_char_is_low_surrogate(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let c = a[0].as_int(); Ok(Val::Int(if (0xDC00..0xE000).contains(&c) { 1 } else { 0 })) }
+fn native_char_is_surrogate(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let c = a[0].as_int(); Ok(Val::Int(if (0xD800..0xE000).contains(&c) { 1 } else { 0 })) }
+fn native_char_is_supplementary(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let c = a[0].as_int(); Ok(Val::Int(if c >= 0x10000 { 1 } else { 0 })) }
+
+fn native_char_to_code_point(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let hi = a[0].as_int() as u32; let lo = a[1].as_int() as u32; Ok(Val::Int((0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00)) as i32)) }
+fn native_char_high_surrogate(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let cp = a[0].as_int() as u32; Ok(Val::Int((0xD800 + ((cp - 0x10000) >> 10)) as i32)) }
+fn native_char_low_surrogate(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let cp = a[0].as_int() as u32; Ok(Val::Int((0xDC00 + ((cp - 0x10000) & 0x3FF)) as i32)) }
+fn cs_utf16(vm: &mut Vm, r: u32) -> Vec<u16> {
+    if let Some(s) = vm.str_of(r) { return s.encode_utf16().collect(); }
+    let mut out = Vec::new();
+    if r != 0 {
+        let n = vm.get_instance_field(r, "size").or_else(|_| vm.get_instance_field(r, "count")).map(|v| v.as_int()).unwrap_or(0);
+        for i in 0..n {
+            let c = vm.invoke_virtual(r, "charAt(I)C", &[Val::Int(i)]).map(|v| v.as_int() as u16).unwrap_or(0);
+            out.push(c);
+        }
+    }
+    out
+}
+fn native_char_offset_by_cp(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let units = cs_utf16(vm, a[0].as_ref());
+    let mut i = a.get(1).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let mut n = a.get(2).map(|v| v.as_int()).unwrap_or(0);
+    while n > 0 && i < units.len() { if (0xD800..0xDC00).contains(&units[i]) && i + 1 < units.len() { i += 2; } else { i += 1; } n -= 1; }
+    while n < 0 && i > 0 { i -= 1; if (0xDC00..0xE000).contains(&units[i]) && i > 0 && (0xD800..0xDC00).contains(&units[i - 1]) { i -= 1; } n += 1; }
+    Ok(Val::Int(i as i32))
+}
+fn native_char_cp_at_cs(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let units = cs_utf16(vm, a[0].as_ref());
+    let i = a.get(1).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    if i >= units.len() { return Ok(Val::Int(-1)); }
+    let u = units[i];
+    if (0xD800..0xDC00).contains(&u) && i + 1 < units.len() && (0xDC00..0xE000).contains(&units[i + 1]) {
+        return Ok(Val::Int((0x10000 + (((u as u32 - 0xD800) << 10) | (units[i + 1] as u32 - 0xDC00))) as i32));
+    }
+    Ok(Val::Int(u as i32))
+}
+fn native_char_cp_before_cs(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let units = cs_utf16(vm, a[0].as_ref());
+    let i = a.get(1).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    if i == 0 || i > units.len() { return Ok(Val::Int(-1)); }
+    let u = units[i - 1];
+    if (0xDC00..0xE000).contains(&u) && i >= 2 && (0xD800..0xDC00).contains(&units[i - 2]) {
+        return Ok(Val::Int((0x10000 + (((units[i - 2] as u32 - 0xD800) << 10) | (u as u32 - 0xDC00))) as i32));
+    }
+    Ok(Val::Int(u as i32))
+}
 fn native_char_is_whitespace_int(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let c = a[0].as_int() as u32; Ok(Val::Int(if char::from_u32(c).map(|ch| ch.is_whitespace()).unwrap_or(false) { 1 } else { 0 })) }
 fn native_char_is_alphabetic(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let c = a[0].as_int() as u32; Ok(Val::Int(if char::from_u32(c).map(|ch| ch.is_alphabetic()).unwrap_or(false) { 1 } else { 0 })) }
 fn native_char_is_letter_or_digit_i(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let c = a[0].as_int() as u32; Ok(Val::Int(if char::from_u32(c).map(|ch| ch.is_alphanumeric()).unwrap_or(false) { 1 } else { 0 })) }

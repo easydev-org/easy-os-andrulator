@@ -171,6 +171,70 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/ClassLoader;", "getResources", "(Ljava/lang/String;)Ljava/util/Enumeration;", ACC_PUBLIC, native_empty_enumeration);
     vm.reg_method("Ljava/lang/ClassLoader;", "getResourceAsStream", "(Ljava/lang/String;)Ljava/io/InputStream;", ACC_PUBLIC, native_null_ref);
     // ---- java.text: SimpleDateFormat / DecimalFormat / ParsePosition ----
+    // java.util.TimeZone (OkHttp Dispatcher / logging / date formatting)
+    vm.reg_class("Ljava/util/TimeZone;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;"], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_inst_field("Ljava/util/TimeZone;", "id", "Ljava/lang/String;");
+    vm.reg_method("Ljava/util/TimeZone;", "getTimeZone", "(Ljava/lang/String;)Ljava/util/TimeZone;", ACC_PUBLIC | ACC_STATIC, |vm, args| {
+        let id = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_else(|| String::from("GMT"));
+        let o = vm.alloc_obj("Ljava/util/TimeZone;")?;
+        let s = vm.alloc_string(&id);
+        vm.set_instance_field(o, "id", Val::Ref(s))?;
+        Ok(Val::Ref(o))
+    });
+    vm.reg_method("Ljava/util/TimeZone;", "getDefault", "()Ljava/util/TimeZone;", ACC_PUBLIC | ACC_STATIC, |vm, _args| {
+        let o = vm.alloc_obj("Ljava/util/TimeZone;")?;
+        let s = vm.alloc_string("UTC");
+        vm.set_instance_field(o, "id", Val::Ref(s))?;
+        Ok(Val::Ref(o))
+    });
+    vm.reg_method("Ljava/util/TimeZone;", "getID", "()Ljava/lang/String;", ACC_PUBLIC, |vm, args| {
+        match vm.get_instance_field(args[0].as_ref(), "id") { Ok(Val::Ref(s)) if s != 0 => Ok(Val::Ref(s)), _ => { let s = vm.alloc_string("UTC"); Ok(Val::Ref(s)) } }
+    });
+    vm.reg_method("Ljava/util/TimeZone;", "setID", "(Ljava/lang/String;)V", ACC_PUBLIC, |vm, args| {
+        let s = args.get(1).copied().unwrap_or(Val::Ref(0));
+        let _ = vm.set_instance_field(args[0].as_ref(), "id", s);
+        Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/util/TimeZone;", "getRawOffset", "()I", ACC_PUBLIC, |_vm: &mut Vm, _a: &[Val]| Ok(Val::Int(0)));
+    vm.reg_method("Ljava/util/TimeZone;", "getOffset", "(IIIIII)I", ACC_PUBLIC, |_vm: &mut Vm, _a: &[Val]| Ok(Val::Int(0)));
+    vm.reg_method("Ljava/util/TimeZone;", "getOffset", "(J)I", ACC_PUBLIC, |_vm: &mut Vm, _a: &[Val]| Ok(Val::Int(0)));
+    vm.reg_method("Ljava/util/TimeZone;", "useDaylightTime", "()Z", ACC_PUBLIC, native_false2);
+    vm.reg_method("Ljava/util/TimeZone;", "inDaylightTime", "(Ljava/util/Date;)Z", ACC_PUBLIC, native_false2);
+    vm.reg_method("Ljava/util/TimeZone;", "getDisplayName", "()Ljava/lang/String;", ACC_PUBLIC, |vm, args| {
+        match vm.get_instance_field(args[0].as_ref(), "id") { Ok(Val::Ref(s)) if s != 0 => Ok(Val::Ref(s)), _ => { let s = vm.alloc_string("UTC"); Ok(Val::Ref(s)) } }
+    });
+    vm.reg_method("Ljava/util/TimeZone;", "getDisplayName", "(ZILjava/util/Locale;)Ljava/lang/String;", ACC_PUBLIC, |vm, args| {
+        match vm.get_instance_field(args[0].as_ref(), "id") { Ok(Val::Ref(s)) if s != 0 => Ok(Val::Ref(s)), _ => { let s = vm.alloc_string("UTC"); Ok(Val::Ref(s)) } }
+    });
+    vm.reg_method("Ljava/util/TimeZone;", "getAvailableIDs", "()[Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, |vm, _args| {
+        let arr = vm.alloc_array("[Ljava/lang/String;", 2, Val::Ref(0))?;
+        let a = vm.alloc_string("UTC"); let b = vm.alloc_string("GMT");
+        if let ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data { v[0] = Val::Ref(a); v[1] = Val::Ref(b); }
+        Ok(Val::Ref(arr))
+    });
+    // java.text.Normalizer + Form (used by Ktor URL/path utilities)
+    vm.reg_class("Ljava/text/Normalizer$Form;", Some("Ljava/lang/Enum;"), &[], ACC_PUBLIC | ACC_FINAL);
+    for n in ["NFC", "NFD", "NFKC", "NFKD"] {
+        vm.reg_static_field("Ljava/text/Normalizer$Form;", n, "Ljava/text/Normalizer$Form;");
+        let o = vm.alloc_obj("Ljava/text/Normalizer$Form;").unwrap_or(0);
+        let ns = vm.alloc_string(n);
+        let _ = vm.set_instance_field(o, "name", Val::Ref(ns));
+        let _ = vm.set_static_field("Ljava/text/Normalizer$Form;", n, Val::Ref(o));
+    }
+    vm.reg_method("Ljava/text/Normalizer$Form;", "values", "()[Ljava/text/Normalizer$Form;", ACC_PUBLIC | ACC_STATIC, |vm, _args| {
+        let arr = vm.alloc_array("[Ljava/text/Normalizer$Form;", 4, Val::Ref(0))?;
+        for (i, n) in ["NFC", "NFD", "NFKC", "NFKD"].iter().enumerate() {
+            let v = vm.get_static_field("Ljava/text/Normalizer$Form;", n).unwrap_or(Val::Ref(0));
+            if let ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data { a[i] = v; }
+        }
+        Ok(Val::Ref(arr))
+    });
+    vm.reg_class("Ljava/text/Normalizer;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_method("Ljava/text/Normalizer;", "normalize", "(Ljava/lang/CharSequence;Ljava/text/Normalizer$Form;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, |vm, args| {
+        let s = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+        let r = vm.alloc_string(&s); Ok(Val::Ref(r))
+    });
+    vm.reg_method("Ljava/text/Normalizer;", "isNormalized", "(Ljava/lang/CharSequence;Ljava/text/Normalizer$Form;)Z", ACC_PUBLIC | ACC_STATIC, native_true2);
     vm.reg_class("Ljava/text/Format;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
     vm.reg_method("Ljava/text/Format;", "format", "(Ljava/lang/Object;)Ljava/lang/String;", ACC_PUBLIC, native_format_format_obj);
     vm.reg_class("Ljava/text/DateFormat;", Some("Ljava/text/Format;"), &[], ACC_PUBLIC | ACC_ABSTRACT);

@@ -1285,6 +1285,7 @@ pub fn register(vm: &mut Vm) {
     vm.reg_class("Ljava/nio/channels/Channel;", Some("Ljava/lang/Object;"), &["Ljava/io/Closeable;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_class("Ljava/nio/channels/ReadableByteChannel;", Some("Ljava/lang/Object;"), &["Ljava/nio/channels/Channel;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_class("Ljava/nio/channels/WritableByteChannel;", Some("Ljava/lang/Object;"), &["Ljava/nio/channels/Channel;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_class("Ljava/nio/channels/ByteChannel;", Some("Ljava/lang/Object;"), &["Ljava/nio/channels/ReadableByteChannel;", "Ljava/nio/channels/WritableByteChannel;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_class("Ljava/nio/channels/spi/AbstractInterruptibleChannel;", Some("Ljava/lang/Object;"), &["Ljava/nio/channels/Channel;"], ACC_PUBLIC | ACC_ABSTRACT);
     vm.reg_inst_field("Ljava/nio/channels/spi/AbstractInterruptibleChannel;", "closed", "Z");
     vm.reg_method("Ljava/nio/channels/spi/AbstractInterruptibleChannel;", "close", "()V", ACC_PUBLIC, ch_close);
