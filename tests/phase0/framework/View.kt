@@ -129,7 +129,7 @@ open class View : ViewParent {
     }
     open fun removeView(v: View) {
         val idx = children.indexOf(v)
-        if (idx >= 0) { children.removeAt(idx); v.parentRef = null }
+        if (idx >= 0) { children.removeAt(idx); v.parentRef = null; v.setAttachedRecursive(false) }
     }
     open fun getChildCount(): Int = children.size
     open fun getChildAt(i: Int): View? = if (i >= 0 && i < children.size) children.get(i) else null
@@ -663,9 +663,36 @@ open class ViewGroup : View {
         v.parentRef = this
         if (index < 0 || index >= children.size) children.add(v) else children.add(index, v)
     }
-    open fun addView(v: View, index: Int, params: LayoutParams?) {
+    // Android's ViewGroup.addView(child, index, params) inserts directly
+    // (addViewInner) instead of dispatching through the virtual addView(View,int),
+    // so subclasses like TabLayout that validate children don't reject internal
+    // views added by their own constructor via super.addView(...).
+    open fun addView(v: View, index: Int, params: ViewGroup.LayoutParams?) {
         v.setLayoutParams(params)
-        addView(v, index)
+        v.parentRef = this
+        if (index < 0 || index >= children.size) children.add(v) else children.add(index, v)
+    }
+    open fun removeViewAt(index: Int) {
+        if (index >= 0 && index < children.size) {
+            val v = children.removeAt(index)
+            v.parentRef = null
+        }
+    }
+    open fun removeViewInLayout(v: View) { removeView(v) }
+    open fun removeViews(start: Int, count: Int) {
+        for (i in 0 until count) removeViewAt(start)
+    }
+    open fun removeViewsInLayout(start: Int, count: Int) { removeViews(start, count) }
+    open fun removeAllViewsInLayout() { removeAllViews() }
+    open fun setOnHierarchyChangeListener(l: OnHierarchyChangeListener?) { }
+    interface OnHierarchyChangeListener {
+        fun onChildViewAdded(parent: View?, child: View?)
+        fun onChildViewRemoved(parent: View?, child: View?)
+    }
+    open fun findOnBackInvokedDispatcher(): android.window.OnBackInvokedDispatcher? {
+        var p = parentRef
+        while (p is View) { p = p.getParent() }
+        return null
     }
 
     open class LayoutParams(var width: Int, var height: Int) {
