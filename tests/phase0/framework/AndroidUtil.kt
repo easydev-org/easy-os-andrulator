@@ -99,6 +99,8 @@ class Size(val width: Int, val height: Int)
 class SizeF(val width: Float, val height: Float)
 interface AttributeSet {
     fun getAttributeCount(): Int = 0
+    fun getAttributeName(index: Int): String? = null
+    fun getAttributeNamespace(index: Int): String? = null
     fun getAttributeNameResource(index: Int): Int = 0
     fun getAttributeIntValue(namespace: String?, attribute: String?, defaultValue: Int): Int = defaultValue
     fun getAttributeIntValue(index: Int, defaultValue: Int): Int = defaultValue

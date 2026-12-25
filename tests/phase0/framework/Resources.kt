@@ -643,6 +643,7 @@ interface XmlResourceParser : org.xmlpull.v1.XmlPullParser, android.util.Attribu
     override fun getPositionDescription(): String?
     override fun getAttributeCount(): Int
     override fun getAttributeName(index: Int): String?
+    override fun getAttributeNamespace(index: Int): String?
     override fun getAttributeValue(index: Int): String?
     override fun getAttributeValue(namespace: String?, name: String?): String?
 }

@@ -557,8 +557,15 @@ open class ViewGroup : View {
     constructor(context: Context?, attrs: android.util.AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
 
     override fun addView(v: View) {
+        ensureLayoutParams(v)
         super.addView(v)
         v.parentRef = this
+    }
+    private fun ensureLayoutParams(v: View) {
+        var lp = v.getLayoutParams()
+        if (lp == null) lp = generateDefaultLayoutParams()
+        if (!checkLayoutParams(lp)) lp = generateLayoutParams(lp)
+        v.setLayoutParams(lp)
     }
     open fun onDescendantInvalidated(child: View?, target: View?) { invalidate() }
 
@@ -670,6 +677,7 @@ open class ViewGroup : View {
         child.measure(cw, ch)
     }
     open fun addView(v: View, index: Int) {
+        ensureLayoutParams(v)
         v.parentRef = this
         if (index < 0 || index >= children.size) children.add(v) else children.add(index, v)
     }
@@ -678,7 +686,10 @@ open class ViewGroup : View {
     // so subclasses like TabLayout that validate children don't reject internal
     // views added by their own constructor via super.addView(...).
     open fun addView(v: View, index: Int, params: ViewGroup.LayoutParams?) {
-        v.setLayoutParams(params)
+        var lp = params
+        if (lp == null) lp = generateDefaultLayoutParams()
+        if (!checkLayoutParams(lp)) lp = generateLayoutParams(lp)
+        v.setLayoutParams(lp)
         v.parentRef = this
         if (index < 0 || index >= children.size) children.add(v) else children.add(index, v)
     }
@@ -712,6 +723,15 @@ open class ViewGroup : View {
             const val FILL_PARENT: Int = -1
         }
         constructor(source: LayoutParams) : this(source.width, source.height)
+        constructor(context: Context?, attrs: android.util.AttributeSet?) : this(WRAP_CONTENT, WRAP_CONTENT) {
+            if (attrs != null) {
+                for (i in 0 until attrs.getAttributeCount()) {
+                    val name = attrs.getAttributeName(i)
+                    if (name == "layout_width") width = attrs.getAttributeIntValue(i, WRAP_CONTENT)
+                    else if (name == "layout_height") height = attrs.getAttributeIntValue(i, WRAP_CONTENT)
+                }
+            }
+        }
     }
     open class MarginLayoutParams(width: Int, height: Int) : LayoutParams(width, height) {
         var leftMargin: Int = 0
@@ -721,6 +741,16 @@ open class ViewGroup : View {
         constructor(source: MarginLayoutParams) : this(source.width, source.height) {
             leftMargin = source.leftMargin; topMargin = source.topMargin
             rightMargin = source.rightMargin; bottomMargin = source.bottomMargin
+        }
+        constructor(source: LayoutParams) : this(source.width, source.height)
+        constructor(context: Context?, attrs: android.util.AttributeSet?) : this(WRAP_CONTENT, WRAP_CONTENT) {
+            if (attrs != null) {
+                for (i in 0 until attrs.getAttributeCount()) {
+                    val name = attrs.getAttributeName(i)
+                    if (name == "layout_width") width = attrs.getAttributeIntValue(i, WRAP_CONTENT)
+                    else if (name == "layout_height") height = attrs.getAttributeIntValue(i, WRAP_CONTENT)
+                }
+            }
         }
         open fun getMarginStart(): Int = leftMargin
         open fun getMarginEnd(): Int = rightMargin
