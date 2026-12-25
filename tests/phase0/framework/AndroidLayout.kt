@@ -169,10 +169,21 @@ class LayoutAttrResolver(val context: Context?, val node: LayoutNode) {
     fun has(attr: Int): Boolean = typed.containsKey(attr) && typed[attr] != ""
     fun str(attr: Int): String = typed[attr] ?: ""
     fun int(attr: Int, def: Int): Int = typed[attr]?.toIntOrNull() ?: def
+    /** Integer attribute that may also be a dimension (layout_width/height, margins). */
+    fun dimenInt(attr: Int, def: Int): Int {
+        val s = typed[attr] ?: return def
+        val vt = node.attrTypes[attr] ?: 0
+        if (vt == 0x10 || vt == 0x11) return s.toIntOrNull() ?: def
+        val r = res ?: return s.toIntOrNull() ?: def
+        return try { parseDim(s, r).toInt() } catch (e: Throwable) { s.toIntOrNull() ?: def }
+    }
     fun bool(attr: Int, def: Boolean): Boolean = typed[attr]?.let { it == "true" || it == "1" } ?: def
     fun float(attr: Int, def: Float): Float = typed[attr]?.toFloatOrNull() ?: def
     fun dimen(attr: Int, def: Float): Float {
         val s = typed[attr] ?: return def
+        val vt = node.attrTypes[attr] ?: 0
+        if (vt == 0x10 || vt == 0x11) return s.toIntOrNull()?.toFloat() ?: def
+        if (vt == 0x04) return s.toFloatOrNull() ?: def
         val r = res ?: return def
         return try { r.nativeResolve(0).let { _ -> parseDim(s, r) } } catch (e: Throwable) { def }
     }
@@ -445,8 +456,8 @@ open class LayoutInflater(val context: Context?) {
     }
 
     private fun generateLayoutParamsFor(parent: ViewGroup?, name: String, ar: LayoutAttrResolver): ViewGroup.LayoutParams? {
-        val w = ar.int(XmlAttrs.LAYOUT_WIDTH, XmlAttrs.WRAP_CONTENT)
-        val h = ar.int(XmlAttrs.LAYOUT_HEIGHT, XmlAttrs.WRAP_CONTENT)
+        val w = ar.dimenInt(XmlAttrs.LAYOUT_WIDTH, XmlAttrs.WRAP_CONTENT)
+        val h = ar.dimenInt(XmlAttrs.LAYOUT_HEIGHT, XmlAttrs.WRAP_CONTENT)
         val pname = parent?.javaClass?.name ?: ""
         if (pname.contains("LinearLayout")) {
             val lp = LinearLayout.LayoutParams(w, h)
