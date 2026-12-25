@@ -1416,6 +1416,73 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/time/Duration;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_object_equals);
     vm.reg_method("Ljava/time/Duration;", "hashCode", "()I", ACC_PUBLIC, native_zero2);
     // java.time.Clock / Instant / LocalDate / Month / TextStyle (used by Compose apps)
+    // kotlin.ResultKt.checkNotNullParameter (R8-rewritten references: Kotlin
+    // stdlib's checkNotNullParameter lives on Intrinsics, but some apps call it on ResultKt)
+    vm.reg_method("Lkotlin/ResultKt;", "checkNotNullParameter", "(Ljava/lang/Object;Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_throwable_init_noop_void);
+    vm.reg_method("Lkotlin/ResultKt;", "checkNotNullExpressionValue", "(Ljava/lang/Object;Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_throwable_init_noop_void);
+    vm.reg_method("Lkotlin/ResultKt;", "checkNotNull", "(Ljava/lang/Object;)V", ACC_PUBLIC | ACC_STATIC, native_throwable_init_noop_void);
+    vm.reg_method("Lkotlin/ResultKt;", "throwOnFailure", "(Ljava/lang/Object;)V", ACC_PUBLIC | ACC_STATIC, native_throwable_init_noop_void);
+    vm.reg_method("Lkotlin/ResultKt;", "createFailure", "(Ljava/lang/Throwable;)Ljava/lang/Object;", ACC_PUBLIC | ACC_STATIC, native_identity);
+    vm.reg_method("Lkotlin/ResultKt;", "getOrThrow", "(Ljava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC | ACC_STATIC, native_identity);
+    vm.reg_method("Lkotlin/ResultKt;", "areEqual", "(Ljava/lang/Object;Ljava/lang/Object;)Z", ACC_PUBLIC | ACC_STATIC, native_objects_equals);
+
+    // java.text.CharacterIterator + StringCharacterIterator
+    vm.reg_class("Ljava/text/CharacterIterator;", Some("Ljava/lang/Object;"), &["Ljava/lang/Cloneable;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_method("Ljava/text/CharacterIterator;", "first", "()C", ACC_PUBLIC | ACC_ABSTRACT, native_cti_first);
+    vm.reg_method("Ljava/text/CharacterIterator;", "last", "()C", ACC_PUBLIC | ACC_ABSTRACT, native_cti_last);
+    vm.reg_method("Ljava/text/CharacterIterator;", "current", "()C", ACC_PUBLIC | ACC_ABSTRACT, native_cti_current);
+    vm.reg_method("Ljava/text/CharacterIterator;", "next", "()C", ACC_PUBLIC | ACC_ABSTRACT, native_cti_next);
+    vm.reg_method("Ljava/text/CharacterIterator;", "previous", "()C", ACC_PUBLIC | ACC_ABSTRACT, native_cti_previous);
+    vm.reg_method("Ljava/text/CharacterIterator;", "getBeginIndex", "()I", ACC_PUBLIC | ACC_ABSTRACT, native_cti_begin);
+    vm.reg_method("Ljava/text/CharacterIterator;", "getEndIndex", "()I", ACC_PUBLIC | ACC_ABSTRACT, native_cti_end);
+    vm.reg_method("Ljava/text/CharacterIterator;", "getIndex", "()I", ACC_PUBLIC | ACC_ABSTRACT, native_cti_index);
+    vm.reg_method("Ljava/text/CharacterIterator;", "setIndex", "(I)C", ACC_PUBLIC | ACC_ABSTRACT, native_cti_set_index);
+    vm.reg_class("Ljava/text/StringCharacterIterator;", Some("Ljava/lang/Object;"), &["Ljava/text/CharacterIterator;"], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_inst_field("Ljava/text/StringCharacterIterator;", "text", "Ljava/lang/String;");
+    vm.reg_inst_field("Ljava/text/StringCharacterIterator;", "pos", "I");
+    vm.reg_inst_field("Ljava/text/StringCharacterIterator;", "begin", "I");
+    vm.reg_inst_field("Ljava/text/StringCharacterIterator;", "end", "I");
+    vm.reg_method("Ljava/text/StringCharacterIterator;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_scip_init);
+    vm.reg_method("Ljava/text/StringCharacterIterator;", "<init>", "(Ljava/lang/String;I)V", ACC_PUBLIC, native_scip_init_idx);
+    vm.reg_method("Ljava/text/StringCharacterIterator;", "<init>", "(Ljava/lang/String;III)V", ACC_PUBLIC, native_scip_init_range);
+    vm.reg_method("Ljava/text/StringCharacterIterator;", "first", "()C", ACC_PUBLIC, native_cti_first);
+    vm.reg_method("Ljava/text/StringCharacterIterator;", "last", "()C", ACC_PUBLIC, native_cti_last);
+    vm.reg_method("Ljava/text/StringCharacterIterator;", "current", "()C", ACC_PUBLIC, native_cti_current);
+    vm.reg_method("Ljava/text/StringCharacterIterator;", "next", "()C", ACC_PUBLIC, native_cti_next);
+    vm.reg_method("Ljava/text/StringCharacterIterator;", "previous", "()C", ACC_PUBLIC, native_cti_previous);
+    vm.reg_method("Ljava/text/StringCharacterIterator;", "getBeginIndex", "()I", ACC_PUBLIC, native_cti_begin);
+    vm.reg_method("Ljava/text/StringCharacterIterator;", "getEndIndex", "()I", ACC_PUBLIC, native_cti_end);
+    vm.reg_method("Ljava/text/StringCharacterIterator;", "getIndex", "()I", ACC_PUBLIC, native_cti_index);
+    vm.reg_method("Ljava/text/StringCharacterIterator;", "setIndex", "(I)C", ACC_PUBLIC, native_cti_set_index);
+    vm.reg_method("Ljava/text/StringCharacterIterator;", "clone", "()Ljava/lang/Object;", ACC_PUBLIC, native_breakiterator_clone);
+
+    // java.text.BreakIterator (used by text layout/wrapping in some apps)
+    vm.reg_class("Ljava/text/BreakIterator;", Some("Ljava/lang/Object;"), &["Ljava/lang/Cloneable;"], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_inst_field("Ljava/text/BreakIterator;", "text", "Ljava/lang/String;");
+    vm.reg_inst_field("Ljava/text/BreakIterator;", "pos", "I");
+    vm.reg_method("Ljava/text/BreakIterator;", "getInstance", "()Ljava/text/BreakIterator;", ACC_PUBLIC | ACC_STATIC, native_breakiterator_make);
+    vm.reg_method("Ljava/text/BreakIterator;", "getWordInstance", "()Ljava/text/BreakIterator;", ACC_PUBLIC | ACC_STATIC, native_breakiterator_make);
+    vm.reg_method("Ljava/text/BreakIterator;", "getWordInstance", "(Ljava/util/Locale;)Ljava/text/BreakIterator;", ACC_PUBLIC | ACC_STATIC, native_breakiterator_make);
+    vm.reg_method("Ljava/text/BreakIterator;", "getCharacterInstance", "()Ljava/text/BreakIterator;", ACC_PUBLIC | ACC_STATIC, native_breakiterator_make);
+    vm.reg_method("Ljava/text/BreakIterator;", "getCharacterInstance", "(Ljava/util/Locale;)Ljava/text/BreakIterator;", ACC_PUBLIC | ACC_STATIC, native_breakiterator_make);
+    vm.reg_method("Ljava/text/BreakIterator;", "getLineInstance", "()Ljava/text/BreakIterator;", ACC_PUBLIC | ACC_STATIC, native_breakiterator_make);
+    vm.reg_method("Ljava/text/BreakIterator;", "getLineInstance", "(Ljava/util/Locale;)Ljava/text/BreakIterator;", ACC_PUBLIC | ACC_STATIC, native_breakiterator_make);
+    vm.reg_method("Ljava/text/BreakIterator;", "getSentenceInstance", "()Ljava/text/BreakIterator;", ACC_PUBLIC | ACC_STATIC, native_breakiterator_make);
+    vm.reg_method("Ljava/text/BreakIterator;", "getSentenceInstance", "(Ljava/util/Locale;)Ljava/text/BreakIterator;", ACC_PUBLIC | ACC_STATIC, native_breakiterator_make);
+    vm.reg_method("Ljava/text/BreakIterator;", "setText", "(Ljava/lang/String;)V", ACC_PUBLIC, native_breakiterator_set_text);
+    vm.reg_method("Ljava/text/BreakIterator;", "setText", "(Ljava/text/CharacterIterator;)V", ACC_PUBLIC, native_breakiterator_set_text);
+    vm.reg_method("Ljava/text/BreakIterator;", "getText", "()Ljava/text/CharacterIterator;", ACC_PUBLIC | ACC_ABSTRACT, native_null_ref);
+    vm.reg_method("Ljava/text/BreakIterator;", "current", "()I", ACC_PUBLIC | ACC_ABSTRACT, native_breakiterator_current);
+    vm.reg_method("Ljava/text/BreakIterator;", "first", "()I", ACC_PUBLIC | ACC_ABSTRACT, native_breakiterator_first);
+    vm.reg_method("Ljava/text/BreakIterator;", "last", "()I", ACC_PUBLIC | ACC_ABSTRACT, native_breakiterator_last);
+    vm.reg_method("Ljava/text/BreakIterator;", "next", "()I", ACC_PUBLIC | ACC_ABSTRACT, native_breakiterator_next);
+    vm.reg_method("Ljava/text/BreakIterator;", "next", "(I)I", ACC_PUBLIC | ACC_ABSTRACT, native_breakiterator_next_n);
+    vm.reg_method("Ljava/text/BreakIterator;", "previous", "()I", ACC_PUBLIC | ACC_ABSTRACT, native_breakiterator_previous);
+    vm.reg_method("Ljava/text/BreakIterator;", "isBoundary", "(I)Z", ACC_PUBLIC, native_breakiterator_is_boundary);
+    vm.reg_method("Ljava/text/BreakIterator;", "following", "(I)I", ACC_PUBLIC, native_breakiterator_following);
+    vm.reg_method("Ljava/text/BreakIterator;", "preceding", "(I)I", ACC_PUBLIC, native_breakiterator_preceding);
+    vm.reg_method("Ljava/text/BreakIterator;", "clone", "()Ljava/lang/Object;", ACC_PUBLIC, native_breakiterator_clone);
+
     vm.reg_class("Ljava/time/format/TextStyle;", Some("Ljava/lang/Enum;"), &[], ACC_PUBLIC | ACC_FINAL);
     vm.reg_inst_field("Ljava/time/format/TextStyle;", "name", "Ljava/lang/String;");
     for n in ["FULL", "FULL_STANDALONE", "SHORT", "SHORT_STANDALONE", "NARROW", "NARROW_STANDALONE"] {
@@ -4639,4 +4706,187 @@ fn native_dayofweek_display_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmErr
     const NAMES: [&str; 7] = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
     let s = NAMES[((v - 1).rem_euclid(7)) as usize];
     let r = vm.alloc_string(s); Ok(Val::Ref(r))
+}
+
+fn native_throwable_init_noop_void(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
+fn native_breakiterator_make(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    vm.ensure_hierarchy("Ljava/text/BreakIterator;")?;
+    let o = vm.alloc_obj("Ljava/text/BreakIterator;")?;
+    let s = vm.alloc_string("");
+    vm.set_instance_field(o, "text", Val::Ref(s))?;
+    vm.set_instance_field(o, "pos", Val::Int(0))?;
+    Ok(Val::Ref(o))
+}
+fn bi_text_len(vm: &Vm, r: u32) -> i32 {
+    match vm.get_instance_field(r, "text") { Ok(Val::Ref(t)) if t != 0 => vm.str_of(t).map(|s| s.chars().count() as i32).unwrap_or(0), _ => 0 }
+}
+fn native_breakiterator_set_text(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let t = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let sr = if vm.str_of(t.as_ref()).is_some() { t } else { Val::Ref(vm.alloc_string("")) };
+    vm.set_instance_field(r, "text", sr)?;
+    vm.set_instance_field(r, "pos", Val::Int(0))?;
+    Ok(Val::Int(0))
+}
+fn native_breakiterator_current(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    match vm.get_instance_field(args[0].as_ref(), "pos") { Ok(Val::Int(v)) => Ok(Val::Int(v)), _ => Ok(Val::Int(0)) }
+}
+fn native_breakiterator_first(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    vm.set_instance_field(r, "pos", Val::Int(0))?;
+    Ok(Val::Int(0))
+}
+fn native_breakiterator_last(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let len = bi_text_len(vm, r);
+    vm.set_instance_field(r, "pos", Val::Int(len))?;
+    Ok(Val::Int(len))
+}
+fn native_breakiterator_next(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let len = bi_text_len(vm, r);
+    let pos = match vm.get_instance_field(r, "pos") { Ok(Val::Int(v)) => v, _ => 0 };
+    let np = if pos >= len { len + 1 } else { pos + 1 };
+    vm.set_instance_field(r, "pos", Val::Int(np))?;
+    Ok(Val::Int(np))
+}
+fn native_breakiterator_next_n(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let n = args.get(1).map(|v| v.as_int()).unwrap_or(1);
+    let len = bi_text_len(vm, r);
+    let pos = match vm.get_instance_field(r, "pos") { Ok(Val::Int(v)) => v, _ => 0 };
+    let mut np = pos + n;
+    if np < 0 { np = -1; }
+    if np > len { np = len + 1; }
+    vm.set_instance_field(r, "pos", Val::Int(np))?;
+    Ok(Val::Int(np))
+}
+fn native_breakiterator_previous(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let pos = match vm.get_instance_field(r, "pos") { Ok(Val::Int(v)) => v, _ => 0 };
+    let np = if pos <= 0 { -1 } else { pos - 1 };
+    vm.set_instance_field(r, "pos", Val::Int(np))?;
+    Ok(Val::Int(np))
+}
+fn native_breakiterator_is_boundary(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let off = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let len = bi_text_len(vm, r);
+    Ok(Val::Int(if off == 0 || off == len { 1 } else { 0 }))
+}
+fn native_breakiterator_following(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let off = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let len = bi_text_len(vm, r);
+    let np = if off < 0 { 0 } else if off >= len { len + 1 } else { off + 1 };
+    vm.set_instance_field(r, "pos", Val::Int(np))?;
+    Ok(Val::Int(np))
+}
+fn native_breakiterator_preceding(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let off = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let np = if off <= 0 { -1 } else { off - 1 };
+    vm.set_instance_field(r, "pos", Val::Int(np))?;
+    Ok(Val::Int(np))
+}
+fn native_breakiterator_clone(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let o = vm.alloc_obj("Ljava/text/BreakIterator;")?;
+    let t = vm.get_instance_field(r, "text").unwrap_or(Val::Ref(0));
+    let pos = vm.get_instance_field(r, "pos").unwrap_or(Val::Int(0));
+    vm.set_instance_field(o, "text", t)?;
+    vm.set_instance_field(o, "pos", pos)?;
+    Ok(Val::Ref(o))
+}
+
+fn ct_units(text: &str) -> Vec<char> { text.chars().collect() }
+fn native_scip_set(vm: &mut Vm, args: &[Val], begin: i32, end: i32, pos: i32) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let t = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let sr = if vm.str_of(t.as_ref()).is_some() { t } else { Val::Ref(vm.alloc_string("")) };
+    vm.set_instance_field(r, "text", sr)?;
+    vm.set_instance_field(r, "begin", Val::Int(begin))?;
+    vm.set_instance_field(r, "end", Val::Int(end))?;
+    vm.set_instance_field(r, "pos", Val::Int(pos))?;
+    Ok(Val::Int(0))
+}
+fn native_scip_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let t = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let len = vm.str_of(t).map(|s| s.chars().count() as i32).unwrap_or(0);
+    native_scip_set(vm, args, 0, len, 0)
+}
+fn native_scip_init_idx(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let t = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let len = vm.str_of(t).map(|s| s.chars().count() as i32).unwrap_or(0);
+    let idx = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    native_scip_set(vm, args, 0, len, idx)
+}
+fn native_scip_init_range(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let begin = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    let end = args.get(3).map(|v| v.as_int()).unwrap_or(0);
+    let _ = args.get(1);
+    native_scip_set(vm, args, begin, end, begin)
+}
+fn cti_info(vm: &Vm, r: u32) -> (Vec<char>, i32, i32, i32) {
+    let text = match vm.get_instance_field(r, "text") { Ok(Val::Ref(t)) if t != 0 => vm.str_of(t).map(String::from).unwrap_or_default(), _ => String::new() };
+    let chars = ct_units(&text);
+    let len = chars.len() as i32;
+    let begin = match vm.get_instance_field(r, "begin") { Ok(Val::Int(v)) => v, _ => 0 };
+    let end = match vm.get_instance_field(r, "end") { Ok(Val::Int(v)) => v, _ => len };
+    let pos = match vm.get_instance_field(r, "pos") { Ok(Val::Int(v)) => v, _ => begin };
+    (chars, begin, end, pos)
+}
+fn native_cti_first(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let (chars, begin, end, _) = cti_info(vm, r);
+    vm.set_instance_field(r, "pos", Val::Int(begin))?;
+    let ch = chars.get(begin.max(0) as usize).copied().unwrap_or('\u{ffff}');
+    Ok(Val::Int(ch as i32))
+}
+fn native_cti_last(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let (chars, begin, end, _) = cti_info(vm, r);
+    let np = (end - 1).max(begin - 1);
+    vm.set_instance_field(r, "pos", Val::Int(np))?;
+    let ch = if np >= begin { chars.get(np as usize).copied().unwrap_or('\u{ffff}') } else { '\u{ffff}' };
+    Ok(Val::Int(ch as i32))
+}
+fn native_cti_current(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let (chars, begin, end, pos) = cti_info(vm, r);
+    let ch = if pos >= begin && pos < end { chars.get(pos as usize).copied().unwrap_or('\u{ffff}') } else { '\u{ffff}' };
+    Ok(Val::Int(ch as i32))
+}
+fn native_cti_next(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let (chars, begin, end, pos) = cti_info(vm, r);
+    let np = pos + 1;
+    if np >= end { vm.set_instance_field(r, "pos", Val::Int(end))?; return Ok(Val::Int('\u{ffff}' as i32)); }
+    vm.set_instance_field(r, "pos", Val::Int(np))?;
+    let ch = chars.get(np as usize).copied().unwrap_or('\u{ffff}');
+    Ok(Val::Int(ch as i32))
+}
+fn native_cti_previous(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let (chars, begin, end, pos) = cti_info(vm, r);
+    let np = pos - 1;
+    if np < begin { vm.set_instance_field(r, "pos", Val::Int(begin))?; return Ok(Val::Int('\u{ffff}' as i32)); }
+    vm.set_instance_field(r, "pos", Val::Int(np))?;
+    let ch = chars.get(np as usize).copied().unwrap_or('\u{ffff}');
+    Ok(Val::Int(ch as i32))
+}
+fn native_cti_begin(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { let (_, b, _, _) = cti_info(vm, args[0].as_ref()); Ok(Val::Int(b)) }
+fn native_cti_end(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { let (_, _, e, _) = cti_info(vm, args[0].as_ref()); Ok(Val::Int(e)) }
+fn native_cti_index(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { let (_, _, _, p) = cti_info(vm, args[0].as_ref()); Ok(Val::Int(p)) }
+fn native_cti_set_index(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let (chars, begin, end, _) = cti_info(vm, r);
+    let mut idx = args.get(1).map(|v| v.as_int()).unwrap_or(begin);
+    if idx < begin { idx = begin; } else if idx > end { idx = end; }
+    if idx == end { vm.set_instance_field(r, "pos", Val::Int(end))?; return Ok(Val::Int('\u{ffff}' as i32)); }
+    vm.set_instance_field(r, "pos", Val::Int(idx))?;
+    let ch = chars.get(idx as usize).copied().unwrap_or('\u{ffff}');
+    Ok(Val::Int(ch as i32))
 }
