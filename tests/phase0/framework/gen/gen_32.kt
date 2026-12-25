@@ -9,6 +9,24 @@ open class ConnectivityManager {
     open fun isActiveNetworkMetered(): Boolean = false
 }
 
+open class NetworkRequest {
+    class Builder {
+        private val caps: ArrayList<Int> = ArrayList()
+        private val transports: ArrayList<Int> = ArrayList()
+        fun addCapability(c: Int): Builder { if (!caps.contains(c)) caps.add(c); return this }
+        fun removeCapability(c: Int): Builder { caps.remove(c); return this }
+        fun addTransportType(t: Int): Builder { if (!transports.contains(t)) transports.add(t); return this }
+        fun removeTransportType(t: Int): Builder { transports.remove(t); return this }
+        fun setUsesForcedMetered(b: Boolean): Builder { return this }
+        fun build(): NetworkRequest = NetworkRequest()
+    }
+    companion object {
+        const val NET_CAPABILITY_INTERNET = 12
+        const val NET_CAPABILITY_NOT_METERED = 11
+        const val NET_CAPABILITY_VALIDATED = 16
+    }
+}
+
 open class NetworkInfo {
     constructor()
     open fun getType(): Int = 0

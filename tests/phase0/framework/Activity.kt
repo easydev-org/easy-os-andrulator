@@ -266,6 +266,8 @@ open class Application : android.content.ContextWrapper {
     constructor() : super(null)
     constructor(base: Context?) : super(base)
     open fun attachBaseContext(base: Context) { setBaseContext(base); packageName = base.packageName; applicationContext = base.applicationContext }
+    open fun checkPermission(perm: String?, pid: Int, uid: Int): Int = 0
+    open fun checkCallingPermission(perm: String?): Int = 0
     interface ActivityLifecycleCallbacks {
         fun onActivityPreCreated(activity: Activity, savedInstanceState: Bundle?) { }
         fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) { }
