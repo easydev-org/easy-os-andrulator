@@ -4,3 +4,6 @@ tests/**/out/
 third_party/**/target/
 *.apk
 *.dex
+
+__pycache__/
+*.pyc

@@ -20,7 +20,7 @@
 | 我们的 boot 框架 DEX（`tests/phase0/out/boot.dex`，手写 + `gen_*.kt`） | 773 类 / 6801 方法 / 1518 字段 |
 | 基线 11 个真实 FOSS APK 引用的框架符号 | 14662 类 / 87515 方法 / 44438 字段 |
 | 其中 `android/*` 类引用 | 872（861 在 SDK 契约内，11 是非 SDK 的 `android.support.*`/`EchConfig` 等） |
-| 静态缺口：APK 引用但 boot 未定义的 `android/*` | **358 类 / 2852 方法 / 227 字段** |
+| 静态缺口：APK 引用但 boot 未定义的 `android/*` | **358 类 / 2724 方法 / 213 字段** |
 | 运行期缺口（实际走到 `generic_android_stub` 的） | **160 个方法键 / 35 个类** |
 | 覆盖 FLAG：真实 APK 里 `invoke-*`/字段访问落到 boot 外的比例 | 见 §2 表 |
 
@@ -112,8 +112,7 @@ darwulator 的 L2 指标（"Apple-SDK 客户端 undefined symbol 解析率 14/15
 
 ### S1 — 把静态缺口清零（P0：与 darwulator「SwiftUI 覆盖率 100%」对应）
 
-依据 §0 排名，按"被多少 APK 引用"从高到低。目标：**358 类 / 2852 方法 / 227 字段
-→ 0**，静态解析率 100%（`android/*` 且在 SDK 契约内的）。
+依据 §0 排名，按"被多少 APK 引用"从高到低。目标：**358 类 / 2724 方法 / 213 字段 → 0**，静态解析率 100%（`android/*` 且在 SDK 契约内的）。
 
 1. **S1.0 补齐签名与 DEX 解析的准确性**（半天）：
    - `gap_scan.py` 对 Java 继承链做解析（`ViewGroup` 继承 `View` 的方法不再报
