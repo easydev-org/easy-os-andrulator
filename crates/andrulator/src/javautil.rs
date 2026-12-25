@@ -1762,10 +1762,17 @@ fn native_identity_arg1(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok
 fn native_identity_arg0(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(args.first().map(|v| v.as_ref()).unwrap_or(0))) }
 fn native_get_property(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let k = alloc::string::String::from(vm.str_of(args[0].as_ref()).unwrap_or(""));
+    if let Some(v) = vm.sys_props.get(&k).cloned() { let r = vm.alloc_string(&v); return Ok(Val::Ref(r)); }
     let v: &str = match k.as_str() {
         "os.name" => "Android", "os.version" => "15", "line.separator" => "\n",
         "java.vm.name" => "andrulator", "file.separator" => "/", "path.separator" => ":",
         "user.language" => "en", "user.country" => "US", "user.dir" => "/",
+        "java.io.tmpdir" => "/tmp", "user.home" => "/", "user.name" => "u0_a0",
+        "java.vendor" => "The Android Project", "java.vm.name" => "Dalvik", "java.vm.vendor" => "The Android Project",
+        "java.specification.version" => "17", "java.class.version" => "61.0",
+        "java.runtime.version" => "17.0.0", "java.ext.dirs" => "", "java.class.path" => ".",
+        "java.library.path" => "/vendor/lib:/system/lib", "os.arch" => "aarch64",
+        "java.vm.version" => "2.1.0", "java.version" => "17",
         _ => return Ok(Val::Ref(0)),
     };
     let r = vm.alloc_string(v); Ok(Val::Ref(r))

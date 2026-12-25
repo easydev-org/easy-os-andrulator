@@ -129,6 +129,8 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/System;", "getenv", "(Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_system_getenv);
     vm.reg_method("Ljava/lang/System;", "getProperty", "(Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_system_get_property);
     vm.reg_method("Ljava/lang/System;", "getProperty", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_system_get_property_default);
+    vm.reg_method("Ljava/lang/System;", "setProperty", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_system_set_property);
+    vm.reg_method("Ljava/lang/System;", "getProperties", "()Ljava/util/Properties;", ACC_PUBLIC | ACC_STATIC, native_system_get_properties);
     vm.reg_method("Ljava/lang/System;", "lineSeparator", "()Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_line_separator);
     vm.reg_static_field("Ljava/lang/System;", "out", "Ljava/io/PrintStream;");
     vm.reg_static_field("Ljava/lang/System;", "err", "Ljava/io/PrintStream;");
@@ -4825,15 +4827,50 @@ fn native_do_privileged(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_get_security_manager(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(0)) }
 fn native_system_getenv(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { let r = vm.alloc_string(""); Ok(Val::Ref(r)) }
-fn native_system_get_property(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
-    let key = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
-    let v = match key.as_str() {
+fn sys_prop_lookup(vm: &Vm, key: &str) -> Option<&'static str> {
+    match key {
         "os.name" => Some("Linux"), "os.arch" => Some("aarch64"), "file.separator" => Some("/"), "path.separator" => Some(":"),
         "line.separator" => Some("\n"), "java.vm.version" => Some("2.1.0"), "java.version" => Some("17"), "user.dir" => Some("/"),
+        "java.io.tmpdir" => Some("/tmp"), "user.home" => Some("/"), "user.name" => Some("u0_a0"),
+        "java.vendor" => Some("The Android Project"), "java.vm.name" => Some("Dalvik"), "java.vm.vendor" => Some("The Android Project"),
+        "java.specification.version" => Some("17"), "java.class.version" => Some("61.0"),
+        "os.version" => Some("6.6.0"), "java.runtime.version" => Some("17.0.0"), "java.specification.name" => Some("Java Platform API Specification"),
+        "java.ext.dirs" => Some(""), "java.class.path" => Some("."), "java.library.path" => Some("/vendor/lib:/system/lib"),
         _ => None,
-    };
+    }
+}
+fn native_system_get_property(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let key = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    if let Some(v) = vm.sys_props.get(&key).cloned() {
+        let r = vm.alloc_string(&v); return Ok(Val::Ref(r));
+    }
     // Unknown properties return null, as on Android/ART (not an empty string).
-    match v { Some(s) => { let r = vm.alloc_string(s); Ok(Val::Ref(r)) }, None => Ok(Val::Ref(0)) }
+    match sys_prop_lookup(vm, &key) { Some(s) => { let r = vm.alloc_string(s); Ok(Val::Ref(r)) }, None => Ok(Val::Ref(0)) }
+}
+fn native_system_set_property(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let key = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let val = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let old = vm.sys_props.get(&key).cloned().or_else(|| sys_prop_lookup(vm, &key).map(String::from));
+    vm.sys_props.insert(key, val);
+    match old { Some(s) => { let r = vm.alloc_string(&s); Ok(Val::Ref(r)) }, None => Ok(Val::Ref(0)) }
+}
+fn native_system_get_properties(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let r = vm.alloc_obj("Ljava/util/Properties;")?;
+    vm.invoke_virtual(r, "<init>()V", &[])?;
+    let keys = ["os.name", "os.arch", "java.io.tmpdir", "user.home", "user.dir", "line.separator", "file.separator", "path.separator", "java.version", "java.vm.version"];
+    for k in keys.iter() {
+        if let Some(v) = sys_prop_lookup(vm, k) {
+            let ks = vm.alloc_string(k);
+            let vs = vm.alloc_string(v);
+            let _ = vm.invoke_virtual(r, "put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", &[Val::Ref(ks), Val::Ref(vs)]);
+        }
+    }
+    for (k, v) in vm.sys_props.clone() {
+        let ks = vm.alloc_string(&k);
+        let vs = vm.alloc_string(&v);
+        let _ = vm.invoke_virtual(r, "put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", &[Val::Ref(ks), Val::Ref(vs)]);
+    }
+    Ok(Val::Ref(r))
 }
 fn native_system_get_property_default(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let def = args.get(1).copied().unwrap_or(Val::Ref(0));

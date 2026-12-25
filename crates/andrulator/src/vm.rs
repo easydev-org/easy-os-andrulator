@@ -548,6 +548,8 @@ pub struct Vm<'h> {
     pub zip_table: crate::jar::ZipTable,
     /// MessageDigest accumulator buffers (id stored in the guest object).
     pub md_table: Vec<Vec<u8>>,
+    /// System properties set at runtime via System.setProperty (and defaults).
+    pub sys_props: BTreeMap<alloc::string::String, alloc::string::String>,
     /// Per-thread ThreadLocal storage: (threadlocal_obj, thread_obj) -> value.
     /// The VM runs all guest "threads" on one host thread, so ThreadLocal must
     /// be keyed by the VM's current thread identity object instead of just
@@ -671,6 +673,7 @@ impl<'h> Vm<'h> {
             uuid_counter: 1,
             zip_table: crate::jar::ZipTable::new(),
             md_table: Vec::new(),
+            sys_props: BTreeMap::new(),
             fis_cache: Vec::new(),
             tl_values: BTreeMap::new(),
             max_frames: 60,
