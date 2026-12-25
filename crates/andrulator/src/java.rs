@@ -859,6 +859,34 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/TreeSet;", "pollLast", "()Ljava/lang/Object;", ACC_PUBLIC, native_ts_poll_last);
     vm.reg_method("Ljava/util/TreeSet;", "addAll", "(Ljava/util/Collection;)Z", ACC_PUBLIC, native_coll_add_all);
     vm.reg_class("Ljava/util/SortedSet;", Some("Ljava/lang/Object;"), &["Ljava/util/Set;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    // PriorityQueue: sorted-array implementation (ascending by comparator/natural
+    // order) allowing duplicate elements; peek/poll take index 0.
+    vm.reg_class("Ljava/util/PriorityQueue;", Some("Ljava/lang/Object;"), &["Ljava/util/Queue;", "Ljava/util/Collection;", "Ljava/io/Serializable;"], ACC_PUBLIC);
+    vm.reg_inst_field("Ljava/util/PriorityQueue;", "size", "I");
+    vm.reg_inst_field("Ljava/util/PriorityQueue;", "data", "[Ljava/lang/Object;");
+    vm.reg_inst_field("Ljava/util/PriorityQueue;", "comparator", "Ljava/util/Comparator;");
+    vm.reg_method("Ljava/util/PriorityQueue;", "<init>", "()V", ACC_PUBLIC, native_ts_init);
+    vm.reg_method("Ljava/util/PriorityQueue;", "<init>", "(I)V", ACC_PUBLIC, native_ts_init);
+    vm.reg_method("Ljava/util/PriorityQueue;", "<init>", "(I)V", ACC_PUBLIC, native_ts_init);
+    vm.reg_method("Ljava/util/PriorityQueue;", "<init>", "(Ljava/util/Comparator;)V", ACC_PUBLIC, native_ts_init_cmp);
+    vm.reg_method("Ljava/util/PriorityQueue;", "<init>", "(ILjava/util/Comparator;)V", ACC_PUBLIC, native_ts_init_cmp);
+    vm.reg_method("Ljava/util/PriorityQueue;", "<init>", "(Ljava/util/Collection;)V", ACC_PUBLIC, native_pq_init_coll);
+    vm.reg_method("Ljava/util/PriorityQueue;", "<init>", "(Landroidx/collection/ArraySet;)V", ACC_PUBLIC, native_pq_init_coll);
+    vm.reg_method("Ljava/util/PriorityQueue;", "add", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_pq_add);
+    vm.reg_method("Ljava/util/PriorityQueue;", "offer", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_pq_add);
+    vm.reg_method("Ljava/util/PriorityQueue;", "addAll", "(Ljava/util/Collection;)Z", ACC_PUBLIC, native_coll_add_all);
+    vm.reg_method("Ljava/util/PriorityQueue;", "peek", "()Ljava/lang/Object;", ACC_PUBLIC, native_ts_peek);
+    vm.reg_method("Ljava/util/PriorityQueue;", "element", "()Ljava/lang/Object;", ACC_PUBLIC, native_ts_element);
+    vm.reg_method("Ljava/util/PriorityQueue;", "poll", "()Ljava/lang/Object;", ACC_PUBLIC, native_ts_poll_first);
+    vm.reg_method("Ljava/util/PriorityQueue;", "remove", "()Ljava/lang/Object;", ACC_PUBLIC, native_ts_poll_first);
+    vm.reg_method("Ljava/util/PriorityQueue;", "remove", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_pq_remove_obj);
+    vm.reg_method("Ljava/util/PriorityQueue;", "contains", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_pq_contains);
+    vm.reg_method("Ljava/util/PriorityQueue;", "size", "()I", ACC_PUBLIC, native_al_size);
+    vm.reg_method("Ljava/util/PriorityQueue;", "isEmpty", "()Z", ACC_PUBLIC, native_al_is_empty);
+    vm.reg_method("Ljava/util/PriorityQueue;", "clear", "()V", ACC_PUBLIC, native_al_clear);
+    vm.reg_method("Ljava/util/PriorityQueue;", "iterator", "()Ljava/util/Iterator;", ACC_PUBLIC, native_al_iterator);
+    vm.reg_method("Ljava/util/PriorityQueue;", "toArray", "()[Ljava/lang/Object;", ACC_PUBLIC, native_al_to_array);
+    vm.reg_method("Ljava/util/PriorityQueue;", "toArray", "([Ljava/lang/Object;)[Ljava/lang/Object;", ACC_PUBLIC, native_coll_to_array_typed);
     // TreeMap is backed by the HashMap native implementation (insertion order
     // rather than sorted order, which is sufficient for AndroidX bookkeeping).
     vm.reg_class("Ljava/util/TreeMap;", Some("Ljava/util/HashMap;"), &["Ljava/util/Map;", "Ljava/lang/Cloneable;"], ACC_PUBLIC);
@@ -6189,19 +6217,36 @@ fn format_map_string(vm: &mut Vm, r: u32) -> String {
 fn native_coll_to_array_typed(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let out_r = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
-    let size = match vm.get_instance_field(r, "size") { Ok(Val::Int(n)) => n, _ => 0 } as usize;
+    // Fast path: our ArrayList-style collections store elements directly in
+    // `data` with a `size` count. Other collections (HashSet, Kotlin
+    // SetBuilder/MapBuilder views, etc.) keep their elements in a backing map
+    // and may not have those fields; fall back to their iterator so
+    // toArray(typed) never silently returns the caller's empty template array.
+    let size = match vm.get_instance_field(r, "size") { Ok(Val::Int(n)) => n, _ => -1 };
     let data = match vm.get_instance_field(r, "data") { Ok(Val::Ref(d)) => d, _ => 0 };
-    let vals: Vec<Val> = if data != 0 { match vm.obj(data)? { o => match &o.data { crate::vm::ObjData::Array(ref a) => a.clone(), _ => Vec::new() } } } else { Vec::new() };
+    let mut vals: Vec<Val> = if size >= 0 && data != 0 {
+        match vm.obj(data)?.data { crate::vm::ObjData::Array(ref a) => a[..(size as usize).min(a.len())].to_vec(), _ => Vec::new() }
+    } else {
+        Vec::new()
+    };
+    if size < 0 || vals.is_empty() {
+        let iter_vals = coll_items(vm, r);
+        if !iter_vals.is_empty() || size < 0 { vals = iter_vals; }
+    }
+    let n = vals.len();
+    let out_class = if out_r != 0 { vm.obj(out_r).ok().map(|o| o.class.clone()) } else { None };
     if out_r != 0 {
         let cap = match vm.obj(out_r)?.data { crate::vm::ObjData::Array(ref a) => a.len(), _ => 0 };
-        if cap >= size {
-            for i in 0..size.min(vals.len()) { if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(out_r)?.data { a[i] = vals[i]; } }
-            if cap > size { if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(out_r)?.data { a[size] = Val::Ref(0); } }
+        if cap >= n {
+            for i in 0..n { if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(out_r)?.data { a[i] = vals[i]; } }
+            if cap > n { if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(out_r)?.data { a[n] = Val::Ref(0); } }
             return Ok(Val::Ref(out_r));
         }
     }
-    let out = vm.alloc_array("[Ljava/lang/Object;", size, Val::Ref(0))?;
-    for i in 0..size.min(vals.len()) { if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(out)?.data { a[i] = vals[i]; } }
+    let desc = out_class.unwrap_or_else(|| String::from("[Ljava/lang/Object;"));
+    let alloc_desc = if desc.starts_with('[') { desc } else { String::from("[Ljava/lang/Object;") };
+    let out = vm.alloc_array(&alloc_desc, n, Val::Ref(0))?;
+    for i in 0..n { if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(out)?.data { a[i] = vals[i]; } }
     Ok(Val::Ref(out))
 }
 fn native_coll_for_each(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -6463,6 +6508,65 @@ fn native_ts_poll_first(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     if data != 0 { if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(data)?.data { for k in 0..(size as usize) - 1 { a[k] = a[k + 1]; } } }
     vm.set_instance_field(r, "size", Val::Int(size - 1))?;
     Ok(first)
+}
+fn native_ts_peek(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref(); let (size, _) = ts_state(vm, r);
+    if size <= 0 { return Ok(Val::Ref(0)); }
+    Ok(ts_get(vm, r, 0))
+}
+fn native_ts_element(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref(); let (size, _) = ts_state(vm, r);
+    if size <= 0 { return Err(vm.make_exception("Ljava/util/NoSuchElementException;", "PriorityQueue is empty")); }
+    Ok(ts_get(vm, r, 0))
+}
+fn native_pq_init_coll(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    native_ts_init(vm, args)?;
+    let r = args[0].as_ref();
+    let c = args.get(1).copied().unwrap_or(Val::Ref(0));
+    if c.as_ref() != 0 { let _ = vm.invoke_virtual(r, "addAll(Ljava/util/Collection;)Z", &[c]); }
+    Ok(Val::Int(0))
+}
+fn pq_insert(vm: &mut Vm, r: u32, val: Val) -> Result<bool, VmError> {
+    let (size, data) = ts_state(vm, r);
+    let vals: Vec<Val> = if data != 0 { match vm.obj(data)?.data { crate::vm::ObjData::Array(ref a) => a.clone(), _ => Vec::new() } } else { Vec::new() };
+    let mut out: Vec<Val> = Vec::with_capacity(size as usize + 1);
+    let mut inserted = false;
+    for i in 0..(size as usize).min(vals.len()) {
+        if !inserted && ts_cmp(vm, r, val, vals[i]) < 0 { out.push(val); inserted = true; }
+        out.push(vals[i]);
+    }
+    if !inserted { out.push(val); }
+    let arr = vm.alloc_array("[Ljava/lang/Object;", out.len().max(8), Val::Ref(0))?;
+    if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data { for (i, v) in out.iter().enumerate() { a[i] = *v; } }
+    vm.set_instance_field(r, "data", Val::Ref(arr))?;
+    vm.set_instance_field(r, "size", Val::Int(out.len() as i32))?;
+    Ok(true)
+}
+fn native_pq_add(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let v = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let added = pq_insert(vm, r, v)?;
+    Ok(Val::Int(if added { 1 } else { 0 }))
+}
+fn native_pq_remove_obj(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref(); let val = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let (size, data) = ts_state(vm, r);
+    let vals: Vec<Val> = if data != 0 { match vm.obj(data)?.data { crate::vm::ObjData::Array(ref a) => a.clone(), _ => Vec::new() } } else { Vec::new() };
+    for i in 0..(size as usize).min(vals.len()) {
+        if ts_cmp(vm, r, val, vals[i]) == 0 {
+            if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(data)?.data { for k in i..(size as usize) - 1 { a[k] = a[k + 1]; } }
+            vm.set_instance_field(r, "size", Val::Int(size - 1))?;
+            return Ok(Val::Int(1));
+        }
+    }
+    Ok(Val::Int(0))
+}
+fn native_pq_contains(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref(); let val = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let (size, data) = ts_state(vm, r);
+    let vals: Vec<Val> = if data != 0 { match vm.obj(data)?.data { crate::vm::ObjData::Array(ref a) => a.clone(), _ => Vec::new() } } else { Vec::new() };
+    for i in 0..(size as usize).min(vals.len()) { if ts_cmp(vm, r, val, vals[i]) == 0 { return Ok(Val::Int(1)); } }
+    Ok(Val::Int(0))
 }
 fn native_ts_poll_last(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref(); let (size, _) = ts_state(vm, r);
