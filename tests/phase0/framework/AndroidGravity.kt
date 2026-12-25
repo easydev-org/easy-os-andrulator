@@ -24,6 +24,26 @@ object Gravity {
     const val TOP_CENTER = 49
     const val BOTTOM_CENTER = 81
     const val RELATIVE_LAYOUT_DIRECTION = 0x00800000
+    @JvmStatic fun apply(gravity: Int, w: Int, h: Int, container: android.graphics.Rect, outRect: android.graphics.Rect) {
+        apply(gravity, w, h, container, outRect, 0)
+    }
+    @JvmStatic fun apply(gravity: Int, w: Int, h: Int, container: android.graphics.Rect, outRect: android.graphics.Rect, layoutDirection: Int) {
+        val g = getAbsoluteGravity(gravity, layoutDirection)
+        val absGrav = g and 0x70 or (g and 0x07)
+        val x: Int
+        val y: Int
+        when (absGrav and 0x07) {
+            LEFT -> x = container.left
+            RIGHT -> x = container.right - w
+            else -> x = container.left + (container.width() - w) / 2
+        }
+        when (absGrav and 0x70) {
+            TOP -> y = container.top
+            BOTTOM -> y = container.bottom - h
+            else -> y = container.top + (container.height() - h) / 2
+        }
+        outRect.set(x, y, x + w, y + h)
+    }
     @JvmStatic fun getAbsoluteGravity(gravity: Int, layoutDirection: Int): Int {
         val result = gravity and RELATIVE_LAYOUT_DIRECTION.inv()
         if (layoutDirection == 1) {

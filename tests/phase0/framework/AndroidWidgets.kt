@@ -67,14 +67,18 @@ open class TextView : View {
     private var textOffValue: CharSequence = ""
     private var selectableValue: Boolean = false
     private var inputTypeValue: Int = 0
+    private var typefaceValue: android.graphics.Typeface? = null
+    private var textWatchers: ArrayList<Any?> = ArrayList()
+    private var compoundDrawables: Array<Any?> = arrayOf(null, null, null, null)
+    private var lineCountValue: Int = -1
 
     constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
 
-    open fun addTextChangedListener(w: Any?) { }
-    open fun removeTextChangedListener(w: Any?) { }
+    open fun addTextChangedListener(w: Any?) { if (w != null) textWatchers.add(w) }
+    open fun removeTextChangedListener(w: Any?) { textWatchers.remove(w) }
     open fun setTransformationMethod(m: Any?) { }
     open fun getTransformationMethod(): android.text.method.TransformationMethod? = null
     enum class BufferType { NORMAL, SPANNABLE, EDITABLE }
@@ -107,12 +111,15 @@ open class TextView : View {
     open fun setTextIsSelectable(b: Boolean) { selectableValue = b }
     open fun setInputType(t: Int) { inputTypeValue = t }
     open fun getInputType(): Int = inputTypeValue
-    open fun setCompoundDrawables(l: Any?, t: Any?, r: Any?, b: Any?) { }
+    open fun setCompoundDrawables(l: Any?, t: Any?, r: Any?, b: Any?) { compoundDrawables = arrayOf(l, t, r, b); requestLayout(); invalidate() }
     open fun setCompoundDrawablesRelative(l: Any?, t: Any?, r: Any?, b: Any?) { }
     open fun setCompoundDrawablesWithIntrinsicBounds(l: Any?, t: Any?, r: Any?, b: Any?) { }
     open fun setCompoundDrawablesWithIntrinsicBounds(l: Int, t: Int, r: Int, b: Int) { }
-    open fun setTypeface(tf: Any?) { }
-    open fun setTypeface(tf: Any?, style: Int) { }
+    open fun setTypeface(tf: Any?) { typefaceValue = tf as? android.graphics.Typeface; invalidate() }
+    open fun setTypeface(tf: Any?, style: Int) { typefaceValue = tf as? android.graphics.Typeface; invalidate() }
+    open fun getTypeface(): android.graphics.Typeface? = typefaceValue
+    open fun getLineCount(): Int { if (lineCountValue < 0) lineCountValue = textValue.toString().count { it == '\n' } + 1; return lineCountValue }
+    open fun getPaintFlags(): Int = 0
     open fun setTextAppearance(style: Int) { }
     open fun setLineSpacing(add: Float, mult: Float) { }
     open fun setEllipsize(e: Any?) { }

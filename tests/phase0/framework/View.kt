@@ -26,6 +26,45 @@ open class View : ViewParent {
     var stateDescriptionValue: CharSequence? = null
     var accessibilityDelegateValue: AccessibilityDelegate? = null
     var elevationValue: Float = 0f
+    private var fitsSystemWindowsValue: Boolean = false
+    private var activatedValue: Boolean = false
+    private var overScrollModeValue: Int = 1
+    private var systemUiVisibilityValue: Int = 0
+    private var importantForAutofillValue: Int = 0
+    private var foregroundValue: android.graphics.drawable.Drawable? = null
+    private var stateListAnimatorValue: Any? = null
+    private var saveEnabledValue: Boolean = true
+    private var clipBoundsValue: android.graphics.Rect? = null
+    private var pointerIconValue: android.view.PointerIcon? = null
+    private var onApplyWindowInsetsListener: OnApplyWindowInsetsListener? = null
+    private var layoutTimeValue: Long = 0L
+    var lastTouchEvent: android.view.MotionEvent? = null
+    fun getElevation(): Float = elevationValue
+    fun setElevation(v: Float) { elevationValue = v; invalidate() }
+    fun getTranslationZ(): Float = elevationValue
+    fun setTranslationZ(v: Float) { elevationValue = v }
+    fun getFitsSystemWindows(): Boolean = fitsSystemWindowsValue
+    fun setFitsSystemWindows(b: Boolean) { fitsSystemWindowsValue = b }
+    fun setActivated(b: Boolean) { activatedValue = b; refreshDrawableState(); invalidate() }
+    fun isActivated(): Boolean = activatedValue
+    fun getOverScrollMode(): Int = overScrollModeValue
+    fun getSystemUiVisibility(): Int = systemUiVisibilityValue
+    fun getImportantForAutofill(): Int = importantForAutofillValue
+    fun setImportantForAutofill(mode: Int) { importantForAutofillValue = mode }
+    fun getBaseline(): Int = -1
+    fun getMeasuredState(): Int = 0
+    fun isLaidOut(): Boolean = layoutTimeValue != 0L || right > left || bottom > top
+    fun isHardwareAccelerated(): Boolean = true
+    fun getAccessibilityDelegate(): AccessibilityDelegate? = accessibilityDelegateValue
+    fun getForeground(): android.graphics.drawable.Drawable? = foregroundValue
+    fun getStateListAnimator(): Any? = stateListAnimatorValue
+    fun setSaveEnabled(b: Boolean) { saveEnabledValue = b }
+    fun isSaveEnabled(): Boolean = saveEnabledValue
+    fun setClipBounds(r: android.graphics.Rect?) { clipBoundsValue = if (r != null) android.graphics.Rect(r) else null }
+    fun getClipBounds(): android.graphics.Rect? = clipBoundsValue?.let { android.graphics.Rect(it) }
+    fun setPointerIcon(icon: android.view.PointerIcon?) { pointerIconValue = icon }
+    fun getPointerIcon(): android.view.PointerIcon? = pointerIconValue
+    fun postInvalidateOnAnimation() { invalidate() }
     fun getX(): Float = left.toFloat() + translationXValue
     fun getY(): Float = top.toFloat() + translationYValue
     fun getDrawingTime(): Long = android.view.Choreographer.getFrameTimeNanos() / 1000000L
@@ -270,7 +309,14 @@ open class View : ViewParent {
     open fun getRootWindowInsets(): android.view.WindowInsets = android.view.WindowInsets()
     open fun getWindowInsets(): android.view.WindowInsets = android.view.WindowInsets()
     open fun onApplyWindowInsets(insets: android.view.WindowInsets): android.view.WindowInsets = insets
-    open fun dispatchApplyWindowInsets(insets: android.view.WindowInsets): android.view.WindowInsets = insets
+    open fun dispatchApplyWindowInsets(insets: android.view.WindowInsets): android.view.WindowInsets {
+        val l = onApplyWindowInsetsListener
+        if (l != null) {
+            val r = l.onApplyWindowInsets(this, insets)
+            if (r is android.view.WindowInsets) return r
+        }
+        return onApplyWindowInsets(insets)
+    }
     open fun getGlobalVisibleRect(outRect: android.graphics.Rect): Boolean { outRect.set(left, top, right, bottom); return true }
     open fun getDrawingRect(outRect: android.graphics.Rect) { outRect.set(left, top, right, bottom) }
     open fun setFocusable(b: Boolean) { }
@@ -314,11 +360,11 @@ open class View : ViewParent {
     open fun setOnScrollChangeListener(l: Any?) { }
     open fun setAnimationMatrix(m: android.graphics.Matrix?) { }
     open fun getAnimationMatrix(): android.graphics.Matrix? = null
-    open fun setStateListAnimator(a: Any?) { }
+    open fun setStateListAnimator(a: Any?) { stateListAnimatorValue = a }
     open fun setBackground(bg: android.graphics.drawable.Drawable?) { backgroundValue = bg }
     open fun setBackgroundDrawable(bg: android.graphics.drawable.Drawable?) { backgroundValue = bg }
     open fun getBackground(): android.graphics.drawable.Drawable? = backgroundValue
-    open fun setForeground(fg: Any?) { }
+    open fun setForeground(fg: android.graphics.drawable.Drawable?) { foregroundValue = fg; invalidate() }
     open fun bringToFront() { }
     open fun getHitRect(outRect: android.graphics.Rect) { outRect.set(left, top, right, bottom) }
     open fun getMatrix(): android.graphics.Matrix = android.graphics.Matrix()
@@ -367,7 +413,7 @@ open class View : ViewParent {
     open fun setAccessibilityLiveRegion(mode: Int) { }
     open fun setAccessibilityDelegate2(d: Any?) { }
     open fun isAttachedToWindow2(): Boolean = attached
-    open fun setOnApplyWindowInsetsListener(l: Any?) { }
+    open fun setOnApplyWindowInsetsListener(l: OnApplyWindowInsetsListener?) { onApplyWindowInsetsListener = l }
     open fun setWindowInsetsAnimationCallback2(cb: Any?) { }
     open fun setNestedScrollingEnabled(b: Boolean) { }
     open fun isNestedScrollingEnabled(): Boolean = false
@@ -375,7 +421,7 @@ open class View : ViewParent {
     open fun setFadingEdgeLength(l: Int) { }
     open fun setVerticalFadingEdgeEnabled(b: Boolean) { }
     open fun setHorizontalFadingEdgeEnabled(b: Boolean) { }
-    open fun setOverScrollMode(m: Int) { }
+    open fun setOverScrollMode(m: Int) { overScrollModeValue = m }
     open fun setLeftTopRightBottom(l: Int, t: Int, r: Int, b: Int) { }
     open fun getLeftOffset(): Int = left
     open fun setBackgroundColor(color: Int) { mBackgroundColor = color; if (handle != 0L) nativeSetColor(handle, color) }
@@ -383,7 +429,7 @@ open class View : ViewParent {
     open fun setClipChildren(b: Boolean) { }
     open fun setWillNotDraw(b: Boolean) { }
     open fun setLayerType(layerType: Int, paint: android.graphics.Paint?) { }
-    open fun setSystemUiVisibility(v: Int) { }
+    open fun setSystemUiVisibility(v: Int) { systemUiVisibilityValue = v; requestLayout(); invalidate() }
     open fun setAlpha(a: Float) { mAlpha = a }
     open fun getAlpha(): Float = mAlpha
     open fun setScaleX(v: Float) { }
@@ -436,6 +482,7 @@ open class View : ViewParent {
         this.left = left; this.top = top; this.right = right; this.bottom = bottom
         this.x = left; this.y = top
         layoutRequested = false
+        layoutTimeValue = System.nanoTime() / 1000000L
         if (handle != 0L) nativeSetFrame(handle, left, top, right, bottom)
         if (prevw != oldw || prevh != oldh) onSizeChanged(oldw, oldh, prevw, prevh)
         onLayout(changed, left, top, right, bottom)
@@ -581,6 +628,24 @@ open class View : ViewParent {
         private var nextId = 1
         @JvmStatic fun generateViewId(): Int { nextId += 1; return nextId }
         @JvmStatic fun combineMeasuredStates(curState: Int, newState: Int): Int = curState or newState
+        @JvmStatic fun getDefaultSize(size: Int, measureSpec: Int): Int {
+            var result = size
+            val specMode = MeasureSpec.getMode(measureSpec)
+            val specSize = MeasureSpec.getSize(measureSpec)
+            if (specMode == MeasureSpec.AT_MOST || specMode == MeasureSpec.EXACTLY) result = specSize
+            return result
+        }
+        @JvmStatic fun resolveSize(size: Int, measureSpec: Int): Int = resolveSizeAndState(size, measureSpec, 0) and 0x00ffffff
+        @JvmStatic fun resolveSizeAndState(size: Int, measureSpec: Int, childMeasuredState: Int): Int {
+            var result = size
+            val specMode = MeasureSpec.getMode(measureSpec)
+            val specSize = MeasureSpec.getSize(measureSpec)
+            when (specMode) {
+                MeasureSpec.AT_MOST -> if (specSize < size) result = specSize or 0x01000000
+                MeasureSpec.EXACTLY -> result = specSize
+            }
+            return result or (childMeasuredState and 0xff000000.toInt())
+        }
     }
 }
 
