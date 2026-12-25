@@ -384,6 +384,7 @@ fn main() {
         if std::env::var("ANDR_STAT_TRACE").is_ok() { vm.stat_trace = true; }
         if let Ok(v) = std::env::var("ANDR_STAT_FROM") { if let Ok(n) = v.parse::<u64>() { vm.stat_from = n; } }
         if let Ok(v) = std::env::var("ANDR_STAT_EVERY") { if let Ok(n) = v.parse::<u64>() { if n > 0 { vm.stat_every = n; } } }
+        if let Ok(v) = std::env::var("ANDR_TRACE_FROM") { if let Ok(n) = v.parse::<u64>() { vm.trace_from = n; } }
         if std::env::var("ANDR_COMPOSE_DBG").is_ok() { vm.compose_dbg = true; }
         if let Ok(v) = std::env::var("ANDR_STEP_LIMIT") { if let Ok(n) = v.parse::<u64>() { vm.step_limit = n; } }
         if let Ok(v) = std::env::var("ANDR_MAX_FRAMES") { if let Ok(n) = v.parse::<i32>() { vm.max_frames = n; } }

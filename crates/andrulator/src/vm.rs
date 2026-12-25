@@ -489,6 +489,8 @@ pub struct Vm<'h> {
     pub stat_trace: bool,
     pub last_call: String,
     pub stat_from: u64,
+    /// Only emit trace lines once `steps` reaches this value (windowed tracing).
+    pub trace_from: u64,
     pub stat_every: u64,
     /// Remaining idle park/wait allowance for background coordinator loops
     /// (e.g. OkHttp TaskRunner). When it reaches zero the loop is aborted so
@@ -633,6 +635,7 @@ impl<'h> Vm<'h> {
             stat_trace: false,
             last_call: String::new(),
             stat_from: 0,
+            trace_from: 0,
             stat_every: 50000,
             idle_wait_budget: 0,
             main_thread: None,
@@ -2727,6 +2730,7 @@ impl<'h> Vm<'h> {
     pub fn has_pending_taps(&self) -> bool { !self.pending_taps.is_empty() }
 
     pub fn trace_push(&mut self, line: String) {
+        if self.steps < self.trace_from { return; }
         if let Some(m) = &self.trace_match { if !m.split('|').any(|p| !p.is_empty() && line.contains(p)) { return; } }
         const TRACE_MAX: usize = 4096;
         if self.throw_trace {
