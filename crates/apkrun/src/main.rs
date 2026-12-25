@@ -320,7 +320,9 @@ fn main() {
                 Ok(d) => match Dex::parse(&d) {
                     Ok(parsed) => {
                         println!("extra dex {}: classes={} methods={}", p, parsed.classes.len(), parsed.methods.len());
-                        dexs.insert(1, parsed);
+                        // Append after app DEX files: classes bundled by the APK itself
+                        // must win over the vendored stdlib (e.g. kotlin.SynchronizedLazyImpl).
+                        dexs.push(parsed);
                     }
                     Err(e) => { eprintln!("extra dex parse failed: {:?}", e); std::process::exit(1); }
                 },

@@ -1421,6 +1421,13 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Lkotlin/ResultKt;", "checkNotNullParameter", "(Ljava/lang/Object;Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_throwable_init_noop_void);
     vm.reg_method("Lkotlin/ResultKt;", "checkNotNullExpressionValue", "(Ljava/lang/Object;Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_throwable_init_noop_void);
     vm.reg_method("Lkotlin/ResultKt;", "checkNotNull", "(Ljava/lang/Object;)V", ACC_PUBLIC | ACC_STATIC, native_throwable_init_noop_void);
+    vm.reg_method("Lkotlin/ResultKt;", "checkNotNull", "(Ljava/lang/Object;Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_throwable_init_noop_void);
+    vm.reg_method("Lkotlin/ResultKt;", "checkExpressionValueIsNotNull", "(Ljava/lang/Object;Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_throwable_init_noop_void);
+    vm.reg_method("Lkotlin/ResultKt;", "checkFieldIsNotNull", "(Ljava/lang/Object;Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_throwable_init_noop_void);
+    vm.reg_method("Lkotlin/ResultKt;", "checkNotNullExpressionValue", "(Ljava/lang/Object;Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_throwable_init_noop_void);
+    vm.reg_method("Lkotlin/jvm/internal/Intrinsics;", "checkNotNull", "(Ljava/lang/Object;Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_throwable_init_noop_void);
+    vm.reg_method("Lkotlin/jvm/internal/Intrinsics;", "checkExpressionValueIsNotNull", "(Ljava/lang/Object;Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_throwable_init_noop_void);
+    vm.reg_method("Lkotlin/jvm/internal/Intrinsics;", "checkFieldIsNotNull", "(Ljava/lang/Object;Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_throwable_init_noop_void);
     vm.reg_method("Lkotlin/ResultKt;", "throwOnFailure", "(Ljava/lang/Object;)V", ACC_PUBLIC | ACC_STATIC, native_throwable_init_noop_void);
     vm.reg_method("Lkotlin/ResultKt;", "createFailure", "(Ljava/lang/Throwable;)Ljava/lang/Object;", ACC_PUBLIC | ACC_STATIC, native_identity);
     vm.reg_method("Lkotlin/ResultKt;", "getOrThrow", "(Ljava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC | ACC_STATIC, native_identity);

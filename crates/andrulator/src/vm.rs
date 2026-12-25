@@ -457,6 +457,7 @@ pub struct MethodDef {
     pub kind: MethodKind,
 }
 
+#[derive(Clone)]
 pub enum MethodKind {
     Dex { dex_idx: usize, method_idx: u32, code: Option<Arc<CodeItem>> },
     Native(u32),
@@ -888,9 +889,15 @@ impl<'h> Vm<'h> {
     }
 
     pub fn ensure_class(&mut self, desc: &str) -> Result<(), VmError> {
-        if self.classes.contains_key(desc) { return Ok(()); }
         if let Some(prev) = self.classes.get(desc) {
-            if prev.dex_idx.is_none() { return Ok(()); }
+            // A class registered by reg_method/reg_class with dex_idx None is a
+            // real builtin. A placeholder created implicitly by reg_method has
+            // access == 0; if a DEX file defines that class (e.g. kotlin
+            // stdlib classes in the APK), load the DEX definition and merge the
+            // placeholder's native fallbacks into it.
+            if prev.dex_idx.is_some() || prev.access != 0 || prev.auto_stub { return Ok(()); }
+            let has_dex = self.dexs.iter().any(|d| d.class_def(desc).is_some());
+            if !has_dex { return Ok(()); }
         }
         // Builtins are registered eagerly; if we reach here and no DEX defines
         // it, look through the DEX files.
@@ -899,6 +906,16 @@ impl<'h> Vm<'h> {
             if let Some(cd) = dex.class_def(desc) {
                 found = Some((i, cd.clone()));
                 break;
+            }
+        }
+        // Later DEX files may define the same class with additional methods
+        // (e.g. an APK that bundles part of kotlin-stdlib while the vendored
+        // stdlib DEX provides more). Collect all definitions for member merging.
+        let mut extra_defs: Vec<(usize, ClassDef)> = Vec::new();
+        if found.is_some() {
+            for (i, dex) in self.dexs.iter().enumerate() {
+                if Some(i) == found.as_ref().map(|x| x.0) { continue; }
+                if let Some(cd2) = dex.class_def(desc) { extra_defs.push((i, cd2.clone())); }
             }
         }
         let (dex_idx, cd) = match found {
@@ -934,32 +951,47 @@ impl<'h> Vm<'h> {
             }
         };
         let mut methods = BTreeMap::new();
-        for em in cd.direct_methods.iter().chain(cd.virtual_methods.iter()) {
-            let mid = self.dexs[dex_idx].method(em.method_idx)
-                .ok_or_else(|| VmError::Fatal(String::from("bad method idx")))?;
-            let key = mid.proto.key(&mid.name);
-            let kind = if em.code.is_some() {
-                MethodKind::Dex { dex_idx, method_idx: em.method_idx, code: em.code.clone().map(Arc::new) }
-            } else if em.access & ACC_NATIVE != 0 {
-                match self.native_id(&mid.class, &mid.name, &key) {
-                    Some(id) => MethodKind::Native(id),
-                    None => {
-                        return Err(VmError::Fatal(format!("unresolved native method {}.{}", mid.class, key)));
+        let mut add_methods = |vm: &Vm, d_idx: usize, cdef: &ClassDef, methods: &mut BTreeMap<String, MethodDef>, overwrite: bool| -> Result<(), VmError> {
+            for em in cdef.direct_methods.iter().chain(cdef.virtual_methods.iter()) {
+                let mid = vm.dexs[d_idx].method(em.method_idx)
+                    .ok_or_else(|| VmError::Fatal(String::from("bad method idx")))?;
+                let key = mid.proto.key(&mid.name);
+                if !overwrite && methods.contains_key(&key) { continue; }
+                let kind = if em.code.is_some() {
+                    MethodKind::Dex { dex_idx: d_idx, method_idx: em.method_idx, code: em.code.clone().map(Arc::new) }
+                } else if em.access & ACC_NATIVE != 0 {
+                    match vm.native_id(&mid.class, &mid.name, &key) {
+                        Some(id) => MethodKind::Native(id),
+                        None => {
+                            return Err(VmError::Fatal(format!("unresolved native method {}.{}", mid.class, key)));
+                        }
                     }
-                }
-            } else if em.access & ACC_ABSTRACT != 0 || cd.access & ACC_INTERFACE != 0 {
-                MethodKind::Dex { dex_idx, method_idx: em.method_idx, code: None }
-            } else {
-                MethodKind::Dex { dex_idx, method_idx: em.method_idx, code: None }
-            };
-            methods.insert(key.clone(), MethodDef { key, access: em.access, kind });
-            let _ = mid;
+                } else {
+                    MethodKind::Dex { dex_idx: d_idx, method_idx: em.method_idx, code: None }
+                };
+                methods.insert(key.clone(), MethodDef { key, access: em.access, kind });
+            }
+            Ok(())
+        };
+        add_methods(self, dex_idx, &cd, &mut methods, true)?;
+        for (d_idx, cdef) in extra_defs.iter() {
+            add_methods(self, *d_idx, cdef, &mut methods, false)?;
         }
         let mut inst_fields = Vec::new();
         let mut static_fields = Vec::new();
         for ef in &cd.instance_fields {
             let fid = &self.dexs[dex_idx].fields[ef.field_idx as usize];
             inst_fields.push((fid.name.clone(), fid.typ.clone()));
+        }
+        // Merge extra instance fields from duplicate class definitions (skip names already present).
+        for (d_idx, cdef) in extra_defs.iter() {
+            for ef in cdef.instance_fields.iter() {
+                if let Some(fid) = self.dexs[*d_idx].fields.get(ef.field_idx as usize) {
+                    if !inst_fields.iter().any(|(n, _)| n == &fid.name) {
+                        inst_fields.push((fid.name.clone(), fid.typ.clone()));
+                    }
+                }
+            }
         }
         let mut static_values = Vec::new();
         for (i, ef) in cd.static_fields.iter().enumerate() {
@@ -987,6 +1019,43 @@ impl<'h> Vm<'h> {
                 Some(crate::dex::EncodedValue::Enum(_, _)) | Some(crate::dex::EncodedValue::Array(_)) | Some(crate::dex::EncodedValue::Annotation(_)) | Some(crate::dex::EncodedValue::Other) => Val::default_for(&fid.typ),
             };
             static_values.push(val);
+        }
+        for (d_idx, cdef) in extra_defs.iter() {
+            for (i, ef) in cdef.static_fields.iter().enumerate() {
+                let fid = match self.dexs[*d_idx].fields.get(ef.field_idx as usize) { Some(f) => f.clone(), None => continue };
+                if static_fields.iter().any(|(n, _)| n == &fid.name) { continue; }
+                static_fields.push((fid.name.clone(), fid.typ.clone()));
+                let ev = cdef.static_values.get(i);
+                let val = match ev {
+                    Some(crate::dex::EncodedValue::Int(x)) => Val::Int(*x),
+                    Some(crate::dex::EncodedValue::Long(x)) => Val::Long(*x),
+                    Some(crate::dex::EncodedValue::Float(x)) => Val::Float(*x),
+                    Some(crate::dex::EncodedValue::Double(x)) => Val::Double(*x),
+                    Some(crate::dex::EncodedValue::Bool(b)) => Val::Int(if *b { 1 } else { 0 }),
+                    Some(crate::dex::EncodedValue::String(st)) => { let sr = self.alloc_string(st); Val::Ref(sr) }
+                    Some(crate::dex::EncodedValue::Type(td)) => { let r = self.alloc_class_obj(td).unwrap_or(NULL); Val::Ref(r) }
+                    _ => Val::default_for(&fid.typ),
+                };
+                static_values.push(val);
+            }
+        }
+        // Merge native fallback methods registered for this class (via
+        // reg_method before the DEX definition was loaded) that the DEX
+        // definition itself does not provide.
+        let placeholder = self.classes.remove(desc).filter(|c| c.dex_idx.is_none() && c.access == 0);
+        if let Some(ph) = &placeholder {
+            for (k, m) in ph.methods.iter() {
+                if !methods.contains_key(k) { methods.insert(k.clone(), MethodDef { key: String::new(), access: m.access, kind: m.kind.clone() }); }
+            }
+            for (n, t) in ph.inst_fields.iter() {
+                if !inst_fields.iter().any(|(x, _)| x == n) { inst_fields.push((n.clone(), t.clone())); }
+            }
+            for (i, (n, t)) in ph.static_fields.iter().enumerate() {
+                if !static_fields.iter().any(|(x, _)| x == n) {
+                    static_fields.push((n.clone(), t.clone()));
+                    static_values.push(ph.static_values.get(i).copied().unwrap_or_else(|| Val::default_for(t)));
+                }
+            }
         }
         let class = Class {
             desc: String::from(desc),
