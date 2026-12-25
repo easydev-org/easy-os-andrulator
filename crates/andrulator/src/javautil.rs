@@ -2013,8 +2013,12 @@ fn native_enum_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 fn native_enum_ordinal(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     match vm.get_instance_field(args[0].as_ref(), "ordinal")? { Val::Int(v) => Ok(Val::Int(v)), _ => Ok(Val::Int(0)) }
 }
-fn native_enum_hash(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
-    Ok(Val::Int(native_enum_ordinal(vm, args)?.as_int()))
+fn native_enum_hash(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // java.lang.Enum.hashCode() is final and returns super.hashCode() (identity
+    // hash), not ordinal. Using ordinal made every enum constant with the same
+    // ordinal collide across enum classes.
+    let r = args[0].as_ref();
+    Ok(Val::Int(if r == 0 { 0 } else { (r as i32).wrapping_mul(0x9e3779b1u32 as i32) }))
 }
 fn native_enum_compare_to(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let a = native_enum_ordinal(vm, args)?.as_int();
