@@ -13,6 +13,8 @@ open class BitmapDrawable {
 
 open class Drawable {
     constructor()
+    open fun invalidateSelf(): Unit { }
+    open fun setColorFilter(color: Int, mode: android.graphics.PorterDuff.Mode?): Unit { }
     open fun applyTheme(landroidcontentresresourcestheme: android.content.res.Resources.Theme): Unit { }
     open fun canApplyTheme(): Boolean = false
     open fun clearColorFilter(): Unit { }
