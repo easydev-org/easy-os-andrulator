@@ -1453,6 +1453,19 @@ impl<'h> Vm<'h> {
             // compatible if want is assignable to have.
             return self.is_instance_of(want, have) || self.is_instance_of(have, want);
         }
+        if want.starts_with('[') && have.starts_with('[') {
+            // Array erasure difference (e.g. Parcelable[] vs Object[]): the
+            // element type of the declared argument must be assignable to our
+            // parameter's element type.
+            let w = want.trim_start_matches('[');
+            let h = have.trim_start_matches('[');
+            if w == h { return true; }
+            if h == "Ljava/lang/Object;" { return true; }
+            if w.starts_with('L') && h.starts_with('L') {
+                return self.is_instance_of(w, h) || self.is_instance_of(h, w);
+            }
+            return false;
+        }
         false
     }
 
