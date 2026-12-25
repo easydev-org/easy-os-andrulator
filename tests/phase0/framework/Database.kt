@@ -6,6 +6,32 @@ open class SQLException(msg: String?) : RuntimeException(msg) {
     constructor() : this(null)
 }
 
+/** android.database.Observable: observer list base for DataSetObservable etc. */
+open class Observable {
+    protected val mObservers: ArrayList<Any?> = ArrayList()
+    open fun registerObserver(observer: Any?) {
+        if (observer == null) return
+        if (!mObservers.contains(observer)) mObservers.add(observer)
+    }
+    open fun unregisterObserver(observer: Any?) { mObservers.remove(observer) }
+    open fun unregisterAll() { mObservers.clear() }
+}
+
+open class DataSetObservable : Observable() {
+    open fun notifyChanged() {
+        for (i in mObservers.size - 1 downTo 0) {
+            val o = mObservers.get(i) as? DataSetObserver
+            o?.onChanged()
+        }
+    }
+    open fun notifyInvalidated() {
+        for (i in mObservers.size - 1 downTo 0) {
+            val o = mObservers.get(i) as? DataSetObserver
+            o?.onInvalidated()
+        }
+    }
+}
+
 open class DataSetObserver {
     open fun onChanged() { }
     open fun onInvalidated() { }
