@@ -164,6 +164,55 @@ open class TextView : View {
     private fun paddingTop(): Int = getPaddingTop()
 }
 
+/** android.widget.TextClock: a TextView that renders the current time. */
+open class TextClock : TextView {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    private var format12: String = "h:mm:ss aa"
+    private var format24: String = "H:mm:ss"
+    private var tz: String? = null
+    open fun setFormat12Hour(f: CharSequence?) { if (f != null) format12 = f.toString() }
+    open fun setFormat24Hour(f: CharSequence?) { if (f != null) format24 = f.toString() }
+    open fun getFormat12Hour(): CharSequence = format12
+    open fun getFormat24Hour(): CharSequence = format24
+    open fun setTimeZone(t: String?) { tz = t }
+    open fun getTimeZone(): String? = tz
+    open fun is24HourModeEnabled(): Boolean = true
+}
+
+/** android.widget.DigitalClock: legacy TextView displaying the time. */
+open class DigitalClock : TextView {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+}
+
+/** android.widget.Chronometer: TextView showing elapsed time. */
+open class Chronometer : TextView {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    private var base: Long = 0
+    private var started: Boolean = false
+    open fun setBase(b: Long) { base = b }
+    open fun getBase(): Long = base
+    open fun start() { started = true }
+    open fun stop() { started = false }
+    open fun setOnChronometerTickListener(l: Any?) { }
+    interface OnChronometerTickListener { fun onChronometerTick(chronometer: Chronometer?) }
+}
+
+open class AnalogClock : View {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+}
+
 open class Button : TextView {
     constructor() : super()
     constructor(context: Context?) : super(context)

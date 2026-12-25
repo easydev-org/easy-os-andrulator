@@ -1841,7 +1841,7 @@ impl<'h> Vm<'h> {
                             if !self.is_instance_of(&cls, &td) {
                                 if self.trace {
                                     let sup = self.classes.get(&cls).and_then(|c| c.superclass.clone());
-                                    self.trace_push(format!("castfail cls={} sup={:?} has={} td={} dex={}", cls, sup, self.classes.contains_key(&cls), td, dex_idx));
+                                    self.trace_push(format!("castfail cls={} sup={:?} has={} td={} dex={} owner={} pc={:x}", cls, sup, self.classes.contains_key(&cls), td, dex_idx, owner, pc));
                                 }
                                 return Err(self.throw_exception("Ljava/lang/ClassCastException;", &format!("{} cannot be cast to {}", cls, td)));
                             }
