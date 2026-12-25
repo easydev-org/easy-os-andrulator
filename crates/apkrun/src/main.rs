@@ -312,24 +312,8 @@ fn main() {
         println!("dex {}: classes={} methods={}", n, parsed.classes.len(), parsed.methods.len());
         dexs.push(parsed);
     }
-    // optional extra DEX (e.g. vendored kotlin-stdlib) before app classes
-    if let Ok(extra) = std::env::var("ANDR_EXTRA_DEX") {
-        for p in extra.split(':') {
-            if p.is_empty() { continue; }
-            match std::fs::read(p) {
-                Ok(d) => match Dex::parse(&d) {
-                    Ok(parsed) => {
-                        println!("extra dex {}: classes={} methods={}", p, parsed.classes.len(), parsed.methods.len());
-                        // Append after app DEX files: classes bundled by the APK itself
-                        // must win over the vendored stdlib (e.g. kotlin.SynchronizedLazyImpl).
-                        dexs.push(parsed);
-                    }
-                    Err(e) => { eprintln!("extra dex parse failed: {:?}", e); std::process::exit(1); }
-                },
-                Err(e) => { eprintln!("extra dex read failed: {}", e); std::process::exit(1); }
-            }
-        }
-    }
+    // optional extra DEX (e.g. vendored kotlin-stdlib) + the ABI overlay DEX
+    push_extra_dexs(&args[1], &mut dexs, false);
     // 4. run launcher activity
     let main_class = match std::env::var("ANDR_ACTIVITY") {
         Ok(a) if !a.is_empty() => format!("L{};", a.replace('.', "/")),
@@ -535,6 +519,50 @@ fn registry_entry(pkg: &str, label: &str, acts: &[String], perms: &[String]) -> 
     format!("{}|{}|1.0|{}|{}", pkg, label, acts.join(","), perms.join(","))
 }
 
+
+fn overlay_path_for(boot_path: &str) -> Option<String> {
+    if let Ok(p) = std::env::var("ANDR_OVERLAY_DEX") {
+        if p.is_empty() { return None; }
+        return Some(p);
+    }
+    let p = std::path::Path::new(boot_path).with_file_name("overlay.dex");
+    if p.is_file() { Some(p.to_string_lossy().into_owned()) } else { None }
+}
+
+fn load_extra_dex_into(path: &str, dexs: &mut Vec<Dex>, quiet: bool) {
+    match std::fs::read(path) {
+        Ok(d) => match Dex::parse(&d) {
+            Ok(mut parsed) => {
+                if !quiet {
+                    println!("extra dex {}: classes={} methods={}", path, parsed.classes.len(), parsed.methods.len());
+                }
+                // ABI overlay DEX: declaration surface whose bodies delegate to
+                // the VM generic Android stub.
+                if path.ends_with("overlay.dex") || path.ends_with("abi_overlay.dex") { parsed.overlay = true; }
+                dexs.push(parsed);
+            }
+            Err(e) => { eprintln!("extra dex parse failed {}: {:?}", path, e); std::process::exit(1); }
+        },
+        Err(e) => { eprintln!("extra dex read failed {}: {}", path, e); std::process::exit(1); }
+    }
+}
+
+fn push_extra_dexs(boot_path: &str, dexs: &mut Vec<Dex>, quiet: bool) {
+    let mut seen: Vec<String> = Vec::new();
+    if let Ok(extra) = std::env::var("ANDR_EXTRA_DEX") {
+        for p in extra.split(':') {
+            if p.is_empty() || seen.iter().any(|x| x == p) { continue; }
+            load_extra_dex_into(p, dexs, quiet);
+            seen.push(p.to_string());
+        }
+    }
+    if let Some(ov) = overlay_path_for(boot_path) {
+        if !seen.iter().any(|x| x == &ov) {
+            load_extra_dex_into(&ov, dexs, quiet);
+        }
+    }
+}
+
 fn run_one_app(boot_path: &str, apk: &Apk, pkg: &str, acts: &[String], registry: &[String], prefs: &mut Vec<(String, String, String)>, notifications: &mut Vec<(String, String)>, cross: &mut Vec<(String, String)>, service_reqs: &mut Vec<(String, String)>, trace: bool) -> Result<Vec<String>, String> {
     let manifest = apk.read("AndroidManifest.xml").expect("manifest");
     let root = parse_axml(&manifest).expect("manifest");
@@ -572,14 +600,7 @@ fn run_one_app(boot_path: &str, apk: &Apk, pkg: &str, acts: &[String], registry:
         let d = apk.read(n).expect("classes dex");
         dexs.push(Dex::parse(&d).expect("parse classes dex"));
     }
-    if let Ok(extra) = std::env::var("ANDR_EXTRA_DEX") {
-        for p in extra.split(':') {
-            if p.is_empty() { continue; }
-            if let Ok(d) = std::fs::read(p) {
-                if let Ok(parsed) = Dex::parse(&d) { dexs.push(parsed); }
-            }
-        }
-    }
+    push_extra_dexs(boot_path, &mut dexs, true);
     let main_class = format!("L{};", acts.first().cloned().unwrap_or_else(|| format!("{}.MainActivity", pkg)).replace('.', "/"));
     let mut host = FramebufferHost::new();
     apkrun_init_clock();

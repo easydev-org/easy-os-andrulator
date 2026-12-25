@@ -131,6 +131,12 @@ pub struct ClassDef {
 }
 
 pub struct Dex {
+    /// True for the generated Android ABI overlay DEX: classes/members it
+    /// declares are resolvable, but their bodies delegate to the VM's
+    /// generic Android stub (type-appropriate defaults) instead of the
+    /// minimal placeholder bytecode (e.g. interpolation returns 0 from the
+    /// generic stub as before, while constructors remain no-ops).
+    pub overlay: bool,
     pub version: String,
     pub strings: Vec<String>,
     pub types: Vec<String>,
@@ -237,6 +243,12 @@ impl Dex {
         if data.len() < 0x70 { return err("dex: too small"); }
         if &data[0..4] != b"dex\n" || data[7] != 0 { return err("dex: bad magic"); }
         let version = String::from_utf8_lossy(&data[4..7]).into_owned();
+        // Generated ABI overlay DEX (tools/abi/gen_overlay.py) carries a marker
+        // in its source_file/extra: detected via the dex magic version suffix?
+        // Use header bytes 0x6c..? No: detect by a dedicated marker string in
+        // the string table is unreliable. Instead parse() leaves overlay=false
+        // and the loader (apkrun/server) sets it when ANDR_ABI_OVERLAY path.
+        let _ = &version;
         let endian = rd_u32(data, 0x28)?;
         if endian != 0x1234_5678 { return err("dex: bad endian tag"); }
         let file_size = rd_u32(data, 0x20)? as usize;
@@ -408,7 +420,7 @@ impl Dex {
             });
         }
 
-        Ok(Dex { version, strings, types, protos, fields, methods, classes })
+        Ok(Dex { overlay: false, version, strings, types, protos, fields, methods, classes })
     }
 
     pub fn class_def(&self, desc: &str) -> Option<&ClassDef> {

@@ -1696,6 +1696,14 @@ impl<'h> Vm<'h> {
             } else { native_id };
             return crate::java::call_native(self, nid, args);
         }
+        // ABI overlay DEX: declarations only. Methods behave like the generic
+        // Android API stub (type-appropriate defaults / synthesized objects);
+        // constructors are no-ops.
+        if self.dexs.get(dex_idx).map(|d| d.overlay).unwrap_or(false) {
+            if key.starts_with('<') { return Ok(Val::Int(0)); }
+            self.record_stub_call(args.get(0).map(|_| owner).unwrap_or(owner), key);
+            return crate::java::generic_android_stub(self, owner, key, args);
+        }
         let code = match code {
             Some(c) => c,
             None => return Err(VmError::Fatal(format!("method {}.{} has no code (abstract?)", owner, key))),

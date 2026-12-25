@@ -829,9 +829,11 @@ fn main() -> ! {
                 let len = rd32(4 + n * 4 + i * 4) as usize;
                 let raw = unsafe { core::slice::from_raw_parts(base.add(off), len) };
                 match Dex::parse(raw) {
-                    Ok(d) => {
+                    Ok(mut d) => {
                         put("[andrulator] extra"); putn(i as u64); put(".dex classes="); putn(d.classes.len() as u64);
                         put(" methods="); putn(d.methods.len() as u64); put("\n");
+                        // The ABI overlay DEX is the last extra region DEX (see tools/abi/gen_overlay.py).
+                        d.overlay = false;
                         dexs.push(d);
                     }
                     Err(e) => fail(&e.0),

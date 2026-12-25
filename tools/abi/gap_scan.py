@@ -38,6 +38,7 @@ ABI_DIR = os.path.join(ROOT, "tests", "abi")
 BASELINE = os.path.join(ABI_DIR, "symbol_baseline.json.gz")
 CONTRACT = os.path.join(ABI_DIR, "android_contract.json.gz")
 BOOT_DEX = os.path.join(ROOT, "tests", "phase0", "out", "boot.dex")
+OVERLAY_DEX = os.path.join(ROOT, "tests", "phase0", "out", "overlay.dex")
 APKRUN = os.path.join(ROOT, "target", "release", "apkrun")
 STDLIB = os.path.join(ROOT, "tests", "phase2", "out", "stdlib.dex")
 
@@ -260,7 +261,7 @@ def parse_dex_defined(data):
     return set(defs), mkeys, fkeys
 
 
-def boot_defined():
+def boot_defined(include_overlay=True):
     """(classes, method keys, field keys) defined by our boot framework DEX.
 
     Keys use the same spelling as scan_apk: "Lcls;.name(proto)ret" and
@@ -270,7 +271,16 @@ def boot_defined():
     if not os.path.isfile(BOOT_DEX):
         return set(), set(), set()
     data = open(BOOT_DEX, "rb").read()
-    return parse_dex_defined(data)
+    bc, bm, bf = parse_dex_defined(data)
+    # The generated Android ABI overlay DEX (tools/abi/gen_overlay.py) is part
+    # of our shipped framework surface: classes/members it declares are
+    # resolvable at runtime, so count them in the static surface too.
+    if include_overlay and os.path.isfile(OVERLAY_DEX):
+        oc, om, of = parse_dex_defined(open(OVERLAY_DEX, "rb").read())
+        bc = bc | oc
+        bm = bm | om
+        bf = bf | of
+    return bc, bm, bf
 
 
 def _load_json(path):
@@ -364,7 +374,7 @@ def run_apk_gap(apk_path, extra_args=None, timeout=120, frames=40):
         "ANDR_NO_NET": "1",
         "ANDR_DISPLAY": "360x640",
         "ANDR_MAX_FRAMES": str(frames),
-        "ANDR_EXTRA_DEX": STDLIB,
+        "ANDR_EXTRA_DEX": STDLIB + (":" + OVERLAY_DEX if os.path.isfile(OVERLAY_DEX) else ""),
         "ANDR_STUB_DUMP": dump,
         "ANDR_STEP_LIMIT": env.get("ANDR_STEP_LIMIT", "15000000"),
     })
@@ -473,40 +483,68 @@ def cmd_report(apks, dump_paths):
 _BOOT_HIER_CACHE = {}
 
 
-def boot_hierarchy():
+def boot_hierarchy(include_overlay=True):
     """class descriptor -> (superclass, interfaces) from boot.dex (for inherited member resolution)."""
     if _BOOT_HIER_CACHE:
         return _BOOT_HIER_CACHE
     if not os.path.isfile(BOOT_DEX):
         return {}
-    data = open(BOOT_DEX, "rb").read()
-    # parse class_defs with class_data to get superclass/interface offsets
     import struct
-    (string_ids_size, string_ids_off, type_ids_size, type_ids_off) = struct.unpack_from("<IIII", data, 0x38)
-    class_defs_size, class_defs_off = struct.unpack_from("<II", data, 0x60)
 
-    def u32(off):
-        return struct.unpack_from("<I", data, off)[0]
+    def parse_hier(data):
+        (string_ids_size, string_ids_off, type_ids_size, type_ids_off) = struct.unpack_from("<IIII", data, 0x38)
+        class_defs_size, class_defs_off = struct.unpack_from("<II", data, 0x60)
 
-    strings = []
-    for i in range(string_ids_size):
-        off = u32(string_ids_off + 4 * i)
-        _l, p = _uleb128(data, off)
-        end = data.index(b"\x00", p)
-        strings.append(data[p:end].decode("utf-8", "replace"))
-    types = [strings[u32(type_ids_off + 4 * i)] for i in range(type_ids_size)]
-    hier = {}
-    for i in range(class_defs_size):
-        base = class_defs_off + 32 * i
-        cls = types[u32(base)]
-        sup_idx = u32(base + 8)
-        sup = types[sup_idx] if sup_idx != 0xFFFFFFFF else None
-        ifaces_off = u32(base + 12)
-        ifaces = []
-        if ifaces_off:
-            n = u32(ifaces_off)
-            ifaces = [types[struct.unpack_from("<H", data, ifaces_off + 4 + 2 * k)[0]] for k in range(n)]
-        hier[cls] = (sup, ifaces)
+        def u32(off):
+            return struct.unpack_from("<I", data, off)[0]
+
+        strings = []
+        for i in range(string_ids_size):
+            off = u32(string_ids_off + 4 * i)
+            _l, p = _uleb128(data, off)
+            end = data.index(b"\x00", p)
+            strings.append(data[p:end].decode("utf-8", "replace"))
+        types = [strings[u32(type_ids_off + 4 * i)] for i in range(type_ids_size)]
+        out = {}
+        for i in range(class_defs_size):
+            base = class_defs_off + 32 * i
+            cls = types[u32(base)]
+            sup_idx = u32(base + 8)
+            sup = types[sup_idx] if sup_idx != 0xFFFFFFFF else None
+            ifaces_off = u32(base + 12)
+            ifaces = []
+            if ifaces_off:
+                n = u32(ifaces_off)
+                ifaces = [types[struct.unpack_from("<H", data, ifaces_off + 4 + 2 * k)[0]] for k in range(n)]
+            out[cls] = (sup, ifaces)
+        return out
+
+    hier = parse_hier(open(BOOT_DEX, "rb").read())
+    if include_overlay and os.path.isfile(OVERLAY_DEX):
+        for cls, hv in parse_hier(open(OVERLAY_DEX, "rb").read()).items():
+            # Overlay hierarchy comes from android.jar. Use it for new classes
+            # and to un-flatten boot classes whose hand framework superclass is
+            # only Object (e.g. ProviderInfo -> PackageItemInfo); keep the hand
+            # hierarchy where it is specific (e.g. widget.LinearLayout ->
+            # view.LinearLayout).
+            cur = hier.get(cls)
+            if cur is None:
+                hier[cls] = hv
+            elif cur[0] in (None, "Ljava/lang/Object;") and hv[0] not in (None, "Ljava/lang/Object;"):
+                hier[cls] = hv
+            elif hv[0] and hv[0] != cur[0]:
+                # Prefer the jar hierarchy when its superclass is more specific
+                # (the hand framework sometimes flattens e.g. ListView ->
+                # ViewGroup while android.jar has ListView -> AbsListView).
+                x = hv[0]
+                seen_x = set()
+                while x and x not in seen_x:
+                    seen_x.add(x)
+                    if x == cur[0]:
+                        hier[cls] = hv
+                        break
+                    hx = hier.get(x)
+                    x = hx[0] if hx else None
     _BOOT_HIER_CACHE.update(hier)
     return hier
 
