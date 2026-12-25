@@ -297,8 +297,24 @@ open class ContentResolver {
 
 /** SharedPreferences backed by the host's persistent per-app preference store. */
 class SharedPreferences(val packageName: String, val name: String) {
-    private val data: MutableMap<String, Any?> = java.util.LinkedHashMap()
-    private var loaded: Boolean = false
+    companion object {
+        // Android guarantees one SharedPreferences instance per (package, name).
+        private val stores: MutableMap<String, MutableMap<String, Any?>> = java.util.HashMap()
+        private val loadedKeys: MutableSet<String> = java.util.HashSet()
+        private fun keyOf(pkg: String, name: String): String = pkg + "/" + name
+        internal fun dataOf(pkg: String, name: String): MutableMap<String, Any?> {
+            val k = keyOf(pkg, name)
+            var m = stores.get(k)
+            if (m == null) { m = java.util.LinkedHashMap(); stores.put(k, m) }
+            return m
+        }
+        internal fun isLoaded(pkg: String, name: String): Boolean = loadedKeys.contains(keyOf(pkg, name))
+        internal fun markLoaded(pkg: String, name: String) { loadedKeys.add(keyOf(pkg, name)) }
+    }
+    private val data: MutableMap<String, Any?> get() = dataOf(packageName, name)
+    private var loaded: Boolean
+        get() = isLoaded(packageName, name)
+        set(v) { if (v) markLoaded(packageName, name) }
     interface OnSharedPreferenceChangeListener { fun onSharedPreferenceChanged(sp: SharedPreferences?, key: String?) }
     external fun nativeLoad(pkg: String, name: String): String?
     external fun nativeSave(pkg: String, name: String, data: String): Boolean
