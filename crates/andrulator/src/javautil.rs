@@ -1507,6 +1507,8 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/text/BreakIterator;", "following", "(I)I", ACC_PUBLIC, native_breakiterator_following);
     vm.reg_method("Ljava/text/BreakIterator;", "preceding", "(I)I", ACC_PUBLIC, native_breakiterator_preceding);
     vm.reg_method("Ljava/text/BreakIterator;", "clone", "()Ljava/lang/Object;", ACC_PUBLIC, native_breakiterator_clone);
+    vm.reg_static_field("Ljava/text/BreakIterator;", "DONE", "I");
+    let _ = vm.set_static_field("Ljava/text/BreakIterator;", "DONE", Val::Int(-1));
 
     vm.reg_class("Ljava/time/format/TextStyle;", Some("Ljava/lang/Enum;"), &[], ACC_PUBLIC | ACC_FINAL);
     vm.reg_inst_field("Ljava/time/format/TextStyle;", "name", "Ljava/lang/String;");
@@ -4771,11 +4773,17 @@ fn native_breakiterator_last(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> 
     vm.set_instance_field(r, "pos", Val::Int(len))?;
     Ok(Val::Int(len))
 }
+// BreakIterator.DONE: next()/previous()/following()/preceding() return -1 when
+// there is no boundary left.  (Returning len+1 here made callers that loop
+// `while ((p = it.next()) != DONE)` spin forever.)
 fn native_breakiterator_next(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let len = bi_text_len(vm, r);
     let pos = match vm.get_instance_field(r, "pos") { Ok(Val::Int(v)) => v, _ => 0 };
-    let np = if pos >= len { len + 1 } else { pos + 1 };
+    if pos >= len {
+        return Ok(Val::Int(-1));
+    }
+    let np = pos + 1;
     vm.set_instance_field(r, "pos", Val::Int(np))?;
     Ok(Val::Int(np))
 }
@@ -4783,17 +4791,32 @@ fn native_breakiterator_next_n(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError
     let r = args[0].as_ref();
     let n = args.get(1).map(|v| v.as_int()).unwrap_or(1);
     let len = bi_text_len(vm, r);
-    let pos = match vm.get_instance_field(r, "pos") { Ok(Val::Int(v)) => v, _ => 0 };
-    let mut np = pos + n;
-    if np < 0 { np = -1; }
-    if np > len { np = len + 1; }
-    vm.set_instance_field(r, "pos", Val::Int(np))?;
-    Ok(Val::Int(np))
+    let mut pos = match vm.get_instance_field(r, "pos") { Ok(Val::Int(v)) => v, _ => 0 };
+    if n > 0 {
+        for _ in 0..n {
+            if pos >= len {
+                return Ok(Val::Int(-1));
+            }
+            pos += 1;
+        }
+    } else if n < 0 {
+        for _ in 0..(-n) {
+            if pos <= 0 {
+                return Ok(Val::Int(-1));
+            }
+            pos -= 1;
+        }
+    }
+    vm.set_instance_field(r, "pos", Val::Int(pos))?;
+    Ok(Val::Int(pos))
 }
 fn native_breakiterator_previous(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let pos = match vm.get_instance_field(r, "pos") { Ok(Val::Int(v)) => v, _ => 0 };
-    let np = if pos <= 0 { -1 } else { pos - 1 };
+    if pos <= 0 {
+        return Ok(Val::Int(-1));
+    }
+    let np = pos - 1;
     vm.set_instance_field(r, "pos", Val::Int(np))?;
     Ok(Val::Int(np))
 }
@@ -4807,14 +4830,20 @@ fn native_breakiterator_following(vm: &mut Vm, args: &[Val]) -> Result<Val, VmEr
     let r = args[0].as_ref();
     let off = args.get(1).map(|v| v.as_int()).unwrap_or(0);
     let len = bi_text_len(vm, r);
-    let np = if off < 0 { 0 } else if off >= len { len + 1 } else { off + 1 };
+    if off >= len {
+        return Ok(Val::Int(-1));
+    }
+    let np = if off < 0 { 0 } else { off + 1 };
     vm.set_instance_field(r, "pos", Val::Int(np))?;
     Ok(Val::Int(np))
 }
 fn native_breakiterator_preceding(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let off = args.get(1).map(|v| v.as_int()).unwrap_or(0);
-    let np = if off <= 0 { -1 } else { off - 1 };
+    if off <= 0 {
+        return Ok(Val::Int(-1));
+    }
+    let np = off - 1;
     vm.set_instance_field(r, "pos", Val::Int(np))?;
     Ok(Val::Int(np))
 }
