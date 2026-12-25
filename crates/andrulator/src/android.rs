@@ -50,6 +50,9 @@ pub struct FramebufferHost {
     pub clock_hook: Option<fn() -> i64>,
     /// Optional wall-clock source (Unix epoch ms; real time in apkrun / easyos).
     pub wall_hook: Option<fn() -> i64>,
+    /// Log every drawn text run (ANDR_TEXT_LOG) useful for headless screen debugging.
+    pub text_log: bool,
+    pub drawn_text: Vec<alloc::string::String>,
     /// Optional host sleep (blocks the caller for ms).
     pub sleep_hook: Option<fn(i64)>,
     /// Queued touch inputs (phase: 0=down, 1=up, 2=move; x; y).
@@ -107,6 +110,8 @@ impl FramebufferHost {
             service_requests: Vec::new(),
             service_stops: Vec::new(),
             res: ResData::new(),
+            text_log: false,
+            drawn_text: Vec::new(),
             fs: None,
             sqlite: None,
             net: None,
@@ -316,6 +321,10 @@ impl Host for FramebufferHost {
         }
     }
     fn draw_text(&mut self, _handle: i64, x: i32, y: i32, color: u32, text: &str, size: f32) {
+        if self.text_log {
+            let t = text.trim();
+            if !t.is_empty() { self.drawn_text.push(alloc::format!("TEXT {} {} c={:08x} s={} {:?}", x, y, color, size, t)); }
+        }
         let size = if size <= 0.0 { 12.0 } else { size };
         match crate::font::Font::new(crate::font::DEFAULT_TTF) {
             Some(f) => f.draw_text(&mut self.pixels, self.w, self.h, x as f32, y as f32, color, text, size),

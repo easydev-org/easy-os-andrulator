@@ -334,6 +334,7 @@ fn main() {
         if let Some(d) = dpi { host.density_dpi = d; }
     }
     apkrun_init_clock();
+    if std::env::var("ANDR_TEXT_LOG").is_ok() { host.text_log = true; }
     host.clock_hook = Some(apkrun_now_ms);
     host.wall_hook = Some(apkrun_wall_ms);
     host.sleep_hook = Some(apkrun_sleep);
@@ -479,6 +480,7 @@ fn main() {
         }
         Err(e) => {
             if std::env::var("ANDR_SHOW_LOGS").is_ok() { for l in &host.logs { println!("log {}", l); } for l in &lines { if l.starts_with("[") { println!("vmlog {}", l); } } }
+            if host.text_log { for l in &host.drawn_text { println!("{}", l); } }
             if exc_msg.is_empty() { eprintln!("vm error: {}", e.msg()); } else { eprintln!("vm exception: {}", exc_msg); }
             for l in stub_report.iter() { println!("{}", l); }
             std::process::exit(1);
