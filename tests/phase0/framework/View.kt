@@ -236,7 +236,10 @@ open class View : ViewParent {
     open fun getDrawingRect(outRect: android.graphics.Rect) { outRect.set(left, top, right, bottom) }
     open fun setFocusable(b: Boolean) { }
     open fun setFocusableInTouchMode(b: Boolean) { }
-    open fun isFocused(): Boolean = false
+    open fun isFocused(): Boolean = focused
+    open fun findFocus(): View? = if (focused) this else null
+    open fun hasFocus(): Boolean = focused
+    open fun isFocusedAndSelfOrDescendant(): Boolean = focused
     open fun isInTouchMode(): Boolean = true
     open fun setEnabled(b: Boolean) { enabled = b }
     open fun isEnabled(): Boolean = enabled
@@ -637,6 +640,15 @@ open class ViewGroup : View {
     open fun onInterceptTouchEvent(ev: MotionEvent): Boolean = false
     open fun setDescendantFocusability(focusability: Int) { descendentFocusability = focusability }
     open fun getChildDrawingOrder(childCount: Int, i: Int): Int = i
+    // Android ViewGroup.getFocusedChild(): null unless a child has focus.
+    open fun getFocusedChild(): View? {
+        for (c in children) { if (c.isFocused()) return c }
+        return null
+    }
+    override fun findFocus(): View? {
+        for (c in children) { val f = c.findFocus(); if (f != null) return f }
+        return if (isFocused()) this else null
+    }
     open fun checkLayoutParams(p: LayoutParams?): Boolean = p != null
     open fun generateLayoutParams(attrs: android.util.AttributeSet?): LayoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
     open fun generateLayoutParams(p: LayoutParams?): LayoutParams = p ?: LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
@@ -693,6 +705,40 @@ open class ViewGroup : View {
         v.parentRef = this
         if (index < 0 || index >= children.size) children.add(v) else children.add(index, v)
     }
+    // Android ViewGroup internal child management used by RecyclerView/ListView.
+    override fun addViewInLayout(v: View, index: Int, params: ViewGroup.LayoutParams?) {
+        addViewInLayout(v, index, params, true)
+    }
+    open fun addViewInLayout(v: View, index: Int, params: ViewGroup.LayoutParams?, preventRequestLayout: Boolean): Boolean {
+        var lp = params
+        if (lp == null) lp = generateDefaultLayoutParams()
+        if (!checkLayoutParams(lp)) lp = generateLayoutParams(lp)
+        v.setLayoutParams(lp)
+        v.parentRef = this
+        if (index < 0 || index >= children.size) children.add(v) else children.add(index, v)
+        if (attached) v.setAttachedRecursive(true)
+        return true
+    }
+    open fun attachViewToParent(v: View, index: Int, params: ViewGroup.LayoutParams?) {
+        var lp = params
+        if (lp == null) lp = generateDefaultLayoutParams()
+        if (!checkLayoutParams(lp)) lp = generateLayoutParams(lp)
+        v.setLayoutParams(lp)
+        v.parentRef = this
+        if (index < 0 || index >= children.size) children.add(v) else children.add(index, v)
+        if (attached) v.setAttachedRecursive(true)
+    }
+    open fun detachViewFromParent(v: View) {
+        val i = children.indexOf(v)
+        if (i >= 0) { children.removeAt(i); v.parentRef = null }
+    }
+    open fun detachViewFromParent(index: Int) {
+        if (index >= 0 && index < children.size) { val v = children.removeAt(index); v.parentRef = null }
+    }
+    open fun detachAllViewsFromParent() { children.clear() }
+    open fun removeDetachedView(v: View, animate: Boolean) { removeView(v) }
+    open fun onViewAdded(child: View) { }
+    open fun onViewRemoved(child: View) { }
     open fun removeViewAt(index: Int) {
         if (index >= 0 && index < children.size) {
             val v = children.removeAt(index)
