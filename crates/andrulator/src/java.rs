@@ -3463,13 +3463,30 @@ fn native_abstract_coll_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmEr
     let sr = vm.alloc_string(&s); Ok(Val::Ref(sr))
 }
 fn native_abstract_list_equals(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // java.util.List.equals: same size and element-wise equals (in order).
     let a = args[0].as_ref();
     let b = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
     if a == b { return Ok(Val::Int(1)); }
     if b == 0 { return Ok(Val::Int(0)); }
-    let na = al_state(vm, a).0;
+    let bcls = vm.class_of(b).map(String::from).unwrap_or_default();
+    if bcls.is_empty() { return Ok(Val::Int(0)); }
+    let na = vm.invoke_virtual(a, "size()I", &[]).map(|v| v.as_int()).unwrap_or(0);
     let nb = vm.invoke_virtual(b, "size()I", &[]).map(|v| v.as_int()).unwrap_or(-1);
-    Ok(Val::Int(if na == nb { 1 } else { 0 }))
+    if na != nb { return Ok(Val::Int(0)); }
+    for i in 0..na {
+        let va = vm.invoke_virtual(a, "get(I)Ljava/lang/Object;", &[Val::Int(i)]).unwrap_or(Val::Ref(0));
+        let vb = vm.invoke_virtual(b, "get(I)Ljava/lang/Object;", &[Val::Int(i)]).unwrap_or(Val::Ref(0));
+        let ar = va.as_ref(); let br = vb.as_ref();
+        if ar == br { continue; }
+        if ar == 0 || br == 0 { return Ok(Val::Int(0)); }
+        let eq = if let (Some(sa), Some(sb)) = (vm.str_of(ar).map(String::from), vm.str_of(br).map(String::from)) {
+            sa == sb
+        } else {
+            vm.invoke_virtual(ar, "equals(Ljava/lang/Object;)Z", &[Val::Ref(br)]).map(|v| v.as_int() != 0).unwrap_or(false)
+        };
+        if !eq { return Ok(Val::Int(0)); }
+    }
+    Ok(Val::Int(1))
 }
 fn native_abstract_list_hash(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let a = args[0].as_ref();
