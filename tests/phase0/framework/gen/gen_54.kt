@@ -251,6 +251,7 @@ open class WindowInsets {
             @JvmStatic fun statusBars(): Int = 1
             @JvmStatic fun systemGestures(): Int = 16
             @JvmStatic fun systemBars(): Int = 3
+            @JvmStatic fun systemOverlays(): Int = 256
             @JvmStatic fun tappableElement(): Int = 64
         }
     }

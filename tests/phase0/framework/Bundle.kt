@@ -25,6 +25,15 @@ open class Bundle : Parcelable {
     fun putCharSequence(key: String, value: CharSequence?) { map.put(key, value) }
     fun putParcelable(key: String, value: Any?) { map.put(key, value) }
     fun putSerializable(key: String, value: Any?) { map.put(key, value) }
+    fun putBooleanArray(key: String, value: BooleanArray?) { map.put(key, value) }
+    fun putParcelableArray(key: String, value: Array<Any?>?) { map.put(key, value) }
+    fun putLongArray(key: String, value: LongArray?) { map.put(key, value) }
+    fun putFloatArray(key: String, value: FloatArray?) { map.put(key, value) }
+    fun putDoubleArray(key: String, value: DoubleArray?) { map.put(key, value) }
+    fun putCharArray(key: String, value: CharArray?) { map.put(key, value) }
+    fun putShortArray(key: String, value: ShortArray?) { map.put(key, value) }
+    fun putSparseParcelableArray(key: String, value: Any?) { map.put(key, value) }
+    fun putParcelableArrayList(key: String, value: ArrayList<Any?>?) { map.put(key, value) }
     fun putStringArrayList(key: String, value: ArrayList<String>?) { map.put(key, value) }
     fun putIntArray(key: String, value: IntArray?) { map.put(key, value) }
     fun putStringArray(key: String, value: Array<String>?) { map.put(key, value) }

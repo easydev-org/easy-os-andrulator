@@ -465,6 +465,9 @@ open class View : ViewParent {
         for (l in attachListeners) l.onViewDetachedFromWindow(this)
     }
     open fun onWindowFocusChanged(hasWindowFocus: Boolean) { }
+    private var windowFocusValue: Boolean = false
+    open fun hasWindowFocus(): Boolean = windowFocusValue
+    open fun setWindowFocus(hasFocus: Boolean) { windowFocusValue = hasFocus }
     open fun onConfigurationChanged(newConfig: android.content.res.Configuration?) { }
     open fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) { }
 

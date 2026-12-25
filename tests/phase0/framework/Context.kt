@@ -114,6 +114,7 @@ open class Context {
     fun registerComponentCallbacks(cb: ComponentCallbacks) { }
     fun unregisterComponentCallbacks(cb: ComponentCallbacks) { }
     fun getContentResolver(): ContentResolver = ContentResolver()
+    open fun getDisplay(): android.view.Display = android.view.Display()
     fun getClassLoader(): ClassLoader? = null
     external fun nativeCheckPermission(pkg: String, perm: String): Int
     external fun nativeRequestPermission(pkg: String, perm: String): Boolean

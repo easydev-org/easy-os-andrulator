@@ -111,7 +111,22 @@ open class DialogInterface {
 }
 
 open class IntentFilter {
+    private val actions: ArrayList<String> = ArrayList()
+    private val categories: ArrayList<String> = ArrayList()
+    private val dataSchemes: ArrayList<String> = ArrayList()
     constructor()
+    constructor(action: String?) { if (action != null) actions.add(action) }
+    open fun addAction(action: String?): Unit { if (action != null) actions.add(action) }
+    open fun addCategory(category: String?): Unit { if (category != null) categories.add(category) }
+    open fun addDataScheme(scheme: String?): Unit { if (scheme != null) dataSchemes.add(scheme) }
+    open fun addDataAuthority(host: String?, port: String?) { }
+    open fun addDataPath(path: String?, type: Int) { }
+    open fun countActions(): Int = actions.size
+    open fun getAction(i: Int): String = if (i in actions.indices) actions[i] else ""
+    open fun hasAction(action: String?): Boolean = actions.contains(action)
+    open fun countCategories(): Int = categories.size
+    open fun getCategory(i: Int): String = if (i in categories.indices) categories[i] else ""
+    open fun hasCategory(category: String?): Boolean = categories.contains(category)
 }
 
 open class IntentSender {

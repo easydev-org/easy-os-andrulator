@@ -184,8 +184,13 @@ class PackageManager(private val context: Context?) {
     fun getPermissionInfo(perm: String, flags: Int): PermissionInfo? = null
     fun getApplicationEnabledSetting(packageName: String): Int = COMPONENT_ENABLED_STATE_DEFAULT
     fun setApplicationEnabledSetting(packageName: String, newState: Int, flags: Int) { }
-    fun getComponentEnabledSetting(component: Any?): Int = COMPONENT_ENABLED_STATE_DEFAULT
-    fun setComponentEnabledSetting(component: Any?, newState: Int, flags: Int) { }
+    private val componentStates: HashMap<String, Int> = HashMap()
+    fun getComponentEnabledSetting(component: android.content.ComponentName?): Int = componentStates.get(component?.flattenToString() ?: "") ?: COMPONENT_ENABLED_STATE_DEFAULT
+    fun setComponentEnabledSetting(component: android.content.ComponentName?, newState: Int, flags: Int) { componentStates.put(component?.flattenToString() ?: "", newState) }
+    fun canRequestPackageInstalls(): Boolean = true
+    fun getSystemAvailableFeatures(): Array<Any?> = emptyArray()
+    fun getReceiverInfo(component: android.content.ComponentName?, flags: Int): android.content.pm.ActivityInfo? = null
+    fun getServiceInfo(component: android.content.ComponentName?, flags: Int): android.content.pm.ServiceInfo? = null
     fun getApplicationIcon(packageName: String): android.graphics.drawable.Drawable? = null
 }
 

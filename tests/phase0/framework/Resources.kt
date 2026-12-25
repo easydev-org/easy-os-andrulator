@@ -15,6 +15,7 @@ open class Resources {
         it.ydpi = it.densityDpi.toFloat()
     }
     private val config: Configuration = Configuration()
+    fun getSystem(): Resources = getSystemResources()
     external fun nativeGetString(id: Int): String
     external fun nativeGetQuantityString(id: Int, quantity: Int): String
     external fun nativeGetColor(id: Int): Int
@@ -444,6 +445,9 @@ class Configuration {
         const val ORIENTATION_LANDSCAPE: Int = 2
     }
 }
+
+private var systemResources: Resources? = null
+private fun getSystemResources(): Resources { var r = systemResources; if (r == null) { r = Resources(); systemResources = r }; return r }
 
 /** A resolved set of attribute values (obtainStyledAttributes). */
 class TypedArray {

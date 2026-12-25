@@ -299,7 +299,15 @@ interface SurfaceHolder {
 }
 class Display {
     fun getRefreshRate(): Float = 60f
+    fun getRotation(): Int = 0
     fun getMode(): Mode = Mode(android.util.DisplayInfo.width(), android.util.DisplayInfo.height(), 60f)
+    fun getWidth(): Int = android.util.DisplayInfo.width()
+    fun getHeight(): Int = android.util.DisplayInfo.height()
+    fun getRealSize(size: android.graphics.Point) { size.x = android.util.DisplayInfo.width(); size.y = android.util.DisplayInfo.height() }
+    fun getRealMetrics2(outMetrics: android.util.DisplayMetrics) { fill(outMetrics) }
+    fun getDisplayId(): Int = 0
+    fun getState(): Int = 2
+    fun isValid(): Boolean = true
     fun getRealMetrics(outMetrics: android.util.DisplayMetrics) { fill(outMetrics) }
     fun getMetrics(outMetrics: android.util.DisplayMetrics) { fill(outMetrics) }
     private fun fill(m: android.util.DisplayMetrics) {
