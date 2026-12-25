@@ -509,6 +509,18 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/text/Collator;", "getDecomposition", "()I", ACC_PUBLIC, native_zero2);
     vm.reg_method("Ljava/text/Collator;", "getCollationKey", "(Ljava/lang/String;)Ljava/text/CollationKey;", ACC_PUBLIC, native_collator_key);
     vm.reg_class("Ljava/text/CollationKey;", Some("Ljava/lang/Object;"), &["Ljava/lang/Comparable;"], ACC_PUBLIC);
+    // java.text.DateFormatSymbols (TextClock / Joda / date formatters)
+    vm.reg_class("Ljava/text/DateFormatSymbols;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;", "Ljava/lang/Cloneable;"], ACC_PUBLIC);
+    vm.reg_method("Ljava/text/DateFormatSymbols;", "<init>", "()V", ACC_PUBLIC, native_dfs_init);
+    vm.reg_method("Ljava/text/DateFormatSymbols;", "<init>", "(Ljava/util/Locale;)V", ACC_PUBLIC, native_dfs_init);
+    vm.reg_method("Ljava/text/DateFormatSymbols;", "getInstance", "()Ljava/text/DateFormatSymbols;", ACC_PUBLIC | ACC_STATIC, native_dfs_get_instance);
+    vm.reg_method("Ljava/text/DateFormatSymbols;", "getInstance", "(Ljava/util/Locale;)Ljava/text/DateFormatSymbols;", ACC_PUBLIC | ACC_STATIC, native_dfs_get_instance);
+    vm.reg_method("Ljava/text/DateFormatSymbols;", "getAmPmStrings", "()[Ljava/lang/String;", ACC_PUBLIC, native_dfs_ampm);
+    vm.reg_method("Ljava/text/DateFormatSymbols;", "getEras", "()[Ljava/lang/String;", ACC_PUBLIC, native_dfs_eras);
+    vm.reg_method("Ljava/text/DateFormatSymbols;", "getWeekdays", "()[Ljava/lang/String;", ACC_PUBLIC, native_dfs_weekdays);
+    vm.reg_method("Ljava/text/DateFormatSymbols;", "getShortWeekdays", "()[Ljava/lang/String;", ACC_PUBLIC, native_dfs_short_weekdays);
+    vm.reg_method("Ljava/text/DateFormatSymbols;", "getMonths", "()[Ljava/lang/String;", ACC_PUBLIC, native_dfs_months);
+    vm.reg_method("Ljava/text/DateFormatSymbols;", "getShortMonths", "()[Ljava/lang/String;", ACC_PUBLIC, native_dfs_short_months);
     vm.reg_class("Ljava/text/SimpleDateFormat;", Some("Ljava/text/DateFormat;"), &[], ACC_PUBLIC);
     vm.reg_method("Ljava/text/SimpleDateFormat;", "<init>", "()V", ACC_PUBLIC, native_df_init);
     vm.reg_method("Ljava/text/SimpleDateFormat;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_df_init);
@@ -4215,4 +4227,47 @@ fn native_uuid_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
         if t != 0 { return Ok(Val::Ref(t)); }
     }
     let s = vm.alloc_string("00000000-0000-0000-0000-000000000000"); Ok(Val::Ref(s))
+}
+
+// ---- java.text.DateFormatSymbols ----
+fn native_dfs_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let loc = args.get(1).copied().unwrap_or(Val::Ref(0));
+    if loc.as_ref() != 0 { let _ = vm.set_instance_field(r, "locale", loc); }
+    Ok(Val::Int(0))
+}
+fn native_dfs_get_instance(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = vm.alloc_obj("Ljava/text/DateFormatSymbols;")?;
+    let loc = if args.len() > 1 { args[1] } else { Val::Ref(0) };
+    if loc.as_ref() != 0 { let _ = vm.set_instance_field(r, "locale", loc); }
+    Ok(Val::Ref(r))
+}
+fn dfs_str_array(vm: &mut Vm, items: &[&str], leading_empty: bool) -> Result<Val, VmError> {
+    let n = items.len() + if leading_empty { 1 } else { 0 };
+    let arr = vm.alloc_array("[Ljava/lang/String;", n, Val::Ref(0))?;
+    let mut idx = 0usize;
+    if leading_empty { idx = 1; }
+    for (i, s) in items.iter().enumerate() {
+        let sr = vm.alloc_string(s);
+        if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data { a[idx + i] = Val::Ref(sr); }
+    }
+    Ok(Val::Ref(arr))
+}
+fn native_dfs_ampm(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    dfs_str_array(vm, &["AM", "PM"], false)
+}
+fn native_dfs_eras(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    dfs_str_array(vm, &["BC", "AD"], false)
+}
+fn native_dfs_weekdays(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    dfs_str_array(vm, &["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"], true)
+}
+fn native_dfs_short_weekdays(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    dfs_str_array(vm, &["Sun","Mon","Tue","Wed","Thu","Fri","Sat"], true)
+}
+fn native_dfs_months(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    dfs_str_array(vm, &["January","February","March","April","May","June","July","August","September","October","November","December"], false)
+}
+fn native_dfs_short_months(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    dfs_str_array(vm, &["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"], false)
 }

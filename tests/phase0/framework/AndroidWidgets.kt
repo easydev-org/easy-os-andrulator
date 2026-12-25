@@ -185,6 +185,28 @@ open class TextClock : TextView {
     open fun setTimeZone(t: String?) { tz = t }
     open fun getTimeZone(): String? = tz
     open fun is24HourModeEnabled(): Boolean = true
+    private fun currentTimeText(): String {
+        val ms = System.currentTimeMillis()
+        val totalMin = ((ms / 60000) % 1440).toInt()
+        val h24 = totalMin / 60; val mi = totalMin % 60
+        return if (is24HourModeEnabled()) {
+            String.format("%02d:%02d", h24, mi)
+        } else {
+            val h12 = if (h24 % 12 == 0) 12 else h24 % 12
+            val ampm = if (h24 < 12) "AM" else "PM"
+            String.format("%d:%02d %s", h12, mi, ampm)
+        }
+    }
+    open fun refreshTime() { setText(currentTimeText(), BufferType.NORMAL) }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); refreshTime() }
+    override fun setVisibility(v: Int) {
+        val was = getVisibility()
+        super.setVisibility(v)
+        if (v == 0 && was != 0) refreshTime()
+    }
+    override fun onVisibilityChanged(changedView: View?, visibility: Int) {
+        if (visibility == 0) refreshTime()
+    }
 }
 
 /** android.widget.DigitalClock: legacy TextView displaying the time. */

@@ -283,6 +283,7 @@ open class View : ViewParent {
     open fun getHitRect(outRect: android.graphics.Rect) { outRect.set(left, top, right, bottom) }
     open fun getMatrix(): android.graphics.Matrix = android.graphics.Matrix()
     open fun setVisibility(v: Int) { visible = v == 0 }
+    open fun onVisibilityChanged(changedView: View?, visibility: Int) { }
     open fun getVisibility(): Int = if (visible) 0 else 8
     open fun setMinimumWidth(w: Int) { minWidthValue = w }
     open fun setMinimumHeight(h: Int) { minHeightValue = h }
