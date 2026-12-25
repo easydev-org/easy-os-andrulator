@@ -587,14 +587,8 @@ fn verify_jar(vm: &mut Vm, ztid: i32) -> Option<Vec<Vec<u8>>> {
         let manifest = archive.read(archive.find("META-INF/MANIFEST.MF")?).ok()?;
         (sf_name, block_name, sf_data, block, manifest)
     };
-    jardbg(vm, &alloc::format!("sf={} block={}", sf_name, block_name));
     // 1. Verify PKCS#7 over the .SF file via host crypto.
-    let certs = match vm.host.jar_verify(&block, &sf_data) { Some(c) => c, None => { jardbg(vm, "pkcs7 verify failed"); return None; } };
-    {
-        let mut hx = String::new();
-        for b in certs[0].iter().take(16) { hx.push_str(&format!("{:02X}", b)); }
-        jardbg(vm, &alloc::format!("pkcs7 ok certs={} len={} head={}", certs.len(), certs[0].len(), hx));
-    }
+    let certs = vm.host.jar_verify(&block, &sf_data)?;
     // 2. Verify the manifest digest in the .SF file matches META-INF/MANIFEST.MF.
     let sf_text = String::from_utf8_lossy(&sf_data).into_owned();
     let sf_pairs = parse_manifest(&sf_text);
@@ -605,7 +599,6 @@ fn verify_jar(vm: &mut Vm, ztid: i32) -> Option<Vec<Vec<u8>>> {
             let expected = v.replace(' ', "");
             if let Some(actual) = digest_b64(alg, &manifest) {
                 if actual == expected { ok_manifest = true; }
-                else { jardbg(vm, &alloc::format!("digest {} mismatch: got {} want {}", alg, actual, expected)); }
             }
         }
     }
@@ -625,8 +618,6 @@ fn verify_jar(vm: &mut Vm, ztid: i32) -> Option<Vec<Vec<u8>>> {
             }
         }
     }
-    if !ok_manifest { jardbg(vm, "manifest digest mismatch"); return None; }
-    jardbg(vm, "jar verify OK");
     Some(certs)
 }
 
@@ -688,14 +679,12 @@ fn base64_encode(data: &[u8]) -> String {
     out
 }
 
-fn jardbg(vm: &mut Vm, msg: &str) { vm.host.log("jardbg", msg); }
 fn jar_entry_code_signers(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = ref_arg(args, 0);
     let verify = match vm.get_instance_field(r, "verify") { Ok(Val::Int(v)) => v != 0, _ => false };
-    jardbg(vm, &alloc::format!("code signers: verify={} name={}", verify, zip_entry_name(vm, r)));
     if !verify { return Ok(Val::Ref(0)); }
     let ztid = zip_table_id(vm, r);
-    let certs = match verify_jar(vm, ztid) { Some(c) if !c.is_empty() => c, _ => { jardbg(vm, "verify_jar returned none"); return Ok(Val::Ref(0)); } };
+    let certs = match verify_jar(vm, ztid) { Some(c) if !c.is_empty() => c, _ => return Ok(Val::Ref(0)) };
     // Build CodeSigner[] with one signer whose CertPath contains the certs.
     let first = &certs[0];
     let cert = vm.alloc_obj("Ljava/security/cert/X509Certificate;")?;
