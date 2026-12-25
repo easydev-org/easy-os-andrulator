@@ -19,6 +19,10 @@ import android.widget.TextView
  */
 class LayoutNode(val name: String, val attrs: HashMap<Int, String>, val children: ArrayList<LayoutNode>) {
     val named: HashMap<String, String> = HashMap()
+    /** Raw Res_value type per attribute resource id (0 = unknown). */
+    val attrTypes: HashMap<Int, Int> = HashMap()
+    /** Raw Res_value type per named attribute (0 = unknown). */
+    val namedTypes: HashMap<String, Int> = HashMap()
 }
 
 object XmlAttrs {
@@ -248,6 +252,8 @@ open class AttributeSetImpl(val node: LayoutNode) : AttributeSet {
     override fun getPositionDescription(): String? = null
     fun getAttr(attrId: Int): android.util.AttrValue? {
         val v = node.attrs[attrId] ?: return null
+        val vt = node.attrTypes[attrId] ?: 0
+        if (vt != 0) return android.util.AttrValue.ofTyped(v, vt)
         if (v.startsWith("#")) {
             val a = android.util.AttrValue(); a.type = 0x1c; a.data = parseHexColor(v); return a
         }
@@ -310,18 +316,34 @@ open class LayoutInflater(val context: Context?) {
             val name = parts[1]
             val attrs = HashMap<Int, String>()
             val named = HashMap<String, String>()
+            val attrTypes = HashMap<Int, Int>()
+            val namedTypes = HashMap<String, Int>()
             if (parts.size >= 3 && parts[2].isNotEmpty()) {
                 for (kv in parts[2].split('\u0002')) {
                     val eq = kv.indexOf('=')
                     if (eq <= 0) continue
                     val k = kv.substring(0, eq)
-                    val v = kv.substring(eq + 1)
-                    if (k.startsWith("@")) named.put(k.substring(1), v)
-                    else { val ki = k.toIntOrNull() ?: continue; attrs.put(ki, v) }
+                    var v = kv.substring(eq + 1)
+                    var vt = 0
+                    // Host encoding appends "\u0004<vtype>" to every attribute value.
+                    val sep = v.lastIndexOf('\u0004')
+                    if (sep >= 0) {
+                        vt = v.substring(sep + 1).toIntOrNull() ?: 0
+                        v = v.substring(0, sep)
+                    }
+                    if (k.startsWith("@")) {
+                        val n = k.substring(1)
+                        named.put(n, v); namedTypes.put(n, vt)
+                    } else {
+                        val ki = k.toIntOrNull() ?: continue
+                        attrs.put(ki, v); attrTypes.put(ki, vt)
+                    }
                 }
             }
             val node = LayoutNode(name, attrs, ArrayList())
             node.named.putAll(named)
+            node.attrTypes.putAll(attrTypes)
+            node.namedTypes.putAll(namedTypes)
             while (stack.size > depth + 1) stack.removeAt(stack.size - 1)
             stack.get(stack.size - 1).children.add(node)
             stack.add(node)

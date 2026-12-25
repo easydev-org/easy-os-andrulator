@@ -51,6 +51,9 @@ fn encode_layout(root: &andrulator_apk::AxmlElement) -> String {
                 andrulator_apk::AxmlValue::Float(f) => format!("{}", f),
                 andrulator_apk::AxmlValue::Null => String::new(),
             };
+            // Preserve the raw Res_value type so the framework TypedArray can
+            // distinguish floats, dimensions, colors and plain strings.
+            let val = format!("{}\u{4}{}", val, a.vtype);
             // numeric key for attribute resource ids (used by TypedArray /
             // android:* and app:* attributes)
             if a.res_id != 0 {

@@ -245,6 +245,7 @@ fn encode_layout(root: &andrulator_apk::AxmlElement) -> String {
                 andrulator_apk::AxmlValue::Float(f) => alloc::format!("{}", f),
                 andrulator_apk::AxmlValue::Null => String::new(),
             };
+            let val = alloc::format!("{}\u{4}{}", val, a.vtype);
             if a.res_id != 0 {
                 if !first { out.push('\u{2}'); }
                 first = false;

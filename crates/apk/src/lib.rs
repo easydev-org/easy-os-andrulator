@@ -162,6 +162,8 @@ pub struct AxmlAttr {
     pub raw: Option<String>,
     /// Android resource id of the attribute (from the XML resource map), 0 if none.
     pub res_id: u32,
+    /// Raw Res_value data type (TYPE_FLOAT, TYPE_DIMENSION, TYPE_INT_COLOR_*, ...).
+    pub vtype: u8,
 }
 
 #[derive(Debug, Clone)]
@@ -290,7 +292,7 @@ pub fn parse_axml(data: &[u8]) -> ApkResult<AxmlElement> {
                     };
                     let raw_s = if raw == 0xffff_ffff { None } else { Some(sp.get(raw)) };
                     let res_id = res_map.get(aname as usize).copied().unwrap_or(0);
-                    attrs.push(AxmlAttr { namespace: sp.get(ans), name: sp.get(aname), value, raw: raw_s, res_id });
+                    attrs.push(AxmlAttr { namespace: sp.get(ans), name: sp.get(aname), value, raw: raw_s, res_id, vtype });
                 }
                 stack.push(AxmlElement { namespace: sp.get(ns_idx), name: sp.get(name_idx), attrs, children: Vec::new() });
             }

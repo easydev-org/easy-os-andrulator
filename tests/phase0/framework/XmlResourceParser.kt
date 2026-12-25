@@ -130,6 +130,8 @@ open class XmlResourceParserImpl : XmlResourceParser {
     fun getAttr(attrId: Int): AttrValue? {
         val n = currentNode() ?: return null
         val v = n.attrs[attrId] ?: return null
+        val vt = n.attrTypes[attrId] ?: 0
+        if (vt != 0) return AttrValue.ofTyped(v, vt)
         return AttrValue.of(v)
     }
     fun findByResourceId(res: Resources, resId: Int) {

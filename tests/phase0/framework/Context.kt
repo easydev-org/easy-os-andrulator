@@ -260,7 +260,8 @@ open class Context {
     fun obtainStyledAttributes(attrs: IntArray): android.content.res.TypedArray = getTheme().obtainStyledAttributes(attrs)
     fun obtainStyledAttributes(set: android.util.AttributeSet?, attrs: IntArray): android.content.res.TypedArray = getTheme().obtainStyledAttributes(set, attrs)
     fun obtainStyledAttributes(set: android.util.AttributeSet?, attrs: IntArray, defStyleAttr: Int, defStyleRes: Int): android.content.res.TypedArray = getTheme().obtainStyledAttributes(set, attrs, defStyleAttr, defStyleRes)
-    fun obtainStyledAttributes(attrs: IntArray, defStyleAttr: Int, defStyleRes: Int): android.content.res.TypedArray = getTheme().obtainStyledAttributes(attrs, defStyleAttr, defStyleRes)
+    fun obtainStyledAttributes(attrs: IntArray, defStyleAttr: Int, defStyleRes: Int): android.content.res.TypedArray = getTheme().obtainStyledAttributes(attrs)
+    fun obtainStyledAttributes(style: Int, attrs: IntArray): android.content.res.TypedArray = getTheme().obtainStyledAttributes(style, attrs)
     fun applyTheme(resid: Int) { if (resid != 0) getTheme().applyStyle(resid) }
     fun setThemeFromManifest() { if (themeValue == null) getTheme() }
 }

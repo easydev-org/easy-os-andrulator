@@ -143,5 +143,21 @@ class AttrValue {
             else { a.type = 3; a.string = v }
             return a
         }
+        /** Build an AttrValue preserving the raw Res_value type from the XML. */
+        @JvmStatic fun ofTyped(v: String, vt: Int): AttrValue {
+            val a = AttrValue()
+            when (vt) {
+                0x03 -> { a.type = 3; a.string = v }
+                0x01 -> { a.type = 1; a.data = v.substring(1).toIntOrNull() ?: v.toIntOrNull() ?: 0 }
+                0x02 -> { a.type = 2; a.data = v.substring(1).toIntOrNull() ?: v.toIntOrNull() ?: 0 }
+                0x04 -> { a.type = 4; a.data = java.lang.Float.floatToRawIntBits(v.toFloatOrNull() ?: 0f) }
+                0x05, 0x06 -> { a.type = vt; a.data = v.toLongOrNull()?.toInt() ?: v.toDoubleOrNull()?.toInt() ?: 0 }
+                0x12 -> { a.type = 0x12; a.data = if (v == "true" || v == "1") 1 else 0 }
+                0x1c, 0x1d, 0x1e, 0x1f -> { a.type = vt; a.data = v.toLongOrNull()?.toInt() ?: 0 }
+                0x10, 0x11 -> { a.type = vt; a.data = v.toLongOrNull()?.toInt() ?: 0 }
+                else -> return of(v)
+            }
+            return a
+        }
     }
 }

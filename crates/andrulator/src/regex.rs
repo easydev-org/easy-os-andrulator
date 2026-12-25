@@ -211,10 +211,35 @@ impl Parser {
             'S' => Node::Class { neg: false, items: vec![ClassItem::Space(true)] },
             'b' => Node::WordBoundary(false),
             'B' => Node::WordBoundary(true),
+            'p' | 'P' => {
+                // \p{...} / \P{...} Unicode property class (Kotlin's
+                // ScreenFloatValueRegEx uses \p{Digit} and \p{XDigit}).
+                let negated = c == 'P';
+                let mut name = String::new();
+                if self.peek() == Some('{') {
+                    self.i += 1;
+                    while let Some(ch) = self.peek() { self.i += 1; if ch == '}' { break; } name.push(ch); }
+                } else if let Some(ch) = self.next() {
+                    name.push(ch);
+                }
+                Node::Class { neg: false, items: vec![ClassItem::Posix(name, negated)] }
+            }
             'n' => Node::Char('\n'),
             'r' => Node::Char('\r'),
             't' => Node::Char('\t'),
             'f' => Node::Char('\u{c}'),
+            'e' => Node::Char('\u{1b}'),
+            'x' => {
+                let mut hex = String::new();
+                if self.peek() == Some('{') { self.i += 1; while let Some(ch) = self.peek() { self.i += 1; if ch == '}' { break; } hex.push(ch); } }
+                else { for _ in 0..2 { if let Some(ch) = self.next() { hex.push(ch); } } }
+                match u32::from_str_radix(&hex, 16) { Ok(v) => Node::Char(char::from_u32(v).unwrap_or('\0')), Err(_) => Node::Char('\0') }
+            }
+            'u' => {
+                let mut hex = String::new();
+                for _ in 0..4 { if let Some(ch) = self.next() { hex.push(ch); } }
+                match u32::from_str_radix(&hex, 16) { Ok(v) => Node::Char(char::from_u32(v).unwrap_or('\0')), Err(_) => Node::Char('\0') }
+            }
             other => Node::Char(other),
         })
     }
@@ -304,7 +329,8 @@ fn class_matches(items: &[ClassItem], c: char, flags: Flags) -> bool {
             ClassItem::Posix(name, neg) => {
                 let m = match name.as_str() {
                     "alpha" | "L" | "letter" => c.is_alphabetic(),
-                    "digit" | "Nd" | "N" => c.is_numeric(),
+                    "Digit" | "digit" | "Nd" | "N" => c.is_numeric(),
+                    "XDigit" | "xdigit" => c.is_ascii_hexdigit(),
                     "alnum" => c.is_alphanumeric(),
                     "space" | "Zs" | "Z" => c.is_whitespace(),
                     "upper" | "Lu" => c.is_uppercase(),

@@ -222,6 +222,12 @@ open class Resources {
         ta.initArray(id)
         return ta
     }
+    fun obtainAttributes(set: android.util.AttributeSet?, attrs: IntArray): TypedArray {
+        val ta = TypedArray()
+        val th = set as? android.content.res.XmlResourceParserImpl
+        ta.initAttrSet(android.content.res.Resources.Theme(this), set, attrs)
+        return ta
+    }
     fun openRawResource(id: Int): java.io.InputStream? {
         val b = nativeGetFile(id) ?: return null
         return java.io.ByteArrayInputStream(b)
@@ -341,9 +347,14 @@ open class Resources {
             ta.initTheme(this, attrs)
             return ta
         }
-        fun obtainStyledAttributes(set: Any?, attrs: IntArray, defStyleAttr: Int, defStyleRes: Int): TypedArray {
+        fun obtainStyledAttributes(set: android.util.AttributeSet?, attrs: IntArray, defStyleAttr: Int, defStyleRes: Int): TypedArray {
             val ta = TypedArray()
             ta.initAttrSet(this, set, attrs)
+            return ta
+        }
+        fun obtainStyledAttributes(style: Int, attrs: IntArray): TypedArray {
+            val ta = TypedArray()
+            ta.initTheme(this, attrs)
             return ta
         }
         fun obtainStyledAttributes(attrs: IntArray, defStyleAttr: Int, defStyleRes: Int): TypedArray {
@@ -351,7 +362,12 @@ open class Resources {
             ta.initTheme(this, attrs)
             return ta
         }
-        fun obtainStyledAttributes(set: Any?, attrs: IntArray): TypedArray {
+        fun obtainStyledAttributes(style: Int, attrs: IntArray, defStyleAttr: Int, defStyleRes: Int): TypedArray {
+            val ta = TypedArray()
+            ta.initTheme(this, attrs)
+            return ta
+        }
+        fun obtainStyledAttributes(set: android.util.AttributeSet?, attrs: IntArray): TypedArray {
             val ta = TypedArray()
             ta.initAttrSet(this, set, attrs)
             return ta
