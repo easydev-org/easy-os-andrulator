@@ -128,6 +128,27 @@ open class TextView : View {
     open fun setPaintFlags(f: Int) { }
     open fun append(t: CharSequence?) { textValue = textValue.toString() + (t ?: "") }
     open fun setTextAppearance(context: Context?, resId: Int) { }
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val wMode = MeasureSpec.getMode(widthMeasureSpec); val wSize = MeasureSpec.getSize(widthMeasureSpec)
+        val hMode = MeasureSpec.getMode(heightMeasureSpec); val hSize = MeasureSpec.getSize(heightMeasureSpec)
+        val t = textValue.toString()
+        val paint = Paint(); paint.setTextSize(if (textSizeValue > 0f) textSizeValue else 14f)
+        var tw = 0f
+        var lines = 1
+        if (t.isNotEmpty()) {
+            for (line in t.split('\n')) tw = maxOf(tw, paint.measureText(line))
+            lines = t.count { it == '\n' } + 1
+        }
+        var desiredW = kotlin.math.ceil(tw).toInt() + getPaddingLeft() + getPaddingRight()
+        var desiredH = kotlin.math.ceil((if (textSizeValue > 0f) textSizeValue else 14f) * 1.3f * lines).toInt() + getPaddingTop() + getPaddingBottom()
+        if (singleLineValue) { lines = 1; desiredH = kotlin.math.ceil((if (textSizeValue > 0f) textSizeValue else 14f) * 1.3f).toInt() + getPaddingTop() + getPaddingBottom() }
+        var mw = desiredW; var mh = desiredH
+        if (wMode == MeasureSpec.EXACTLY) mw = wSize
+        else if (wMode == MeasureSpec.AT_MOST) mw = minOf(desiredW, wSize)
+        if (hMode == MeasureSpec.EXACTLY) mh = hSize
+        else if (hMode == MeasureSpec.AT_MOST) mh = minOf(desiredH, hSize)
+        setMeasuredDimension(mw, mh)
+    }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val t = textValue.toString()
@@ -242,6 +263,19 @@ open class ImageView : View {
     open fun setImageTintMode(m: Any?) { }
     open fun setMaxHeight(h: Int) { }
     open fun setMaxWidth(w: Int) { }
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val wMode = MeasureSpec.getMode(widthMeasureSpec); val wSize = MeasureSpec.getSize(widthMeasureSpec)
+        val hMode = MeasureSpec.getMode(heightMeasureSpec); val hSize = MeasureSpec.getSize(heightMeasureSpec)
+        val d = drawableValue
+        var dw = 0; var dh = 0
+        if (d != null) { dw = d.getIntrinsicWidth(); dh = d.getIntrinsicHeight() }
+        var mw = dw; var mh = dh
+        if (wMode == MeasureSpec.EXACTLY) mw = wSize
+        else if (wMode == MeasureSpec.AT_MOST) mw = if (dw > 0) minOf(dw, wSize) else 0
+        if (hMode == MeasureSpec.EXACTLY) mh = hSize
+        else if (hMode == MeasureSpec.AT_MOST) mh = if (dh > 0) minOf(dh, hSize) else 0
+        setMeasuredDimension(mw, mh)
+    }
 }
 
 open class ProgressBar : View {

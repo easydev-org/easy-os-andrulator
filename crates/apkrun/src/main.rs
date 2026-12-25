@@ -95,7 +95,15 @@ fn fill_res_data(res: &mut andrulator::android::ResData, apk: &Apk, arsc: &andru
                     } else { String::new() };
                     return (e.res_type, e.data, s);
                 }
-                None => break,
+                None => {
+                    // Reference into the Android framework package
+                    // (android.R.*): keep it as a reference so the VM can
+                    // resolve it through its framework fallback table.
+                    if cur >= 0x0100_0000 && cur < 0x0200_0000 {
+                        return (andrulator_apk::TYPE_REFERENCE, cur, String::new());
+                    }
+                    break;
+                }
             }
         }
         (0, 0, String::new())

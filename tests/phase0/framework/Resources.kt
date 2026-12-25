@@ -148,16 +148,32 @@ open class Resources {
         return false
     }
     fun resolveColor(id: Int, theme: Theme?): Int {
-        var type = nativeResolveType(id)
-        var data = nativeResolveData(id)
-        if (type == 2) {
-            // ?attr/... resolved through the theme
-            val tv = theme?.resolveAttrValue(data)
-            if (tv != null) { type = tv.type; data = tv.data }
+        var curId = id
+        var type = nativeResolveType(curId)
+        var data = nativeResolveData(curId)
+        var depth = 0
+        while (depth < 24) {
+            if (type == 1 && data != 0) {
+                // resource reference (@color/alias): follow the chain
+                curId = data
+                type = nativeResolveType(curId)
+                data = nativeResolveData(curId)
+                depth++
+                continue
+            }
+            if (type == 2 && data != 0) {
+                // ?attr/... resolved through the theme
+                val tv = theme?.resolveAttrValue(data)
+                if (tv == null) return 0
+                type = tv.type; data = tv.data
+                depth++
+                continue
+            }
+            break
         }
         if (type in 0x1c..0x1f) return data
         if (type == 3) {
-            val s = nativeResolveString(id)
+            val s = nativeResolveString(curId)
             val c = parseColor(s); if (c != null) return c
         }
         return 0
@@ -555,14 +571,43 @@ class TypedArray {
     }
     fun getColor(i: Int, defValue: Int): Int {
         if (!hasValue(i)) return defValue
+        val t = types[i]; val d = datas[i]
+        // @null (reference with data 0) means "not set".
+        if (t == 1 && d == 0) return defValue
         val r = resRef
-        if (types[i] in 0x1c..0x1f) return datas[i]
-        if (types[i] == 1 && resourceIds[i] != 0 && r != null) return try { r.getColor(resourceIds[i], themeRef) } catch (e: Throwable) { defValue }
-        if (types[i] == 2 && r != null) { val tv = themeRef?.resolveAttrValue(datas[i]); if (tv != null) return if (tv.type in 0x1c..0x1f) tv.data else (tv.resourceId.let { if (it != 0) r.getColor(it, themeRef) else defValue }) }
-        if (types[i] == 3 && strings[i] != null) { val s = strings[i]!!; if (s.startsWith("#")) return try { if (s.length == 9) s.substring(1).toLong(16).toInt() else (0xFF000000.toInt()) or s.substring(1).toInt(16) } catch (e: Throwable) { defValue } }
+        if (t in 0x1c..0x1f) return d
+        if (t == 1 && r != null) return try { r.resolveColor(d, themeRef) } catch (e: Throwable) { defValue }
+        if (t == 2 && r != null) { val tv = themeRef?.resolveAttrValue(d); if (tv != null) { if (tv.type in 0x1c..0x1f) return tv.data; if (tv.type == 1 && tv.data != 0) return r.resolveColor(tv.data, themeRef) }; return defValue }
+        if (t == 3 && strings[i] != null) { val s = strings[i]!!; if (s.startsWith("#")) return try { if (s.length == 9) s.substring(1).toLong(16).toInt() else (0xFF000000.toInt()) or s.substring(1).toInt(16) } catch (e: Throwable) { defValue } }
+        if (t == 0x10 || t == 0x11) return d
         return defValue
     }
-    fun getColorStateList(i: Int): ColorStateList? = if (hasValue(i)) ColorStateList.valueOf(getColor(i, 0)) else null
+    fun getColorStateList(i: Int): ColorStateList? {
+        if (!hasValue(i)) return null
+        val t = types[i]; val d = datas[i]
+        if (t == 1 && d == 0) return null
+        if (t == 2) {
+            val tv = themeRef?.resolveAttrValue(d) ?: return null
+            if (tv.type == 1 && tv.data == 0) return null
+            val r = resRef
+            if (tv.type == 1 && r != null && tv.data != 0) return r.getColorStateList(tv.data, themeRef)
+            if (tv.type in 0x1c..0x1f) return ColorStateList.valueOf(tv.data)
+            if (tv.type == 3 && tv.string != null) { val c = parseHex(tv.string.toString()); if (c != null) return ColorStateList.valueOf(c) }
+            return null
+        }
+        if (t == 1) {
+            val r = resRef ?: return null
+            return try { r.getColorStateList(d, themeRef) } catch (e: Throwable) { null }
+        }
+        if (t in 0x1c..0x1f) return ColorStateList.valueOf(d)
+        if (t == 3 && strings[i] != null) { val c = parseHex(strings[i]!!); if (c != null) return ColorStateList.valueOf(c) }
+        return null
+    }
+    private fun parseHex(s: String): Int? {
+        if (!s.startsWith("#")) return null
+        val h = s.substring(1)
+        return try { when (h.length) { 6 -> (0xFF000000.toInt()) or h.toInt(16); 8 -> h.toLong(16).toInt(); 3 -> { val r = h[0].toString().toInt(16) * 17; val g = h[1].toString().toInt(16) * 17; val b = h[2].toString().toInt(16) * 17; (0xFF000000.toInt()) or (r shl 16) or (g shl 8) or b }; else -> null } } catch (e: Throwable) { null }
+    }
     fun getDrawable(i: Int): android.graphics.drawable.Drawable? {
         if (!hasValue(i)) return null
         val r = resRef ?: return null

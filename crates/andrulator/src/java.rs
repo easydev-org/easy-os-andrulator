@@ -4762,13 +4762,42 @@ fn native_get_color(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
         None => Err(vm.make_exception("Landroid/content/res/Resources$NotFoundException;", &alloc::format!("color resource {:#x} not found", id))),
     }
 }
+/// Fallback for common Android framework color resources (android.R.color.*)
+/// when the app's resources.arsc does not contain the framework package.
+/// Values follow AOSP frameworks/base/core/res/res/values/colors.xml.
+fn framework_color(id: u32) -> Option<u32> {
+    Some(match id {
+        0x0106_000b => 0xffff_ffff, // white
+        0x0106_000c => 0xff00_0000, // black
+        0x0106_000d => 0x0000_0000, // transparent
+        0x0106_001e => 0xfffa_fafa, // background_material_light
+        0x0106_001f => 0xff30_3030, // background_material_dark
+        0x0106_0027 => 0xff00_0000, // background_dark
+        0x0106_0028 => 0xffff_ffff, // background_light
+        0x0106_0038 => 0xff00_0000, // primary_text_default_material_light
+        0x0106_0039 => 0xff00_0000,
+        0x0106_003d => 0xff3f_51b5, // holo_blue_light-ish primary
+        0x0106_003f => 0xff30_3f9f, // primary dark
+        0x0106_0042 => 0xff00_0000, // neutral text
+        0x0106_0046 => 0xff00_0000,
+        0x0106_0047 => 0xff00_0000,
+        0x0106_0060 => 0xff00_0000,
+        0x0106_006c => 0xff00_0000,
+        0x0106_006d => 0xff00_0000,
+        _ => return None,
+    })
+}
 fn native_res_type(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let id = args.get(1).map(|v| v.as_int()).unwrap_or(0) as u32;
-    Ok(Val::Int(vm.host.res_value(id).map(|(t, _, _)| t as i32).unwrap_or(0)))
+    if let Some((t, _, _)) = vm.host.res_value(id) { if t != 0 { return Ok(Val::Int(t as i32)); } }
+    if framework_color(id).is_some() { return Ok(Val::Int(0x1d)); }
+    Ok(Val::Int(0))
 }
 fn native_res_data(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let id = args.get(1).map(|v| v.as_int()).unwrap_or(0) as u32;
-    Ok(Val::Int(vm.host.res_value(id).map(|(_, d, _)| d as i32).unwrap_or(0)))
+    if let Some((t, d, _)) = vm.host.res_value(id) { if t != 0 { return Ok(Val::Int(d as i32)); } }
+    if let Some(c) = framework_color(id) { return Ok(Val::Int(c as i32)); }
+    Ok(Val::Int(0))
 }
 fn native_res_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let id = args.get(1).map(|v| v.as_int()).unwrap_or(0) as u32;
