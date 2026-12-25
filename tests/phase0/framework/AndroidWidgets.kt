@@ -14,6 +14,16 @@ open class FrameLayout : android.view.FrameLayout {
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    class LayoutParams : android.view.ViewGroup.MarginLayoutParams {
+        var gravity: Int = -1
+        constructor(w: Int, h: Int) : super(w, h)
+        constructor(w: Int, h: Int, gravity: Int) : super(w, h) { this.gravity = gravity }
+        constructor(source: android.view.ViewGroup.LayoutParams) : super(source.width, source.height)
+        constructor(source: android.view.ViewGroup.MarginLayoutParams) : super(source)
+    }
+    override fun generateLayoutParams(attrs: AttributeSet?): ViewGroup.LayoutParams = LayoutParams(-2, -2)
+    override fun generateLayoutParams(p: ViewGroup.LayoutParams?): ViewGroup.LayoutParams = if (p != null) LayoutParams(p) else LayoutParams(-2, -2)
+    override fun checkLayoutParams(p: ViewGroup.LayoutParams?): Boolean = p is LayoutParams
 }
 
 open class LinearLayout : android.view.LinearLayout {
@@ -21,6 +31,25 @@ open class LinearLayout : android.view.LinearLayout {
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    class LayoutParams : android.view.ViewGroup.MarginLayoutParams {
+        var weight: Float = 0f
+        var gravity: Int = -1
+        constructor(w: Int, h: Int) : super(w, h)
+        constructor(w: Int, h: Int, weight: Float) : super(w, h) { this.weight = weight }
+        constructor(source: android.view.ViewGroup.LayoutParams) : super(source.width, source.height)
+        constructor(source: android.view.ViewGroup.MarginLayoutParams) : super(source)
+        constructor(source: LayoutParams) : super(source.width, source.height) { weight = source.weight; gravity = source.gravity }
+        constructor(context: Context?, attrs: AttributeSet?) : super(-2, -2)
+        override fun toString(): String = "LinearLayout.LayoutParams(w=$width,h=$height,weight=$weight)"
+    }
+    override fun generateLayoutParams(attrs: AttributeSet?): ViewGroup.LayoutParams = LayoutParams(-2, -2)
+    override fun checkLayoutParams(p: ViewGroup.LayoutParams?): Boolean = p is LayoutParams
+    override fun generateLayoutParams(p: ViewGroup.LayoutParams?): ViewGroup.LayoutParams {
+        if (p is LayoutParams) return LayoutParams(p)
+        if (p is ViewGroup.MarginLayoutParams) return LayoutParams(p)
+        if (p != null) return LayoutParams(p)
+        return LayoutParams(-2, -2)
+    }
 }
 
 /** A real TextView: text, size, color, gravity, checked state, drawing. */
@@ -44,6 +73,10 @@ open class TextView : View {
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
 
+    open fun addTextChangedListener(w: Any?) { }
+    open fun removeTextChangedListener(w: Any?) { }
+    open fun setTransformationMethod(m: Any?) { }
+    open fun getTransformationMethod(): android.text.method.TransformationMethod? = null
     open fun setText(t: CharSequence?) { textValue = t ?: ""; invalidate() }
     open fun setText(resid: Int) { try { textValue = context!!.resources.getString(resid) } catch (e: Throwable) { } }
     open fun getText(): CharSequence = textValue
@@ -187,23 +220,24 @@ open class CheckedTextView : TextView {
 }
 
 open class ImageView : View {
-    private var drawableValue: Any? = null
+    private var drawableValue: android.graphics.drawable.Drawable? = null
     private var scaleTypeValue: Any? = null
     private var adjustViewBoundsValue: Boolean = false
     constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
-    open fun setImageDrawable(d: Any?) { drawableValue = d; invalidate() }
-    open fun setImageResource(resid: Int) { }
+    open fun setImageDrawable(d: android.graphics.drawable.Drawable?) { drawableValue = d; invalidate() }
+    open fun setImageResource(resid: Int) { drawableValue = context?.resources?.getDrawable(resid, context?.getTheme()); invalidate() }
     open fun setImageBitmap(b: Any?) { }
     open fun setImageURI(uri: Any?) { }
     open fun setImageIcon(i: Any?) { }
-    open fun getDrawable(): Any? = drawableValue
+    open fun getDrawable(): android.graphics.drawable.Drawable? = drawableValue
     open fun setScaleType(t: Any?) { scaleTypeValue = t }
     open fun getScaleType(): Any? = scaleTypeValue
     open fun setAdjustViewBounds(b: Boolean) { adjustViewBoundsValue = b }
     open fun setColorFilter(c: Int) { }
+    open fun setColorFilter(c: Int, mode: android.graphics.PorterDuff.Mode?) { }
     open fun setImageTintList(l: android.content.res.ColorStateList?) { }
     open fun setImageTintMode(m: Any?) { }
     open fun setMaxHeight(h: Int) { }

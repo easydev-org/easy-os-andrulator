@@ -413,6 +413,8 @@ class Configuration {
     var hardKeyboardHidden: Int = 0
     var locales: Any? = null
     fun getLayoutDirection(): Int = 0
+    fun getLocales(): android.os.LocaleList = (locales as? android.os.LocaleList) ?: android.os.LocaleList.getDefault()
+    fun setLocales(l: android.os.LocaleList?) { locales = l }
     companion object {
         const val ORIENTATION_PORTRAIT: Int = 1
         const val ORIENTATION_LANDSCAPE: Int = 2
@@ -561,7 +563,13 @@ class TypedArray {
         return defValue
     }
     fun getColorStateList(i: Int): ColorStateList? = if (hasValue(i)) ColorStateList.valueOf(getColor(i, 0)) else null
-    fun getDrawable(i: Int): Any? = null
+    fun getDrawable(i: Int): android.graphics.drawable.Drawable? {
+        if (!hasValue(i)) return null
+        val r = resRef ?: return null
+        if (types[i] == 1 && datas[i] != 0) return try { r.getDrawable(datas[i], themeRef) } catch (e: Throwable) { null }
+        if (types[i] == 2) { val th = themeRef; if (th != null) { val tv = th.resolveAttrValue(datas[i]); if (tv != null && tv.resourceId != 0) return try { r.getDrawable(tv.resourceId, th) } catch (e: Throwable) { null } } }
+        return null
+    }
     fun getResourceId(i: Int, defValue: Int): Int {
         if (!hasValue(i)) return defValue
         val r = resourceIds[i]

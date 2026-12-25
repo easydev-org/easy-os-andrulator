@@ -242,8 +242,14 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback {
         if (cb != null) getApplication().unregisterActivityLifecycleCallbacks(cb)
     }
     fun isChangingConfigurations(): Boolean = false
-    fun getFragmentManager(): Any? = null
-    fun getSupportFragmentManager(): Any? = null
+    private var fragmentManagerValue: android.app.FragmentManager? = null
+    fun getFragmentManager(): android.app.FragmentManager {
+        var fm = fragmentManagerValue
+        if (fm == null) { fm = android.app.FragmentManager(); fragmentManagerValue = fm }
+        return fm
+    }
+    fun getSupportFragmentManager(): Any? = getFragmentManager()
+    fun getOnBackInvokedDispatcher(): android.window.OnBackInvokedDispatcher = android.window.OnBackInvokedDispatcher()
 
     companion object {
         const val RESULT_OK = -1

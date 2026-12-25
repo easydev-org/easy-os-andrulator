@@ -65,6 +65,11 @@ open class Bundle : Parcelable {
     fun getByteArray(key: String): ByteArray? = map.get(key) as? ByteArray
     fun getBundle(key: String): Bundle? = map.get(key) as? Bundle
     fun <T> getParcelable(key: String): T? = map.get(key) as? T
+    fun <T> getParcelable(key: String, clazz: Class<T>?): T? {
+        val v = map.get(key) ?: return null
+        if (clazz != null && clazz.isInstance(v)) return v as T
+        return null
+    }
     fun <T> getSerializable(key: String): T? = map.get(key) as? T
     fun <T> getParcelableArrayList(key: String): ArrayList<T>? = map.get(key) as? ArrayList<T>
 

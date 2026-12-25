@@ -26,10 +26,10 @@ open class View : ViewParent {
     var children = ArrayList<View>()
     var measuredWidth: Int = 0
     var measuredHeight: Int = 0
-    private var mPaddingLeft: Int = 0
-    private var mPaddingTop: Int = 0
-    private var mPaddingRight: Int = 0
-    private var mPaddingBottom: Int = 0
+    internal var mPaddingLeft: Int = 0
+    internal var mPaddingTop: Int = 0
+    internal var mPaddingRight: Int = 0
+    internal var mPaddingBottom: Int = 0
     private var mAlpha: Float = 1.0f
     private var mLayoutParams: ViewGroup.LayoutParams? = null
     var parentRef: ViewParent? = null
@@ -69,6 +69,9 @@ open class View : ViewParent {
     private var layoutRequested: Boolean = true
     private var invalidated: Boolean = true
     private var focusChangeListener: OnFocusChangeListener? = null
+    private val layoutChangeListeners: ArrayList<OnLayoutChangeListener> = ArrayList()
+    private var minWidthValue: Int = 0
+    private var minHeightValue: Int = 0
     private var mScrollX: Int = 0
     private var mScrollY: Int = 0
 
@@ -160,6 +163,10 @@ open class View : ViewParent {
     open fun getLayoutDirection(): Int = 0
     open fun isAttachedToWindow(): Boolean = attached
     open fun getWindowToken(): IBinder? = null
+    open fun addOnLayoutChangeListener(l: OnLayoutChangeListener?) { if (l != null) layoutChangeListeners.add(l) }
+    open fun removeOnLayoutChangeListener(l: OnLayoutChangeListener?) { layoutChangeListeners.remove(l) }
+    open fun getSuggestedMinimumWidth(): Int = maxOf(minWidthValue, 0)
+    open fun getSuggestedMinimumHeight(): Int = maxOf(minHeightValue, 0)
     open fun addOnAttachStateChangeListener(l: OnAttachStateChangeListener) { attachListeners.add(l) }
     open fun removeOnAttachStateChangeListener(l: OnAttachStateChangeListener) { attachListeners.remove(l) }
     open fun setOnTouchListener(l: OnTouchListener) { touchListener = l }
@@ -264,8 +271,10 @@ open class View : ViewParent {
     open fun getMatrix(): android.graphics.Matrix = android.graphics.Matrix()
     open fun setVisibility(v: Int) { visible = v == 0 }
     open fun getVisibility(): Int = if (visible) 0 else 8
-    open fun setMinimumWidth(w: Int) { }
-    open fun setMinimumHeight(h: Int) { }
+    open fun setMinimumWidth(w: Int) { minWidthValue = w }
+    open fun setMinimumHeight(h: Int) { minHeightValue = h }
+    open fun getMinimumWidth(): Int = minWidthValue
+    open fun getMinimumHeight(): Int = minHeightValue
     open fun setPaddingRelative(l: Int, t: Int, r: Int, b: Int) { setPadding(l, t, r, b) }
     open fun getPaddingStart(): Int = mPaddingLeft
     open fun getPaddingEnd(): Int = mPaddingRight
@@ -382,6 +391,10 @@ open class View : ViewParent {
         if (handle != 0L) nativeSetFrame(handle, left, top, right, bottom)
         if (prevw != oldw || prevh != oldh) onSizeChanged(oldw, oldh, prevw, prevh)
         onLayout(changed, left, top, right, bottom)
+        if (changed && layoutChangeListeners.size > 0) {
+            val l0 = this.left; val t0 = this.top; val r0 = this.right; val b0 = this.bottom
+            for (l in ArrayList(layoutChangeListeners)) l.onLayoutChange(this, l0, t0, r0, b0, l0 - oldw, t0 - oldh, l0, t0)
+        }
     }
     open fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { }
 
@@ -609,6 +622,51 @@ open class ViewGroup : View {
     open fun getChildDrawingOrder(childCount: Int, i: Int): Int = i
     open fun checkLayoutParams(p: LayoutParams?): Boolean = p != null
     open fun generateLayoutParams(attrs: android.util.AttributeSet?): LayoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+    open fun generateLayoutParams(p: LayoutParams?): LayoutParams = p ?: LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+    open fun generateDefaultLayoutParams(): LayoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+
+    // Android ViewGroup measurement helpers used by custom layouts and AppCompat.
+    open fun getChildMeasureSpec(spec: Int, padding: Int, childDimension: Int): Int {
+        val specMode = MeasureSpec.getMode(spec)
+        val specSize = MeasureSpec.getSize(spec)
+        val size = maxOf(0, specSize - padding)
+        var resultSize = 0
+        var resultMode = MeasureSpec.UNSPECIFIED
+        if (childDimension >= 0) {
+            resultSize = childDimension
+            resultMode = MeasureSpec.EXACTLY
+        } else if (childDimension == LayoutParams.MATCH_PARENT) {
+            if (specMode == MeasureSpec.EXACTLY) { resultSize = size; resultMode = MeasureSpec.EXACTLY }
+            else if (specMode == MeasureSpec.AT_MOST) { resultSize = size; resultMode = MeasureSpec.AT_MOST }
+        } else if (childDimension == LayoutParams.WRAP_CONTENT) {
+            if (specMode == MeasureSpec.AT_MOST || specMode == MeasureSpec.EXACTLY) {
+                resultSize = size; resultMode = MeasureSpec.AT_MOST
+            }
+        }
+        return MeasureSpec.makeMeasureSpec(resultSize, resultMode)
+    }
+    open fun measureChildWithMargins(child: View, parentWidthMeasureSpec: Int, widthUsed: Int, parentHeightMeasureSpec: Int, heightUsed: Int) {
+        val lp = child.getLayoutParams() as? MarginLayoutParams
+        val l = lp?.leftMargin ?: 0; val r = lp?.rightMargin ?: 0
+        val t = lp?.topMargin ?: 0; val b = lp?.bottomMargin ?: 0
+        val cw = getChildMeasureSpec(parentWidthMeasureSpec, mPaddingLeft + mPaddingRight + l + r + widthUsed, lp?.width ?: LayoutParams.WRAP_CONTENT)
+        val ch = getChildMeasureSpec(parentHeightMeasureSpec, mPaddingTop + mPaddingBottom + t + b + heightUsed, lp?.height ?: LayoutParams.WRAP_CONTENT)
+        child.measure(cw, ch)
+    }
+    open fun measureChild(child: View, parentWidthMeasureSpec: Int, parentHeightMeasureSpec: Int) {
+        val lp = child.getLayoutParams()
+        val cw = getChildMeasureSpec(parentWidthMeasureSpec, mPaddingLeft + mPaddingRight, lp?.width ?: LayoutParams.WRAP_CONTENT)
+        val ch = getChildMeasureSpec(parentHeightMeasureSpec, mPaddingTop + mPaddingBottom, lp?.height ?: LayoutParams.WRAP_CONTENT)
+        child.measure(cw, ch)
+    }
+    open fun addView(v: View, index: Int) {
+        v.parentRef = this
+        if (index < 0 || index >= children.size) children.add(v) else children.add(index, v)
+    }
+    open fun addView(v: View, index: Int, params: LayoutParams?) {
+        v.setLayoutParams(params)
+        addView(v, index)
+    }
 
     open class LayoutParams(var width: Int, var height: Int) {
         companion object {
@@ -623,6 +681,15 @@ open class ViewGroup : View {
         var topMargin: Int = 0
         var rightMargin: Int = 0
         var bottomMargin: Int = 0
+        constructor(source: MarginLayoutParams) : this(source.width, source.height) {
+            leftMargin = source.leftMargin; topMargin = source.topMargin
+            rightMargin = source.rightMargin; bottomMargin = source.bottomMargin
+        }
+        open fun getMarginStart(): Int = leftMargin
+        open fun getMarginEnd(): Int = rightMargin
+        open fun setMarginStart(start: Int) { leftMargin = start }
+        open fun setMarginEnd(end: Int) { rightMargin = end }
+        open fun setMargins(l: Int, t: Int, r: Int, b: Int) { leftMargin = l; topMargin = t; rightMargin = r; bottomMargin = b }
     }
 }
 

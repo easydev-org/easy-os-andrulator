@@ -48,11 +48,35 @@ open class ClipboardManager {
 }
 
 open class ComponentName {
-    constructor(landroidcontentcontext: android.content.Context, ljavalangclass: Class<*>)
-    open fun getClassName(): String = ""
-    open fun getPackageName(): String = ""
+    private var pkg: String = ""
+    private var cls: String = ""
+    constructor() { }
+    constructor(context: android.content.Context?, cls: Class<*>) { pkg = context?.packageName ?: ""; this.cls = cls.name }
+    constructor(pkg: String?, cls: String?) { this.pkg = pkg ?: ""; this.cls = cls ?: "" }
+    constructor(context: android.content.Context?, cls: String?) : this(context?.packageName ?: "", cls)
+    open fun getClassName(): String = cls
+    open fun getPackageName(): String = pkg
+    open fun getShortClassName(): String = if (cls.startsWith(pkg + ".")) cls.substring(pkg.length) else cls
+    open fun flattenToString(): String = pkg + "/" + cls
+    open fun flattenToShortString(): String = pkg + "/" + getShortClassName()
+    open fun toShortString(): String = "ComponentInfo{" + pkg + "/" + cls + "}"
+    override fun toString(): String = "ComponentInfo{" + pkg + "/" + cls + "}"
+    override fun equals(other: Any?): Boolean = other is ComponentName && other.pkg == pkg && other.cls == cls
+    override fun hashCode(): Int = pkg.hashCode() * 31 + cls.hashCode()
     companion object {
-        @JvmStatic fun unflattenFromString(ljavalangstring: String): android.content.ComponentName = Stub.make("Landroid/content/ComponentName;", 3) as android.content.ComponentName
+        @JvmStatic fun unflattenFromString(s: String?): android.content.ComponentName? {
+            if (s == null) return null
+            val i = s.indexOf('/')
+            if (i <= 0) return null
+            val pkg = s.substring(0, i)
+            var cls = s.substring(i + 1)
+            if (cls.startsWith(".")) cls = pkg + cls
+            return ComponentName(pkg, cls)
+        }
+        @JvmStatic fun createRelative(pkg: String?, cls: String?): android.content.ComponentName? {
+            if (pkg == null || cls == null) return null
+            return ComponentName(pkg, if (cls.startsWith(".")) pkg + cls else cls)
+        }
     }
 }
 

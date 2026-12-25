@@ -75,6 +75,14 @@ class PackageManager(private val context: Context?) {
     }
     fun getApplicationInfo(packageName: String, flags: Int, userId: Int): ApplicationInfo? = getApplicationInfo(packageName, flags)
     fun getApplicationLabel(info: ApplicationInfo): CharSequence = info.loadLabel(this)
+    fun getActivityInfo(component: android.content.ComponentName, flags: Int): ActivityInfo? {
+        val pkg = component.getPackageName(); val cls = component.getClassName()
+        val ai = getActivityInfo(pkg + "/" + cls, flags)
+        if (ai != null) return ai
+        val out = ActivityInfo(cls, pkg)
+        out.applicationInfo = getApplicationInfo(pkg, 0)
+        return out
+    }
     fun getActivityInfo(component: String, flags: Int): ActivityInfo? {
         if (component.contains('/')) {
             val pkg = component.substringBefore('/')
@@ -206,6 +214,13 @@ open class ActivityInfo(className: String?, packageName: String?) {
     var enabled: Boolean = true
     var labelRes: Int = 0
     var theme: Int = 0
+    var parentActivityName: String? = null
+    var permission: String? = null
+    var taskAffinity: String? = null
+    var configChanges: Int = 0
+    var launchMode: Int = 0
+    var metaData: android.os.Bundle? = null
+    var applicationInfo: ApplicationInfo? = null
     fun loadLabel(pm: PackageManager): CharSequence = name ?: ""
 }
 

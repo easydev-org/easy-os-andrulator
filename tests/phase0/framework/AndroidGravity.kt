@@ -23,5 +23,17 @@ object Gravity {
     const val CENTER_RIGHT = 21
     const val TOP_CENTER = 49
     const val BOTTOM_CENTER = 81
+    const val RELATIVE_LAYOUT_DIRECTION = 0x00800000
+    @JvmStatic fun getAbsoluteGravity(gravity: Int, layoutDirection: Int): Int {
+        val result = gravity and RELATIVE_LAYOUT_DIRECTION.inv()
+        if (layoutDirection == 1) {
+            if (result and START == START) { return (result and START.inv()) or RIGHT }
+            if (result and END == END) { return (result and END.inv()) or LEFT }
+        } else {
+            if (result and START == START) { return (result and START.inv()) or LEFT }
+            if (result and END == END) { return (result and END.inv()) or RIGHT }
+        }
+        return result
+    }
 }
 
