@@ -6167,7 +6167,7 @@ pub fn generic_android_stub(vm: &mut Vm, _owner: &str, key: &str, _args: &[Val])
             // object whose class is an interface, which breaks later casts).
             if ret.starts_with("L") && ret.ends_with(';') && ret.len() > 2 {
                 vm.ensure_hierarchy(ret)?;
-                let instantiable = vm.class_info(ret).map(|c| (c.access & (ACC_INTERFACE | ACC_ABSTRACT)) == 0 && !c.auto_stub).unwrap_or(false);
+                let instantiable = vm.class_info(ret).map(|c| (c.access & (ACC_INTERFACE | ACC_ABSTRACT)) == 0).unwrap_or(false);
                 if instantiable {
                     let r = vm.alloc_obj(ret)?;
                     let _ = vm.invoke_virtual(r, "<init>()V", &[]);

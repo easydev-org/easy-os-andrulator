@@ -31,6 +31,8 @@ class WindowManager(private val context: Context?) {
 
     fun getDisplayWidth(): Int = displayWidth
     fun getDisplayHeight(): Int = displayHeight
+    fun getCurrentWindowMetrics(): WindowMetrics = WindowMetrics(android.graphics.Rect(0, 0, displayWidth, displayHeight), android.util.DisplayInfo.densityDpi())
+    fun getMaximumWindowMetrics(): WindowMetrics = getCurrentWindowMetrics()
     fun getCurrentFocus(): View? = focused
     fun getFocusedWindow(): Any? = focusedRoot
     fun addView(view: View, params: LayoutParams?) {
@@ -45,4 +47,11 @@ class WindowManager(private val context: Context?) {
     fun removeViewImmediate(view: View) { removeView(view) }
     fun setFocusedRoot(root: ViewRootImpl?) { focusedRoot = root }
     fun getAttachedViews(): ArrayList<View> = added
+}
+
+open class WindowMetrics(private val boundsValue: android.graphics.Rect, private val densityDpiValue: Int) {
+    constructor() : this(android.graphics.Rect(0, 0, android.util.DisplayInfo.width(), android.util.DisplayInfo.height()), android.util.DisplayInfo.densityDpi())
+    fun getBounds(): android.graphics.Rect = boundsValue
+    fun getDensity(): Int = densityDpiValue
+    fun getWindowInsets(): Any? = null
 }
