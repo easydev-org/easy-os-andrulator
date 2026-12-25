@@ -682,8 +682,6 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/String;", "<init>", "([BIILjava/lang/String;)V", ACC_PUBLIC, native_string_init_bytes_range);
     vm.reg_method("Ljava/lang/String;", "<init>", "([BLjava/nio/charset/Charset;)V", ACC_PUBLIC, native_string_init_bytes_range);
     vm.reg_method("Ljava/lang/String;", "<init>", "([BIILjava/nio/charset/Charset;)V", ACC_PUBLIC, native_string_init_bytes_range);
-    vm.reg_method("Ljava/lang/String;", "replaceAll", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC, native_string_replace_seq);
-    vm.reg_method("Ljava/lang/String;", "matches", "(Ljava/lang/String;)Z", ACC_PUBLIC, native_zero);
     vm.reg_method("Ljava/lang/String;", "contentEquals", "(Ljava/lang/CharSequence;)Z", ACC_PUBLIC, native_string_content_equals);
     vm.reg_method("Ljava/lang/String;", "regionMatches", "(ILjava/lang/String;II)Z", ACC_PUBLIC, native_string_region_matches);
     vm.reg_method("Ljava/lang/String;", "regionMatches", "(ZILjava/lang/String;II)Z", ACC_PUBLIC, native_string_region_matches_ic);
