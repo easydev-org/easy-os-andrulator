@@ -250,7 +250,19 @@ impl SqliteHost for HostFsSqlite {
         }
     }
     fn exec(&mut self, handle: i64, sql: &str, args: &[SqlArg]) -> Result<SqlExecResult, String> {
-        if std::env::var("ANDR_SQLITE_TRACE").is_ok() { eprintln!("SQLITE EXEC [{}] {:?} args={:?}", handle, sql, args.len()); }
+        if std::env::var("ANDR_SQLITE_TRACE").is_ok() {
+            let mut a = String::new();
+            for x in args.iter().take(12) {
+                match x {
+                    SqlArg::Null => a.push_str("null,"),
+                    SqlArg::Int(v) => a.push_str(&format!("{},", v)),
+                    SqlArg::Float(v) => a.push_str(&format!("{},", v)),
+                    SqlArg::Text(t) => a.push_str(&format!("T({}) ,", if t.len() > 24 { &t[..24] } else { t.as_str() })),
+                    SqlArg::Blob(b) => a.push_str(&format!("B({}),", b.len())),
+                }
+            }
+            eprintln!("SQLITE EXEC [{}] {:?} nargs={} [{}]", handle, sql, args.len(), a);
+        }
         let api = match &self.api { Some(a) => a, None => return Err(String::from("libsqlite3 unavailable")) };
         let db = *self.dbs.get(&handle).ok_or_else(|| String::from("invalid database handle"))? as Sqlite3;
         let csql = CString::new(sql).map_err(|_| String::from("SQL contains NUL"))?;

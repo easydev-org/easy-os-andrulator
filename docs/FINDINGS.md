@@ -1278,3 +1278,43 @@ after `pumpWork` round 1 (inspect `Looper.enqueue`'s array growth / ordering and
 `Handler` message removal), or make `WorkManagerTaskExecutor`'s main-thread
 executor drain immediately instead of relying on the virtual clock. Then the
 fetch will proceed to the (still missing) HTTP transport.
+
+## FIXED: WorkManager worker continuation resumes; repo update reaches HTTP download (2026-12-25)
+
+Root causes found and fixed:
+
+1. **`array_put` null normalization (`vm.rs`)**: DEX represents a null
+   object reference as `const/4 vX, #0`; the interpreter kept it as `Val::Int(0)`,
+   so `aput-object` into reference arrays stored an integer. When Room bound
+   `CoreRepository.icon`/`webBaseUrl`/`formatVersion` (all Java nulls) via
+   `bindNull`/`bindText`, `arg_to_sql` saw `Val::Int(0)` and bound SQL integer 0
+   instead of NULL. Reading the row back turned those columns into the string
+   `"0"`, so `Converters.fromStringToLocalizedFileV2("0")` threw
+   `JsonDecodingException: Expected start of the object '{', but had 'EOF'`,
+   aborting `RepositoryDaoInt_Impl.getRepositories()` and the whole
+   `RepoUpdateManager.updateRepos()` loop before `RepoUpdater.update`.
+   `array_put` now normalizes `Val::Int(0)` to `Val::Ref(0)` for `[L...`/`[[...`
+   arrays. Verified: CoreRepository rows now store SQL NULL for icon/webBaseUrl/
+   formatVersion.
+
+2. **Worker continuation clock lookahead (`AndroidActivityThread.kt`)**: the
+   `WorkerWrapper$runWorker$result$1` continuation was posted via
+   `Handler.post` with `whenMillis ≈ +60s` while the deterministic main loop's
+   clock only advances by `sleepMillis` (16ms/frame × 60 frames ≈ 1s). The
+   `pumpWork` virtual-"now" window was raised from 60s to 300s (still bounded),
+   and `pumpWork(4)` is called after the frame loop so late work can drain.
+
+Resulting verified chain (F-Droid, `ANDR_TAPS="58:180,420"`, 360x640):
+`RepoUpdateWorker.doWork` → `RepoUpdateManager.updateRepos` →
+`RepoUpdateManager.updateRepositoryInternal` → `RepoUpdater.update` →
+`IndexV2Updater.updateRepo` → `DownloaderFactoryImpl.create` →
+`HttpDownloader.download` → `HttpManager.head` →
+`MirrorChooserImpl.mirrorRequest` → `MirrorChooserImpl.executeRequest` →
+Ktor `HttpClient` request pipeline → `OkHttpEngine`. The next missing piece is
+the actual network transport: `java.net.Socket`/`InetSocketAddress`/TLS shims
+used by OkHttp's `RealConnection` (the sandbox has no external egress; test
+against a local HTTP server).
+
+Note: `ANDR_THROW_TRACE=1` combined with `ANDR_TRACE_MATCH` now streams matching
+trace lines live to stderr (and includes short string args), so timeout kills
+still leave evidence.

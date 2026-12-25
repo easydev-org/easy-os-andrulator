@@ -226,7 +226,7 @@ open class ActivityThread {
             val nextWhen = Looper.nextMainWhen()
             val now0 = Looper.nativeNowMillis()
             var effNow = now0
-            if (nextWhen != Long.MAX_VALUE && nextWhen > now0 && nextWhen - now0 <= 60000) effNow = nextWhen
+            if (nextWhen != Long.MAX_VALUE && nextWhen > now0 && nextWhen - now0 <= 300000) effNow = nextWhen
             if (Looper.drainMain(effNow, 8) > 0) worked = true
             if (nativePumpBackgroundTasks(16) > 0) worked = true
             if (!worked) break
@@ -269,6 +269,7 @@ open class ActivityThread {
             val hasDelayed = Looper.hasMainMessages()
             if (!Choreographer.hasCallbacks() && !nativeHasPendingTaps() && !hasDelayed && !pendingTraversal && emptyRounds >= 2) break
         }
+        pumpWork(4)
         return frames
     }
 

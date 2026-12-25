@@ -1377,7 +1377,16 @@ impl<'h> Vm<'h> {
         };
         if self.trace {
             let mut a = String::new();
-            for v in args.iter() { a.push_str(&format!("{:?} ", v)); }
+            for v in args.iter() {
+                a.push_str(&format!("{:?} ", v));
+                if let Val::Ref(r) = v {
+                    if *r != NULL {
+                        if let Some(s) = self.str_of(*r) {
+                            if s.len() <= 48 { a.push_str(&format!("<{}> ", s)); }
+                        }
+                    }
+                }
+            }
             self.trace_push(format!("CALL {}.{} [{}]", owner, key, a));
         }
         self.compose_dbg_log(owner, key, args);
@@ -2600,6 +2609,17 @@ impl<'h> Vm<'h> {
     pub fn trace_push(&mut self, line: String) {
         if let Some(m) = &self.trace_match { if !m.split('|').any(|p| !p.is_empty() && line.contains(p)) { return; } }
         const TRACE_MAX: usize = 4096;
+        if self.throw_trace {
+            // ANDR_THROW_TRACE + ANDR_TRACE_MATCH: stream matching trace lines
+            // live to stderr so a timeout/kill still leaves the evidence.
+            let mut buf = String::new();
+            buf.push_str(&line);
+            buf.push('\n');
+            unsafe {
+                extern "C" { fn write(fd: i32, buf: *const u8, count: usize) -> isize; }
+                let _ = write(2, buf.as_ptr(), buf.len());
+            }
+        }
         if self.log_lines.len() >= TRACE_MAX {
             let drop = TRACE_MAX / 2;
             self.log_lines.drain(0..drop);
@@ -2767,6 +2787,13 @@ impl<'h> Vm<'h> {
         if idx < 0 || idx as usize >= olen {
             return Err(VmError::Fatal(format!("array index {} out of bounds (len {})", idx, olen)));
         }
+        // DEX represents a null object reference as `const/4 vX, #0`, which the
+        // interpreter holds as Val::Int(0). When storing into a reference array
+        // normalize it to Val::Ref(0) so native code (e.g. SQLite bind args) can
+        // distinguish null from integer 0.
+        let v = if matches!(v, Val::Int(0)) && (o.class.starts_with("[L") || o.class.starts_with("[[")) {
+            Val::Ref(0)
+        } else { v };
         if let ObjData::Array(x) = &mut o.data { x[idx as usize] = v; }
         Ok(())
     }
