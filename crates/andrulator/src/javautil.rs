@@ -1867,6 +1867,20 @@ fn native_number_int(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 fn native_class_for_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let n = vm.str_of(args.get(args.len() - 1).map(|v| v.as_ref()).unwrap_or(0)).unwrap_or("").replace('.', "/");
     let desc = alloc::format!("L{};", n);
+    // Android's Class.forName throws ClassNotFoundException for classes that are
+    // not on the classpath; it must NOT synthesize an auto-stub. Optional
+    // dependency probes (e.g. kotlin-reflect's ReflectionFactoryImpl) rely on
+    // the exception to fall back to their pure-Kotlin implementation.
+    if vm.class_info(&desc).is_none() {
+        let _ = vm.ensure_class(&desc);
+    }
+    let missing = match vm.class_info(&desc) {
+        None => true,
+        Some(c) => c.auto_stub,
+    };
+    if missing {
+        return Err(vm.make_exception("Ljava/lang/ClassNotFoundException;", &n.replace('/', ".")));
+    }
     let r = vm.alloc_class_obj(&desc)?;
     Ok(Val::Ref(r))
 }
@@ -1927,7 +1941,26 @@ fn native_thread_init_named(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Int(0))
 }
 fn native_empty_stack_trace(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
-    let r = vm.alloc_array("[Ljava/lang/StackTraceElement;", 0, Val::Ref(0))?;
+    // Kotlin's Throwable stack-trace helpers read element 0 unconditionally, so
+    // return a single synthetic frame describing the top of the guest stack.
+    let mut cls = String::from("Unknown");
+    let mut meth = String::from("<unknown>");
+    if let Some(top) = vm.call_names.last() {
+        // key format: class.method(proto)ret
+        if let Some(i) = top.find('.') {
+            cls = String::from(&top[..i]);
+            let rest = &top[i + 1..];
+            let j = rest.find('(').unwrap_or(rest.len());
+            meth = String::from(&rest[..j]);
+        }
+    }
+    let r = vm.alloc_array("[Ljava/lang/StackTraceElement;", 1, Val::Ref(0))?;
+    let el = vm.alloc_obj("Ljava/lang/StackTraceElement;")?;
+    let cn = vm.alloc_string(&cls);
+    let mn = vm.alloc_string(&meth);
+    let _ = vm.set_instance_field(el, "declaringClass", Val::Ref(cn));
+    let _ = vm.set_instance_field(el, "methodName", Val::Ref(mn));
+    if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(r)?.data { a[0] = Val::Ref(el); }
     Ok(Val::Ref(r))
 }
 fn native_thread_state(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {

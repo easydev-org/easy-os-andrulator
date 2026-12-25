@@ -820,7 +820,8 @@ impl<'h> Vm<'h> {
         self.ensure_hierarchy(class_desc)?;
         let nfields = self.instance_field_count(class_desc)?;
         let o = Obj { class: String::from(class_desc), fields: vec![Val::Int(0); nfields], data: ObjData::None };
-        Ok(self.push_obj(o))
+        let r = self.push_obj(o);
+        Ok(r)
     }
 
     pub fn alloc_string(&mut self, s: &str) -> Ref {

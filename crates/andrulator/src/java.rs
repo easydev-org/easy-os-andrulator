@@ -1647,15 +1647,21 @@ fn native_class_get_package(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 fn class_for_name_impl(vm: &mut Vm, n: String) -> Result<Val, VmError> {
     let desc = alloc::format!("L{};", n.replace('.', "/"));
     // Unknown classes must raise ClassNotFoundException so optional-dependency
-    // probes (e.g. OkHttp's ConscryptSocketAdapter try/catch) take their
-    // no-dependency branch.
-    if vm.class_info(&desc).is_none() {
+    // probes (e.g. OkHttp's ConscryptSocketAdapter, kotlin-reflect's
+    // ReflectionFactoryImpl) take their no-dependency branch. A synthesized
+    // auto-stub is NOT present on the classpath, so treat it as missing too.
+    let mut explicit = vm.class_info(&desc).map(|c| !c.auto_stub).unwrap_or(false);
+    if !explicit {
+        explicit = vm.class_info(&desc).is_some();
+    }
+    if !explicit {
         if let Err(e) = vm.ensure_hierarchy(&desc) {
             let mut msg = String::new();
             if let VmError::Fatal(s) = &e { msg.push_str(s); }
             return Err(vm.make_exception("Ljava/lang/ClassNotFoundException;", if msg.is_empty() { &n } else { &msg }));
         }
-        if vm.class_info(&desc).is_none() {
+        let present = vm.class_info(&desc).map(|c| !c.auto_stub).unwrap_or(false);
+        if !present {
             return Err(vm.make_exception("Ljava/lang/ClassNotFoundException;", &n));
         }
     }
@@ -2722,9 +2728,31 @@ fn it_list(vm: &Vm, r: u32) -> (u32, i32) {
     let index = match vm.get_instance_field(r, "index") { Ok(Val::Int(i)) => i, _ => 0 };
     (list, index)
 }
+/// Size and element access through the guest object's virtual methods so that
+/// iterators work for any List implementation (ArrayList, Kotlin's
+/// kotlin.collections.ArrayDeque stored in `elementData`/`head`, APK-shipped
+/// classes, etc.) instead of only our synthetic `size`/`data` fields.
+fn list_size_virtual(vm: &mut Vm, list: u32) -> i32 {
+    if list == 0 { return 0; }
+    let cls = vm.class_of(list).map(String::from).unwrap_or_default();
+    if cls.is_empty() { return al_state(vm, list).0; }
+    match vm.invoke_virtual(list, "size()I", &[]) {
+        Ok(v) => v.as_int(),
+        Err(_) => al_state(vm, list).0,
+    }
+}
+fn list_get_virtual(vm: &mut Vm, list: u32, i: i32) -> Val {
+    if list == 0 || i < 0 { return Val::Ref(0); }
+    let cls = vm.class_of(list).map(String::from).unwrap_or_default();
+    if cls.is_empty() { return al_at(vm, list, i); }
+    match vm.invoke_virtual(list, "get(I)Ljava/lang/Object;", &[Val::Int(i)]) {
+        Ok(v) => v,
+        Err(_) => al_at(vm, list, i),
+    }
+}
 fn native_it_has_next(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let (list, index) = it_list(vm, args[0].as_ref());
-    let (size, _) = al_state(vm, list);
+    let size = list_size_virtual(vm, list);
     Ok(Val::Int(if index < size { 1 } else { 0 }))
 }
 fn native_al_add_at(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -3433,11 +3461,11 @@ fn native_ad_peek(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 fn native_it_next(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let (list, index) = it_list(vm, r);
-    let (size, _data) = al_state(vm, list);
+    let size = list_size_virtual(vm, list);
     if index >= size { return Err(vm.make_exception("Ljava/util/NoSuchElementException;", "iterator exhausted")); }
     vm.set_instance_field(r, "index", Val::Int(index + 1))?;
     let _ = vm.set_instance_field(r, "lastRet", Val::Int(index));
-    Ok(al_at(vm, list, index))
+    Ok(list_get_virtual(vm, list, index))
 }
 fn native_it_remove(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
@@ -3454,7 +3482,12 @@ fn native_it_set(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let (list, _index) = it_list(vm, r);
     let last = match vm.get_instance_field(r, "lastRet") { Ok(Val::Int(v)) => v, _ => -1 };
     if last < 0 { return Err(vm.make_exception("Ljava/lang/IllegalStateException;", "no last element")); }
-    let _ = native_al_set(vm, &[Val::Ref(list), Val::Int(last), args.get(1).copied().unwrap_or(Val::Ref(0))])?;
+    let cls = vm.class_of(list).map(String::from).unwrap_or_default();
+    if cls == "Ljava/util/ArrayList;" || cls == "Ljava/util/AbstractList;" || cls == "Ljava/util/List;" || cls == "Ljava/util/ArrayDeque;" {
+        let _ = native_al_set(vm, &[Val::Ref(list), Val::Int(last), args.get(1).copied().unwrap_or(Val::Ref(0))])?;
+    } else {
+        let _ = vm.invoke_virtual(list, "set(ILjava/lang/Object;)Ljava/lang/Object;", &[Val::Int(last), args.get(1).copied().unwrap_or(Val::Ref(0))])?;
+    }
     Ok(Val::Int(0))
 }
 fn native_it_add(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -3476,7 +3509,7 @@ fn native_it_previous(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     if index <= 0 { return Err(vm.make_exception("Ljava/util/NoSuchElementException;", "no previous")); }
     vm.set_instance_field(r, "index", Val::Int(index - 1))?;
     vm.set_instance_field(r, "lastRet", Val::Int(index - 1))?;
-    Ok(al_at(vm, list, index - 1))
+    Ok(list_get_virtual(vm, list, index - 1))
 }
 fn native_it_next_index(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let (_list, index) = it_list(vm, args[0].as_ref());
@@ -6090,13 +6123,19 @@ pub fn generic_android_stub(vm: &mut Vm, _owner: &str, key: &str, _args: &[Val])
         // check-cast and "no instance / none" is the natural default.
         "Ljava/lang/Object;" => Ok(Val::Ref(0)),
         _ => {
-            // object/array return: allocate an instance so callers can safely cast/deref
+            // object/array return: allocate an instance so callers can safely cast/deref,
+            // but never instantiate an interface or abstract class (that produces an
+            // object whose class is an interface, which breaks later casts).
             if ret.starts_with("L") && ret.ends_with(';') && ret.len() > 2 {
                 vm.ensure_hierarchy(ret)?;
-                let r = vm.alloc_obj(ret)?;
-                // best-effort zero-arg constructor
-                let _ = vm.invoke_virtual(r, "<init>()V", &[]);
-                Ok(Val::Ref(r))
+                let instantiable = vm.class_info(ret).map(|c| (c.access & (ACC_INTERFACE | ACC_ABSTRACT)) == 0 && !c.auto_stub).unwrap_or(false);
+                if instantiable {
+                    let r = vm.alloc_obj(ret)?;
+                    let _ = vm.invoke_virtual(r, "<init>()V", &[]);
+                    Ok(Val::Ref(r))
+                } else {
+                    Ok(Val::Ref(0))
+                }
             } else {
                 Ok(Val::Ref(0))
             }
