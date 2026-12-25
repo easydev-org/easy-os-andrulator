@@ -1064,7 +1064,13 @@ impl<'h> Vm<'h> {
             }
         }
         let mut alt_superclasses: Vec<String> = Vec::new();
+        let mut interfaces = cd.interfaces.clone();
         for (_d_idx, cdef) in extra_defs.iter() {
+            // Merge interfaces from duplicate definitions (R8 may strip marker
+            // interfaces such as kotlin.enums.EnumEntries from the APK copy).
+            for iface in cdef.interfaces.iter() {
+                if !interfaces.contains(iface) { interfaces.push(iface.clone()); }
+            }
             if let Some(sc) = &cdef.superclass {
                 if cdef.access & 0x0200 != 0 { continue; }
                 if Some(sc) != cd.superclass.as_ref() && !alt_superclasses.contains(sc) && sc != "Ljava/lang/Object;" {
@@ -1075,7 +1081,7 @@ impl<'h> Vm<'h> {
         let class = Class {
             desc: String::from(desc),
             superclass: cd.superclass.clone(),
-            interfaces: cd.interfaces.clone(),
+            interfaces,
             dex_idx: Some(dex_idx),
             alt_superclasses,
             access: cd.access,

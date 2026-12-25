@@ -228,6 +228,13 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Long;", "numberOfLeadingZeros", "(J)I", ACC_PUBLIC | ACC_STATIC, native_long_nlz);
     vm.reg_method("Ljava/lang/Long;", "bitCount", "(J)I", ACC_PUBLIC | ACC_STATIC, native_long_bit_count);
     vm.reg_method("Ljava/lang/Long;", "compare", "(JJ)I", ACC_PUBLIC | ACC_STATIC, native_long_compare);
+    vm.reg_method("Ljava/lang/Long;", "compareUnsigned", "(JJ)I", ACC_PUBLIC | ACC_STATIC, native_long_compare_unsigned);
+    vm.reg_method("Ljava/lang/Long;", "divideUnsigned", "(JJ)J", ACC_PUBLIC | ACC_STATIC, native_long_divide_unsigned);
+    vm.reg_method("Ljava/lang/Long;", "remainderUnsigned", "(JJ)J", ACC_PUBLIC | ACC_STATIC, native_long_remainder_unsigned);
+    vm.reg_method("Ljava/lang/Long;", "toUnsignedString", "(J)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_long_to_unsigned_string);
+    vm.reg_method("Ljava/lang/Long;", "toUnsignedString", "(JI)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_long_to_unsigned_string_radix);
+    vm.reg_method("Ljava/lang/Long;", "parseUnsignedLong", "(Ljava/lang/String;)J", ACC_PUBLIC | ACC_STATIC, native_long_parse_unsigned);
+    vm.reg_method("Ljava/lang/Long;", "parseUnsignedLong", "(Ljava/lang/String;I)J", ACC_PUBLIC | ACC_STATIC, native_long_parse_unsigned_radix);
     vm.reg_method("Ljava/lang/Long;", "compareTo", "(Ljava/lang/Long;)I", ACC_PUBLIC, native_long_compare_to);
     vm.reg_method("Ljava/lang/Long;", "compareTo", "(Ljava/lang/Object;)I", ACC_PUBLIC, native_long_compare_to);
     vm.reg_method("Ljava/lang/Long;", "signum", "(J)I", ACC_PUBLIC | ACC_STATIC, native_long_signum);
@@ -4214,6 +4221,43 @@ fn native_long_bit_count(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { O
 fn native_long_compare(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let a = args[0].as_long(); let b = args[1].as_long();
     Ok(Val::Int(if a < b { -1 } else if a > b { 1 } else { 0 }))
+}
+fn native_long_compare_unsigned(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = args[0].as_long() as u64; let b = args[1].as_long() as u64;
+    Ok(Val::Int(if a < b { -1 } else if a > b { 1 } else { 0 }))
+}
+fn native_long_divide_unsigned(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = args[0].as_long() as u64; let b = args[1].as_long() as u64;
+    Ok(Val::Long(if b == 0 { 0 } else { (a / b) as i64 }))
+}
+fn native_long_remainder_unsigned(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = args[0].as_long() as u64; let b = args[1].as_long() as u64;
+    Ok(Val::Long(if b == 0 { 0 } else { (a % b) as i64 }))
+}
+fn native_long_to_unsigned_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = args[0].as_long() as u64;
+    let s = alloc::format!("{}", v);
+    let r = vm.alloc_string(&s); Ok(Val::Ref(r))
+}
+fn native_long_to_unsigned_string_radix(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = args[0].as_long() as u64;
+    let radix = args.get(1).map(|x| x.as_int()).unwrap_or(10);
+    let r = if radix == 16 { let s = alloc::format!("{:x}", v); vm.alloc_string(&s) }
+            else if radix == 2 { let s = alloc::format!("{:b}", v); vm.alloc_string(&s) }
+            else if radix == 8 { let s = alloc::format!("{:o}", v); vm.alloc_string(&s) }
+            else { let s = alloc::format!("{}", v); vm.alloc_string(&s) };
+    Ok(Val::Ref(r))
+}
+fn native_long_parse_unsigned(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let v = s.parse::<u64>().unwrap_or(0);
+    Ok(Val::Long(v as i64))
+}
+fn native_long_parse_unsigned_radix(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let radix = args.get(1).map(|x| x.as_int()).unwrap_or(10).clamp(2, 36) as u32;
+    let v = u64::from_str_radix(s.trim(), radix).unwrap_or(0);
+    Ok(Val::Long(v as i64))
 }
 fn native_long_hash(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let v = args[0].as_long() as u64;
