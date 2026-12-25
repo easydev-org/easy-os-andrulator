@@ -2013,6 +2013,7 @@ fn native_thread_start(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     // is driven by the main/blocking path or frame pump instead.
     let daemon = matches!(vm.get_instance_field(r, "daemon"), Ok(Val::Int(v)) if v != 0);
     if daemon {
+        if !vm.daemon_threads.contains(&r) { vm.daemon_threads.push(r); }
         return Ok(Val::Int(0));
     }
     let prev = vm.current_thread;

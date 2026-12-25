@@ -1324,7 +1324,10 @@ fn native_noop(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::In
 fn native_cond_await(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     // Single-threaded VM: use the await point to run queued background tasks
     // (the notification the caller is waiting for comes from one of them).
-    for _ in 0..8 { if vm.pump_background_tasks(64) == 0 { break; } }
+    for _ in 0..8 {
+        let n = vm.pump_background_tasks(64) + vm.pump_daemon_threads(64);
+        if n == 0 { break; }
+    }
     idle_wait_check(vm)?;
     Ok(Val::Int(0))
 }
@@ -1352,7 +1355,10 @@ fn native_cond_signal(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Int(0))
 }
 fn native_object_wait(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
-    for _ in 0..8 { if vm.pump_background_tasks(64) == 0 { break; } }
+    for _ in 0..8 {
+        let n = vm.pump_background_tasks(64) + vm.pump_daemon_threads(64);
+        if n == 0 { break; }
+    }
     idle_wait_check(vm)?;
     Ok(Val::Int(0))
 }
@@ -1363,7 +1369,7 @@ fn native_object_wait(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
 fn native_locksupport_park(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let mut total = 0usize;
     for _ in 0..8 {
-        let n = vm.pump_background_tasks(64);
+        let n = vm.pump_background_tasks(64) + vm.pump_daemon_threads(64);
         total += n;
         if n == 0 { break; }
     }

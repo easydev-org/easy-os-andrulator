@@ -532,6 +532,13 @@ pub struct Vm<'h> {
     pub coroutine_schedulers: Vec<Ref>,
     /// Cached worker Thread identity used while running background coroutine tasks.
     pub worker_thread: Option<Ref>,
+    /// Daemon `Thread`s started by the guest (e.g. obfuscated kotlinx.coroutines
+    /// dispatcher workers). They never return from run(), so they are not run
+    /// inline at start(); `pump_daemon_threads` cooperatively runs them at
+    /// park/wait points with a small idle budget, aborting when they park.
+    pub daemon_threads: Vec<Ref>,
+    /// Re-entrancy guard for daemon-thread pumping.
+    pub daemon_pump_depth: u32,
     /// Number of completed GC cycles and live objects at the last cycle.
     pub gc_cycles: u64,
     pub gc_live: usize,
@@ -668,6 +675,8 @@ impl<'h> Vm<'h> {
             default_executor: None,
             coroutine_schedulers: Vec::new(),
             worker_thread: None,
+            daemon_threads: Vec::new(),
+            daemon_pump_depth: 0,
             gc_cycles: 0,
             gc_live: 0,
             gc_free: 0,
@@ -2814,6 +2823,56 @@ impl<'h> Vm<'h> {
         }
         let root_mark = self.gc_roots.len();
         let ran = self.pump_background_tasks_inner(max_tasks);
+        self.gc_roots.truncate(root_mark);
+        ran
+    }
+
+    /// Cooperatively run guest daemon threads (obfuscated kotlinx.coroutines
+    /// dispatcher workers, DefaultExecutor, etc.) at blocking points
+    /// (LockSupport.park / Object.wait / Condition.await). Each run gets a small
+    /// idle budget and unwinds when it parks; if kotlinx classes are recognizable
+    /// (not obfuscated) `pump_background_tasks` already drains their queues.
+    pub fn pump_daemon_threads(&mut self, max_tasks: usize) -> usize {
+        if self.daemon_pump_depth > 0 || self.daemon_threads.is_empty() { return 0; }
+        if self.classes.contains_key("Lkotlinx/coroutines/DefaultExecutor;")
+            || self.classes.contains_key("Lkotlinx/coroutines/scheduling/CoroutineScheduler;") {
+            return 0;
+        }
+        let root_mark = self.gc_roots.len();
+        self.daemon_pump_depth += 1;
+        let mut ran = 0usize;
+        let threads: Vec<Ref> = self.daemon_threads.clone();
+        for t in threads {
+            if ran >= max_tasks { break; }
+            if t == 0 { continue; }
+            let started = matches!(self.get_instance_field(t, "started"), Ok(Val::Int(v)) if v != 0);
+            if !started { continue; }
+            let prev_budget = self.idle_wait_budget;
+            self.idle_wait_budget = 8;
+            let steps_before = self.steps;
+            let res = self.invoke_virtual(t, "run()V", &[]);
+            let progressed = self.steps.saturating_sub(steps_before) > 200;
+            self.idle_wait_budget = prev_budget;
+            let ok = match res {
+                Ok(_) => true,
+                Err(VmError::Fatal(ref msg)) if msg.contains("idle coordinator loop aborted") => true,
+                Err(e) => {
+                    if self.throw_trace {
+                        let msg = match &e {
+                            VmError::Throw(r) => self.exc_message(*r),
+                            VmError::Fatal(s) => s.clone(),
+                        };
+                        let mut ctx = String::new();
+                        for f in self.call_names.iter().rev().take(8) { ctx.push_str(" <- "); ctx.push_str(f); }
+                        self.log_lines.push(alloc::format!("[daemon-throw] {} {}", msg, ctx));
+                    }
+                    false
+                }
+            };
+            if ok && progressed { ran += 1; }
+            if !progressed { break; }
+        }
+        self.daemon_pump_depth -= 1;
         self.gc_roots.truncate(root_mark);
         ran
     }
