@@ -1318,3 +1318,37 @@ against a local HTTP server).
 Note: `ANDR_THROW_TRACE=1` combined with `ANDR_TRACE_MATCH` now streams matching
 trace lines live to stderr (and includes short string args), so timeout kills
 still leave evidence.
+
+## ADDED: host-backed TCP + TLS transport (java.net / javax.net.ssl) (2026-12-25)
+
+- `Host::net_*` hooks + `NetHost` trait; `apkrun` implements `HostNet`
+  (`std::net::TcpStream` for TCP, OpenSSL `libssl.so.3` via `dlopen` for TLS
+  with hostname verification). `ANDR_NO_NET=1` disables it.
+- `crates/andrulator/src/net.rs` registers native builtins for
+  `java.net.{Socket,SocketInputStream,SocketOutputStream,InetAddress,
+  Inet4Address,Inet6Address,InetSocketAddress,Proxy,Proxy$Type,URL,URI,
+  URLEncoder,URLDecoder,SocketException,ConnectException,UnknownHostException,
+  SocketTimeoutException,ProtocolException,URLConnection,HttpURLConnection}` and
+  `javax.net.{SocketFactory}` / `javax.net.ssl.{SSLContext,SSLSocketFactory,
+  SSLSocket,SSLSession,SSLSessionContext,SSLParameters,TrustManagerFactory,
+  KeyManagerFactory,TrustManager,X509TrustManager,HostnameVerifier,HttpsURLConnection,
+  SSLException,SSLHandshakeException,SSLPeerUnverifiedException}`, plus
+  `java.security.cert.{Certificate,X509Certificate}`, `java.security.Principal`,
+  `X500Principal`, `SecureRandom`, `android.security.NetworkSecurityPolicy`,
+  `android.net.ssl.SSLSockets`.
+- `String([BII[,Charset])` constructors added (needed by socket readers).
+- `tests/phase17_net`: connects to a local HTTP server (port 18017) and a local
+  HTTPS server (port 18018, self-signed cert), verifies response body and TLS
+  session (TLSv1.3 + peer cert). PASS.
+- Synthesized `X509Certificate` objects carry the verified host in `subjectDN`
+  and `getSubjectAlternativeNames()` so OkHttp's `OkHostnameVerifier` accepts
+  the connection (the host already verified chain + hostname in OpenSSL).
+
+F-Droid status after this: `RepoUpdateManager.updateRepositoryInternal` →
+`RepoUpdater.update` → `IndexV2Updater.updateRepo` → `HttpDownloader.download`
+→ `HttpManager.head` → `MirrorChooserImpl.mirrorRequest` are all reached, but
+`MirrorChooserImpl.mirrorRequest$suspendImpl` spends >10 minutes inside
+`MirrorChooserWithParameters.orderMirrors` (repeated comparator calls) and does
+not reach `executeRequest` / OkHttp within the 20M-step budget. That mirror
+sorting is the next thing to investigate; OkHttp transport itself is verified
+via phase17 (plain + TLS).
