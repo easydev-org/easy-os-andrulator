@@ -2500,21 +2500,41 @@ fn native_al_new_collection(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let recv = args[0].as_ref();
     let src = args.get(1).copied().unwrap_or(Val::Ref(0)).as_ref();
     if src != 0 {
-        let ssize = match vm.get_instance_field(src, "size") { Ok(Val::Int(n)) => n, _ => -1 };
-        let sdata = match vm.get_instance_field(src, "data") { Ok(Val::Ref(d)) => d, _ => 0 };
-        if sdata != 0 && ssize >= 0 {
-            let vals: Vec<Val> = match vm.obj(sdata)?.data { crate::vm::ObjData::Array(ref a) => a.clone(), _ => Vec::new() };
-            for i in 0..(ssize as usize).min(vals.len()) {
-                let _ = vm.invoke_virtual(recv, "add(Ljava/lang/Object;)Z", &[vals[i]]);
+        let cls = vm.class_of(src).map(String::from).unwrap_or_default();
+        let is_our_list = cls == "Ljava/util/ArrayList;" || cls == "Ljava/util/AbstractList;" || cls == "Ljava/util/List;" || cls == "Ljava/util/ArrayDeque;";
+        if is_our_list {
+            let ssize = match vm.get_instance_field(src, "size") { Ok(Val::Int(n)) => n, _ => -1 };
+            let sdata = match vm.get_instance_field(src, "data") { Ok(Val::Ref(d)) => d, _ => 0 };
+            if sdata != 0 && ssize >= 0 {
+                let vals: Vec<Val> = match vm.obj(sdata)?.data { crate::vm::ObjData::Array(ref a) => a.clone(), _ => Vec::new() };
+                for i in 0..(ssize as usize).min(vals.len()) {
+                    let _ = vm.invoke_virtual(recv, "add(Ljava/lang/Object;)Z", &[vals[i]]);
+                }
             }
         } else {
-            // Generic Collection implementation (e.g. Kotlin ArrayAsCollection):
-            // materialise it through its toArray() method.
-            let arr = vm.invoke_virtual(src, "toArray()[Ljava/lang/Object;", &[])?;
-            let ar = arr.as_ref();
-            if ar != 0 {
-                let vals: Vec<Val> = match vm.obj(ar)?.data { crate::vm::ObjData::Array(ref a) => a.clone(), _ => Vec::new() };
-                for v in vals { let _ = vm.invoke_virtual(recv, "add(Ljava/lang/Object;)Z", &[v]); }
+            // APK-shipped List/Collection implementations (Kotlin ArrayDeque
+            // stored in `elementData`/`head`, ArrayAsCollection, ...): copy via
+            // their virtual size()/get() methods, falling back to toArray().
+            let mut copied = false;
+            let sz = vm.invoke_virtual(src, "size()I", &[]).map(|v| v.as_int()).unwrap_or(-1);
+            if sz >= 0 {
+                let mut ok = true;
+                for i in 0..sz {
+                    match vm.invoke_virtual(src, "get(I)Ljava/lang/Object;", &[Val::Int(i)]) {
+                        Ok(v) => { let _ = vm.invoke_virtual(recv, "add(Ljava/lang/Object;)Z", &[v]); }
+                        Err(_) => { ok = false; break; }
+                    }
+                }
+                copied = ok;
+            }
+            if !copied {
+                if let Ok(arr) = vm.invoke_virtual(src, "toArray()[Ljava/lang/Object;", &[]) {
+                    let ar = arr.as_ref();
+                    if ar != 0 {
+                        let vals: Vec<Val> = match vm.obj(ar)?.data { crate::vm::ObjData::Array(ref a) => a.clone(), _ => Vec::new() };
+                        for v in vals { let _ = vm.invoke_virtual(recv, "add(Ljava/lang/Object;)Z", &[v]); }
+                    }
+                }
             }
         }
     }
@@ -5832,12 +5852,31 @@ fn native_class_get_constructor(vm: &mut Vm, args: &[Val]) -> Result<Val, VmErro
 }
 fn native_class_get_constructors(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let desc = vm.class_obj_desc(args[0].as_ref()).unwrap_or_default();
-    let r = vm.alloc_obj("Ljava/lang/reflect/Constructor;")?;
-    let ds = vm.alloc_string(&desc);
-    let ps = vm.alloc_string("");
-    vm.set_instance_field(r, "declaringClass", Val::Ref(ds))?;
-    vm.set_instance_field(r, "proto", Val::Ref(ps))?;
-    let arr = vm.alloc_array("[Ljava/lang/reflect/Constructor;", 1, Val::Ref(r))?;
+    if desc.is_empty() { return Ok(Val::Ref(vm.alloc_array("[Ljava/lang/reflect/Constructor;", 0, Val::Ref(0))?)); }
+    let _ = vm.ensure_hierarchy(&desc);
+    // Real constructor list from the class's <init> methods (DEX direct methods
+    // + native constructors registered on the class). SavedStateViewModelFactory
+    // iterates getConstructors() and matches parameter types.
+    let mut protos: Vec<String> = Vec::new();
+    if let Some(c) = vm.class_info(&desc) {
+        for k in c.methods.keys() {
+            if let Some(rest) = k.strip_prefix("<init>(") {
+                if let Some(end) = rest.find(')') {
+                    let proto = String::from(&rest[..end]);
+                    if !protos.contains(&proto) { protos.push(proto); }
+                }
+            }
+        }
+    }
+    let arr = vm.alloc_array("[Ljava/lang/reflect/Constructor;", protos.len(), Val::Ref(0))?;
+    for (i, proto) in protos.iter().enumerate() {
+        let r = vm.alloc_obj("Ljava/lang/reflect/Constructor;")?;
+        let ds = vm.alloc_string(&desc);
+        let ps = vm.alloc_string(proto);
+        vm.set_instance_field(r, "declaringClass", Val::Ref(ds))?;
+        vm.set_instance_field(r, "proto", Val::Ref(ps))?;
+        if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data { a[i] = Val::Ref(r); }
+    }
     Ok(Val::Ref(arr))
 }
 fn native_empty_types(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {

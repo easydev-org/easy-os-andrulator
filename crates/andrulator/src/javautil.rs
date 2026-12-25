@@ -667,7 +667,7 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/util/Objects;", "toString", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_objects_to_string2);
     vm.reg_method("Ljava/util/Objects;", "isNull", "(Ljava/lang/Object;)Z", ACC_PUBLIC | ACC_STATIC, native_objects_is_null);
     vm.reg_method("Ljava/util/Objects;", "nonNull", "(Ljava/lang/Object;)Z", ACC_PUBLIC | ACC_STATIC, native_objects_non_null);
-    vm.reg_class("Ljava/util/UUID;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_class("Ljava/util/UUID;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;", "Ljava/lang/Comparable;"], ACC_PUBLIC | ACC_FINAL);
     vm.reg_inst_field("Ljava/util/UUID;", "text", "Ljava/lang/String;");
     vm.reg_method("Ljava/util/UUID;", "randomUUID", "()Ljava/util/UUID;", ACC_PUBLIC | ACC_STATIC, native_uuid_random);
     vm.reg_method("Ljava/util/UUID;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_uuid_to_string);
