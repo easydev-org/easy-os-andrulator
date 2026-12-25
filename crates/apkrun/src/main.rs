@@ -3,6 +3,7 @@
 //! for Linux iteration; the easyos server uses the same library code.
 
 mod hostfs;
+mod hostnet;
 use andrulator::android::{fb_hash, fb_lit, FramebufferHost};
 use andrulator::dex::Dex;
 use andrulator::vm::{Host, ResHost, Vm};
@@ -329,6 +330,9 @@ fn main() {
         host.fs = Some(Box::new(fs));
         let data_root2 = std::env::var("ANDR_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from("/tmp/andr_data"));
         host.sqlite = Some(Box::new(hostfs::HostFsSqlite::new(data_root2)));
+        if std::env::var("ANDR_NO_NET").is_err() {
+            host.net = Some(Box::new(hostnet::HostNet::new()));
+        }
     }
     {
         let mut res = andrulator::android::ResData::new();

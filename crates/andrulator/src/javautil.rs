@@ -1281,6 +1281,7 @@ fn native_empty_stacktrace(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let r = vm.alloc_array("[Ljava/lang/StackTraceElement;", 0, Val::Ref(0))?; Ok(Val::Ref(r))
 }
 fn native_identity_self(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(args[0].as_ref())) }
+pub fn native_throwable_init_msg_pub(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { native_throwable_init_msg(vm, args) }
 fn native_throwable_init_msg(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     vm.set_instance_field(args[0].as_ref(), "detailMessage", args.get(1).copied().unwrap_or(Val::Ref(0)))?;
     if let Some(c) = args.get(2) { vm.set_instance_field(args[0].as_ref(), "cause", *c)?; }

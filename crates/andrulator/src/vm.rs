@@ -222,6 +222,39 @@ pub trait Host {
         let _ = (handle, sql, args);
         Err(String::from("sqlite not available on this host"))
     }
+    // ---- host networking (java.net.Socket / TLS) ----
+    /// Open a TCP connection to host:port (with timeout ms). Returns a handle > 0
+    /// or a negative error code (-1 connect failed, -2 timeout, -3 unknown host).
+    fn net_connect(&mut self, _host: &str, _port: i32, _timeout_ms: i32) -> i64 { -1 }
+    /// Read up to `max` bytes from a connection. Returns bytes read (>0), 0 on
+    /// EOF, or -1 on error.
+    fn net_read(&mut self, _handle: i64, _buf: &mut [u8]) -> i32 { -1 }
+    /// Write bytes to a connection. Returns bytes written (>=0) or -1 on error.
+    fn net_write(&mut self, _handle: i64, _data: &[u8]) -> i32 { -1 }
+    /// Close a connection handle.
+    fn net_close(&mut self, _handle: i64) { let _ = _handle; }
+    /// Resolve a hostname to one or more IP addresses (as 4- or 16-byte vectors).
+    fn net_resolve(&mut self, _host: &str) -> Vec<Vec<u8>> { Vec::new() }
+    /// Start a TLS handshake over an existing TCP handle for `host`. Returns
+    /// true on success; the same handle is then used for encrypted I/O.
+    fn net_tls_start(&mut self, _handle: i64, _host: &str) -> bool { false }
+    /// TLS session info after a successful handshake: (protocol, cipher_suite,
+    /// peer certificate chain in DER).
+    fn net_tls_info(&mut self, _handle: i64) -> Option<(String, String, Vec<Vec<u8>>)> { None }
+}
+
+/// Host-side networking provider (TCP + TLS sockets). The VM itself has no OS
+/// syscalls; `java.net.Socket` and `javax.net.ssl.SSLSocket` delegate here.
+pub trait NetHost {
+    /// Connect to host:port with timeout (ms). Returns handle > 0 or a negative
+    /// error code: -1 connect failed, -2 timeout, -3 unknown host.
+    fn connect(&mut self, host: &str, port: i32, timeout_ms: i32) -> i64 { let _ = (host, port, timeout_ms); -1 }
+    fn read(&mut self, handle: i64, buf: &mut [u8]) -> i32 { let _ = (handle, buf); -1 }
+    fn write(&mut self, handle: i64, data: &[u8]) -> i32 { let _ = (handle, data); -1 }
+    fn close(&mut self, handle: i64) { let _ = handle; }
+    fn resolve(&mut self, host: &str) -> Vec<Vec<u8>> { let _ = host; Vec::new() }
+    fn tls_start(&mut self, handle: i64, host: &str) -> bool { let _ = (handle, host); false }
+    fn tls_info(&mut self, handle: i64) -> Option<(String, String, Vec<Vec<u8>>)> { let _ = handle; None }
 }
 
 /// SQLite bind argument (host-backed SQLite implementation).
@@ -366,6 +399,13 @@ impl<'a> Host for ResHost<'a> {
     fn sqlite_query(&mut self, handle: i64, sql: &str, args: &[SqlArg]) -> Result<SqlResult, String> {
         self.inner.sqlite_query(handle, sql, args)
     }
+    fn net_connect(&mut self, host: &str, port: i32, timeout_ms: i32) -> i64 { self.inner.net_connect(host, port, timeout_ms) }
+    fn net_read(&mut self, handle: i64, buf: &mut [u8]) -> i32 { self.inner.net_read(handle, buf) }
+    fn net_write(&mut self, handle: i64, data: &[u8]) -> i32 { self.inner.net_write(handle, data) }
+    fn net_close(&mut self, handle: i64) { self.inner.net_close(handle) }
+    fn net_resolve(&mut self, host: &str) -> Vec<Vec<u8>> { self.inner.net_resolve(host) }
+    fn net_tls_start(&mut self, handle: i64, host: &str) -> bool { self.inner.net_tls_start(handle, host) }
+    fn net_tls_info(&mut self, handle: i64) -> Option<(String, String, Vec<Vec<u8>>)> { self.inner.net_tls_info(handle) }
 }
 
 /// Sentinel returned by `find_method` for native-fallback methods (see `Vm::native_methods`).

@@ -20,6 +20,7 @@ pub fn register_builtins(vm: &mut Vm) {
     crate::javautil::register(vm);
     crate::javautil::register_map_helpers(vm);
     crate::fileio::register(vm);
+    crate::net::register(vm);
     // java.lang.Object
     vm.reg_class("Ljava/lang/Object;", None, &[], ACC_PUBLIC);
     vm.reg_method("Ljava/lang/Object;", "<init>", "()V", ACC_PUBLIC, native_object_init);
@@ -600,6 +601,11 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/String;", "<init>", "([C)V", ACC_PUBLIC, native_string_init_chars);
     vm.reg_method("Ljava/lang/String;", "<init>", "([CII)V", ACC_PUBLIC, native_string_init_chars_range);
     vm.reg_method("Ljava/lang/String;", "<init>", "([B)V", ACC_PUBLIC, native_string_init_bytes);
+    vm.reg_method("Ljava/lang/String;", "<init>", "([BII)V", ACC_PUBLIC, native_string_init_bytes_range);
+    vm.reg_method("Ljava/lang/String;", "<init>", "([BLjava/lang/String;)V", ACC_PUBLIC, native_string_init_bytes_range);
+    vm.reg_method("Ljava/lang/String;", "<init>", "([BIILjava/lang/String;)V", ACC_PUBLIC, native_string_init_bytes_range);
+    vm.reg_method("Ljava/lang/String;", "<init>", "([BLjava/nio/charset/Charset;)V", ACC_PUBLIC, native_string_init_bytes_range);
+    vm.reg_method("Ljava/lang/String;", "<init>", "([BIILjava/nio/charset/Charset;)V", ACC_PUBLIC, native_string_init_bytes_range);
     vm.reg_method("Ljava/lang/String;", "replaceAll", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC, native_string_replace_seq);
     vm.reg_method("Ljava/lang/String;", "matches", "(Ljava/lang/String;)Z", ACC_PUBLIC, native_zero);
     vm.reg_method("Ljava/lang/String;", "contentEquals", "(Ljava/lang/CharSequence;)Z", ACC_PUBLIC, native_string_content_equals);
@@ -1824,6 +1830,21 @@ fn native_string_init_bytes(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let arr = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
     let bytes: Vec<u8> = match vm.obj(arr)?.data { crate::vm::ObjData::Array(ref a) => a.iter().map(|v| v.as_int() as u8).collect(), _ => Vec::new() };
     let s = String::from_utf8_lossy(&bytes).into_owned();
+    if let Ok(o) = vm.obj_mut(args[0].as_ref()) { o.data = crate::vm::ObjData::Str(s); }
+    Ok(Val::Int(0))
+}
+fn native_string_init_bytes_range(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let arr = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let all: Vec<u8> = match vm.obj(arr)?.data { crate::vm::ObjData::Array(ref a) => a.iter().map(|v| v.as_int() as u8).collect(), _ => Vec::new() };
+    // Distinguish ([BII...) from ([B<charset>) by argument types.
+    let has_range = matches!(args.get(2), Some(Val::Int(_)));
+    let (off, cnt) = if has_range {
+        (args.get(2).map(|v| v.as_int()).unwrap_or(0).max(0) as usize,
+         args.get(3).map(|v| v.as_int()).unwrap_or(all.len() as i32).max(0) as usize)
+    } else { (0, all.len()) };
+    let end = (off + cnt).min(all.len());
+    let slice = if off <= end { &all[off..end] } else { &[] };
+    let s = String::from_utf8_lossy(slice).into_owned();
     if let Ok(o) = vm.obj_mut(args[0].as_ref()) { o.data = crate::vm::ObjData::Str(s); }
     Ok(Val::Int(0))
 }
@@ -3780,6 +3801,7 @@ fn native_double_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 // ---- framework natives (android.*) -----------------------------------------
 
 pub fn register_android_natives(vm: &mut Vm) {
+    crate::net::register_android_net(vm);
     // `android.*` classes are defined by our own Kotlin framework DEX; here we
     // only register the native hooks their `external` methods resolve to.
     vm.register_native("Landroid/util/Log;", "nativeLog", "(Ljava/lang/String;Ljava/lang/String;)V", native_log_i);

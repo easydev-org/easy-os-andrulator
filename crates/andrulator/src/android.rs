@@ -77,6 +77,8 @@ pub struct FramebufferHost {
     pub fs: Option<Box<dyn crate::vm::FsHost>>,
     /// Optional host SQLite provider.
     pub sqlite: Option<Box<dyn crate::vm::SqliteHost>>,
+    /// Optional host network provider (TCP/TLS sockets).
+    pub net: Option<Box<dyn crate::vm::NetHost>>,
 }
 
 impl FramebufferHost {
@@ -107,6 +109,7 @@ impl FramebufferHost {
             res: ResData::new(),
             fs: None,
             sqlite: None,
+            net: None,
         }
     }
     /// Create a framebuffer host with a custom display geometry.
@@ -376,6 +379,27 @@ impl Host for FramebufferHost {
     }
     fn sqlite_query(&mut self, handle: i64, sql: &str, args: &[SqlArg]) -> Result<SqlResult, String> {
         if let Some(s) = self.sqlite.as_mut() { s.query(handle, sql, args) } else { Err(String::from("sqlite not available on this host")) }
+    }
+    fn net_connect(&mut self, host: &str, port: i32, timeout_ms: i32) -> i64 {
+        if let Some(n) = self.net.as_mut() { n.connect(host, port, timeout_ms) } else { -1 }
+    }
+    fn net_read(&mut self, handle: i64, buf: &mut [u8]) -> i32 {
+        if let Some(n) = self.net.as_mut() { n.read(handle, buf) } else { -1 }
+    }
+    fn net_write(&mut self, handle: i64, data: &[u8]) -> i32 {
+        if let Some(n) = self.net.as_mut() { n.write(handle, data) } else { -1 }
+    }
+    fn net_close(&mut self, handle: i64) {
+        if let Some(n) = self.net.as_mut() { n.close(handle); }
+    }
+    fn net_resolve(&mut self, host: &str) -> Vec<Vec<u8>> {
+        if let Some(n) = self.net.as_mut() { n.resolve(host) } else { Vec::new() }
+    }
+    fn net_tls_start(&mut self, handle: i64, host: &str) -> bool {
+        if let Some(n) = self.net.as_mut() { n.tls_start(handle, host) } else { false }
+    }
+    fn net_tls_info(&mut self, handle: i64) -> Option<(String, String, Vec<Vec<u8>>)> {
+        if let Some(n) = self.net.as_mut() { n.tls_info(handle) } else { None }
     }
 }
 

@@ -18,5 +18,6 @@ pub mod fileio;
 pub mod android;
 pub mod mathutil;
 pub mod font;
+pub mod net;
 
 pub use vm::{Host, Vm, VmError, Val, run_app};
