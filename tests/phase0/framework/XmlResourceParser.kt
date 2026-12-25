@@ -25,9 +25,10 @@ open class XmlResourceParserImpl : XmlResourceParser {
         events.add(Event(org.xmlpull.v1.XmlPullParser.START_DOCUMENT, "", 0, null))
         if (tree != null && tree.name.isNotEmpty()) walk(tree, 1)
         events.add(Event(org.xmlpull.v1.XmlPullParser.END_DOCUMENT, "", 0, null))
-        // Like Android's XmlBlock.Parser returned by Resources.getXml/getLayout,
-        // the parser starts positioned on the root START_TAG.
-        index = if (events.size > 2) 1 else 0
+        // Android's XmlBlock.Parser returned by Resources.getXml/getLayout starts
+        // at START_DOCUMENT; callers advance with next() to reach the root START_TAG
+        // (e.g. Compose's seekToStartTag() and MenuInflater).
+        index = 0
     }
     private fun walk(node: LayoutNode, depth: Int) {
         events.add(Event(org.xmlpull.v1.XmlPullParser.START_TAG, node.name, depth, node))

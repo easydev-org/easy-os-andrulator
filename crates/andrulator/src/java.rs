@@ -838,7 +838,7 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/AbstractMap;", "<init>", "()V", ACC_PUBLIC, native_noop);
     vm.reg_class("Ljava/util/AbstractSet;", Some("Ljava/util/AbstractCollection;"), &["Ljava/util/Set;"], ACC_PUBLIC | ACC_ABSTRACT);
     vm.reg_method("Ljava/util/AbstractSet;", "<init>", "()V", ACC_PUBLIC, native_noop);
-    vm.reg_class("Ljava/util/TreeSet;", Some("Ljava/util/AbstractSet;"), &["Ljava/util/Set;", "Ljava/lang/Cloneable;", "Ljava/util/SortedSet;"], ACC_PUBLIC);
+    vm.reg_class("Ljava/util/TreeSet;", Some("Ljava/util/AbstractSet;"), &["Ljava/util/Set;", "Ljava/lang/Cloneable;", "Ljava/util/SortedSet;", "Ljava/util/NavigableSet;"], ACC_PUBLIC);
     vm.reg_inst_field("Ljava/util/TreeSet;", "size", "I");
     vm.reg_inst_field("Ljava/util/TreeSet;", "data", "[Ljava/lang/Object;");
     vm.reg_inst_field("Ljava/util/TreeSet;", "comparator", "Ljava/util/Comparator;");
@@ -889,7 +889,11 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/PriorityQueue;", "toArray", "([Ljava/lang/Object;)[Ljava/lang/Object;", ACC_PUBLIC, native_coll_to_array_typed);
     // TreeMap is backed by the HashMap native implementation (insertion order
     // rather than sorted order, which is sufficient for AndroidX bookkeeping).
-    vm.reg_class("Ljava/util/TreeMap;", Some("Ljava/util/HashMap;"), &["Ljava/util/Map;", "Ljava/lang/Cloneable;"], ACC_PUBLIC);
+    vm.reg_class("Ljava/util/NavigableMap;", Some("Ljava/lang/Object;"), &["Ljava/util/SortedMap;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_class("Ljava/util/NavigableSet;", Some("Ljava/lang/Object;"), &["Ljava/util/SortedSet;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_class("Ljava/util/SortedMap;", Some("Ljava/lang/Object;"), &["Ljava/util/Map;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_class("Ljava/util/SortedSet;", Some("Ljava/lang/Object;"), &["Ljava/util/Set;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_class("Ljava/util/TreeMap;", Some("Ljava/util/HashMap;"), &["Ljava/util/Map;", "Ljava/util/SortedMap;", "Ljava/util/NavigableMap;", "Ljava/lang/Cloneable;"], ACC_PUBLIC);
     vm.reg_method("Ljava/util/TreeMap;", "ceilingEntry", "(Ljava/lang/Object;)Ljava/util/Map$Entry;", ACC_PUBLIC, crate::javautil::native_treemap_ceiling_entry_pub);
     vm.reg_method("Ljava/util/TreeMap;", "firstEntry", "()Ljava/util/Map$Entry;", ACC_PUBLIC, crate::javautil::native_treemap_first_entry_pub);
     vm.reg_method("Ljava/util/TreeMap;", "lastEntry", "()Ljava/util/Map$Entry;", ACC_PUBLIC, crate::javautil::native_treemap_last_entry_pub);

@@ -210,9 +210,11 @@ fn parse_string_pool(d: &[u8], off: usize) -> ApkResult<StringPool> {
         let p = off + str_start + o;
         if p >= off + size { return err("axml: string off oob"); }
         if utf8 {
-            // u8 utf16 len, u8 utf8 byte len, bytes, NUL
+            // utf16 length (1 or 2 bytes), utf8 byte length (1 or 2 bytes), bytes, NUL.
+            // Both lengths use the same Android high-bit continuation encoding.
             let mut q = p;
-            let _u16len = d[q]; q += 1;
+            let u16first = d[q]; q += 1;
+            if u16first & 0x80 != 0 { q += 1; }
             let mut blen = d[q] as usize; q += 1;
             if blen & 0x80 != 0 { blen = ((blen & 0x7f) << 8) | d[q] as usize; q += 1; }
             if q + blen > d.len() { return err("axml: utf8 str oob"); }

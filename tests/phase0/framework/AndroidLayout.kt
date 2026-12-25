@@ -663,6 +663,7 @@ open class MenuInflater(val context: Context?) {
         val parser = res.getLayout(menuRes)
         try {
             var event = parser.getEventType()
+            if (event == org.xmlpull.v1.XmlPullParser.START_DOCUMENT) event = parser.next()
             var depth = 0
             while (event != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
                 if (event == org.xmlpull.v1.XmlPullParser.START_TAG && parser.getName() == "item") {
