@@ -77,8 +77,13 @@ open class TextView : View {
     open fun removeTextChangedListener(w: Any?) { }
     open fun setTransformationMethod(m: Any?) { }
     open fun getTransformationMethod(): android.text.method.TransformationMethod? = null
+    enum class BufferType { NORMAL, SPANNABLE, EDITABLE }
+    open fun setText(t: CharSequence?, type: BufferType?) { setText(t) }
+    open fun setText(t: CharSequence?, type: BufferType?, notify: Boolean) { setText(t) }
+    open fun getBufferType(): BufferType = BufferType.NORMAL
     open fun setText(t: CharSequence?) { textValue = t ?: ""; invalidate() }
     open fun setText(resid: Int) { try { textValue = context!!.resources.getString(resid) } catch (e: Throwable) { } }
+    open fun setText(resid: Int, type: BufferType?) { setText(resid) }
     open fun getText(): CharSequence = textValue
     open fun setHint(h: CharSequence?) { hintValue = h ?: "" }
     open fun getHint(): CharSequence = hintValue
