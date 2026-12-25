@@ -3348,7 +3348,6 @@ fn native_new_executor(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let r = vm.alloc_obj("Ljava/util/concurrent/ThreadPoolExecutor;")?; Ok(Val::Ref(r))
 }
 fn run_on_worker_thread(vm: &mut Vm, task: u32) {
-    vm.log_lines.push(alloc::format!("WORKERTHR task={} prev={:?} main={:?}", task, vm.current_thread, vm.main_thread));
     // Executor tasks run "off the main thread" as far as app code can tell:
     // swap Thread.currentThread() to a worker Thread identity while running
     // (Room's assertNotMainThread, ArchTaskExecutor.isMainThread, etc.).
