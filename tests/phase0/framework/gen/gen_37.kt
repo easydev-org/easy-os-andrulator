@@ -111,6 +111,9 @@ open class PersistableBundle {
 
 open class PowerManager {
     constructor()
+    open fun isIgnoringBatteryOptimizations(packageName: String?): Boolean = true
+    open fun isPowerSaveMode(): Boolean = false
+    open fun isInteractive(): Boolean = true
     open fun newWakeLock(i: Int, ljavalangstring: String): android.os.PowerManager.WakeLock = Stub.make("Landroid/os/PowerManager\$WakeLock;", 2) as android.os.PowerManager.WakeLock
 
     open class WakeLock {
@@ -140,11 +143,21 @@ open class ResultReceiver {
 open class StrictMode {
     constructor()
     companion object {
-        @JvmStatic fun allowThreadDiskWrites(): android.os.StrictMode.ThreadPolicy = Stub.make("Landroid/os/StrictMode\$ThreadPolicy;", 3) as android.os.StrictMode.ThreadPolicy
-        @JvmStatic fun setThreadPolicy(landroidosstrictmodethreadpolicy: android.os.StrictMode.ThreadPolicy): Unit { }
+        private var threadPolicy: ThreadPolicy = ThreadPolicy()
+        private var vmPolicy: VmPolicy = VmPolicy()
+        @JvmStatic fun allowThreadDiskWrites(): android.os.StrictMode.ThreadPolicy = ThreadPolicy()
+        @JvmStatic fun allowThreadDiskReads(): android.os.StrictMode.ThreadPolicy = ThreadPolicy()
+        @JvmStatic fun setThreadPolicy(p: android.os.StrictMode.ThreadPolicy?) { if (p != null) threadPolicy = p }
+        @JvmStatic fun getThreadPolicy(): android.os.StrictMode.ThreadPolicy = threadPolicy
+        @JvmStatic fun setVmPolicy(p: android.os.StrictMode.VmPolicy?) { if (p != null) vmPolicy = p }
+        @JvmStatic fun getVmPolicy(): android.os.StrictMode.VmPolicy = vmPolicy
     }
 
     open class ThreadPolicy {
+        constructor()
+    }
+
+    open class VmPolicy {
         constructor()
     }
 }

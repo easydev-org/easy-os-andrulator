@@ -404,6 +404,12 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/util/Calendar;", "setFirstDayOfWeek", "(I)V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/util/Calendar;", "getFirstDayOfWeek", "()I", ACC_PUBLIC, |vm, _args| Ok(Val::Int(1)));
     vm.reg_method("Ljava/util/Calendar;", "setTimeZone", "(Ljava/util/TimeZone;)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/Calendar;", "getTimeZone", "()Ljava/util/TimeZone;", ACC_PUBLIC, |vm, _args| {
+        let o = vm.alloc_obj("Ljava/util/TimeZone;")?;
+        let s = vm.alloc_string("UTC");
+        vm.set_instance_field(o, "id", Val::Ref(s))?;
+        Ok(Val::Ref(o))
+    });
 
     // java.util.TimeZone (OkHttp Dispatcher / logging / date formatting)
     vm.reg_class("Ljava/util/TimeZone;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;"], ACC_PUBLIC | ACC_ABSTRACT);

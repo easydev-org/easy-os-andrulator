@@ -119,6 +119,11 @@ open class Context {
     external fun nativeCheckPermission(pkg: String, perm: String): Int
     external fun nativeRequestPermission(pkg: String, perm: String): Boolean
     open fun checkSelfPermission(p: String): Int = nativeCheckPermission(packageName, p)
+    // Context.checkPermission(perm, pid, uid): our sandbox runs a single app
+    // process, so a permission check for our own pid/uid is granted (matches the
+    // previous Activity.checkPermission default; checkSelfPermission remains the
+    // API for runtime permission state).
+    open fun checkPermission(perm: String?, pid: Int, uid: Int): Int = 0
     fun requestPermission(p: String): Boolean = nativeRequestPermission(packageName, p)
     fun getDataDirPath(): String = "/data/user/0/" + packageName
     fun getFilesDirPath(): String = getDataDirPath() + "/files"

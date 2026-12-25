@@ -277,6 +277,7 @@ class StaticLayout : Layout {
         fun setEllipsize(e: TextUtils.TruncateAt?): Builder { layout.ellipsize = e; return this }
         fun setLineBreakConfig(c: android.graphics.text.LineBreakConfig?): Builder { layout.lineBreakConfig = c; return this }
         fun setUseBoundsForWidth(b: Boolean): Builder { return this }
+        fun setShiftDrawingOffsetForStartOverhang(b: Boolean): Builder { return this }
         fun setEllipsizedWidth(w: Int): Builder { layout.ellipsizedWidth = w; return this }
         fun setLineSpacing(add: Float, mult: Float): Builder { layout.spacingAdd = add; layout.spacingMult = mult; layout.setLineSpacingInternal(mult, add); return this }
         fun setIncludePad(b: Boolean): Builder { layout.includePad = b; return this }
@@ -391,5 +392,9 @@ object TextUtils {
     @JvmStatic fun join(delimiter: CharSequence, tokens: Iterable<*>): String = tokens.joinToString(delimiter.toString())
     @JvmStatic fun truncateAt(t: CharSequence?, maxLength: Int, ellipsis: CharSequence?): CharSequence = t ?: ""
     @JvmStatic fun ellipsize(text: CharSequence?, p: TextPaint?, avail: Float, where: Any?): CharSequence = text ?: ""
+    @JvmStatic fun getLayoutDirectionFromLocale(locale: java.util.Locale?): Int {
+        val lang = locale?.language ?: return 0
+        return if (lang in setOf("ar", "he", "fa", "ur")) 1 else 0
+    }
     enum class TruncateAt { START, MIDDLE, END, MARQUEE }
 }

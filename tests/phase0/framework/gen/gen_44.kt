@@ -6,18 +6,32 @@ open class Os {
     constructor()
     companion object {
         @JvmStatic fun readlink(ljavalangstring: String): String = ""
-        @JvmStatic fun stat(ljavalangstring: String): android.system.StructStat = Stub.make("Landroid/system/StructStat;", 3) as android.system.StructStat
+        @JvmStatic fun stat(path: String): android.system.StructStat = Stub.make("Landroid/system/StructStat;", 3) as android.system.StructStat
+        @JvmStatic fun lstat(path: String): android.system.StructStat = Stub.make("Landroid/system/StructStat;", 3) as android.system.StructStat
     }
 }
 
 open class OsConstants {
     constructor()
     companion object {
-        @JvmStatic fun S_ISREG(i: Int): Boolean = false
+        @JvmStatic fun S_ISREG(i: Int): Boolean = (i and 0xF000) == 0x8000
+        @JvmStatic fun S_ISDIR(i: Int): Boolean = (i and 0xF000) == 0x4000
     }
 }
 
 open class StructStat {
     constructor()
     @JvmField var st_mode: Int = 0
+    @JvmField var st_size: Long = 0L
+    @JvmField var st_dev: Long = 0L
+    @JvmField var st_ino: Long = 0L
+    @JvmField var st_nlink: Long = 1L
+    @JvmField var st_uid: Int = 0
+    @JvmField var st_gid: Int = 0
+    @JvmField var st_rdev: Long = 0L
+    @JvmField var st_atime: Long = 0L
+    @JvmField var st_mtime: Long = 0L
+    @JvmField var st_ctime: Long = 0L
+    @JvmField var st_blksize: Long = 4096L
+    @JvmField var st_blocks: Long = 0L
 }

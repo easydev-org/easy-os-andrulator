@@ -17,6 +17,12 @@ open class NotificationManager(private val context: Context?) {
     fun cancel(tag: String?, id: Int) { }
     fun cancelAll() { posted.clear() }
     fun getPosted(): ArrayList<String> = posted
+    private val channels: ArrayList<String> = ArrayList()
+    fun createNotificationChannel(channel: Any?) { if (channel != null) channels.add(channel.toString()) }
+    fun createNotificationChannels(channelsList: MutableList<Any?>?) { if (channelsList != null) for (c in channelsList) if (c != null) channels.add(c.toString()) }
+    fun getNotificationChannels(): MutableList<Any?> = ArrayList(channels)
+    fun getActiveNotifications(): Array<Any?> = emptyArray()
+    fun notify(tag: String?, id: Int, notification: android.app.Notification?) { notify(id, notification) }
     companion object {
         @JvmField val IMPORTANCE_NONE = 0
         @JvmField val IMPORTANCE_MIN = 1

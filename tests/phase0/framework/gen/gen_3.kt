@@ -61,17 +61,33 @@ open class AppOpsManager {
 }
 
 open class Dialog {
-    constructor(landroidcontentcontext: android.content.Context, i: Int)
-    open fun addContentView(landroidviewview: android.view.View, landroidviewviewgrouplayoutparams: android.view.ViewGroup.LayoutParams): Unit { }
-    open fun getWindow(): android.view.Window = Stub.make("Landroid/view/Window;", 2) as android.view.Window
+    private var contextValue: android.content.Context? = null
+    private var windowValue: android.view.Window = android.view.Window()
+    private var contentView: android.view.View? = null
+    private var showing: Boolean = false
+    constructor()
+    constructor(context: android.content.Context?, themeResId: Int) { contextValue = context }
+    constructor(context: android.content.Context?) { contextValue = context }
+    open fun addContentView(view: android.view.View?, params: android.view.ViewGroup.LayoutParams?) { }
+    open fun getWindow(): android.view.Window = windowValue
+    open fun getContext(): android.content.Context? = contextValue
     open fun onBackPressed(): Unit { }
-    open fun onCreate(landroidosbundle: android.os.Bundle): Unit { }
-    open fun onSaveInstanceState(): android.os.Bundle = Stub.make("Landroid/os/Bundle;", 2) as android.os.Bundle
+    open fun onCreate(savedInstanceState: android.os.Bundle?) { }
+    open fun onSaveInstanceState(): android.os.Bundle = android.os.Bundle()
     open fun onStart(): Unit { }
     open fun onStop(): Unit { }
-    open fun requireViewById(i: Int): android.view.View = Stub.make("Landroid/view/View;", 2) as android.view.View
+    open fun requireViewById(i: Int): android.view.View? = contentView?.findViewById<android.view.View>(i)
     open fun setContentView(i: Int): Unit { }
-    open fun setContentView(landroidviewview: android.view.View, landroidviewviewgrouplayoutparams: android.view.ViewGroup.LayoutParams): Unit { }
+    open fun setContentView(view: android.view.View?) { contentView = view }
+    open fun setContentView(view: android.view.View?, params: android.view.ViewGroup.LayoutParams?) { contentView = view }
+    open fun show() { if (!showing) { showing = true; onCreate(null); onStart() } }
+    open fun hide() { showing = false; onStop() }
+    open fun dismiss() { if (showing) { showing = false; onStop() } }
+    open fun isShowing(): Boolean = showing
+    open fun setCancelable(b: Boolean) { }
+    open fun setCanceledOnTouchOutside(b: Boolean) { }
+    open fun setTitle(t: CharSequence?) { }
+    open fun setTitle(i: Int) { }
 }
 
 open class DownloadManager {
@@ -159,7 +175,9 @@ open class NotificationChannelGroup {
 }
 
 open class PendingIntent {
+    private var canceled: Boolean = false
     constructor()
+    open fun cancel() { canceled = true }
     open fun getIntentSender(): android.content.IntentSender = Stub.make("Landroid/content/IntentSender;", 2) as android.content.IntentSender
     open fun send(i: Int, landroidapppendingintentonfinished: android.app.PendingIntent.OnFinished, landroidoshandler: android.os.Handler): Unit { }
     open fun send(landroidcontentcontext: android.content.Context, i: Int, landroidcontentintent: android.content.Intent, landroidapppendingintentonfinished: android.app.PendingIntent.OnFinished, landroidoshandler: android.os.Handler, ljavalangstring: String, landroidosbundle: android.os.Bundle): Unit { }
