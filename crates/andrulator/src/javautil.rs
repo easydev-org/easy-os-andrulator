@@ -1807,26 +1807,38 @@ fn native_class_for_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 
 // ---- ThreadLocal ----
+// Keyed by (ThreadLocal object, current thread identity object): the VM runs
+// all guest threads on one host thread, so a single `value` field would leak
+// between the main thread, inline worker threads and coroutine loop threads.
+fn tl_thread_key(vm: &mut Vm) -> Result<u32, VmError> {
+    if let Some(t) = vm.current_thread { if t != 0 { return Ok(t); } }
+    if let Some(t) = vm.main_thread { if t != 0 { return Ok(t); } }
+    let r = vm.alloc_obj("Ljava/lang/Thread;")?;
+    let n = vm.alloc_string("main");
+    vm.set_instance_field(r, "name", Val::Ref(n))?;
+    vm.set_instance_field(r, "tid", Val::Int(1))?;
+    vm.main_thread = Some(r);
+    Ok(r)
+}
 fn native_tl_get(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
-    let set = match vm.get_instance_field(r, "set")? { Val::Int(v) => v != 0, _ => false };
-    if !set {
-        let v = vm.invoke_virtual(r, "initialValue()Ljava/lang/Object;", &[]).unwrap_or(Val::Ref(0));
-        vm.set_instance_field(r, "value", v)?;
-        vm.set_instance_field(r, "set", Val::Int(1))?;
-        return Ok(v);
-    }
-    match vm.get_instance_field(r, "value")? { Val::Ref(v) => Ok(Val::Ref(v)), _ => Ok(Val::Ref(0)) }
+    let tid = tl_thread_key(vm)?;
+    if let Some(v) = vm.tl_values.get(&(r, tid)).copied() { return Ok(v); }
+    let v = vm.invoke_virtual(r, "initialValue()Ljava/lang/Object;", &[]).unwrap_or(Val::Ref(0));
+    vm.tl_values.insert((r, tid), v);
+    Ok(v)
 }
 fn native_tl_set(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
-    vm.set_instance_field(r, "value", args.get(1).copied().unwrap_or(Val::Ref(0)))?;
-    vm.set_instance_field(r, "set", Val::Int(1))?;
+    let tid = tl_thread_key(vm)?;
+    let v = args.get(1).copied().unwrap_or(Val::Ref(0));
+    vm.tl_values.insert((r, tid), v);
     Ok(Val::Int(0))
 }
 fn native_tl_remove(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
-    vm.set_instance_field(r, "set", Val::Int(0))?;
+    let tid = tl_thread_key(vm)?;
+    vm.tl_values.remove(&(r, tid));
     Ok(Val::Int(0))
 }
 fn native_tl_with_initial(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {

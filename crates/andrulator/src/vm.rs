@@ -548,6 +548,11 @@ pub struct Vm<'h> {
     pub zip_table: crate::jar::ZipTable,
     /// MessageDigest accumulator buffers (id stored in the guest object).
     pub md_table: Vec<Vec<u8>>,
+    /// Per-thread ThreadLocal storage: (threadlocal_obj, thread_obj) -> value.
+    /// The VM runs all guest "threads" on one host thread, so ThreadLocal must
+    /// be keyed by the VM's current thread identity object instead of just
+    /// being a field on the ThreadLocal instance.
+    pub tl_values: BTreeMap<(u32, u32), Val>,
     /// FileInputStream content cache (id stored in the guest object) so that
     /// reading a large file in chunks does not re-read it from the host on
     /// every call.
@@ -667,6 +672,7 @@ impl<'h> Vm<'h> {
             zip_table: crate::jar::ZipTable::new(),
             md_table: Vec::new(),
             fis_cache: Vec::new(),
+            tl_values: BTreeMap::new(),
             max_frames: 60,
             gc_roots: Vec::new(),
             gc_frame_ptrs: Vec::new(),
@@ -1598,6 +1604,9 @@ impl<'h> Vm<'h> {
         // hands them out to app code and cached references would dangle.
         if let Some(r) = self.worker_thread { roots.push(r); }
         if let Some(r) = self.current_thread { roots.push(r); }
+        for v in self.tl_values.values() {
+            if let Val::Ref(r) = v { if *r != NULL { roots.push(*r); } }
+        }
         for fp in self.gc_frame_ptrs.iter() {
             let fr = unsafe { &**fp };
             for v in fr.regs.iter() {
