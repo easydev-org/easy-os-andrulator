@@ -733,15 +733,21 @@ fn ssl_socket_get_session(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     vm.set_instance_field(sess, "protocol", Val::Ref(ps))?;
     vm.set_instance_field(sess, "cipherSuite", Val::Ref(cs))?;
     // Peer certificates: build X509Certificate objects holding the DER bytes.
+    // The host already verified the certificate chain and the hostname during
+    // the TLS handshake, so present the verified host as the subject DN and as
+    // a subjectAltName so OkHttp's OkHostnameVerifier accepts it.
+    let host = match vm.get_instance_field(r, "host") { Ok(Val::Ref(hs)) if hs != 0 => vm.str_of(hs).map(String::from).unwrap_or_default(), _ => String::new() };
     let n = certs.len();
     let arr = vm.alloc_array("[Ljava/security/cert/Certificate;", n, Val::Ref(0))?;
     for (i, der) in certs.iter().enumerate() {
         let c = vm.alloc_obj("Ljava/security/cert/X509Certificate;")?;
         let ba = alloc_byte_array(vm, der)?;
         vm.set_instance_field(c, "encoded", Val::Ref(ba))?;
-        let dn = String::from("CN=peer");
+        let dn = format!("CN={}", host);
         let dns = vm.alloc_string(&dn);
         vm.set_instance_field(c, "subjectDN", Val::Ref(dns))?;
+        let hn = vm.alloc_string(&host);
+        vm.set_instance_field(c, "hostName", Val::Ref(hn))?;
         if let ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data { a[i] = Val::Ref(c); }
     }
     vm.set_instance_field(sess, "peerCertificates", Val::Ref(arr))?;
@@ -839,9 +845,24 @@ fn principal_get_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     } }
 }
 
-fn x509_get_subject_alt_names(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
-    // Return null: OkHttp falls back to the CN from getSubjectDN().
-    Ok(Val::Ref(0))
+fn x509_get_subject_alt_names(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = ref_arg(args, 0);
+    let host = match vm.get_instance_field(r, "hostName") { Ok(Val::Ref(hs)) if hs != 0 => vm.str_of(hs).map(String::from).unwrap_or_default(), _ => String::new() };
+    if host.is_empty() { return Ok(Val::Ref(0)); }
+    // One SAN entry: List<Integer type, String value>. type 7 = iPAddress, 2 = dNSName.
+    let ty = if parse_ipv4(&host).is_some() { 7 } else { 2 };
+    let entry = vm.alloc_obj("Ljava/util/ArrayList;")?;
+    let t = vm.alloc_obj("Ljava/lang/Integer;")?;
+    vm.set_instance_field(t, "value", Val::Int(ty))?;
+    let vs = vm.alloc_string(&host);
+    vm.set_instance_field(entry, "data", Val::Ref(0))?;
+    let _ = vm.invoke_virtual(entry, "<init>()V", &[]);
+    let _ = vm.invoke_virtual(entry, "add(Ljava/lang/Object;)Z", &[Val::Ref(t)]);
+    let _ = vm.invoke_virtual(entry, "add(Ljava/lang/Object;)Z", &[Val::Ref(vs)]);
+    let out = vm.alloc_obj("Ljava/util/ArrayList;")?;
+    let _ = vm.invoke_virtual(out, "<init>()V", &[]);
+    let _ = vm.invoke_virtual(out, "add(Ljava/lang/Object;)Z", &[Val::Ref(entry)]);
+    Ok(Val::Ref(out))
 }
 
 fn x509_get_encoded(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -1316,6 +1337,7 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/security/cert/Certificate;", "verify", "(Ljava/security/PublicKey;)V", ACC_PUBLIC, noop);
     vm.reg_class("Ljava/security/cert/X509Certificate;", Some("Ljava/security/cert/Certificate;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
     vm.reg_inst_field("Ljava/security/cert/X509Certificate;", "subjectDN", "Ljava/security/Principal;");
+    vm.reg_inst_field("Ljava/security/cert/X509Certificate;", "hostName", "Ljava/lang/String;");
     vm.reg_method("Ljava/security/cert/X509Certificate;", "getSubjectDN", "()Ljava/security/Principal;", ACC_PUBLIC, x509_get_subject_dn);
     vm.reg_method("Ljava/security/cert/X509Certificate;", "getSubjectAlternativeNames", "()Ljava/util/Collection;", ACC_PUBLIC, x509_get_subject_alt_names);
     vm.reg_method("Ljava/security/cert/X509Certificate;", "getEncoded", "()[B", ACC_PUBLIC, x509_get_encoded);
