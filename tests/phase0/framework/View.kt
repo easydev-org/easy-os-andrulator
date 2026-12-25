@@ -162,7 +162,17 @@ open class View : ViewParent {
     open fun setLayoutDirection(d: Int) { }
     open fun getLayoutDirection(): Int = 0
     open fun isAttachedToWindow(): Boolean = attached
-    open fun getWindowToken(): IBinder? = null
+    // Like Android's View.getWindowToken() (mAttachInfo.mWindowToken), the token
+    // is non-null once the view is attached to a window. ViewPager.populate()
+    // and other widgets bail out early when it is null.
+    private var windowTokenValue: IBinder? = null
+    open fun getWindowToken(): IBinder? {
+        if (!attached) return null
+        var t = windowTokenValue
+        if (t == null) { t = android.os.Binder(); windowTokenValue = t }
+        return t
+    }
+    open fun getApplicationWindowToken(): IBinder? = getWindowToken()
     open fun addOnLayoutChangeListener(l: OnLayoutChangeListener?) { if (l != null) layoutChangeListeners.add(l) }
     open fun removeOnLayoutChangeListener(l: OnLayoutChangeListener?) { layoutChangeListeners.remove(l) }
     open fun getSuggestedMinimumWidth(): Int = maxOf(minWidthValue, 0)
@@ -283,7 +293,7 @@ open class View : ViewParent {
     open fun setDuplicateParentStateEnabled(b: Boolean) { }
     open fun setChildrenDrawingOrderEnabled(b: Boolean) { }
     open fun dispatchWindowFocusChanged(hasFocus: Boolean) { onWindowFocusChanged(hasFocus) }
-    open fun dispatchAttachedToWindow(info: Any?) { onAttachedToWindow() }
+    open fun dispatchAttachedToWindow(info: Any?) { attached = true; onAttachedToWindow() }
     open fun dispatchDetachedFromWindow() { onDetachedFromWindow() }
     open fun computeScroll() { }
     open fun jumpDrawablesToCurrentState() { }
