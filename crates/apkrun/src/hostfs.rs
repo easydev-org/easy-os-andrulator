@@ -6,6 +6,14 @@
 //! `dlopen` (no link-time dependency, so the no_std easyos build is unaffected).
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
+
+/// Truncate a string to at most `max_chars` characters (always on a char boundary).
+fn truncate_chars(s: &str, max_chars: usize) -> &str {
+    match s.char_indices().nth(max_chars) {
+        Some((byte_idx, _)) => &s[..byte_idx],
+        None => s,
+    }
+}
 use std::path::{Path, PathBuf};
 
 use andrulator::vm::{FsHost, SqlArg, SqlExecResult, SqliteHost, SqlResult, SqlVal};
@@ -257,7 +265,7 @@ impl SqliteHost for HostFsSqlite {
                     SqlArg::Null => a.push_str("null,"),
                     SqlArg::Int(v) => a.push_str(&format!("{},", v)),
                     SqlArg::Float(v) => a.push_str(&format!("{},", v)),
-                    SqlArg::Text(t) => a.push_str(&format!("T({}) ,", if t.len() > 24 { &t[..24] } else { t.as_str() })),
+                    SqlArg::Text(t) => a.push_str(&format!("T({}) ,", truncate_chars(t, 24))),
                     SqlArg::Blob(b) => a.push_str(&format!("B({}),", b.len())),
                 }
             }
