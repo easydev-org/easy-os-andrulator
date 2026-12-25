@@ -916,8 +916,11 @@ impl<'h> Vm<'h> {
         // Later DEX files may define the same class with additional methods
         // (e.g. an APK that bundles part of kotlin-stdlib while the vendored
         // stdlib DEX provides more). Collect all definitions for member merging.
+        // Never merge into boot-DEX classes (index 0): those are our framework
+        // classes, and APKs contain R8-generated stub copies of Android classes
+        // whose <clinit> throws NoClassDefFoundError (e.g. WindowInsetsAnimation).
         let mut extra_defs: Vec<(usize, ClassDef)> = Vec::new();
-        if found.is_some() {
+        if found.is_some() && found.as_ref().map(|x| x.0) != Some(0) {
             for (i, dex) in self.dexs.iter().enumerate() {
                 if Some(i) == found.as_ref().map(|x| x.0) { continue; }
                 if let Some(cd2) = dex.class_def(desc) { extra_defs.push((i, cd2.clone())); }
