@@ -176,6 +176,193 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/ClassLoader;", "getResources", "(Ljava/lang/String;)Ljava/util/Enumeration;", ACC_PUBLIC, native_empty_enumeration);
     vm.reg_method("Ljava/lang/ClassLoader;", "getResourceAsStream", "(Ljava/lang/String;)Ljava/io/InputStream;", ACC_PUBLIC, native_null_ref);
     // ---- java.text: SimpleDateFormat / DecimalFormat / ParsePosition ----
+    // java.util.Date (OkHttp Date header parsing / F-Droid index timestamps)
+    vm.reg_class("Ljava/util/Date;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;", "Ljava/lang/Cloneable;", "Ljava/lang/Comparable;"], ACC_PUBLIC);
+    vm.reg_inst_field("Ljava/util/Date;", "value", "J");
+    vm.reg_method("Ljava/util/Date;", "<init>", "()V", ACC_PUBLIC, |vm, args| {
+        let now = vm.host.wall_ms();
+        vm.set_instance_field(args[0].as_ref(), "value", Val::Long(now))?;
+        Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/util/Date;", "<init>", "(J)V", ACC_PUBLIC, |vm, args| {
+        let v = args.get(1).map(|x| x.as_long()).unwrap_or(0);
+        vm.set_instance_field(args[0].as_ref(), "value", Val::Long(v))?;
+        Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/util/Date;", "<init>", "(IIIIII)V", ACC_PUBLIC, |vm, args| {
+        // year (since 1900), month, date, hours, minutes, seconds (local; treat as UTC)
+        let y = args.get(1).map(|x| x.as_int()).unwrap_or(70) + 1900;
+        let mo = args.get(2).map(|x| x.as_int()).unwrap_or(0) + 1;
+        let d = args.get(3).map(|x| x.as_int()).unwrap_or(1);
+        let h = args.get(4).map(|x| x.as_int()).unwrap_or(0);
+        let mi = args.get(5).map(|x| x.as_int()).unwrap_or(0);
+        let se = args.get(6).map(|x| x.as_int()).unwrap_or(0);
+        let ms = days_from_civil(y, mo, d) * 86_400_000 + ((h as i64) * 3600 + (mi as i64) * 60 + se as i64) * 1000;
+        vm.set_instance_field(args[0].as_ref(), "value", Val::Long(ms))?;
+        Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/util/Date;", "getTime", "()J", ACC_PUBLIC, |vm, args| {
+        match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Long(v)) => Ok(Val::Long(v)), _ => Ok(Val::Long(0)) }
+    });
+    vm.reg_method("Ljava/util/Date;", "setTime", "(J)V", ACC_PUBLIC, |vm, args| {
+        let v = args.get(1).map(|x| x.as_long()).unwrap_or(0);
+        vm.set_instance_field(args[0].as_ref(), "value", Val::Long(v))?;
+        Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/util/Date;", "before", "(Ljava/util/Date;)Z", ACC_PUBLIC, |vm, args| {
+        let a = match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Long(v)) => v, _ => 0 };
+        let b = match vm.get_instance_field(args.get(1).map(|v| v.as_ref()).unwrap_or(0), "value") { Ok(Val::Long(v)) => v, _ => 0 };
+        Ok(Val::Int(if a < b { 1 } else { 0 }))
+    });
+    vm.reg_method("Ljava/util/Date;", "after", "(Ljava/util/Date;)Z", ACC_PUBLIC, |vm, args| {
+        let a = match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Long(v)) => v, _ => 0 };
+        let b = match vm.get_instance_field(args.get(1).map(|v| v.as_ref()).unwrap_or(0), "value") { Ok(Val::Long(v)) => v, _ => 0 };
+        Ok(Val::Int(if a > b { 1 } else { 0 }))
+    });
+    vm.reg_method("Ljava/util/Date;", "compareTo", "(Ljava/util/Date;)I", ACC_PUBLIC, |vm, args| {
+        let a = match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Long(v)) => v, _ => 0 };
+        let b = match vm.get_instance_field(args.get(1).map(|v| v.as_ref()).unwrap_or(0), "value") { Ok(Val::Long(v)) => v, _ => 0 };
+        Ok(Val::Int(if a < b { -1 } else if a > b { 1 } else { 0 }))
+    });
+    vm.reg_method("Ljava/util/Date;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, |vm, args| {
+        let a = match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Long(v)) => v, _ => 0 };
+        let b = match vm.get_instance_field(args.get(1).map(|v| v.as_ref()).unwrap_or(0), "value") { Ok(Val::Long(v)) => v, _ => -1 };
+        Ok(Val::Int(if a == b { 1 } else { 0 }))
+    });
+    vm.reg_method("Ljava/util/Date;", "hashCode", "()I", ACC_PUBLIC, |vm, args| {
+        let v = match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Long(v)) => v, _ => 0 };
+        Ok(Val::Int((v ^ (v >> 32)) as i32))
+    });
+    vm.reg_method("Ljava/util/Date;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, |vm, args| {
+        let v = match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Long(v)) => v, _ => 0 };
+        let s = fmt_date_rfc(v);
+        let sr = vm.alloc_string(&s); Ok(Val::Ref(sr))
+    });
+    vm.reg_method("Ljava/util/Date;", "parse", "(Ljava/lang/String;)J", ACC_PUBLIC | ACC_STATIC, |vm, args| {
+        let text = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+        Ok(Val::Long(parse_date_simple(&text)))
+    });
+    vm.reg_method("Ljava/util/Date;", "getYear", "()I", ACC_PUBLIC, |vm, args| {
+        let v = match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Long(v)) => v, _ => 0 };
+        let (y, _, _, _, _, _, _) = civil_from_ms(v);
+        Ok(Val::Int(y - 1900))
+    });
+    vm.reg_method("Ljava/util/Date;", "getMonth", "()I", ACC_PUBLIC, |vm, args| {
+        let v = match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Long(v)) => v, _ => 0 };
+        let (_, mo, _, _, _, _, _) = civil_from_ms(v);
+        Ok(Val::Int(mo - 1))
+    });
+    vm.reg_method("Ljava/util/Date;", "getDate", "()I", ACC_PUBLIC, |vm, args| {
+        let v = match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Long(v)) => v, _ => 0 };
+        let (_, _, d, _, _, _, _) = civil_from_ms(v);
+        Ok(Val::Int(d))
+    });
+    vm.reg_method("Ljava/util/Date;", "getHours", "()I", ACC_PUBLIC, |vm, args| {
+        let v = match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Long(v)) => v, _ => 0 };
+        let (_, _, _, h, _, _, _) = civil_from_ms(v);
+        Ok(Val::Int(h))
+    });
+    vm.reg_method("Ljava/util/Date;", "getMinutes", "()I", ACC_PUBLIC, |vm, args| {
+        let v = match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Long(v)) => v, _ => 0 };
+        let (_, _, _, _, mi, _, _) = civil_from_ms(v);
+        Ok(Val::Int(mi))
+    });
+    vm.reg_method("Ljava/util/Date;", "getSeconds", "()I", ACC_PUBLIC, |vm, args| {
+        let v = match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Long(v)) => v, _ => 0 };
+        let (_, _, _, _, _, s, _) = civil_from_ms(v);
+        Ok(Val::Int(s))
+    });
+    vm.reg_method("Ljava/util/Date;", "getDay", "()I", ACC_PUBLIC, |vm, args| {
+        let v = match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Long(v)) => v, _ => 0 };
+        let (_, _, _, _, _, _, wd) = civil_from_ms(v);
+        Ok(Val::Int(wd))
+    });
+    vm.reg_method("Ljava/util/Date;", "getTimezoneOffset", "()I", ACC_PUBLIC, |vm, _args| Ok(Val::Int(0)));
+    vm.reg_method("Ljava/util/Date;", "getTimeZoneOffset", "()I", ACC_PUBLIC, |vm, _args| Ok(Val::Int(0)));
+    vm.reg_method("Ljava/util/Date;", "from", "(Ljava/time/Instant;)Ljava/util/Date;", ACC_PUBLIC | ACC_STATIC, native_null_ref);
+    vm.reg_method("Ljava/util/Date;", "toInstant", "()Ljava/time/Instant;", ACC_PUBLIC, native_null_ref);
+    // java.util.Calendar (used by F-Droid date formatting / index parsing)
+    vm.reg_class("Ljava/util/Calendar;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;", "Ljava/lang/Cloneable;", "Ljava/lang/Comparable;"], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_static_field("Ljava/util/Calendar;", "YEAR", "I");
+    vm.reg_static_field("Ljava/util/Calendar;", "MONTH", "I");
+    vm.reg_static_field("Ljava/util/Calendar;", "DAY_OF_MONTH", "I");
+    vm.reg_static_field("Ljava/util/Calendar;", "HOUR_OF_DAY", "I");
+    vm.reg_static_field("Ljava/util/Calendar;", "MINUTE", "I");
+    vm.reg_static_field("Ljava/util/Calendar;", "SECOND", "I");
+    vm.reg_static_field("Ljava/util/Calendar;", "MILLISECOND", "I");
+    vm.reg_static_field("Ljava/util/Calendar;", "DAY_OF_WEEK", "I");
+    vm.reg_static_field("Ljava/util/Calendar;", "DAY_OF_YEAR", "I");
+    vm.set_static_field("Ljava/util/Calendar;", "YEAR", Val::Int(1)).ok();
+    vm.set_static_field("Ljava/util/Calendar;", "MONTH", Val::Int(2)).ok();
+    vm.set_static_field("Ljava/util/Calendar;", "DAY_OF_MONTH", Val::Int(5)).ok();
+    vm.set_static_field("Ljava/util/Calendar;", "HOUR_OF_DAY", Val::Int(11)).ok();
+    vm.set_static_field("Ljava/util/Calendar;", "MINUTE", Val::Int(12)).ok();
+    vm.set_static_field("Ljava/util/Calendar;", "SECOND", Val::Int(13)).ok();
+    vm.set_static_field("Ljava/util/Calendar;", "MILLISECOND", Val::Int(14)).ok();
+    vm.set_static_field("Ljava/util/Calendar;", "DAY_OF_WEEK", Val::Int(7)).ok();
+    vm.set_static_field("Ljava/util/Calendar;", "DAY_OF_YEAR", Val::Int(6)).ok();
+    vm.reg_inst_field("Ljava/util/Calendar;", "timeMs", "J");
+    vm.reg_method("Ljava/util/Calendar;", "getInstance", "()Ljava/util/Calendar;", ACC_PUBLIC | ACC_STATIC, |vm, _args| {
+        let o = vm.alloc_obj("Ljava/util/Calendar;")?;
+        let now = vm.host.wall_ms();
+        vm.set_instance_field(o, "timeMs", Val::Long(now))?;
+        Ok(Val::Ref(o))
+    });
+    vm.reg_method("Ljava/util/Calendar;", "getInstance", "(Ljava/util/TimeZone;)Ljava/util/Calendar;", ACC_PUBLIC | ACC_STATIC, |vm, _args| {
+        let o = vm.alloc_obj("Ljava/util/Calendar;")?;
+        let now = vm.host.wall_ms();
+        vm.set_instance_field(o, "timeMs", Val::Long(now))?;
+        Ok(Val::Ref(o))
+    });
+    vm.reg_method("Ljava/util/Calendar;", "getTimeInMillis", "()J", ACC_PUBLIC, |vm, args| {
+        match vm.get_instance_field(args[0].as_ref(), "timeMs") { Ok(Val::Long(v)) => Ok(Val::Long(v)), _ => Ok(Val::Long(0)) }
+    });
+    vm.reg_method("Ljava/util/Calendar;", "setTimeInMillis", "(J)V", ACC_PUBLIC, |vm, args| {
+        let v = args.get(1).map(|x| x.as_long()).unwrap_or(0);
+        vm.set_instance_field(args[0].as_ref(), "timeMs", Val::Long(v))?;
+        Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/util/Calendar;", "setTime", "(Ljava/util/Date;)V", ACC_PUBLIC, |vm, args| {
+        let v = match vm.get_instance_field(args.get(1).map(|v| v.as_ref()).unwrap_or(0), "value") { Ok(Val::Long(v)) => v, _ => 0 };
+        vm.set_instance_field(args[0].as_ref(), "timeMs", Val::Long(v))?;
+        Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/util/Calendar;", "getTime", "()Ljava/util/Date;", ACC_PUBLIC, |vm, args| {
+        let v = match vm.get_instance_field(args[0].as_ref(), "timeMs") { Ok(Val::Long(v)) => v, _ => 0 };
+        let d = vm.alloc_obj("Ljava/util/Date;")?;
+        vm.set_instance_field(d, "value", Val::Long(v))?;
+        Ok(Val::Ref(d))
+    });
+    vm.reg_method("Ljava/util/Calendar;", "get", "(I)I", ACC_PUBLIC, |vm, args| {
+        let v = match vm.get_instance_field(args[0].as_ref(), "timeMs") { Ok(Val::Long(v)) => v, _ => 0 };
+        let f = args.get(1).map(|x| x.as_int()).unwrap_or(0);
+        let (y, mo, d, h, mi, s, wd) = civil_from_ms(v);
+        let out = match f {
+            1 => y, 2 => mo - 1, 5 => d, 11 => h, 12 => mi, 13 => s, 14 => (v.rem_euclid(1000)) as i32,
+            7 => wd, 6 => 0, _ => 0,
+        };
+        Ok(Val::Int(out))
+    });
+    vm.reg_method("Ljava/util/Calendar;", "set", "(IIIII)V", ACC_PUBLIC, |vm, args| {
+        let r = args[0].as_ref();
+        let y = args.get(1).map(|x| x.as_int()).unwrap_or(1970);
+        let mo = args.get(2).map(|x| x.as_int()).unwrap_or(0) + 1;
+        let d = args.get(3).map(|x| x.as_int()).unwrap_or(1);
+        let h = args.get(4).map(|x| x.as_int()).unwrap_or(0);
+        let mi = args.get(5).map(|x| x.as_int()).unwrap_or(0);
+        let ms = days_from_civil(y, mo, d) * 86_400_000 + ((h as i64) * 3600 + (mi as i64) * 60) * 1000;
+        vm.set_instance_field(r, "timeMs", Val::Long(ms))?;
+        Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/util/Calendar;", "add", "(II)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/Calendar;", "getActualMaximum", "(I)I", ACC_PUBLIC, |vm, args| {
+        let f = args.get(1).map(|x| x.as_int()).unwrap_or(0);
+        Ok(Val::Int(match f { 5 => 31, 11 => 23, 12 => 59, 13 => 59, 7 => 7, _ => 0 }))
+    });
+    vm.reg_method("Ljava/util/Calendar;", "setFirstDayOfWeek", "(I)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/Calendar;", "getFirstDayOfWeek", "()I", ACC_PUBLIC, |vm, _args| Ok(Val::Int(1)));
+    vm.reg_method("Ljava/util/Calendar;", "setTimeZone", "(Ljava/util/TimeZone;)V", ACC_PUBLIC, native_noop);
+
     // java.util.TimeZone (OkHttp Dispatcher / logging / date formatting)
     vm.reg_class("Ljava/util/TimeZone;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;"], ACC_PUBLIC | ACC_ABSTRACT);
     vm.reg_inst_field("Ljava/util/TimeZone;", "id", "Ljava/lang/String;");
@@ -998,24 +1185,84 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_class("Ljava/io/PrintWriter;", Some("Ljava/io/Writer;"), &[], ACC_PUBLIC);
     vm.reg_method("Ljava/io/PrintWriter;", "<init>", "(Ljava/io/Writer;)V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/io/PrintWriter;", "<init>", "(Ljava/io/OutputStream;)V", ACC_PUBLIC, native_noop);
-    vm.reg_class("Ljava/util/regex/Pattern;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    // java.util.regex (backed by our clean-room engine in crate::regex)
+    vm.reg_class("Ljava/util/regex/Pattern;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;"], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_inst_field("Ljava/util/regex/Pattern;", "pattern", "Ljava/lang/String;");
+    vm.reg_inst_field("Ljava/util/regex/Pattern;", "flags", "I");
     vm.reg_method("Ljava/util/regex/Pattern;", "compile", "(Ljava/lang/String;)Ljava/util/regex/Pattern;", ACC_PUBLIC | ACC_STATIC, native_pattern_compile);
     vm.reg_method("Ljava/util/regex/Pattern;", "compile", "(Ljava/lang/String;I)Ljava/util/regex/Pattern;", ACC_PUBLIC | ACC_STATIC, native_pattern_compile);
     vm.reg_method("Ljava/util/regex/Pattern;", "matcher", "(Ljava/lang/CharSequence;)Ljava/util/regex/Matcher;", ACC_PUBLIC, native_pattern_matcher);
     vm.reg_method("Ljava/util/regex/Pattern;", "matches", "(Ljava/lang/CharSequence;)Z", ACC_PUBLIC, native_pattern_matches);
-    vm.reg_inst_field("Ljava/util/regex/Pattern;", "pattern", "Ljava/lang/String;");
-    vm.reg_class("Ljava/util/regex/Matcher;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_method("Ljava/util/regex/Pattern;", "pattern", "()Ljava/lang/String;", ACC_PUBLIC, native_pattern_pattern);
+    vm.reg_method("Ljava/util/regex/Pattern;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_pattern_pattern);
+    vm.reg_method("Ljava/util/regex/Pattern;", "flags", "()I", ACC_PUBLIC, |vm, args| { Ok(Val::Int(match vm.get_instance_field(args[0].as_ref(), "flags") { Ok(Val::Int(v)) => v, _ => 0 })) });
+    vm.reg_method("Ljava/util/regex/Pattern;", "quote", "(Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_pattern_quote);
+    vm.reg_method("Ljava/util/regex/Pattern;", "split", "(Ljava/lang/CharSequence;)[Ljava/lang/String;", ACC_PUBLIC, native_pattern_split);
+    vm.reg_method("Ljava/util/regex/Pattern;", "split", "(Ljava/lang/CharSequence;I)[Ljava/lang/String;", ACC_PUBLIC, native_pattern_split_limit);
+    vm.reg_class("Ljava/util/regex/Matcher;", Some("Ljava/lang/Object;"), &["Ljava/util/regex/MatchResult;"], ACC_PUBLIC | ACC_FINAL);
     vm.reg_inst_field("Ljava/util/regex/Matcher;", "pattern", "Ljava/lang/String;");
+    vm.reg_inst_field("Ljava/util/regex/Matcher;", "flags", "I");
     vm.reg_inst_field("Ljava/util/regex/Matcher;", "input", "Ljava/lang/String;");
+    vm.reg_inst_field("Ljava/util/regex/Matcher;", "groups", "[J");
+    vm.reg_inst_field("Ljava/util/regex/Matcher;", "regionStart", "I");
+    vm.reg_inst_field("Ljava/util/regex/Matcher;", "regionEnd", "I");
+    vm.reg_inst_field("Ljava/util/regex/Matcher;", "findPos", "I");
+    vm.reg_inst_field("Ljava/util/regex/Matcher;", "matched", "Z");
+    vm.reg_inst_field("Ljava/util/regex/Matcher;", "anchor", "Z");
     vm.reg_method("Ljava/util/regex/Matcher;", "matches", "()Z", ACC_PUBLIC, native_matcher_matches);
+    vm.reg_method("Ljava/util/regex/Matcher;", "lookingAt", "()Z", ACC_PUBLIC, native_matcher_looking_at);
     vm.reg_method("Ljava/util/regex/Matcher;", "find", "()Z", ACC_PUBLIC, native_matcher_find);
-    vm.reg_method("Ljava/util/regex/Matcher;", "find", "(I)Z", ACC_PUBLIC, native_matcher_find);
+    vm.reg_method("Ljava/util/regex/Matcher;", "find", "(I)Z", ACC_PUBLIC, native_matcher_find_from);
     vm.reg_method("Ljava/util/regex/Matcher;", "group", "()Ljava/lang/String;", ACC_PUBLIC, native_matcher_group);
     vm.reg_method("Ljava/util/regex/Matcher;", "group", "(I)Ljava/lang/String;", ACC_PUBLIC, native_matcher_group);
-    vm.reg_method("Ljava/util/regex/Matcher;", "groupCount", "()I", ACC_PUBLIC, native_zero2);
+    vm.reg_method("Ljava/util/regex/Matcher;", "group", "(Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC, native_matcher_group);
+    vm.reg_method("Ljava/util/regex/Matcher;", "groupCount", "()I", ACC_PUBLIC, native_matcher_group_count);
     vm.reg_method("Ljava/util/regex/Matcher;", "replaceAll", "(Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC, native_matcher_replace_all);
-    vm.reg_method("Ljava/util/regex/Matcher;", "start", "()I", ACC_PUBLIC, native_zero2);
-    vm.reg_method("Ljava/util/regex/Matcher;", "end", "()I", ACC_PUBLIC, native_zero2);
+    vm.reg_method("Ljava/util/regex/Matcher;", "replaceFirst", "(Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC, native_matcher_replace_first);
+    vm.reg_method("Ljava/util/regex/Matcher;", "start", "()I", ACC_PUBLIC, native_matcher_start);
+    vm.reg_method("Ljava/util/regex/Matcher;", "end", "()I", ACC_PUBLIC, native_matcher_end);
+    vm.reg_method("Ljava/util/regex/Matcher;", "start", "(I)I", ACC_PUBLIC, native_matcher_start);
+    vm.reg_method("Ljava/util/regex/Matcher;", "end", "(I)I", ACC_PUBLIC, native_matcher_end);
+    vm.reg_method("Ljava/util/regex/Matcher;", "useAnchoringBounds", "(Z)Ljava/util/regex/Matcher;", ACC_PUBLIC, native_matcher_identity);
+    vm.reg_method("Ljava/util/regex/Matcher;", "useTransparentBounds", "(Z)Ljava/util/regex/Matcher;", ACC_PUBLIC, native_matcher_identity);
+    vm.reg_method("Ljava/util/regex/Matcher;", "hasAnchoringBounds", "()Z", ACC_PUBLIC, native_true2);
+    vm.reg_method("Ljava/util/regex/Matcher;", "hasTransparentBounds", "()Z", ACC_PUBLIC, native_false2);
+    vm.reg_method("Ljava/util/regex/Matcher;", "region", "(II)Ljava/util/regex/Matcher;", ACC_PUBLIC, native_matcher_region);
+    vm.reg_method("Ljava/util/regex/Matcher;", "regionStart", "()I", ACC_PUBLIC, |vm, args| { Ok(Val::Int(match vm.get_instance_field(args[0].as_ref(), "regionStart") { Ok(Val::Int(v)) => v, _ => 0 })) });
+    vm.reg_method("Ljava/util/regex/Matcher;", "regionEnd", "()I", ACC_PUBLIC, |vm, args| { Ok(Val::Int(match vm.get_instance_field(args[0].as_ref(), "regionEnd") { Ok(Val::Int(v)) if v >= 0 => v, _ => -1 })) });
+    vm.reg_method("Ljava/util/regex/Matcher;", "reset", "()Ljava/util/regex/Matcher;", ACC_PUBLIC, native_matcher_reset);
+    vm.reg_method("Ljava/util/regex/Matcher;", "reset", "(Ljava/lang/CharSequence;)Ljava/util/regex/Matcher;", ACC_PUBLIC, native_matcher_reset_input);
+    vm.reg_method("Ljava/util/regex/Matcher;", "usePattern", "(Ljava/util/regex/Pattern;)Ljava/util/regex/Matcher;", ACC_PUBLIC, native_matcher_use_pattern);
+    vm.reg_method("Ljava/util/regex/Matcher;", "hitEnd", "()Z", ACC_PUBLIC, native_false2);
+    vm.reg_method("Ljava/util/regex/Matcher;", "requireEnd", "()Z", ACC_PUBLIC, native_false2);
+    vm.reg_method("Ljava/util/regex/Matcher;", "pattern", "()Ljava/util/regex/Pattern;", ACC_PUBLIC, native_matcher_pattern);
+    vm.reg_method("Ljava/util/regex/Matcher;", "toMatchResult", "()Ljava/util/regex/MatchResult;", ACC_PUBLIC, |vm, _args| {
+        let o = vm.alloc_obj("Ljava/util/regex/MatchResult;")?;
+        Ok(Val::Ref(o))
+    });
+    // java.util.regex.MatchResult interface
+    vm.reg_class("Ljava/util/regex/MatchResult;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_method("Ljava/util/regex/MatchResult;", "start", "()I", ACC_PUBLIC | ACC_ABSTRACT, native_zero2);
+    vm.reg_method("Ljava/util/regex/MatchResult;", "end", "()I", ACC_PUBLIC | ACC_ABSTRACT, native_zero2);
+    vm.reg_method("Ljava/util/regex/MatchResult;", "start", "(I)I", ACC_PUBLIC | ACC_ABSTRACT, native_zero2);
+    vm.reg_method("Ljava/util/regex/MatchResult;", "end", "(I)I", ACC_PUBLIC | ACC_ABSTRACT, native_zero2);
+    vm.reg_method("Ljava/util/regex/MatchResult;", "group", "()Ljava/lang/String;", ACC_PUBLIC | ACC_ABSTRACT, native_null_ref);
+    vm.reg_method("Ljava/util/regex/MatchResult;", "group", "(I)Ljava/lang/String;", ACC_PUBLIC | ACC_ABSTRACT, native_null_ref);
+    vm.reg_method("Ljava/util/regex/MatchResult;", "groupCount", "()I", ACC_PUBLIC | ACC_ABSTRACT, native_zero2);
+    // PatternSyntaxException
+    vm.reg_class("Ljava/util/regex/PatternSyntaxException;", Some("Ljava/lang/IllegalArgumentException;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/util/regex/PatternSyntaxException;", "getDescription", "()Ljava/lang/String;", ACC_PUBLIC, native_null_ref);
+    vm.reg_method("Ljava/util/regex/PatternSyntaxException;", "getPattern", "()Ljava/lang/String;", ACC_PUBLIC, native_null_ref);
+    vm.reg_method("Ljava/util/regex/PatternSyntaxException;", "getIndex", "()I", ACC_PUBLIC, native_zero2);
+    // Matcher.quoteReplacement
+    vm.reg_method("Ljava/util/regex/Matcher;", "quoteReplacement", "(Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_identity);
+    // String.replaceAll/replaceFirst/matches implemented natively (regex engine)
+    vm.reg_method("Ljava/lang/String;", "matches", "(Ljava/lang/String;)Z", ACC_PUBLIC, native_string_matches_regex);
+    vm.reg_method("Ljava/lang/String;", "replaceAll", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC, native_string_replace_all_regex);
+    vm.reg_method("Ljava/lang/String;", "replaceFirst", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC, native_string_replace_first_regex);
+    vm.reg_method("Ljava/lang/String;", "replace", "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Ljava/lang/String;", ACC_PUBLIC, native_string_replace_seq);
+    vm.reg_method("Ljava/lang/String;", "split", "(Ljava/lang/String;)[Ljava/lang/String;", ACC_PUBLIC, native_string_split_regex);
+    vm.reg_method("Ljava/lang/String;", "split", "(Ljava/lang/String;I)[Ljava/lang/String;", ACC_PUBLIC, native_string_split_regex_limit);
     // java.util.logging minimal surface (ACRA / third-party libs)
     vm.reg_class("Ljava/util/logging/Level;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;"], ACC_PUBLIC);
     vm.reg_inst_field("Ljava/util/logging/Level;", "name", "Ljava/lang/String;");
@@ -2382,6 +2629,56 @@ pub fn native_map_key_set_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { 
 pub fn native_map_values_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { native_map_values(vm, a) }
 pub fn native_map_entry_set_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { native_map_entry_set(vm, a) }
 pub fn native_map_put_all_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { native_map_put_all(vm, a) }
+fn treemap_entry(vm: &mut Vm, k: Val, v: Val) -> Result<Val, VmError> {
+    let e = vm.alloc_obj("Ljava/util/HashMap$Entry;")?;
+    vm.set_instance_field(e, "key", k)?;
+    vm.set_instance_field(e, "value", v)?;
+    Ok(Val::Ref(e))
+}
+// TreeMap is HashMap-backed (insertion order); ceilingEntry returns the first
+// entry whose key is >= the given key (or the first entry), which is enough
+// for F-Droid's "next scheduled update" queries over timestamp keys.
+pub fn native_treemap_ceiling_entry_pub(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let want = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let (keys, vals, size) = map_arrays(vm, r);
+    let mut best: Option<(Val, Val, i32)> = None;
+    for i in 0..size as usize {
+        let k = if let ObjData::Array(ref a) = vm.obj(keys)?.data { a[i] } else { Val::Ref(0) };
+        let v = if let ObjData::Array(ref a) = vm.obj(vals)?.data { a[i] } else { Val::Ref(0) };
+        let cmp = if want.as_ref() != 0 {
+            vm.invoke_virtual(k.as_ref(), "compareTo(Ljava/lang/Object;)I", &[want]).map(|x| x.as_int()).unwrap_or(0)
+        } else { 0 };
+        if cmp >= 0 {
+            let better = match &best {
+                None => true,
+                Some((bk, _, _)) => vm.invoke_virtual(k.as_ref(), "compareTo(Ljava/lang/Object;)I", &[*bk]).map(|x| x.as_int() < 0).unwrap_or(false),
+            };
+            if better { best = Some((k, v, cmp)); }
+        }
+    }
+    match best {
+        Some((k, v, _)) => treemap_entry(vm, k, v),
+        None => Ok(Val::Ref(0)),
+    }
+}
+pub fn native_treemap_first_entry_pub(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let (keys, vals, size) = map_arrays(vm, r);
+    if size <= 0 { return Ok(Val::Ref(0)); }
+    let k = if let ObjData::Array(ref a) = vm.obj(keys)?.data { a[0] } else { Val::Ref(0) };
+    let v = if let ObjData::Array(ref a) = vm.obj(vals)?.data { a[0] } else { Val::Ref(0) };
+    treemap_entry(vm, k, v)
+}
+pub fn native_treemap_last_entry_pub(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let (keys, vals, size) = map_arrays(vm, r);
+    if size <= 0 { return Ok(Val::Ref(0)); }
+    let i = (size - 1) as usize;
+    let k = if let ObjData::Array(ref a) = vm.obj(keys)?.data { a[i] } else { Val::Ref(0) };
+    let v = if let ObjData::Array(ref a) = vm.obj(vals)?.data { a[i] } else { Val::Ref(0) };
+    treemap_entry(vm, k, v)
+}
 
 
 fn native_minus_one(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(-1)) }
@@ -2760,61 +3057,400 @@ fn native_baos_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 fn native_baos_reset(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     vm.set_instance_field(args[0].as_ref(), "size", Val::Int(0))?; Ok(Val::Int(0))
 }
+fn regex_flags_from_java(java_flags: i32) -> crate::regex::Flags {
+    // Java Pattern flag bits
+    crate::regex::Flags {
+        case_insensitive: (java_flags & 0x02) != 0, // CASE_INSENSITIVE
+        multiline: (java_flags & 0x08) != 0,        // MULTILINE
+        dotall: (java_flags & 0x20) != 0,           // DOTALL
+        find_longest: false,
+    }
+}
+fn regex_compile(vm: &mut Vm, pat: &str, flags: i32) -> Result<crate::regex::Regex, VmError> {
+    crate::regex::Regex::compile(pat, regex_flags_from_java(flags)).map_err(|e| vm.make_exception("Ljava/util/regex/PatternSyntaxException;", &e))
+}
+fn regex_pattern_of(vm: &Vm, r: u32) -> (String, i32) {
+    let pat = match vm.get_instance_field(r, "pattern") { Ok(Val::Ref(s)) if s != 0 => vm.str_of(s).map(String::from).unwrap_or_default(), _ => String::new() };
+    let flags = match vm.get_instance_field(r, "flags") { Ok(Val::Int(v)) => v, _ => 0 };
+    (pat, flags)
+}
+fn regex_matcher_str(vm: &Vm, r: u32, name: &str) -> String {
+    match vm.get_instance_field(r, name) { Ok(Val::Ref(s)) if s != 0 => vm.str_of(s).map(String::from).unwrap_or_default(), _ => String::new() }
+}
+fn regex_store_groups(vm: &mut Vm, r: u32, m: &crate::regex::Match) -> Result<(), VmError> {
+    let mut flat: Vec<i64> = Vec::new();
+    for g in m.groups.iter() {
+        match g { Some((a, b)) => { flat.push(*a as i64); flat.push(*b as i64); }, None => { flat.push(-1); flat.push(-1); } }
+    }
+    let arr = vm.alloc_array("[J", flat.len(), Val::Long(0))?;
+    if let ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data {
+        for (i, v) in flat.iter().enumerate() { a[i] = Val::Long(*v); }
+    }
+    vm.set_instance_field(r, "groups", Val::Ref(arr))?;
+    vm.set_instance_field(r, "matched", Val::Int(1))?;
+    Ok(())
+}
+fn regex_clear_match(vm: &mut Vm, r: u32) -> Result<(), VmError> {
+    vm.set_instance_field(r, "matched", Val::Int(0))?;
+    let arr = vm.alloc_array("[J", 0, Val::Long(0))?;
+    vm.set_instance_field(r, "groups", Val::Ref(arr))?;
+    Ok(())
+}
+fn regex_group_span(vm: &Vm, r: u32, idx: i32) -> Option<(usize, usize)> {
+    if idx < 0 { return None; }
+    let arr = match vm.get_instance_field(r, "groups") { Ok(Val::Ref(a)) if a != 0 => a, _ => return None };
+    let vals: Vec<i64> = match vm.obj(arr) { Ok(o) => match &o.data { ObjData::Array(a) => a.iter().map(|v| v.as_long()).collect(), _ => return None }, Err(_) => return None };
+    let i = (idx as usize) * 2;
+    if i + 1 >= vals.len() { return None; }
+    let (a, b) = (vals[i], vals[i + 1]);
+    if a < 0 || b < 0 || b < a { return None; }
+    Some((a as usize, b as usize))
+}
+fn regex_to_char_slice(s: &str) -> Vec<char> { s.chars().collect() }
+fn regex_from_chars(c: &[char], a: usize, b: usize) -> String {
+    if a > b || b > c.len() { return String::new(); }
+    c[a..b].iter().collect()
+}
 fn native_pattern_compile(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let pat = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let flags = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let _ = regex_compile(vm, &pat, flags)?;
     let r = vm.alloc_obj("Ljava/util/regex/Pattern;")?;
     let sr = vm.alloc_string(&pat);
     vm.set_instance_field(r, "pattern", Val::Ref(sr))?;
+    vm.set_instance_field(r, "flags", Val::Int(flags))?;
     Ok(Val::Ref(r))
 }
+fn native_pattern_pattern(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (pat, _) = regex_pattern_of(vm, args[0].as_ref());
+    let sr = vm.alloc_string(&pat); Ok(Val::Ref(sr))
+}
+fn native_pattern_quote(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let mut out = String::from("\\Q");
+    out.push_str(&s.replace("\\E", "\\E\\\\E\\Q"));
+    out.push_str("\\E");
+    let sr = vm.alloc_string(&out); Ok(Val::Ref(sr))
+}
 fn native_pattern_matcher(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
-    let pat = match vm.get_instance_field(args[0].as_ref(), "pattern") { Ok(Val::Ref(s)) => vm.str_of(s).map(String::from).unwrap_or_default(), _ => String::new() };
+    let (pat, flags) = regex_pattern_of(vm, args[0].as_ref());
     let input = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let _ = regex_compile(vm, &pat, flags)?;
     let m = vm.alloc_obj("Ljava/util/regex/Matcher;")?;
     let p1 = vm.alloc_string(&pat); let p2 = vm.alloc_string(&input);
     vm.set_instance_field(m, "pattern", Val::Ref(p1))?;
+    vm.set_instance_field(m, "flags", Val::Int(flags))?;
     vm.set_instance_field(m, "input", Val::Ref(p2))?;
+    vm.set_instance_field(m, "regionStart", Val::Int(0))?;
+    vm.set_instance_field(m, "regionEnd", Val::Int(-1))?;
+    vm.set_instance_field(m, "findPos", Val::Int(0))?;
+    vm.set_instance_field(m, "matched", Val::Int(0))?;
     Ok(Val::Ref(m))
 }
-fn pattern_simple_match(pat: &str, input: &str) -> bool {
-    // tiny regex subset: ".", "*", "+", "?", "^", "$", char classes and escapes
-    let p: Vec<char> = pat.chars().collect();
-    fn m(p: &[char], i: usize, s: &[char], j: usize) -> bool {
-        if i >= p.len() { return j >= s.len(); }
-        if p[i] == '^' && i == 0 { return m(p, 1, s, j); }
-        let mut atom_end = i + 1;
-        if i + 1 < p.len() && p[i] == '\\' { atom_end = i + 2; }
-        let atom = if i + 1 < p.len() && p[i] == '.' { None } else if p[i] == '\\' && i + 1 < p.len() { Some(p[i + 1]) } else { Some(p[i]) };
-        let quant = if atom_end < p.len() { p[atom_end] } else { ' ' };
-        let match_one = |c: char| -> bool { match atom { Some(a) => a == c, None => true } };
-        match quant {
-            '*' => { if m(p, atom_end + 1, s, j) { return true; } let mut k = j; while k < s.len() && match_one(s[k]) { k += 1; if m(p, atom_end + 1, s, k) { return true; } } false }
-            '+' => { let mut k = j; while k < s.len() && match_one(s[k]) { k += 1; if m(p, atom_end + 1, s, k) { return true; } } false }
-            '?' => { if m(p, atom_end + 1, s, j) { return true; } if j < s.len() && match_one(s[j]) { return m(p, atom_end + 1, s, j + 1); } false }
-            _ => { if j < s.len() && match_one(s[j]) { m(p, atom_end, s, j + 1) } else { false } }
+fn native_pattern_matches(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (pat, flags) = regex_pattern_of(vm, args[0].as_ref());
+    let input = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let re = regex_compile(vm, &pat, flags)?;
+    Ok(Val::Int(if re.match_full(&input).is_some() { 1 } else { 0 }))
+}
+fn native_pattern_split_impl(vm: &mut Vm, pat: &str, flags: i32, input: &str, limit: i32) -> Result<Val, VmError> {
+    let re = regex_compile(vm, pat, flags)?;
+    let chars = regex_to_char_slice(input);
+    let mut parts: Vec<String> = Vec::new();
+    let mut pos = 0usize;
+    let max_parts = if limit > 0 { limit as usize } else { usize::MAX };
+    let mut produced = 0usize;
+    while produced + 1 < max_parts {
+        match re.find_from(input, pos) {
+            Some(m) if m.end > m.start => {
+                parts.push(regex_from_chars(&chars, pos, m.start));
+                pos = m.end; produced += 1;
+            }
+            Some(m) => {
+                // zero-width split
+                parts.push(regex_from_chars(&chars, pos, m.start));
+                if m.start >= chars.len() { pos = chars.len(); break; }
+                pos = m.end + 1; produced += 1;
+            }
+            None => break,
         }
     }
-    m(&p, 0, &input.chars().collect::<Vec<_>>(), 0)
+    parts.push(regex_from_chars(&chars, pos.min(chars.len()), chars.len()));
+    let arr = vm.alloc_array("[Ljava/lang/String;", parts.len(), Val::Ref(0))?;
+    for (i, p) in parts.iter().enumerate() { let sr = vm.alloc_string(p); if let ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data { a[i] = Val::Ref(sr); } }
+    Ok(Val::Ref(arr))
 }
-fn native_pattern_matches(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
-    let pat = match vm.get_instance_field(args[0].as_ref(), "pattern") { Ok(Val::Ref(s)) => vm.str_of(s).map(String::from).unwrap_or_default(), _ => String::new() };
+fn native_pattern_split(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (pat, flags) = regex_pattern_of(vm, args[0].as_ref());
     let input = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
-    Ok(Val::Int(if pattern_simple_match(&pat, &input) { 1 } else { 0 }))
+    native_pattern_split_impl(vm, &pat, flags, &input, 0)
 }
+fn native_pattern_split_limit(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (pat, flags) = regex_pattern_of(vm, args[0].as_ref());
+    let input = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let limit = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    native_pattern_split_impl(vm, &pat, flags, &input, limit)
+}
+fn matcher_region(vm: &Vm, r: u32, input_len: usize) -> (usize, usize) {
+    let rs = match vm.get_instance_field(r, "regionStart") { Ok(Val::Int(v)) if v >= 0 => v as usize, _ => 0 };
+    let re = match vm.get_instance_field(r, "regionEnd") { Ok(Val::Int(v)) if v >= 0 => v as usize, _ => input_len };
+    (rs.min(input_len), re.min(input_len))
+}
+fn native_matcher_identity(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(args[0]) }
 fn native_matcher_matches(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
-    let pat = match vm.get_instance_field(args[0].as_ref(), "pattern") { Ok(Val::Ref(s)) => vm.str_of(s).map(String::from).unwrap_or_default(), _ => String::new() };
-    let input = match vm.get_instance_field(args[0].as_ref(), "input") { Ok(Val::Ref(s)) => vm.str_of(s).map(String::from).unwrap_or_default(), _ => String::new() };
-    Ok(Val::Int(if pattern_simple_match(&pat, &input) { 1 } else { 0 }))
+    let r = args[0].as_ref();
+    let pat = regex_matcher_str(vm, r, "pattern");
+    let flags = match vm.get_instance_field(r, "flags") { Ok(Val::Int(v)) => v, _ => 0 };
+    let input = regex_matcher_str(vm, r, "input");
+    let re = regex_compile(vm, &pat, flags)?;
+    let chars = regex_to_char_slice(&input);
+    let (rs, re_end) = matcher_region(vm, r, chars.len());
+    let slice: String = chars[rs..re_end].iter().collect();
+    match re.match_full(&slice) {
+        Some(m) => {
+            let mut mm = m.clone();
+            for g in mm.groups.iter_mut() { if let Some((a, b)) = g { *a += rs; *b += rs; } }
+            mm.start += rs; mm.end += rs;
+            regex_store_groups(vm, r, &mm)?;
+            Ok(Val::Int(1))
+        }
+        None => { regex_clear_match(vm, r)?; Ok(Val::Int(0)) }
+    }
 }
-fn native_matcher_find(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { native_matcher_matches(vm, args) }
+fn native_matcher_looking_at(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let pat = regex_matcher_str(vm, r, "pattern");
+    let flags = match vm.get_instance_field(r, "flags") { Ok(Val::Int(v)) => v, _ => 0 };
+    let input = regex_matcher_str(vm, r, "input");
+    let re = regex_compile(vm, &pat, flags)?;
+    let chars = regex_to_char_slice(&input);
+    let (rs, re_end) = matcher_region(vm, r, chars.len());
+    let slice: String = chars[rs..re_end].iter().collect();
+    match re.looking_at(&slice, 0) {
+        Some(m) => {
+            let mut mm = m.clone();
+            for g in mm.groups.iter_mut() { if let Some((a, b)) = g { *a += rs; *b += rs; } }
+            mm.start += rs; mm.end += rs;
+            regex_store_groups(vm, r, &mm)?;
+            Ok(Val::Int(1))
+        }
+        None => { regex_clear_match(vm, r)?; Ok(Val::Int(0)) }
+    }
+}
+fn native_matcher_find(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let pat = regex_matcher_str(vm, r, "pattern");
+    let flags = match vm.get_instance_field(r, "flags") { Ok(Val::Int(v)) => v, _ => 0 };
+    let input = regex_matcher_str(vm, r, "input");
+    let re = regex_compile(vm, &pat, flags)?;
+    let chars = regex_to_char_slice(&input);
+    let (rs, re_end) = matcher_region(vm, r, chars.len());
+    let from = match vm.get_instance_field(r, "findPos") { Ok(Val::Int(v)) if v >= 0 => v as usize, _ => rs };
+    if from > re_end { regex_clear_match(vm, r)?; return Ok(Val::Int(0)); }
+    let slice: String = chars[rs..re_end].iter().collect();
+    match re.find_from(&slice, from.saturating_sub(rs)) {
+        Some(m) => {
+            let mut mm = m.clone();
+            for g in mm.groups.iter_mut() { if let Some((a, b)) = g { *a += rs; *b += rs; } }
+            mm.start += rs; mm.end += rs;
+            regex_store_groups(vm, r, &mm)?;
+            vm.set_instance_field(r, "findPos", Val::Int(if mm.end > mm.start { mm.end as i32 } else { mm.end as i32 + 1 }))?;
+            Ok(Val::Int(1))
+        }
+        None => { regex_clear_match(vm, r)?; Ok(Val::Int(0)) }
+    }
+}
+fn native_matcher_find_from(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let pos = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0);
+    vm.set_instance_field(r, "findPos", Val::Int(pos))?;
+    native_matcher_find(vm, args)
+}
 fn native_matcher_group(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
-    let input = match vm.get_instance_field(args[0].as_ref(), "input") { Ok(Val::Ref(s)) => vm.str_of(s).map(String::from).unwrap_or_default(), _ => String::new() };
-    let sr = vm.alloc_string(&input); Ok(Val::Ref(sr))
+    let r = args[0].as_ref();
+    let idx = match args.get(1) { Some(v) => v.as_int(), None => 0 };
+    let input = regex_matcher_str(vm, r, "input");
+    let chars = regex_to_char_slice(&input);
+    match regex_group_span(vm, r, idx) {
+        Some((a, b)) => {
+            let s = regex_from_chars(&chars, a, b);
+            let sr = vm.alloc_string(&s); Ok(Val::Ref(sr))
+        }
+        None => {
+            if idx == 0 {
+                let sr = vm.alloc_string(""); Ok(Val::Ref(sr))
+            } else {
+                // group didn't participate -> null (Java semantics)
+                Ok(Val::Ref(0))
+            }
+        }
+    }
+}
+fn native_matcher_group_count(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let pat = regex_matcher_str(vm, r, "pattern");
+    let flags = match vm.get_instance_field(r, "flags") { Ok(Val::Int(v)) => v, _ => 0 };
+    let re = regex_compile(vm, &pat, flags)?;
+    Ok(Val::Int(re.ngroups as i32))
+}
+fn native_matcher_start(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let idx = match args.get(1) { Some(v) => v.as_int(), None => 0 };
+    match regex_group_span(vm, r, idx) { Some((a, _)) => Ok(Val::Int(a as i32)), None => Ok(Val::Int(-1)) }
+}
+fn native_matcher_end(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let idx = match args.get(1) { Some(v) => v.as_int(), None => 0 };
+    match regex_group_span(vm, r, idx) { Some((_, b)) => Ok(Val::Int(b as i32)), None => Ok(Val::Int(-1)) }
+}
+fn matcher_replace_impl(vm: &mut Vm, r: u32, repl: &str, first_only: bool) -> Result<String, VmError> {
+    let pat = regex_matcher_str(vm, r, "pattern");
+    let flags = match vm.get_instance_field(r, "flags") { Ok(Val::Int(v)) => v, _ => 0 };
+    let input = regex_matcher_str(vm, r, "input");
+    let re = regex_compile(vm, &pat, flags)?;
+    let chars = regex_to_char_slice(&input);
+    let (rs, re_end) = matcher_region(vm, r, chars.len());
+    let slice: String = chars[rs..re_end].iter().collect();
+    let slice_chars = regex_to_char_slice(&slice);
+    let mut out = String::new();
+    for c in &chars[..rs] { out.push(*c); }
+    let mut pos = 0usize;
+    loop {
+        match re.find_from(&slice, pos) {
+            Some(m) => {
+                for c in &slice_chars[pos..m.start] { out.push(*c); }
+                out.push_str(&crate::regex::expand_replacement(repl, &slice_chars, &m));
+                if m.end > m.start { pos = m.end; } else { if m.end < slice_chars.len() { out.push(slice_chars[m.end]); pos = m.end + 1; } else { pos = m.end; break; } }
+                if first_only { break; }
+            }
+            None => break,
+        }
+    }
+    if pos <= slice_chars.len() { for c in &slice_chars[pos..] { out.push(*c); } }
+    for c in &chars[re_end..] { out.push(*c); }
+    Ok(out)
 }
 fn native_matcher_replace_all(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
-    let input = match vm.get_instance_field(args[0].as_ref(), "input") { Ok(Val::Ref(s)) => vm.str_of(s).map(String::from).unwrap_or_default(), _ => String::new() };
-    let sr = vm.alloc_string(&input); Ok(Val::Ref(sr))
+    let r = args[0].as_ref();
+    let repl = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let out = matcher_replace_impl(vm, r, &repl, false)?;
+    let sr = vm.alloc_string(&out); Ok(Val::Ref(sr))
 }
+fn native_matcher_replace_first(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let repl = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let out = matcher_replace_impl(vm, r, &repl, true)?;
+    let sr = vm.alloc_string(&out); Ok(Val::Ref(sr))
+}
+fn native_matcher_region(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let s = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let e = args.get(2).map(|v| v.as_int()).unwrap_or(-1);
+    vm.set_instance_field(r, "regionStart", Val::Int(s))?;
+    vm.set_instance_field(r, "regionEnd", Val::Int(e))?;
+    vm.set_instance_field(r, "findPos", Val::Int(s))?;
+    Ok(Val::Ref(r))
+}
+fn native_matcher_reset(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    vm.set_instance_field(r, "matched", Val::Int(0))?;
+    vm.set_instance_field(r, "findPos", Val::Int(0))?;
+    vm.set_instance_field(r, "regionStart", Val::Int(0))?;
+    vm.set_instance_field(r, "regionEnd", Val::Int(-1))?;
+    Ok(Val::Ref(r))
+}
+fn native_matcher_reset_input(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let input = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let s = vm.alloc_string(&input);
+    vm.set_instance_field(r, "input", Val::Ref(s))?;
+    let _ = native_matcher_reset(vm, args)?;
+    Ok(Val::Ref(r))
+}
+fn native_matcher_use_pattern(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let p = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    if p != 0 {
+        let (pat, flags) = regex_pattern_of(vm, p);
+        let s = vm.alloc_string(&pat);
+        vm.set_instance_field(r, "pattern", Val::Ref(s))?;
+        vm.set_instance_field(r, "flags", Val::Int(flags))?;
+    }
+    let _ = native_matcher_reset(vm, args)?;
+    Ok(Val::Ref(r))
+}
+fn native_matcher_pattern(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let (pat, flags) = regex_pattern_of(vm, r);
+    let p = vm.alloc_obj("Ljava/util/regex/Pattern;")?;
+    let sr = vm.alloc_string(&pat);
+    vm.set_instance_field(p, "pattern", Val::Ref(sr))?;
+    vm.set_instance_field(p, "flags", Val::Int(flags))?;
+    Ok(Val::Ref(p))
+}
+fn native_string_matches_regex(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let input = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let pat = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let re = regex_compile(vm, &pat, 0)?;
+    Ok(Val::Int(if re.match_full(&input).is_some() { 1 } else { 0 }))
+}
+fn native_string_replace_all_regex(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let input = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let pat = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let repl = vm.str_of(args.get(2).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let re = regex_compile(vm, &pat, 0)?;
+    let chars = regex_to_char_slice(&input);
+    let mut out = String::new();
+    let mut pos = 0usize;
+    loop {
+        match re.find_from(&input, pos) {
+            Some(m) => {
+                for c in &chars[pos..m.start] { out.push(*c); }
+                out.push_str(&crate::regex::expand_replacement(&repl, &chars, &m));
+                if m.end > m.start { pos = m.end; } else { if m.end < chars.len() { out.push(chars[m.end]); pos = m.end + 1; } else { pos = m.end; break; } }
+            }
+            None => break,
+        }
+    }
+    if pos <= chars.len() { for c in &chars[pos..] { out.push(*c); } }
+    let sr = vm.alloc_string(&out); Ok(Val::Ref(sr))
+}
+fn native_string_replace_first_regex(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let input = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let pat = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let repl = vm.str_of(args.get(2).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let re = regex_compile(vm, &pat, 0)?;
+    let chars = regex_to_char_slice(&input);
+    match re.find_from(&input, 0) {
+        Some(m) => {
+            let mut out = String::new();
+            for c in &chars[..m.start] { out.push(*c); }
+            out.push_str(&crate::regex::expand_replacement(&repl, &chars, &m));
+            for c in &chars[m.end..] { out.push(*c); }
+            let sr = vm.alloc_string(&out); Ok(Val::Ref(sr))
+        }
+        None => { let sr = vm.alloc_string(&input); Ok(Val::Ref(sr)) }
+    }
+}
+fn native_string_replace_seq(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let input = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let target = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let repl = vm.str_of(args.get(2).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let out = if target.is_empty() { input } else { input.replace(&target, &repl) };
+    let sr = vm.alloc_string(&out); Ok(Val::Ref(sr))
+}
+fn native_string_split_regex(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let input = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let pat = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    native_pattern_split_impl(vm, &pat, 0, &input, 0)
+}
+fn native_string_split_regex_limit(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let input = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let pat = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let limit = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    native_pattern_split_impl(vm, &pat, 0, &input, limit)
+}
+
 fn native_dayofweek_make(vm: &mut Vm, value: i32) -> Result<Val, VmError> {
     let v = ((value - 1).rem_euclid(7)) + 1;
     vm.ensure_hierarchy("Ljava/time/DayOfWeek;")?;
@@ -3150,6 +3786,32 @@ fn days_from_civil(y: i32, m: i32, d: i32) -> i64 {
     let doy = (153 * mp + 2) / 5 + d as i64 - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146097 + doe - 719468
+}
+/// Broken-down civil time from epoch milliseconds (UTC): (year, month1, day, hour, min, sec, weekday(0=Sun)).
+pub fn civil_from_ms(ms: i64) -> (i32, i32, i32, i32, i32, i32, i32) {
+    let days = ms.div_euclid(86_400_000);
+    let rem = ms.rem_euclid(86_400_000);
+    let h = (rem / 3_600_000) as i32;
+    let mi = ((rem % 3_600_000) / 60_000) as i32;
+    let s = ((rem % 60_000) / 1000) as i32;
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = (y + if m <= 2 { 1 } else { 0 }) as i32;
+    let wd = ((days + 4).rem_euclid(7)) as i32;
+    (y, m as i32, d as i32, h, mi, s, wd)
+}
+fn fmt_date_rfc(ms: i64) -> String {
+    let (y, mo, d, h, mi, s, _) = civil_from_ms(ms);
+    let wd = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][(((ms / 86_400_000) + 4).rem_euclid(7)) as usize];
+    let mon = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][((mo - 1).clamp(0, 11)) as usize];
+    alloc::format!("{} {} {:02} {:02}:{:02}:{:02} UTC {}", wd, mon, d, h, mi, s, y)
 }
 fn native_sdf_parse(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let text = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();

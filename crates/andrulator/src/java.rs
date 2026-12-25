@@ -856,6 +856,14 @@ pub fn register_builtins(vm: &mut Vm) {
     // TreeMap is backed by the HashMap native implementation (insertion order
     // rather than sorted order, which is sufficient for AndroidX bookkeeping).
     vm.reg_class("Ljava/util/TreeMap;", Some("Ljava/util/HashMap;"), &["Ljava/util/Map;", "Ljava/lang/Cloneable;"], ACC_PUBLIC);
+    vm.reg_method("Ljava/util/TreeMap;", "ceilingEntry", "(Ljava/lang/Object;)Ljava/util/Map$Entry;", ACC_PUBLIC, crate::javautil::native_treemap_ceiling_entry_pub);
+    vm.reg_method("Ljava/util/TreeMap;", "firstEntry", "()Ljava/util/Map$Entry;", ACC_PUBLIC, crate::javautil::native_treemap_first_entry_pub);
+    vm.reg_method("Ljava/util/TreeMap;", "lastEntry", "()Ljava/util/Map$Entry;", ACC_PUBLIC, crate::javautil::native_treemap_last_entry_pub);
+    vm.reg_method("Ljava/util/TreeMap;", "descendingMap", "()Ljava/util/NavigableMap;", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/TreeMap;", "descendingKeySet", "()Ljava/util/NavigableSet;", ACC_PUBLIC, crate::javautil::native_map_key_set_pub);
+    vm.reg_class("Ljava/util/NavigableMap;", Some("Ljava/lang/Object;"), &["Ljava/util/Map;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_class("Ljava/util/NavigableSet;", Some("Ljava/lang/Object;"), &["Ljava/util/Set;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_class("Ljava/util/SortedMap;", Some("Ljava/lang/Object;"), &["Ljava/util/Map;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_method("Ljava/util/TreeMap;", "<init>", "()V", ACC_PUBLIC, crate::javautil::native_map_init_pub);
     vm.reg_method("Ljava/util/TreeMap;", "<init>", "(Ljava/util/Comparator;)V", ACC_PUBLIC, crate::javautil::native_map_init_pub);
     vm.reg_method("Ljava/util/TreeMap;", "<init>", "(Ljava/util/Map;)V", ACC_PUBLIC, crate::javautil::native_map_init_map_pub);
