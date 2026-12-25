@@ -152,6 +152,13 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback {
         }
     }
     fun getIntent(): Intent = intentValue
+    fun getComponentName(): android.content.ComponentName = android.content.ComponentName(packageName, javaClass.name)
+    fun getTitle(): CharSequence = titleValue
+    fun getLastNonConfigurationInstance(): Any? = null
+    fun getCurrentFocus(): View? = windowValue.getCurrentFocus()
+    fun getParentActivityIntent(): Intent? = null
+    fun getCallingActivity(): android.content.ComponentName? = null
+    fun getCallingPackage(): String? = null
     fun setIntent(i: Intent) { intentValue = i }
     fun getWindow(): Window = windowValue
     fun getWindowManager(): android.view.WindowManager = windowManagerInstance()
@@ -176,8 +183,9 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback {
     fun getLayoutInflater(): android.view.LayoutInflater = android.view.LayoutInflater(this)
     var lastStartResult: String? = null
     override fun startActivity(intent: Intent) {
-        val comp = intent.getComponent()
-        if (comp == null) return
+        val compObj = intent.getComponent()
+        if (compObj == null) return
+        val comp = compObj.getClassName()
         // Same-package activity: instantiate a new instance and push it onto the
         // ActivityThread stack (previous top is paused, resumed on finish()).
         if (comp.startsWith(packageName + ".") && comp != this.javaClass.name) {
@@ -221,7 +229,7 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback {
         }
         return null
     }
-    fun getActionBar(): Any? = null
+    fun getActionBar(): android.app.ActionBar? = null
     fun requestWindowFeature(feature: Int): Boolean = true
     fun overridePendingTransition(a: Int, b: Int) { }
     fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) { }

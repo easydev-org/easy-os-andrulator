@@ -141,7 +141,7 @@ open class Context {
     fun sendBroadcast(intent: Intent, receiverPermission: String?) { }
     fun getMainExecutor(): java.util.concurrent.Executor = java.util.concurrent.Executors.newSingleThreadExecutor()
     fun getSystemServiceName(serviceClass: Class<*>): String? = null
-    fun getDatabasePath(name: String): Any? = java.io.File(getDatabasePathPath(name))
+    open fun getDatabasePath(name: String): java.io.File = java.io.File(getDatabasePathPath(name))
     open fun openOrCreateDatabase(name: String, mode: Int, factory: Any?): Any =
         android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(getDatabasePathPath(name), null)
     open fun openOrCreateDatabase(name: String, mode: Int, factory: Any?, errorHandler: Any?): Any =
@@ -161,23 +161,24 @@ open class Context {
         java.io.File(p + "-shm").delete()
         return true
     }
-    fun getFilesDir(): Any? = java.io.File(getFilesDirPath())
-    fun getCacheDir(): Any? = java.io.File(getCacheDirPath())
+    open fun getFilesDir(): java.io.File = java.io.File(getFilesDirPath())
+    open fun getCacheDir(): java.io.File = java.io.File(getCacheDirPath())
     fun getExternalFilesDir(type: String?): java.io.File? = java.io.File(getFilesDirPath())
     fun getExternalFilesDirs(type: String?): Array<java.io.File?> = arrayOf(getExternalFilesDir(type))
     fun getExternalCacheDir(): java.io.File? = java.io.File(getCacheDirPath())
     fun getExternalCacheDirs(): Array<java.io.File?> = arrayOf(getExternalCacheDir())
     fun getExternalMediaDirs(): Array<java.io.File?> = arrayOf(getExternalFilesDir(null))
-    fun getCodeCacheDir(): Any? = java.io.File(getCacheDirPath())
-    fun getNoBackupFilesDir(): Any? = java.io.File(getFilesDirPath())
+    open fun getCodeCacheDir(): java.io.File = java.io.File(getCacheDirPath())
+    open fun getNoBackupFilesDir(): java.io.File = java.io.File(getFilesDirPath())
     fun getSharedPreferences(name: String, mode: Int): SharedPreferences = SharedPreferences(packageName, name)
 
     // ---- services ---------------------------------------------------------
     private val services: ArrayList<android.app.Service> = ArrayList()
     private val serviceIds: ArrayList<String> = ArrayList()
 
-    open fun startService(service: Intent): Any? {
-        val comp = service.getComponent() ?: service.getAction() ?: return null
+    /** Internal startService implementation (same-process lifecycle + host request). */
+    open fun startServiceImpl(service: Intent): Any? {
+        val comp = service.getComponent()?.flattenToString() ?: service.getAction() ?: return null
         val cls = componentClass(comp)
         // 1) same-process service class in the DEX: instantiate + run lifecycle.
         //    A component in another package is a different process -> host.
@@ -201,9 +202,19 @@ open class Context {
         //    its own package process (isolated VM/data dir).
         return android.app.ActivityThread.nativeStartService(comp, service.toString())
     }
-    open fun startForegroundService(service: Intent): Any? = startService(service)
+    /** Android API: returns the concrete ComponentName when known. */
+    open fun startService(service: Intent): android.content.ComponentName? {
+        val compObj = service.getComponent()
+        if (compObj != null) return compObj
+        val action = service.getAction() ?: return null
+        val cls = componentClass(action)
+        if (cls != null && (cls.startsWith(packageName + ".") || cls == packageName))
+            return android.content.ComponentName(packageName, cls)
+        return null
+    }
+    open fun startForegroundService(service: Intent): android.content.ComponentName? = startService(service)
     open fun stopService(service: Intent): Boolean {
-        val comp = service.getComponent() ?: service.getAction() ?: return false
+        val comp = service.getComponent()?.flattenToString() ?: service.getAction() ?: return false
         val cls = componentClass(comp)
         if (cls != null && (cls.startsWith(packageName + ".") || cls == packageName)) {
             val svc = findService(cls)
@@ -213,9 +224,9 @@ open class Context {
         return r != null
     }
     open fun bindService(service: Intent, conn: android.content.ServiceConnection, flags: Int): Boolean {
-        val comp = service.getComponent() ?: service.getAction() ?: return false
+        val comp = service.getComponent()?.flattenToString() ?: service.getAction() ?: return false
         val cls = componentClass(comp)
-        val svc = (if (cls != null) findService(cls) else null) ?: (startService(service) as? android.app.Service) ?: return false
+        val svc = (if (cls != null) findService(cls) else null) ?: (startServiceImpl(service) as? android.app.Service) ?: return false
         val binder = svc.runBind(service) ?: android.app.LocalBinder(svc)
         conn.onServiceConnected(svc.javaClass.name, binder)
         return true

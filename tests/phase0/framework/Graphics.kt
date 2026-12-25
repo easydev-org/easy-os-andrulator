@@ -3,6 +3,7 @@ package android.graphics
 import android.view.View
 
 open class Paint {
+    enum class Align { LEFT, CENTER, RIGHT }
     private var mColor: Int = 0xFF000000.toInt()
     private var mStrokeWidth: Float = 0f
     private var mStyle: Style = Style.FILL
@@ -16,6 +17,7 @@ open class Paint {
     private var mShader: Shader? = null
     private var mPathEffect: PathEffect? = null
     private var mXfermode: Any? = null
+    private var mTextAlign: Align = Align.LEFT
     private var mTextSize: Float = 12f
     private var mTextScaleX: Float = 1f
     private var mTextSkewX: Float = 0f
@@ -79,8 +81,16 @@ open class Paint {
     open fun getColorFilter(): ColorFilter? = mColorFilter
     open fun setShader(s: Shader?): Shader? { val prev = mShader; mShader = s; return prev }
     open fun getShader(): Shader? = mShader
-    open fun setPathEffect(e: PathEffect?) { mPathEffect = e }
-    open fun setXfermode(x: Any?) { mXfermode = x }
+    open fun setPathEffect(e: PathEffect?): PathEffect? { val prev = mPathEffect; mPathEffect = e; return prev }
+    open fun setXfermode(x: android.graphics.Xfermode?): android.graphics.Xfermode? { val prev = mXfermode as? android.graphics.Xfermode; mXfermode = x; return prev }
+    open fun getXfermode(): android.graphics.Xfermode? = mXfermode as? android.graphics.Xfermode
+    open fun setMaskFilter(mf: android.graphics.MaskFilter?): android.graphics.MaskFilter? { return null }
+    open fun setTextAlign(a: Align) { mTextAlign = a }
+    open fun getTextAlign(): Align = mTextAlign
+    open fun ascent(): Float { refreshMetrics(); return -mAscent }
+    open fun descent(): Float { refreshMetrics(); return mDescent }
+    open fun getFontMetrics(): FontMetrics { refreshMetrics(); val fm = FontMetrics(); fm.ascent = mAscent; fm.descent = mDescent; fm.top = mAscent * 1.2f; fm.bottom = mDescent * 1.2f; return fm }
+    open fun reset() { mColor = 0xFF000000.toInt(); mAlpha = 255; mStrokeWidth = 0f; mStyle = Style.FILL; mPathEffect = null; mXfermode = null; mColorFilter = null; mShader = null }
     open fun setBlendMode(m: BlendMode?) { }
     external fun nativeMeasureText(text: String, size: Float): Float
     external fun nativeTextMetrics(size: Float): FloatArray
@@ -123,7 +133,13 @@ open class Paint {
         mAntiAlias = p.isAntiAlias(); mTextSize = p.getTextSize(); mTextScaleX = p.getTextScaleX()
         mTextSkewX = p.getTextSkewX(); mLetterSpacing = p.getLetterSpacing(); mTypeface = p.getTypeface()
     }
-    open fun setFontVariationSettings(s: String?) { }
+    private var mFontVariation: String? = null
+    open fun setFontVariationSettings(s: String?): Boolean { mFontVariation = s; return s == null || s.isEmpty() || !s.startsWith("'") }
+    open fun getFontVariationSettings(): String? = mFontVariation
+    open fun hasGlyph(text: String?): Boolean = !text.isNullOrEmpty()
+    open fun isElegantTextHeight(): Boolean = false
+    open fun setTextLocales(l: android.os.LocaleList?) { }
+    open fun getTextLocales(): android.os.LocaleList = android.os.LocaleList.getDefault()
     open fun setDither(b: Boolean) { }
     open fun setFakeBoldText(b: Boolean) { }
     open fun clearShadowLayer() { }
@@ -250,8 +266,8 @@ open class ColorSpace(val named: Named?) {
         fun getPrimaries(): FloatArray = FloatArray(6)
         fun getTransform(): FloatArray = FloatArray(9)
         fun getTransferParameters(): TransferParameters = TransferParameters(1f, 0f, 0f, 0f, 0f, 0f, 0f)
-        fun getOetf(): Any? = null
-        fun getEotf(): Any? = null
+        fun getOetf(): java.util.function.DoubleUnaryOperator? = null
+        fun getEotf(): java.util.function.DoubleUnaryOperator? = null
     }
     fun getId(): Int = named?.ordinal ?: 0
     fun getMinValue(): Float = 0f
@@ -456,7 +472,7 @@ class PathMeasure(path: Path?, forceClosed: Boolean) {
         length = len
     }
     fun getLength(): Float = length
-    fun getPosTan(distance: Float, pos: FloatArray?, tan: FloatArray?) { if (pos != null) { pos[0] = distance; pos[1] = 0f }; if (tan != null) { tan[0] = 1f; tan[1] = 0f } }
+    fun getPosTan(distance: Float, pos: FloatArray?, tan: FloatArray?): Boolean { if (pos != null) { pos[0] = distance; pos[1] = 0f }; if (tan != null) { tan[0] = 1f; tan[1] = 0f }; return true }
     fun getSegment(startD: Float, stopD: Float, dst: Path, startWithMoveTo: Boolean): Boolean { return false }
 }
 
@@ -468,16 +484,22 @@ class Picture {
 
 class Outline {
     var alphaValue: Float = 1f
+    var radiusValue: Float = 0f
+    var rectValue: Rect? = null
+    var pathValue: Path? = null
+    var roundValue: Boolean = false
     fun setAlpha(a: Float) { alphaValue = a }
     fun getAlpha(): Float = alphaValue
-    fun setRoundRect(l: Int, t: Int, r: Int, b: Int, radius: Float) { }
-    fun setRoundRect(r: Rect, radius: Float) { }
-    fun setOval(l: Int, t: Int, r: Int, b: Int) { }
-    fun setRect(l: Int, t: Int, r: Int, b: Int) { }
-    fun setPath(path: Path) { }
-    fun set(other: Outline) { }
-    fun canClip(): Boolean = false
-    fun isEmpty(): Boolean = true
+    fun setRoundRect(l: Int, t: Int, r: Int, b: Int, radius: Float) { rectValue = Rect(l, t, r, b); radiusValue = radius; roundValue = true; pathValue = null }
+    fun setRoundRect(r: Rect, radius: Float) { rectValue = Rect(r); radiusValue = radius; roundValue = true; pathValue = null }
+    fun setOval(l: Int, t: Int, r: Int, b: Int) { rectValue = Rect(l, t, r, b); radiusValue = -1f; roundValue = false; pathValue = null }
+    fun setRect(l: Int, t: Int, r: Int, b: Int) { rectValue = Rect(l, t, r, b); radiusValue = 0f; roundValue = false; pathValue = null }
+    fun setPath(path: Path) { pathValue = path; rectValue = null }
+    fun setConvexPath(path: Path) { setPath(path) }
+    fun set(other: Outline) { alphaValue = other.alphaValue; radiusValue = other.radiusValue; rectValue = other.rectValue?.let { Rect(it) }; pathValue = other.pathValue; roundValue = other.roundValue }
+    fun setEmpty() { rectValue = null; pathValue = null; radiusValue = 0f; alphaValue = 1f; roundValue = false }
+    fun canClip(): Boolean = rectValue != null || pathValue != null
+    fun isEmpty(): Boolean = rectValue == null && pathValue == null
 }
 
 class RenderEffect {
@@ -522,20 +544,20 @@ enum class BitmapConfig { ARGB_8888, RGB_565, ARGB_4444, ALPHA_8, RGBA_F16, HARD
 class Bitmap {
     var widthValue: Int = 0
     var heightValue: Int = 0
-    var configValue: BitmapConfig = BitmapConfig.ARGB_8888
+    var configValue: Config = Config.ARGB_8888
     val pixels: IntArray
-    constructor(w: Int, h: Int, cfg: BitmapConfig) {
+    constructor(w: Int, h: Int, cfg: Config) {
         widthValue = w; heightValue = h; configValue = cfg
         pixels = IntArray(w * h)
     }
     fun getWidth(): Int = widthValue
     fun getHeight(): Int = heightValue
-    fun getConfig(): BitmapConfig = configValue
+    fun getConfig(): Config = configValue
     fun getColorSpace(): ColorSpace = ColorSpace.SRGB_CS
     fun hasAlpha(): Boolean = true
     fun prepareToDraw() { }
     fun recycle() { }
-    fun copy(cfg: BitmapConfig, mutable: Boolean): Bitmap = Bitmap(widthValue, heightValue, cfg)
+    fun copy(cfg: Config, mutable: Boolean): Bitmap = Bitmap(widthValue, heightValue, cfg)
     fun getPixels(pixels: IntArray, offset: Int, stride: Int, x: Int, y: Int, width: Int, height: Int) { }
     fun setPixels(pixels: IntArray, offset: Int, stride: Int, x: Int, y: Int, width: Int, height: Int) { }
     fun eraseColor(c: Int) { pixels.fill(c) }
@@ -544,13 +566,13 @@ class Bitmap {
 
     enum class Config { ARGB_8888, RGB_565, ARGB_4444, ALPHA_8, RGBA_F16, HARDWARE }
     companion object {
-        @JvmStatic fun createBitmap(width: Int, height: Int, config: Config): Bitmap = Bitmap(width, height, BitmapConfig.ARGB_8888)
-        @JvmStatic fun createBitmap(width: Int, height: Int, config: Config, hasAlpha: Boolean, colorSpace: ColorSpace?): Bitmap = Bitmap(width, height, BitmapConfig.ARGB_8888)
-        @JvmStatic fun createBitmap(src: Bitmap, x: Int, y: Int, w: Int, h: Int): Bitmap = Bitmap(w, h, BitmapConfig.ARGB_8888)
-        @JvmStatic fun createBitmap(src: Bitmap, x: Int, y: Int, w: Int, h: Int, m: Matrix?, filter: Boolean): Bitmap = Bitmap(w, h, BitmapConfig.ARGB_8888)
-        @JvmStatic fun createBitmap(colors: IntArray, width: Int, height: Int, config: Config): Bitmap = Bitmap(width, height, BitmapConfig.ARGB_8888)
-        @JvmStatic fun createBitmap(metrics: android.util.DisplayMetrics?, width: Int, height: Int, config: Config): Bitmap = Bitmap(width, height, BitmapConfig.ARGB_8888)
-        @JvmStatic fun createBitmap(metrics: android.util.DisplayMetrics?, width: Int, height: Int, config: Config, hasAlpha: Boolean, colorSpace: ColorSpace?): Bitmap = Bitmap(width, height, BitmapConfig.ARGB_8888)
+        @JvmStatic fun createBitmap(width: Int, height: Int, config: Config): Bitmap = Bitmap(width, height, config)
+        @JvmStatic fun createBitmap(width: Int, height: Int, config: Config, hasAlpha: Boolean, colorSpace: ColorSpace?): Bitmap = Bitmap(width, height, config)
+        @JvmStatic fun createBitmap(src: Bitmap, x: Int, y: Int, w: Int, h: Int): Bitmap = Bitmap(w, h, src.configValue)
+        @JvmStatic fun createBitmap(src: Bitmap, x: Int, y: Int, w: Int, h: Int, m: Matrix?, filter: Boolean): Bitmap = Bitmap(w, h, src.configValue)
+        @JvmStatic fun createBitmap(colors: IntArray, width: Int, height: Int, config: Config): Bitmap = Bitmap(width, height, config)
+        @JvmStatic fun createBitmap(metrics: android.util.DisplayMetrics?, width: Int, height: Int, config: Config): Bitmap = Bitmap(width, height, config)
+        @JvmStatic fun createBitmap(metrics: android.util.DisplayMetrics?, width: Int, height: Int, config: Config, hasAlpha: Boolean, colorSpace: ColorSpace?): Bitmap = Bitmap(width, height, config)
     }
 }
 

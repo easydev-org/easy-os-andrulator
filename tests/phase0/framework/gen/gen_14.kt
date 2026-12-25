@@ -79,3 +79,8 @@ open class SurfaceTexture {
 open class Xfermode {
     constructor()
 }
+
+
+open class MaskFilter {
+    constructor()
+}

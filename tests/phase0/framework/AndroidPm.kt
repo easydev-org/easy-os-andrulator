@@ -129,7 +129,7 @@ class PackageManager(private val context: Context?) {
     }
     fun getPackageInfo(packageName: String, flags: Int, userId: Int): PackageInfo? = getPackageInfo(packageName, flags)
     fun resolveActivity(intent: Intent, flags: Int): ResolveInfo? {
-        val c = intent.getComponent()
+        val c = intent.getComponent()?.flattenToString()
         if (c != null) {
             val pkg = intent.getPackage()
             if (pkg != null) {
@@ -150,7 +150,7 @@ class PackageManager(private val context: Context?) {
     }
     fun queryIntentActivities(intent: Intent, flags: Int): MutableList<ResolveInfo> {
         val out = ArrayList<ResolveInfo>()
-        val c = intent.getComponent()
+        val c = intent.getComponent()?.flattenToString()
         if (c != null) {
             val ri = resolveActivity(intent, flags)
             if (ri != null) out.add(ri)
@@ -181,19 +181,22 @@ class PackageManager(private val context: Context?) {
     fun hasSystemFeature(feature: String, version: Int): Boolean = false
     fun getSystemFeatureLevel(feature: String): Int = 0
     fun isPermissionRevokedByPolicy(perm: String, packageName: String): Boolean = false
-    fun getPermissionInfo(perm: String, flags: Int): Any? = null
+    fun getPermissionInfo(perm: String, flags: Int): PermissionInfo? = null
     fun getApplicationEnabledSetting(packageName: String): Int = COMPONENT_ENABLED_STATE_DEFAULT
     fun setApplicationEnabledSetting(packageName: String, newState: Int, flags: Int) { }
     fun getComponentEnabledSetting(component: Any?): Int = COMPONENT_ENABLED_STATE_DEFAULT
     fun setComponentEnabledSetting(component: Any?, newState: Int, flags: Int) { }
-    fun getApplicationIcon(packageName: String): Any? = null
+    fun getApplicationIcon(packageName: String): android.graphics.drawable.Drawable? = null
 }
 
 open class ApplicationInfo(packageName: String?, private val label: CharSequence?) {
     var packageName: String? = packageName
     var name: String? = packageName
     var versionName: String? = "1.0"
-    var versionCode: Long = 1
+    var versionCode: Int = 1
+    var lastUpdateTime: Long = 0L
+    var signatures: Array<android.content.pm.Signature>? = null
+    var reqFeatures: Array<Any?>? = null
     var minSdkVersion: Int = 34
     var targetSdkVersion: Int = 34
     var flags: Int = 0

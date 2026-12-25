@@ -5,12 +5,24 @@ import android.content.Context
 /** System WindowManager: tracks the focused window and the attached view tree. */
 class WindowManager(private val context: Context?) {
     constructor() : this(null)
-    class LayoutParams(var width: Int = 0, var height: Int = 0, var x: Int = 0, var y: Int = 0) {
+    class LayoutParams : ViewGroup.LayoutParams {
+        constructor() : super(0, 0)
+        constructor(w: Int, h: Int) : super(w, h)
+        var x: Int = 0
+        var y: Int = 0
         var flags: Int = 0
         var type: Int = 0
         var format: Int = 0
         var gravity: Int = 0
         var token: Any? = null
+        var packageName: String? = null
+        var windowAnimations: Int = 0
+        var dimAmount: Float = 1f
+        var layoutInDisplayCutoutMode: Int = 0
+        var softInputMode2: Int = 0
+        constructor(w: Int, h: Int, type: Int, flags: Int, format: Int) : this(w, h) { this.type = type; this.flags = flags; this.format = format }
+        constructor(type: Int) : this() { this.type = type }
+        constructor(w: Int, h: Int, type: Int, flags: Int, format: Int, animations: Int) : this(w, h, type, flags, format) { this.windowAnimations = animations }
         var softInputMode: Int = 0
         fun setTitle(t: CharSequence?) { }
         companion object {
@@ -52,6 +64,6 @@ class WindowManager(private val context: Context?) {
 open class WindowMetrics(private val boundsValue: android.graphics.Rect, private val densityDpiValue: Int) {
     constructor() : this(android.graphics.Rect(0, 0, android.util.DisplayInfo.width(), android.util.DisplayInfo.height()), android.util.DisplayInfo.densityDpi())
     open fun getBounds(): android.graphics.Rect = boundsValue
-    open fun getDensity(): Int = densityDpiValue
-    open fun getWindowInsets(): Any? = null
+    open fun getDensity(): Float = densityDpiValue / 160.0f
+    open fun getWindowInsets(): android.view.WindowInsets = android.view.WindowInsets()
 }

@@ -1,5 +1,7 @@
 package android.graphics.drawable
 
+import andru.stub.Stub
+
 /**
  * Real drawable classes used by layouts/themes. Vector drawables currently
  * carry the resource id (enough for AppCompat configuration checks and image
@@ -69,5 +71,22 @@ open class InsetDrawable : Drawable() {
 }
 
 open class ScaleDrawable : Drawable() { }
+
+open class DrawableWrapper(private var wrapped: Drawable?) : Drawable() {
+    constructor() : this(null)
+    fun setDrawable(d: Drawable?) { wrapped = d }
+    fun getDrawable(): Drawable? = wrapped
+    override fun draw(canvas: android.graphics.Canvas) { wrapped?.draw(canvas) }
+    override fun getIntrinsicWidth(): Int = wrapped?.getIntrinsicWidth() ?: -1
+    override fun getIntrinsicHeight(): Int = wrapped?.getIntrinsicHeight() ?: -1
+    override fun mutate(): Drawable { wrapped?.mutate(); return this }
+    override fun setAlpha(a: Int) { wrapped?.setAlpha(a) }
+    override fun setColorFilter(c: android.graphics.ColorFilter) { }
+    override fun getOpacity(): Int = wrapped?.getOpacity() ?: 0
+    override fun setVisible(visible: Boolean, restart: Boolean): Boolean = wrapped?.setVisible(visible, restart) ?: false
+    override fun isStateful(): Boolean = wrapped?.isStateful() ?: false
+    override fun setState(state: IntArray): Boolean = wrapped?.setState(state) ?: false
+    override fun getConstantState(): Drawable.ConstantState = wrapped?.getConstantState() ?: Stub.make("Landroid/graphics/drawable/Drawable\$ConstantState;", 2) as Drawable.ConstantState
+}
 open class RotateDrawable : Drawable() { }
 open class ClipDrawable : Drawable() { }

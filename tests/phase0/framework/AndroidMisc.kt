@@ -74,7 +74,7 @@ open class Handler {
     fun sendEmptyMessageDelayed(what: Int, delayMillis: Long): Boolean { return sendMessageDelayed(Looper.Message(what, null), delayMillis) }
     fun sendEmptyMessageAtTime(what: Int, uptimeMillis: Long): Boolean { return sendMessageAtTime(Looper.Message(what, null), uptimeMillis) }
     fun sendMessageAtFrontOfQueue(msg: Looper.Message): Boolean { return sendMessage(msg) }
-    fun removeCallbacks(r: Runnable) { }
+    fun removeCallbacks(r: Runnable): Boolean = true
     fun removeMessages(what: Int) { }
     fun removeCallbacksAndMessages(token: Any?) { }
     companion object {

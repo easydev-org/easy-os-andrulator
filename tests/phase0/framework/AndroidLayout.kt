@@ -285,12 +285,14 @@ open class AttributeSetImpl(val node: LayoutNode) : AttributeSet {
 /** Inflates layout XML resources (parsed by the host) into a View tree. */
 open class LayoutInflater(val context: Context?) {
     constructor() : this(null)
-    private var factory: Any? = null
-    private var factory2: Any? = null
-    fun setFactory(f: Any?) { factory = f }
-    fun setFactory2(f: Any?) { factory2 = f }
-    fun getFactory(): Any? = factory
-    fun getFactory2(): Any? = factory2
+    private var factory: Factory? = null
+    private var factory2: Factory2? = null
+    fun setFactory(f: Factory?) { factory = f }
+    fun setFactory2(f: Factory2?) { factory2 = f }
+    fun getFactory(): Factory? = factory
+    fun getFactory2(): Factory2? = factory2
+    interface Factory { fun onCreateView(parent: View?, name: String, context: Context, attrs: android.util.AttributeSet?): View? }
+    interface Factory2 : Factory { override fun onCreateView(parent: View?, name: String, context: Context, attrs: android.util.AttributeSet?): View? }
     fun cloneInContext(newContext: Context?): LayoutInflater = LayoutInflater(newContext)
 
     open fun inflate(resource: Int, root: ViewGroup?): View? = inflate(resource, root, root != null)

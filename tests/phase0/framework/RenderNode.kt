@@ -28,7 +28,7 @@ class RenderNode(name: String) {
     fun setPivotY(v: Float): Boolean { pivotYValue = v; return true }
     fun getPivotX(): Float = pivotXValue
     fun getPivotY(): Float = pivotYValue
-    fun resetPivot() { pivotXValue = 0f; pivotYValue = 0f }
+    fun resetPivot(): Boolean { pivotXValue = 0f; pivotYValue = 0f; return true }
     fun setHasOverlappingRendering(b: Boolean): Boolean { overlapping = b; return true }
     fun hasOverlappingRendering(): Boolean = overlapping
     fun setClipToBounds(b: Boolean): Boolean { clipToBoundsValue = b; return true }

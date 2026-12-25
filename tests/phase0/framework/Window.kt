@@ -18,7 +18,7 @@ open class Window {
         decorViewValue.addView(view)
     }
     fun setContentView(view: View, params: ViewGroup.LayoutParams?) { setContentView(view) }
-    fun attachContext(c: Context) { decorViewValue.context = c }
+    fun attachContext(c: Context) { decorViewValue.context = c; contextValue = c }
     fun getDecorViewGroup(): ViewGroup = decorViewValue
     fun setDecorView(d: ViewGroup) { decorViewValue = d }
     fun getDecorView(): View = decorViewValue
@@ -30,7 +30,7 @@ open class Window {
     fun setFlags(flags: Int, mask: Int) { }
     fun setSoftInputMode(mode: Int) { }
     fun setLayout(w: Int, h: Int) { layoutWidth = w; layoutHeight = h }
-    fun setBackgroundDrawable(d: Any?) { }
+    fun setBackgroundDrawable(d: android.graphics.drawable.Drawable?) { }
     fun setBackgroundDrawableResource(resId: Int) { }
     fun setTitle(t: CharSequence?) { }
     fun setTitleColor(color: Int) { }
@@ -38,9 +38,22 @@ open class Window {
     fun findViewById(id: Int): View? = decorViewValue.findViewById<View>(id) ?: decorViewValue
     fun setDecorFitsSystemWindows(b: Boolean) { }
     fun setStatusBarColor(color: Int, a: Int) { statusBarColorValue = color }
-    fun getInsetsController(): Any? = null
-    fun getAttributes(): Window.LayoutParams = Window.LayoutParams()
-    fun setAttributes(attrs: Window.LayoutParams) { }
+    private var insetsControllerValue: android.view.WindowInsetsController? = null
+    private var attributesValue: WindowManager.LayoutParams = WindowManager.LayoutParams()
+    private var contextValue: Context? = null
+    fun getInsetsController(): android.view.WindowInsetsController { var c = insetsControllerValue; if (c == null) { c = android.view.WindowInsetsController(); insetsControllerValue = c }; return c }
+    fun getAttributes(): WindowManager.LayoutParams = attributesValue
+    fun setAttributes(attrs: WindowManager.LayoutParams) { attributesValue = attrs }
+    fun getContext(): Context? = contextValue
+    fun setNavigationBarContrastEnforced(b: Boolean) { }
+    fun setStatusBarContrastEnforced(b: Boolean) { }
+    fun setBackgroundBlurRadius(r: Int) { }
+    fun setDimAmount(a: Float) { }
+    fun setGravity(g: Int) { }
+    fun peekDecorView(): View? = decorViewValue
+    fun getCurrentFocus(): View? { val d = decorViewValue; val f = d.findFocus(); return f ?: d }
+    fun getWindowManager(): WindowManager = android.content.Context.windowManagerInstance()
+    fun hasFeature(f: Int): Boolean = true
     fun setWindowAnimations(resId: Int) { }
     fun makeActive() { }
     fun takeSurface(cb: Any?) { }

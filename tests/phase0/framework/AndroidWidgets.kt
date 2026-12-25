@@ -318,7 +318,7 @@ open class CheckedTextView : TextView {
 
 open class ImageView : View {
     private var drawableValue: android.graphics.drawable.Drawable? = null
-    private var scaleTypeValue: Any? = null
+    private var scaleTypeValue: ScaleType = ScaleType.FIT_CENTER
     private var adjustViewBoundsValue: Boolean = false
     constructor() : super()
     constructor(context: Context?) : super(context)
@@ -330,8 +330,19 @@ open class ImageView : View {
     open fun setImageURI(uri: Any?) { }
     open fun setImageIcon(i: Any?) { }
     open fun getDrawable(): android.graphics.drawable.Drawable? = drawableValue
-    open fun setScaleType(t: Any?) { scaleTypeValue = t }
-    open fun getScaleType(): Any? = scaleTypeValue
+    open fun setScaleType(t: ScaleType?) { if (t != null) scaleTypeValue = t }
+    open fun getScaleType(): ScaleType = scaleTypeValue
+    enum class ScaleType { MATRIX, FIT_XY, FIT_START, FIT_CENTER, FIT_END, CENTER, CENTER_CROP, CENTER_INSIDE }
+    open fun setImageBitmap(b: android.graphics.Bitmap?) { drawableValue = null; invalidate() }
+    open fun setImageMatrix(m: android.graphics.Matrix?) { }
+    open fun getImageMatrix(): android.graphics.Matrix = android.graphics.Matrix()
+    open fun setColorFilter(c: android.graphics.ColorFilter?) { }
+    open fun setBackgroundResource(r: Int) { }
+    override fun setBackgroundDrawable(d: android.graphics.drawable.Drawable?) { setBackground(d) }
+    open fun setImageLevel(l: Int) { }
+    open fun getImageTintList(): android.content.res.ColorStateList? = null
+    open fun setImageTintMode(m: android.graphics.PorterDuff.Mode?) { }
+    open fun getImageTintMode(): android.graphics.PorterDuff.Mode? = null
     open fun setAdjustViewBounds(b: Boolean) { adjustViewBoundsValue = b }
     open fun setColorFilter(c: Int) { }
     open fun setColorFilter(c: Int, mode: android.graphics.PorterDuff.Mode?) { }
@@ -435,8 +446,23 @@ open class HorizontalScrollView : FrameLayout {
     open fun smoothScrollTo(x: Int, y: Int) { scrollTo(x, y) }
 }
 
+interface Adapter {
+    fun getCount(): Int
+    fun getView(position: Int, convertView: View?, parent: ViewGroup?): View?
+    fun getItem(position: Int): Any?
+    fun getItemId(position: Int): Long
+    fun hasStableIds(): Boolean = false
+}
+interface ListAdapter : Adapter {
+    fun areAllItemsEnabled(): Boolean = true
+    fun isEnabled(position: Int): Boolean = true
+}
+interface SpinnerAdapter : Adapter {
+    fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup?): View?
+}
+
 open class ListView : ViewGroup {
-    private var adapterValue: Any? = null
+    private var adapterValue: android.widget.ListAdapter? = null
     private var onItemClickListener: Any? = null
     private var divider: Any? = null
     private var dividerHeight: Int = 0
@@ -445,8 +471,9 @@ open class ListView : ViewGroup {
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
-    open fun setAdapter(a: Any?) { adapterValue = a }
-    open fun getAdapter(): Any? = adapterValue
+    open fun setAdapter(a: ListAdapter?) { adapterValue = a; removeAllViews(); val n = a?.getCount() ?: 0; for (i in 0 until n) { val v = a?.getView(i, null, this); if (v != null) addView(v) } }
+    open fun setAdapter(a: Adapter?) { setAdapter(a as? ListAdapter) }
+    open fun getAdapter(): ListAdapter? = adapterValue
     open fun setOnItemClickListener(l: Any?) { onItemClickListener = l }
     open fun setOnItemLongClickListener(l: Any?) { }
     open fun setDivider(d: Any?) { divider = d }

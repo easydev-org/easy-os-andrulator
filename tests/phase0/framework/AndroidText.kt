@@ -14,8 +14,8 @@ open class TextPaint : Paint {
     constructor(flags: Int) : super()
     constructor(p: Paint) : super(p)
     fun setUnderlineText(color: Int) { underlineColor = color }
-    open fun getTextLocales(): android.os.LocaleList = locales ?: android.os.LocaleList.getDefault()
-    open fun setTextLocales(l: android.os.LocaleList?) { locales = l }
+    override fun getTextLocales(): android.os.LocaleList = locales ?: android.os.LocaleList.getDefault()
+    override fun setTextLocales(l: android.os.LocaleList?) { locales = l }
 }
 
 interface CharSequence2

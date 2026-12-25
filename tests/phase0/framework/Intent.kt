@@ -4,38 +4,60 @@ import android.os.Bundle
 
 class Intent {
     private var actionValue: String? = null
-    private var componentValue: String? = null
+    private var componentValue: ComponentName? = null
     private var flagsValue: Int = 0
     private val extras = java.util.LinkedHashMap<String, Any?>()
-    private var dataValue: String? = null
+    private var dataValue: android.net.Uri? = null
     private var typeValue: String? = null
     private var packageValue: String? = null
     private val categories: ArrayList<String> = ArrayList()
 
     constructor()
     constructor(action: String?) { actionValue = action }
-    constructor(action: String?, component: String?) { actionValue = action; componentValue = component }
+    constructor(action: String?, component: String?) { actionValue = action; componentValue = ComponentName.unflattenFromString(component) }
     constructor(context: Context, cls: Class<*>) {
-        componentValue = cls.name
+        componentValue = ComponentName(context.packageName, cls.name)
+    }
+    constructor(other: Intent) {
+        actionValue = other.actionValue; componentValue = other.componentValue; flagsValue = other.flagsValue
+        dataValue = other.dataValue; typeValue = other.typeValue; packageValue = other.packageValue
+        extras.putAll(other.extras); categories.addAll(other.categories)
+    }
+    constructor(action: String?, uri: android.net.Uri?) : this(action) { dataValue = uri }
+    constructor(action: String?, uri: android.net.Uri?, context: Context, cls: Class<*>) : this(action, uri) {
+        packageValue = context.packageName; componentValue = ComponentName(context.packageName, cls.name)
     }
     fun setAction(a: String?): Intent { actionValue = a; return this }
     fun getAction(): String? = actionValue
-    fun setComponent(c: String?): Intent { componentValue = c; return this }
-    fun getComponent(): String? = componentValue
-    fun setClassName(pkg: String, cls: String): Intent { componentValue = cls; packageValue = pkg; return this }
-    fun setClassName(context: Context, cls: String): Intent { componentValue = cls; packageValue = context.packageName; return this }
-    fun setClass(context: Context, cls: Class<*>): Intent { componentValue = cls.name; packageValue = context.packageName; return this }
+    fun setComponent(c: String?): Intent { componentValue = ComponentName.unflattenFromString(c); return this }
+    fun setComponent(c: ComponentName?): Intent { componentValue = c; return this }
+    fun getComponent(): ComponentName? = componentValue
+    fun setClassName(pkg: String, cls: String): Intent { componentValue = ComponentName(pkg, cls); packageValue = pkg; return this }
+    fun setClassName(context: Context, cls: String): Intent { componentValue = ComponentName(context.packageName, cls); packageValue = context.packageName; return this }
+    fun setClass(context: Context, cls: Class<*>): Intent { componentValue = ComponentName(context.packageName, cls.name); packageValue = context.packageName; return this }
     fun getPackage(): String? = packageValue
     fun setPackage(p: String?): Intent { packageValue = p; return this }
     fun addFlags(flags: Int): Intent { flagsValue = flagsValue or flags; return this }
     fun setFlags(flags: Int): Intent { flagsValue = flags; return this }
     fun getFlags(): Int = flagsValue
-    fun setData(d: String?): Intent { dataValue = d; return this }
-    fun getData(): String? = dataValue
+    fun setData(d: android.net.Uri?): Intent { dataValue = d; return this }
+    fun setDataAndType(d: android.net.Uri?, t: String?): Intent { dataValue = d; typeValue = t; return this }
+    fun getData(): android.net.Uri? = dataValue
+    fun getDataString(): String? = dataValue?.toString()
     fun setType(t: String?): Intent { typeValue = t; return this }
     fun getType(): String? = typeValue
     fun addCategory(category: String?): Intent { if (category != null) categories.add(category); return this }
-    fun getCategories(): Array<String>? = if (categories.size == 0) null else categories.toTypedArray()
+    fun getCategories(): MutableSet<String>? = if (categories.size == 0) null else java.util.LinkedHashSet(categories)
+    fun getStringArrayExtra(name: String): Array<String>? = null
+    fun getBundleExtra(name: String): Bundle? = extras.get(name) as? Bundle
+    fun putStringArrayListExtra(name: String, value: ArrayList<String>?): Intent { extras.put(name, value); return this }
+    fun putIntegerArrayListExtra(name: String, value: ArrayList<Int>?): Intent { extras.put(name, value); return this }
+    fun putParcelableArrayListExtra(name: String, value: ArrayList<Any?>?): Intent { extras.put(name, value); return this }
+    fun getIntArrayExtra(name: String): IntArray? = extras.get(name) as? IntArray
+    fun getByteArrayExtra(name: String): ByteArray? = extras.get(name) as? ByteArray
+    fun getIntegerArrayListExtra(name: String): ArrayList<Int>? { val v = extras.get(name); if (v is ArrayList<*>) return v as ArrayList<Int>; return null }
+    fun filterEquals(other: Intent?): Boolean = other != null && actionValue == other.actionValue && componentValue == other.componentValue && dataValue == other.dataValue && typeValue == other.typeValue
+    fun filterHashCode(): Int = (actionValue ?: "").hashCode()
     fun hasCategory(category: String?): Boolean = categories.contains(category)
     fun putExtra(name: String, value: Boolean): Intent { extras.put(name, value); return this }
     fun putExtra(name: String, value: Byte): Intent { extras.put(name, value); return this }
@@ -68,6 +90,19 @@ class Intent {
     fun getStringArrayListExtra(name: String): ArrayList<String>? = extras.get(name) as? ArrayList<String>
     fun getCharSequenceExtra(name: String): CharSequence? = extras.get(name) as? CharSequence
     fun removeExtra(name: String) { extras.remove(name) }
+    fun getBooleanArrayExtra(name: String): BooleanArray? = extras.get(name) as? BooleanArray
+    fun getLongArrayExtra(name: String): LongArray? = extras.get(name) as? LongArray
+    fun getFloatArrayExtra(name: String): FloatArray? = extras.get(name) as? FloatArray
+    fun getDoubleArrayExtra(name: String): DoubleArray? = extras.get(name) as? DoubleArray
+    fun getCharSequenceArrayExtra(name: String): Array<CharSequence?>? = null
+    fun getParcelableExtra(name: String): Any? = extras.get(name)
+    fun getSerializableExtra(name: String): java.io.Serializable? = extras.get(name) as? java.io.Serializable
+    fun putExtra(name: String, value: android.os.Bundle?): Intent { extras.put(name, value); return this }
+    fun putExtra(name: String, value: Array<String>?): Intent { extras.put(name, value); return this }
+    fun putExtra(name: String, value: IntArray?): Intent { extras.put(name, value); return this }
+    fun putExtra(name: String, value: LongArray?): Intent { extras.put(name, value); return this }
+    fun putExtra(name: String, value: ByteArray?): Intent { extras.put(name, value); return this }
+    fun putExtra(name: String, value: android.os.Parcelable?): Intent { extras.put(name, value); return this }
     override fun toString(): String = "Intent { action=" + actionValue + " component=" + componentValue + " }"
     companion object {
         const val ACTION_MAIN = "android.intent.action.MAIN"
@@ -83,6 +118,10 @@ class Intent {
         const val FLAG_ACTIVITY_CLEAR_TASK = 0x00008000
         const val FLAG_ACTIVITY_NO_USER_ACTION = 0x00040000
         @JvmStatic fun makeMainActivity(component: String?): Intent = Intent(ACTION_MAIN, component)
-        @JvmStatic fun parseUri(uri: String, flags: Int): Intent = Intent(ACTION_VIEW).setData(uri).setFlags(flags)
+        @JvmStatic fun parseUri(uri: String, flags: Int): Intent = Intent(ACTION_VIEW).setData(android.net.Uri.parse(uri)).setFlags(flags)
+        @JvmStatic fun createChooser(target: Intent, title: CharSequence?): Intent = Intent(ACTION_CHOOSER).putExtra(EXTRA_INTENT, target).putExtra(EXTRA_TITLE, title)
+        const val ACTION_CHOOSER = "android.intent.action.CHOOSER"
+        const val EXTRA_INTENT = "android.intent.extra.INTENT"
+        const val EXTRA_TITLE = "android.intent.extra.TITLE"
     }
 }

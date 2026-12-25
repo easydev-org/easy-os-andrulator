@@ -44,14 +44,24 @@ class SparseBooleanArray {
 }
 
 class SparseIntArray {
-    private val map = HashMap<Int, Int>()
+    private val map = LinkedHashMap<Int, Int>()
+    private var sorted: Boolean = true
     constructor()
     constructor(initialCapacity: Int)
-    fun put(key: Int, value: Int) { map.put(key, value) }
+    private fun keysSorted() { if (!sorted) { val arr = ArrayList(map.keys); arr.sort(); val old = LinkedHashMap(map); map.clear(); for (k in arr) map.put(k, old.get(k) ?: 0); sorted = true } }
+    fun put(key: Int, value: Int) { map.put(key, value); sorted = false }
+    fun append(key: Int, value: Int) { map.put(key, value); sorted = false }
     fun get(key: Int): Int = map.get(key) ?: 0
     fun get(key: Int, def: Int): Int = map.get(key) ?: def
     fun size(): Int = map.size
+    fun keyAt(i: Int): Int { keysSorted(); return map.keys.toList().getOrNull(i) ?: 0 }
+    fun valueAt(i: Int): Int { keysSorted(); return map.values.toList().getOrNull(i) ?: 0 }
+    fun indexOfKey(key: Int): Int { keysSorted(); return map.keys.toList().indexOf(key) }
+    fun indexOfValue(v: Int): Int { keysSorted(); return map.values.toList().indexOf(v) }
+    fun removeAt(i: Int) { keysSorted(); val k = keyAt(i); if (map.containsKey(k)) map.remove(k) }
+    fun delete(key: Int) { map.remove(key) }
     fun clear() { map.clear() }
+    fun clone(): SparseIntArray { val c = SparseIntArray(); keysSorted(); for ((k, v) in map) c.map.put(k, v); return c }
 }
 
 object DisplayInfo {
