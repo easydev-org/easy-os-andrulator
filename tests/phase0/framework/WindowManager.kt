@@ -51,7 +51,7 @@ class WindowManager(private val context: Context?) {
 
 open class WindowMetrics(private val boundsValue: android.graphics.Rect, private val densityDpiValue: Int) {
     constructor() : this(android.graphics.Rect(0, 0, android.util.DisplayInfo.width(), android.util.DisplayInfo.height()), android.util.DisplayInfo.densityDpi())
-    fun getBounds(): android.graphics.Rect = boundsValue
-    fun getDensity(): Int = densityDpiValue
-    fun getWindowInsets(): Any? = null
+    open fun getBounds(): android.graphics.Rect = boundsValue
+    open fun getDensity(): Int = densityDpiValue
+    open fun getWindowInsets(): Any? = null
 }

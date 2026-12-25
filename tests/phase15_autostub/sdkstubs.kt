@@ -4,7 +4,7 @@
 // unknown classes/methods/static fields.
 package android.view
 
-open class WindowMetrics {
+open class WindowMetricsEx {
     open fun getBounds(): android.graphics.Rect = android.graphics.Rect()
     open fun getDensity(): Int = 0
     companion object {
