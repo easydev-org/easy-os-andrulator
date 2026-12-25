@@ -941,18 +941,18 @@ impl<'h> Vm<'h> {
         // classes, and APKs contain R8-generated stub copies of Android classes
         // whose <clinit> throws NoClassDefFoundError (e.g. WindowInsetsAnimation).
         let mut extra_defs: Vec<(usize, ClassDef)> = Vec::new();
+        let boot_class = found.as_ref().map(|x| x.0) == Some(0);
         if let Some(found_idx) = found.as_ref().map(|x| x.0) {
             for (i, dex) in self.dexs.iter().enumerate() {
                 if i == found_idx { continue; }
                 // Boot-DEX classes (index 0) are our hand-written framework:
-                // never merge APK/stdlib/overlay copies of Android classes into
-                // them. Missing SDK members on boot classes are still answered
-                // by the generic Android API stub in call_def; the overlay DEX
-                // only defines classes the boot framework lacks. (Merging the
-                // overlay's jar-derived interfaces into hand classes changed
-                // runtime instanceof behaviour, e.g. Editable/Spannable, and
-                // regressed real APKs.)
-                if found_idx == 0 { continue; }
+                // never merge APK/stdlib copies of Android classes into them.
+                // The generated ABI overlay DEX is the exception: it supplies
+                // the SDK-declared members the hand framework lacks. Only its
+                // members are merged (see below); its jar-derived interfaces
+                // and superclass are ignored for boot classes so runtime
+                // instanceof/hierarchy semantics stay those of the hand layer.
+                if found_idx == 0 && !dex.overlay { continue; }
                 if let Some(cd2) = dex.class_def(desc) { extra_defs.push((i, cd2.clone())); }
             }
         }
@@ -1099,6 +1099,10 @@ impl<'h> Vm<'h> {
         let mut alt_superclasses: Vec<String> = Vec::new();
         let mut interfaces = cd.interfaces.clone();
         for (_d_idx, cdef) in extra_defs.iter() {
+            // Boot classes keep the hand framework's own interface list; the
+            // overlay's jar hierarchy is not merged (it can disagree with the
+            // hand layer, e.g. Editable/Spannable direction).
+            if boot_class { continue; }
             // Merge interfaces from duplicate definitions (R8 may strip marker
             // interfaces such as kotlin.enums.EnumEntries from the APK copy).
             for iface in cdef.interfaces.iter() {
