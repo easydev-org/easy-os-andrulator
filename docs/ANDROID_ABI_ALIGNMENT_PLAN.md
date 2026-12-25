@@ -272,3 +272,29 @@ new=0、baseline 覆盖 160 个键全部变成 fixed 后重新生成 baseline（
 **近期该做的第一步**：S1.0（让静态缺口按继承链计算准确）→ S1.1（25 个高频类）→
 S1.4（写 `gen_missing.py` 把 358 类一次补齐）→ S1.5（静态门禁）。完成 S1 后
 `gap_scan.py report` 会直接把静态缺口压到 0，随后 S2 按运行期排名逐个补真实行为。
+
+---
+
+## S5 — Rust 主体化（削掉 Kotlin boot DEX 中间层，对齐 darwulator 分层）
+
+详见 [docs/RUST_FIRST_ARCH.md](RUST_FIRST_ARCH.md)。要点：
+
+* darwulator 并非「用 Rust 重写 Foundation」：CoreFoundation / loader / dyld /
+  libsystem / objc runtime / darwinserver 用 Rust（不暴露语言 ABI 的系统层），
+  Foundation / SwiftUI / AppKit 必须是 Swift（要与 Apple Swift ABI 的 vtable/
+  `@frozen`/符号兼容），且 vendor 了上游纯 Swift 的 swift-foundation（129k 行）。
+* andrulator 已对齐的是 Rust 系统层（VM + `java.*` 359 类 + host + easyos 后端，
+  ~23k 行）；未对齐的是 `android.*` 仍写在 Kotlin（8.8k 行手写 + 3.4k 生成 stub，
+  501 类，boot.dex），并跨 53 个 `external fun` 打电话回 Rust。
+* Android DEX 只按「类名 + 方法签名」查找，没有 Swift 那样的语言级 ABI 约束，
+  所以 Android 可以做得比 darwulator 更彻底：**把 `android.*` 也并入 Rust 内置
+  类**（签名由 `android_contract.json.gz` 自动生成，行为按模块手写迁移），
+  最终产品 = 单个 Rust 二进制 + 第三方 pure-DEX（stdlib/kotlinx/androidx/Compose）
+  + 预编译 C/C++ 薄 FFI（SQLite/HarfBuzz/ICU/FreeType/png/jpeg/webp/Skia）。
+* 步骤：S5.0 边界审计（`tools/abi/arch_audit.py` 已可运行：Rust 30 个 android 类 /
+  90 处注册，Kotlin 249 手写 + 252 生成类型，53 个 external 桥）→ S5.1
+  `gen_android_rs.py` 生成 Rust 类注册表 → S5.2 按模块把 Kotlin 行为迁移成 Rust
+  native（android.os/util/content → view → graphics/text → widget → app →
+  resources；每步跑 `gap_scan.py check` + 真实 APK `fb_hash`/TEXT 回归）→
+  S5.3 默认不再加载 boot.dex（保留 `ANDR_USE_BOOT_DEX=1` 对照）→ S5.4 easyos
+  镜像只含一个 Rust 二进制 → S5.5 生成器门禁 + 禁止 Kotlin 回流。
