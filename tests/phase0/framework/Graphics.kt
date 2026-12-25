@@ -281,13 +281,57 @@ class Matrix {
     fun reset() { values.fill(0f); values[0] = 1f; values[4] = 1f; values[8] = 1f }
     fun setValues(v: FloatArray) { for (i in 0..8) values[i] = v[i] }
     fun getValues(v: FloatArray) { for (i in 0..8) v[i] = values[i] }
+    fun set(src: Matrix) { setValues(src.values) }
     fun setTranslate(dx: Float, dy: Float) { reset(); values[2] = dx; values[5] = dy }
-    fun setScale(sx: Float, sy: Float, px: Float, py: Float) { reset(); values[0] = sx; values[4] = sy }
+    fun setScale(sx: Float, sy: Float, px: Float, py: Float) { setScale(sx, sy) }
     fun setScale(sx: Float, sy: Float) { reset(); values[0] = sx; values[4] = sy }
-    fun preTranslate(dx: Float, dy: Float) { values[2] += dx; values[5] += dy }
-    fun postTranslate(dx: Float, dy: Float) { values[2] += dx * values[0]; values[5] += dy * values[4] }
-    fun preConcat(m: Matrix) { }
-    fun postConcat(m: Matrix) { }
+    fun setRotate(degrees: Float) {
+        reset()
+        val r = degrees * kotlin.math.PI.toFloat() / 180f
+        val c = kotlin.math.cos(r); val sn = kotlin.math.sin(r)
+        values[0] = c; values[1] = -sn; values[3] = sn; values[4] = c
+    }
+    fun setRotate(degrees: Float, px: Float, py: Float) {
+        setRotate(degrees)
+        values[2] = px - (values[0] * px + values[1] * py)
+        values[5] = py - (values[3] * px + values[4] * py)
+    }
+    private fun mulInto(a: FloatArray, b: FloatArray, out: FloatArray) {
+        for (i in 0..2) for (j in 0..2) {
+            out[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j]
+        }
+    }
+    private fun concatSelf(a: FloatArray) {
+        val out = FloatArray(9)
+        mulInto(a, values, out)
+        setValues(out)
+    }
+    fun preTranslate(dx: Float, dy: Float): Boolean {
+        concatSelf(floatArrayOf(1f, 0f, dx, 0f, 1f, dy, 0f, 0f, 1f)); return true
+    }
+    fun postTranslate(dx: Float, dy: Float): Boolean {
+        val out = FloatArray(9); mulInto(values, floatArrayOf(1f, 0f, dx, 0f, 1f, dy, 0f, 0f, 1f), out); setValues(out); return true
+    }
+    fun preScale(sx: Float, sy: Float): Boolean { concatSelf(floatArrayOf(sx, 0f, 0f, 0f, sy, 0f, 0f, 0f, 1f)); return true }
+    fun postScale(sx: Float, sy: Float): Boolean { val out = FloatArray(9); mulInto(values, floatArrayOf(sx, 0f, 0f, 0f, sy, 0f, 0f, 0f, 1f), out); setValues(out); return true }
+    fun postScale(sx: Float, sy: Float, px: Float, py: Float): Boolean {
+        postTranslate(px, py); postScale(sx, sy); postTranslate(-px, -py); return true
+    }
+    fun preRotate(degrees: Float): Boolean {
+        val r = degrees * kotlin.math.PI.toFloat() / 180f
+        val c = kotlin.math.cos(r); val sn = kotlin.math.sin(r)
+        concatSelf(floatArrayOf(c, -sn, 0f, sn, c, 0f, 0f, 0f, 1f)); return true
+    }
+    fun postRotate(degrees: Float): Boolean {
+        val r = degrees * kotlin.math.PI.toFloat() / 180f
+        val c = kotlin.math.cos(r); val sn = kotlin.math.sin(r)
+        val out = FloatArray(9); mulInto(values, floatArrayOf(c, -sn, 0f, sn, c, 0f, 0f, 0f, 1f), out); setValues(out); return true
+    }
+    fun postRotate(degrees: Float, px: Float, py: Float): Boolean {
+        postTranslate(px, py); postRotate(degrees); postTranslate(-px, -py); return true
+    }
+    fun preConcat(m: Matrix): Boolean { concatSelf(m.values.copyOf()); return true }
+    fun postConcat(m: Matrix): Boolean { val out = FloatArray(9); mulInto(values, m.values, out); setValues(out); return true }
     fun mapPoints(pts: FloatArray) {
         var i = 0
         while (i + 1 < pts.size) {
@@ -297,7 +341,39 @@ class Matrix {
             i += 2
         }
     }
-    fun invert(out: Matrix): Boolean { out.setValues(values); return true }
+    fun mapVectors(pts: FloatArray) {
+        var i = 0
+        while (i + 1 < pts.size) {
+            val x = pts[i]; val y = pts[i + 1]
+            pts[i] = values[0] * x + values[1] * y
+            pts[i + 1] = values[3] * x + values[4] * y
+            i += 2
+        }
+    }
+    fun mapRect(rect: RectF): Boolean {
+        val xs = floatArrayOf(rect.left, rect.top, rect.right, rect.top, rect.left, rect.bottom, rect.right, rect.bottom)
+        mapPoints(xs)
+        rect.left = minOf(xs[0], xs[2], xs[4], xs[6]); rect.top = minOf(xs[1], xs[3], xs[5], xs[7])
+        rect.right = maxOf(xs[0], xs[2], xs[4], xs[6]); rect.bottom = maxOf(xs[1], xs[3], xs[5], xs[7])
+        return true
+    }
+    fun invert(out: Matrix): Boolean {
+        val a = values
+        val det = a[0] * (a[4] * a[8] - a[5] * a[7]) - a[1] * (a[3] * a[8] - a[5] * a[6]) + a[2] * (a[3] * a[7] - a[4] * a[6])
+        if (det == 0f) return false
+        val inv = FloatArray(9)
+        inv[0] = (a[4] * a[8] - a[5] * a[7]) / det
+        inv[1] = (a[2] * a[7] - a[1] * a[8]) / det
+        inv[2] = (a[1] * a[5] - a[2] * a[4]) / det
+        inv[3] = (a[5] * a[6] - a[3] * a[8]) / det
+        inv[4] = (a[0] * a[8] - a[2] * a[6]) / det
+        inv[5] = (a[2] * a[3] - a[0] * a[5]) / det
+        inv[6] = (a[3] * a[7] - a[4] * a[6]) / det
+        inv[7] = (a[1] * a[6] - a[0] * a[7]) / det
+        inv[8] = (a[0] * a[4] - a[1] * a[3]) / det
+        out.setValues(inv)
+        return true
+    }
     fun isIdentity(): Boolean = values[0] == 1f && values[4] == 1f && values[8] == 1f && values[2] == 0f && values[5] == 0f
 }
 
@@ -337,13 +413,21 @@ class Path {
     fun addRect(rect: RectF, dir: Direction) { addRect(rect.left, rect.top, rect.right, rect.bottom, dir) }
     fun addOval(oval: RectF, dir: Direction) { ops.add(PathOp(6, oval.left, oval.top, oval.right, oval.bottom)); isEmptyFlag = false; expand(oval.left, oval.top); expand(oval.right, oval.bottom) }
     fun addRoundRect(rect: RectF, rx: Float, ry: Float, dir: Direction) { addRect(rect.left, rect.top, rect.right, rect.bottom, dir) }
+    fun addRoundRect(rect: RectF, radii: FloatArray, dir: Direction) { addRect(rect.left, rect.top, rect.right, rect.bottom, dir) }
     fun addRoundRect(l: Float, t: Float, r: Float, b: Float, rx: Float, ry: Float, dir: Direction) { addRect(l, t, r, b, dir) }
+    fun addRoundRect(l: Float, t: Float, r: Float, b: Float, radii: FloatArray, dir: Direction) { addRect(l, t, r, b, dir) }
+    fun addRRect(rrect: RectF, dir: Direction) { addRect(rrect.left, rrect.top, rrect.right, rrect.bottom, dir) }
+    fun offset(dx: Float, dy: Float) { for (o in ops) { } ; bounds.left += dx; bounds.right += dx; bounds.top += dy; bounds.bottom += dy }
     fun addArc(oval: RectF, startAngle: Float, sweepAngle: Float) { addOval(oval, Direction.CW) }
     fun arcTo(oval: RectF, startAngle: Float, sweepAngle: Float, forceMoveTo: Boolean) { addArc(oval, startAngle, sweepAngle) }
     fun addPath(path: Path, dx: Float, dy: Float) { for (o in path.ops) ops.add(o) }
+    fun addPath(path: Path, matrix: Matrix) { addPath(path, 0f, 0f) }
     fun addPath(path: Path) { addPath(path, 0f, 0f) }
     fun op(other: Path, op: Op): Boolean { return false }
+    fun op(path1: Path, path2: Path, op: Op): Boolean { return false }
     fun transform(matrix: Matrix) { }
+    fun transform(matrix: Matrix, dst: Path) { dst.addPath(this) }
+    fun arcTo(oval: RectF, startAngle: Float, sweepAngle: Float) { addArc(oval, startAngle, sweepAngle) }
     fun computeBounds(bounds: RectF, exact: Boolean) {
         bounds.left = this.bounds.left; bounds.top = this.bounds.top; bounds.right = this.bounds.right; bounds.bottom = this.bounds.bottom
     }
@@ -465,6 +549,8 @@ class Bitmap {
         @JvmStatic fun createBitmap(src: Bitmap, x: Int, y: Int, w: Int, h: Int): Bitmap = Bitmap(w, h, BitmapConfig.ARGB_8888)
         @JvmStatic fun createBitmap(src: Bitmap, x: Int, y: Int, w: Int, h: Int, m: Matrix?, filter: Boolean): Bitmap = Bitmap(w, h, BitmapConfig.ARGB_8888)
         @JvmStatic fun createBitmap(colors: IntArray, width: Int, height: Int, config: Config): Bitmap = Bitmap(width, height, BitmapConfig.ARGB_8888)
+        @JvmStatic fun createBitmap(metrics: android.util.DisplayMetrics?, width: Int, height: Int, config: Config): Bitmap = Bitmap(width, height, BitmapConfig.ARGB_8888)
+        @JvmStatic fun createBitmap(metrics: android.util.DisplayMetrics?, width: Int, height: Int, config: Config, hasAlpha: Boolean, colorSpace: ColorSpace?): Bitmap = Bitmap(width, height, BitmapConfig.ARGB_8888)
     }
 }
 
@@ -596,6 +682,7 @@ open class Canvas {
         return kotlin.math.sqrt(kotlin.math.abs(d)).coerceAtLeast(0.01f)
     }
     private fun drawDeviceRect(x0: Float, y0: Float, x1: Float, y1: Float, color: Int) {
+        if (clipRect.left >= clipRect.right || clipRect.top >= clipRect.bottom) return
         var l = minOf(x0, x1).coerceIn(clipRect.left, clipRect.right)
         var r = maxOf(x0, x1).coerceIn(clipRect.left, clipRect.right)
         var t = minOf(y0, y1).coerceIn(clipRect.top, clipRect.bottom)
@@ -605,6 +692,7 @@ open class Canvas {
     }
     private fun drawLocalRect(l: Float, t: Float, r: Float, b: Float, color: Int) {
         if ((color ushr 24) == 0) return
+        if (recordTarget == null && (clipRect.left >= clipRect.right || clipRect.top >= clipRect.bottom)) return
         if (recordTarget != null) {
             val c = DrawCommand(); c.kind = 0
             c.l = minOf(l, r); c.t = minOf(t, b); c.r = maxOf(l, r); c.b = maxOf(t, b); c.color = color
@@ -656,6 +744,9 @@ open class Canvas {
     fun drawOval(oval: RectF, paint: Paint) { drawRoundRect(oval.left, oval.top, oval.right, oval.bottom, 0f, 0f, paint) }
     fun drawOval(l: Float, t: Float, r: Float, b: Float, paint: Paint) { drawLocalRect(l, t, r, b, paint.getColor()) }
     fun drawArc(oval: RectF, startAngle: Float, sweepAngle: Float, useCenter: Boolean, paint: Paint) { drawLocalRect(oval.left, oval.top, oval.right, oval.bottom, paint.getColor()) }
+    fun drawArc(l: Float, t: Float, r: Float, b: Float, startAngle: Float, sweepAngle: Float, useCenter: Boolean, paint: Paint) { drawLocalRect(l, t, r, b, paint.getColor()) }
+    fun drawDoubleRoundRect(outer: RectF, outerRx: Float, outerRy: Float, inner: RectF, innerRx: Float, innerRy: Float, paint: Paint) { drawLocalRect(outer.left, outer.top, outer.right, outer.bottom, paint.getColor()) }
+    fun drawDoubleRoundRect(outer: RectF, outerRadii: FloatArray, inner: RectF, innerRadii: FloatArray, paint: Paint) { drawLocalRect(outer.left, outer.top, outer.right, outer.bottom, paint.getColor()) }
     private fun drawLineColor(startX: Float, startY: Float, stopX: Float, stopY: Float, w: Float, color: Int) {
         if ((color ushr 24) == 0) return
         if (recordTarget != null) {
@@ -676,7 +767,12 @@ open class Canvas {
         val w = if (paint.getStrokeWidth() > 0f) paint.getStrokeWidth() else 1f
         drawLineColor(startX, startY, stopX, stopY, w, paint.getColor())
     }
-    fun drawLines(pts: FloatArray, offset: Int, count: Int, paint: Paint) { }
+    fun drawLines(pts: FloatArray, offset: Int, count: Int, paint: Paint) {
+        var i = offset
+        val end = minOf(pts.size, offset + count)
+        while (i + 3 < end) { drawLine(pts[i], pts[i + 1], pts[i + 2], pts[i + 3], paint); i += 4 }
+    }
+    fun drawLines(pts: FloatArray, paint: Paint) { drawLines(pts, 0, pts.size, paint) }
     fun drawPoint(x: Float, y: Float, paint: Paint) { drawDeviceRect(mapX(x, y), mapY(x, y), mapX(x, y) + 1f, mapY(x, y) + 1f, paint.getColor()) }
     fun drawPoints(pts: FloatArray, offset: Int, count: Int, paint: Paint) { }
     private var pathCursorX: Float = 0f
@@ -846,16 +942,32 @@ open class Canvas {
         val x3 = mapX(r, b); val y3 = mapY(r, b)
         val minX = minOf(x0, x1, x2, x3); val maxX = maxOf(x0, x1, x2, x3)
         val minY = minOf(y0, y1, y2, y3); val maxY = maxOf(y0, y1, y2, y3)
-        clipRect.set(maxOf(clipRect.left, minX), maxOf(clipRect.top, minY), minOf(clipRect.right, maxX), minOf(clipRect.bottom, maxY))
-        return clipRect.width() > 0f && clipRect.height() > 0f
+        val nl = maxOf(clipRect.left, minX); val nt = maxOf(clipRect.top, minY)
+        val nr = minOf(clipRect.right, maxX); val nb = minOf(clipRect.bottom, maxY)
+        if (nr <= nl || nb <= nt) {
+            // Empty intersection: collapse to a zero-size rect at (nl, nt) so
+            // clipRect never becomes inverted (min > max breaks coerceIn).
+            clipRect.set(nl, nt, nl, nt)
+            return false
+        }
+        clipRect.set(nl, nt, nr, nb)
+        return true
     }
     fun clipRect(l: Int, t: Int, r: Int, b: Int): Boolean = clipMapped(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat())
     fun clipRect(l: Float, t: Float, r: Float, b: Float): Boolean = clipMapped(l, t, r, b)
     fun clipRect(rect: Rect): Boolean = clipMapped(rect.left.toFloat(), rect.top.toFloat(), rect.right.toFloat(), rect.bottom.toFloat())
     fun clipRect(rect: RectF): Boolean = clipMapped(rect.left, rect.top, rect.right, rect.bottom)
     fun clipPath(path: Path): Boolean = clipMapped(path.bounds.left, path.bounds.top, path.bounds.right, path.bounds.bottom)
+    fun clipPath(path: Path, op: Region.Op): Boolean = clipPath(path)
     fun clipPath(path: Path, op: Any?): Boolean = clipPath(path)
+    fun clipRect(l: Float, t: Float, r: Float, b: Float, op: Region.Op): Boolean = clipMapped(l, t, r, b)
+    fun clipRect(l: Int, t: Int, r: Int, b: Int, op: Region.Op): Boolean = clipMapped(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat())
+    fun clipRect(rect: Rect, op: Region.Op): Boolean = clipMapped(rect.left.toFloat(), rect.top.toFloat(), rect.right.toFloat(), rect.bottom.toFloat())
+    fun clipRect(rect: RectF, op: Region.Op): Boolean = clipMapped(rect.left, rect.top, rect.right, rect.bottom)
     fun clipOutRect(rect: Rect): Boolean = true
+    fun clipOutRect(l: Float, t: Float, r: Float, b: Float): Boolean = true
+    fun clipOutRect(l: Int, t: Int, r: Int, b: Int): Boolean = true
+    fun clipOutRect(rect: RectF): Boolean = true
     fun clipOutPath(path: Path): Boolean = true
     fun isHardwareAccelerated(): Boolean = false
     fun enableZ() { }

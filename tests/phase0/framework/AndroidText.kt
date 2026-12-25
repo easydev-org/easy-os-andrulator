@@ -269,6 +269,9 @@ class StaticLayout : Layout {
         fun setAlignment(a: Layout.Alignment): Builder { layout.alignment = a; return this }
         fun setMaxLines(m: Int): Builder { layout.maxLines = m; layout.setMaxLinesInternal(m); return this }
         fun setEllipsize(e: Any?): Builder { layout.ellipsize = e; return this }
+        fun setEllipsize(e: TextUtils.TruncateAt?): Builder { layout.ellipsize = e; return this }
+        fun setLineBreakConfig(c: android.graphics.text.LineBreakConfig?): Builder { layout.lineBreakConfig = c; return this }
+        fun setUseBoundsForWidth(b: Boolean): Builder { return this }
         fun setEllipsizedWidth(w: Int): Builder { layout.ellipsizedWidth = w; return this }
         fun setLineSpacing(add: Float, mult: Float): Builder { layout.spacingAdd = add; layout.spacingMult = mult; layout.setLineSpacingInternal(mult, add); return this }
         fun setIncludePad(b: Boolean): Builder { layout.includePad = b; return this }

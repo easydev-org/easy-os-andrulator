@@ -1,13 +1,19 @@
 package android.util
 
 object Log {
-    fun i(tag: String, msg: String) { nativeLog(tag, msg) }
-    fun d(tag: String, msg: String) { nativeLog(tag, msg) }
-    fun w(tag: String, msg: String) { nativeLog(tag, msg) }
-    fun e(tag: String, msg: String) { nativeLog(tag, msg) }
-    fun e(tag: String, msg: String, tr: Throwable) { nativeLog(tag, msg) }
-    fun w(tag: String, msg: String, tr: Throwable) { nativeLog(tag, msg) }
-    fun d(tag: String, msg: String, tr: Throwable) { nativeLog(tag, msg) }
-    fun i(tag: String, msg: String, tr: Throwable) { nativeLog(tag, msg) }
+    @JvmStatic fun v(tag: String, msg: String): Int { nativeLog(tag, msg); return 0 }
+    @JvmStatic fun v(tag: String, msg: String, tr: Throwable?): Int { nativeLog(tag, msg); return 0 }
+    @JvmStatic fun d(tag: String, msg: String): Int { nativeLog(tag, msg); return 0 }
+    @JvmStatic fun d(tag: String, msg: String, tr: Throwable?): Int { nativeLog(tag, msg); return 0 }
+    @JvmStatic fun i(tag: String, msg: String): Int { nativeLog(tag, msg); return 0 }
+    @JvmStatic fun i(tag: String, msg: String, tr: Throwable?): Int { nativeLog(tag, msg); return 0 }
+    @JvmStatic fun w(tag: String, msg: String): Int { nativeLog(tag, msg); return 0 }
+    @JvmStatic fun w(tag: String, msg: String, tr: Throwable?): Int { nativeLog(tag, msg); return 0 }
+    @JvmStatic fun w(tag: String, tr: Throwable?): Int { nativeLog(tag, ""); return 0 }
+    @JvmStatic fun e(tag: String, msg: String): Int { nativeLog(tag, msg); return 0 }
+    @JvmStatic fun e(tag: String, msg: String, tr: Throwable?): Int { nativeLog(tag, msg); return 0 }
+    @JvmStatic fun println(priority: Int, tag: String, msg: String): Int { nativeLog(tag, msg); return 0 }
+    @JvmStatic fun isLoggable(tag: String, level: Int): Boolean = false
+    @JvmStatic fun getStackTraceString(tr: Throwable?): String = tr?.toString() ?: ""
     external fun nativeLog(tag: String, msg: String)
 }

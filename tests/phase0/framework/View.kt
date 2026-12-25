@@ -140,6 +140,7 @@ open class View : ViewParent {
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) { }
     open fun forceLayout() { layoutRequested = true }
     open fun invalidate() { invalidated = true }
+    open fun isShowingLayoutBounds(): Boolean = false
     open fun invalidateOutline() { }
     open fun requestFocus(): Boolean = true
     open fun requestFocus(direction: Int, previouslyFocusedRect: android.graphics.Rect?): Boolean = true
@@ -536,6 +537,7 @@ open class ViewGroup : View {
         super.addView(v)
         v.parentRef = this
     }
+    open fun onDescendantInvalidated(child: View?, target: View?) { invalidate() }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)

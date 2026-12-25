@@ -28,6 +28,7 @@ open class MotionEvent {
     val pointerYs: FloatArray = floatArrayOf(0f)
 
     fun getAction(): Int = actionValueStore
+    fun getClassification(): Int = 0
     fun getActionMasked(): Int = actionValueStore and 0xff
     fun getActionIndex(): Int = (actionValueStore shr 8) and 0xff
     fun getX(): Float = xValue
@@ -234,6 +235,7 @@ class ViewConfiguration {
 
 class DisplayListCanvas(canvas: Any? = null) {
     fun drawRenderNode(node: android.graphics.RenderNode) { }
+    fun end(canvas: Any?) { }
 }
 
 open class HardwareCanvas {

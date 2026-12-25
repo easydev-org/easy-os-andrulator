@@ -24,46 +24,47 @@ class RenderNode(name: String) {
     var recordingCanvas: RecordingCanvas? = null
     val commands: ArrayList<DrawCommand> = ArrayList()
 
-    fun setPivotX(v: Float) { pivotXValue = v }
-    fun setPivotY(v: Float) { pivotYValue = v }
+    fun setPivotX(v: Float): Boolean { pivotXValue = v; return true }
+    fun setPivotY(v: Float): Boolean { pivotYValue = v; return true }
     fun getPivotX(): Float = pivotXValue
     fun getPivotY(): Float = pivotYValue
     fun resetPivot() { pivotXValue = 0f; pivotYValue = 0f }
-    fun setHasOverlappingRendering(b: Boolean) { overlapping = b }
+    fun setHasOverlappingRendering(b: Boolean): Boolean { overlapping = b; return true }
     fun hasOverlappingRendering(): Boolean = overlapping
-    fun setClipToBounds(b: Boolean) { clipToBoundsValue = b }
+    fun setClipToBounds(b: Boolean): Boolean { clipToBoundsValue = b; return true }
     fun getClipToBounds(): Boolean = clipToBoundsValue
-    fun setClipToOutline(b: Boolean) { clipToOutlineValue = b }
+    fun setClipToOutline(b: Boolean): Boolean { clipToOutlineValue = b; return true }
     fun getClipToOutline(): Boolean = clipToOutlineValue
-    fun setAlpha(v: Float) { alphaValue = v }
+    fun setAlpha(v: Float): Boolean { alphaValue = v; return true }
     fun getAlpha(): Float = alphaValue
-    fun setScaleX(v: Float) { scaleXValue = v }
-    fun setScaleY(v: Float) { scaleYValue = v }
+    fun setScaleX(v: Float): Boolean { scaleXValue = v; return true }
+    fun setScaleY(v: Float): Boolean { scaleYValue = v; return true }
     fun getScaleX(): Float = scaleXValue
     fun getScaleY(): Float = scaleYValue
-    fun setTranslationX(v: Float) { translationXValue = v }
-    fun setTranslationY(v: Float) { translationYValue = v }
+    fun setTranslationX(v: Float): Boolean { translationXValue = v; return true }
+    fun setTranslationY(v: Float): Boolean { translationYValue = v; return true }
     fun getTranslationX(): Float = translationXValue
     fun getTranslationY(): Float = translationYValue
-    fun setElevation(v: Float) { elevationValue = v }
+    fun setElevation(v: Float): Boolean { elevationValue = v; return true }
     fun getElevation(): Float = elevationValue
-    fun setRotation(v: Float) { rotationValue = v }
+    fun setRotation(v: Float): Boolean { rotationValue = v; return true }
+    fun setRotationZ(v: Float): Boolean { rotationValue = v; return true }
     fun getRotation(): Float = rotationValue
-    fun setRotationX(v: Float) { rotationXValue = v }
-    fun setRotationY(v: Float) { rotationYValue = v }
+    fun setRotationX(v: Float): Boolean { rotationXValue = v; return true }
+    fun setRotationY(v: Float): Boolean { rotationYValue = v; return true }
     fun getRotationX(): Float = rotationXValue
     fun getRotationY(): Float = rotationYValue
-    fun setCameraDistance(v: Float) { cameraDistanceValue = v }
+    fun setCameraDistance(v: Float): Boolean { cameraDistanceValue = v; return true }
     fun getCameraDistance(): Float = cameraDistanceValue
-    fun setLeftTopRightBottom(l: Int, t: Int, r: Int, b: Int) { left = l; top = t; right = r; bottom = b }
-    fun offsetLeftAndRight(dx: Int) { left += dx; right += dx }
-    fun offsetTopAndBottom(dy: Int) { top += dy; bottom += dy }
-    fun setAmbientShadowColor(c: Int) { ambientShadow = c }
-    fun setSpotShadowColor(c: Int) { spotShadow = c }
+    fun setLeftTopRightBottom(l: Int, t: Int, r: Int, b: Int): Boolean { left = l; top = t; right = r; bottom = b; return true }
+    fun offsetLeftAndRight(dx: Int): Boolean { left += dx; right += dx; return true }
+    fun offsetTopAndBottom(dy: Int): Boolean { top += dy; bottom += dy; return true }
+    fun setAmbientShadowColor(c: Int): Boolean { ambientShadow = c; return true }
+    fun setSpotShadowColor(c: Int): Boolean { spotShadow = c; return true }
     fun getAmbientShadowColor(): Int = ambientShadow
     fun getSpotShadowColor(): Int = spotShadow
-    fun setRenderEffect(e: RenderEffect?) { effect = e }
-    fun setOutline(o: Outline?) { outlineValue = o }
+    fun setRenderEffect(e: RenderEffect?): Boolean { effect = e; return true }
+    fun setOutline(o: Outline?): Boolean { outlineValue = o; return true }
     fun getMatrix(): Matrix = mMatrix
     fun getMatrix(out: Matrix) {
         out.reset()
@@ -94,10 +95,10 @@ class RenderNode(name: String) {
     fun end() { }
     fun discardDisplayList() { }
     fun destroyDisplayListData() { }
-    fun setPosition(l: Int, t: Int, r: Int, b: Int) { left = l; top = t; right = r; bottom = b }
-    fun setUseCompositingLayer(b: Boolean, p: Paint?) { }
-    fun setLayerType(t: Int) { }
-    fun setLayerPaint(p: Paint?) { }
+    fun setPosition(l: Int, t: Int, r: Int, b: Int): Boolean { left = l; top = t; right = r; bottom = b; return true }
+    fun setUseCompositingLayer(b: Boolean, p: Paint?): Boolean { return true }
+    fun setLayerType(t: Int): Boolean { return true }
+    fun setLayerPaint(p: Paint?): Boolean { return true }
     companion object {
         @JvmStatic fun create(name: String): RenderNode = RenderNode(name)
     }
