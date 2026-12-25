@@ -162,3 +162,14 @@ Rust 层可保留极少量汇编/C 薄层（JNI 入口、libc 符号导出、异
 3. **Flutter/RN 的原生 `.so`**：按“加载 APK 自带 Android `.so` + 我们自写 ELF/JNI/bionic 兼容层（仅 Linux 宿主）”走，不移植第三方引擎，是否同意？时间上放在 P2（P0 纯 DEX 打实之后）？
 4. **WebView**：当前阶段明确保持 stub/最小降级、不移植 Chromium，是否确认？
 5. **应用语料**：先以 F-Droid/Fossify + 10–20 个无 `.so` 的 FOSS 应用打实 P0（Compose/Views），随后再做 Flutter/RN，是否同意？
+
+
+---
+
+## 8. ABI 符号对齐计划（借鉴 darwulator P25+）
+
+详见 [docs/ANDROID_ABI_ALIGNMENT_PLAN.md](ANDROID_ABI_ALIGNMENT_PLAN.md)：
+以 Android SDK 35 的 `data/api-versions.xml` 为契约（6480 类 / 48666 方法 / 31098 字段），
+用 `tools/abi/gap_scan.py` 对真实 APK 做静态引用扫描 + 运行期缺口 dump（`ANDR_STUB_DUMP`），
+并以 `tests/abi/symbol_baseline.json.gz` 做回归门禁（`bash tools/abi/check_symbols.sh`）。
+当前基线：11 个真实 FOSS APK，静态缺口 358 类 / 2724 方法 / 213 字段，运行期缺口 160 方法 / 35 类。

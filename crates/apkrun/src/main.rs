@@ -421,6 +421,9 @@ fn main() {
             for l in lines.iter() { if l.starts_with("[") { eprintln!("{}", l); } }
         }
         if !trace { lines.retain(|l| l.starts_with("CAUGHT ") || l.starts_with("castfail")); }
+        if let Ok(p) = std::env::var("ANDR_STUB_DUMP") {
+            if !p.is_empty() { let _ = std::fs::write(&p, vm.stub_dump_json()); }
+        }
         (r, lines, vm.stub_report())
     };
     if show_logs { for l in &lines { eprintln!("{}", l); } }

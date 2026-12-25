@@ -784,6 +784,24 @@ impl<'h> Vm<'h> {
         *e += 1;
     }
 
+    /// NDJSON dump of every framework class whose methods/fields fell through
+    /// to the generic API stub.  Consumed by `tools/abi/gap_scan.py` to build the
+    /// Android API symbol-gap baseline (the Android analogue of darwulator's
+    /// Apple-SDK conformance gate).
+    pub fn stub_dump_json(&self) -> String {
+        let mut out = String::new();
+        for c in self.stub_classes.iter() {
+            out.push_str(&format!("{{\"kind\":\"class\",\"cls\":\"{}\",\"x\":1}}\n", c));
+        }
+        for (k, n) in self.stub_methods.iter() {
+            out.push_str(&format!("{{\"kind\":\"method\",\"key\":\"{}\",\"x\":{}}}\n", k, n));
+        }
+        for (k, n) in self.stub_static_fields.iter() {
+            out.push_str(&format!("{{\"kind\":\"staticField\",\"key\":\"{}\",\"x\":{}}}\n", k, n));
+        }
+        out
+    }
+
     /// Human-readable missing-API report (top methods/classes by call count).
     pub fn stub_report(&self) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
