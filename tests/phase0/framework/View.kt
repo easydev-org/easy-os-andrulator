@@ -584,6 +584,9 @@ open class ViewGroup : View {
     override fun measure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         View.measureGen += 1
         val gen = View.measureGen
+        // Record this generation on ourselves too: parents' fallback loop checks
+        // child.lastMeasureGen to skip views that onMeasure already measured.
+        lastMeasureGen = gen
         onMeasure(widthMeasureSpec, heightMeasureSpec)
         if (View.MeasureSpec.getMode(widthMeasureSpec) == View.MeasureSpec.EXACTLY) measuredWidth = View.MeasureSpec.getSize(widthMeasureSpec)
         if (View.MeasureSpec.getMode(heightMeasureSpec) == View.MeasureSpec.EXACTLY) measuredHeight = View.MeasureSpec.getSize(heightMeasureSpec)
@@ -591,7 +594,9 @@ open class ViewGroup : View {
         // ViewGroup): size them to fill the parent bounds.
         for (i in 0 until getChildCount()) {
             val c = getChildAt(i) ?: continue
-            if (c.lastMeasureGen != gen) {
+            // Nested ViewGroup.measure() advances the global generation, so a
+            // child measured during onMeasure can have lastMeasureGen > gen.
+            if (c.lastMeasureGen < gen) {
                 val lw = c.measuredWidth
                 val lh = c.measuredHeight
                 c.measure(
