@@ -275,26 +275,20 @@ S1.4（写 `gen_missing.py` 把 358 类一次补齐）→ S1.5（静态门禁）
 
 ---
 
-## S5 — Rust 主体化（削掉 Kotlin boot DEX 中间层，对齐 darwulator 分层）
+## S5 — 语言边界守卫（Rust 系统层 + Kotlin 框架层，对齐 darwulator 双语言分层）
 
-详见 [docs/RUST_FIRST_ARCH.md](RUST_FIRST_ARCH.md)。要点：
+详见 [docs/RUST_FIRST_ARCH.md](RUST_FIRST_ARCH.md)。**修正**：不把 `android.*` 框架
+行为迁成 Rust——darwulator 中 SwiftUI/AppKit/Foundation 也是 Swift 自己实现的
+（仅 CoreFoundation/loader/dyld/libsystem/objc/CoreFoundation/darwinserver 用
+Rust）。andrulator 已对齐：Rust 负责 VM/java.*/资源/宿主/easyos 后端，Kotlin
+负责 `android.*` 框架行为（自产 boot.dex）。S5 的工作是：
 
-* darwulator 并非「用 Rust 重写 Foundation」：CoreFoundation / loader / dyld /
-  libsystem / objc runtime / darwinserver 用 Rust（不暴露语言 ABI 的系统层），
-  Foundation / SwiftUI / AppKit 必须是 Swift（要与 Apple Swift ABI 的 vtable/
-  `@frozen`/符号兼容），且 vendor 了上游纯 Swift 的 swift-foundation（129k 行）。
-* andrulator 已对齐的是 Rust 系统层（VM + `java.*` 359 类 + host + easyos 后端，
-  ~23k 行）；未对齐的是 `android.*` 仍写在 Kotlin（8.8k 行手写 + 3.4k 生成 stub，
-  501 类，boot.dex），并跨 53 个 `external fun` 打电话回 Rust。
-* Android DEX 只按「类名 + 方法签名」查找，没有 Swift 那样的语言级 ABI 约束，
-  所以 Android 可以做得比 darwulator 更彻底：**把 `android.*` 也并入 Rust 内置
-  类**（签名由 `android_contract.json.gz` 自动生成，行为按模块手写迁移），
-  最终产品 = 单个 Rust 二进制 + 第三方 pure-DEX（stdlib/kotlinx/androidx/Compose）
-  + 预编译 C/C++ 薄 FFI（SQLite/HarfBuzz/ICU/FreeType/png/jpeg/webp/Skia）。
-* 步骤：S5.0 边界审计（`tools/abi/arch_audit.py` 已可运行：Rust 30 个 android 类 /
-  90 处注册，Kotlin 249 手写 + 252 生成类型，53 个 external 桥）→ S5.1
-  `gen_android_rs.py` 生成 Rust 类注册表 → S5.2 按模块把 Kotlin 行为迁移成 Rust
-  native（android.os/util/content → view → graphics/text → widget → app →
-  resources；每步跑 `gap_scan.py check` + 真实 APK `fb_hash`/TEXT 回归）→
-  S5.3 默认不再加载 boot.dex（保留 `ANDR_USE_BOOT_DEX=1` 对照）→ S5.4 easyos
-  镜像只含一个 Rust 二进制 → S5.5 生成器门禁 + 禁止 Kotlin 回流。
+* S5.0 边界审计（完成）：`tools/abi/arch_audit.py` — Rust 30 个 android 类/90 处
+  注册；Kotlin 249 手写 + 252 生成类型；53 个 `external fun` 窄桥。
+* S5.1 边界门禁：系统/运行时/宿主/后端改动必须在 Rust；`android.*` 行为留在
+  Kotlin；`external fun` 只做窄桥；不引入 AOSP 二进制、新 C/C++、Java 源。
+* S5.2 新系统能力一律 Rust；`android.*` 纯系统薄层（Build/Log/DisplayInfo 等，
+  现 31 个）可逐步收进 Rust native；**View/TextView/measure/layout/资源等框架行为
+  不迁**。
+* S5.3 easyos 发行版形态：一个 Rust `andrulator` 二进制 + 预编译自产 Kotlin
+  `boot.dex` + 显示/输入/fs 服务；镜像不含 kotlinc/d8。
