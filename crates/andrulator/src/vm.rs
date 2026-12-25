@@ -941,9 +941,15 @@ impl<'h> Vm<'h> {
         // classes, and APKs contain R8-generated stub copies of Android classes
         // whose <clinit> throws NoClassDefFoundError (e.g. WindowInsetsAnimation).
         let mut extra_defs: Vec<(usize, ClassDef)> = Vec::new();
-        if found.is_some() && found.as_ref().map(|x| x.0) != Some(0) {
+        if let Some(found_idx) = found.as_ref().map(|x| x.0) {
             for (i, dex) in self.dexs.iter().enumerate() {
-                if Some(i) == found.as_ref().map(|x| x.0) { continue; }
+                if i == found_idx { continue; }
+                // Boot-DEX classes (index 0) are our hand-written framework:
+                // never merge APK/stdlib copies of Android classes into them.
+                // The generated ABI overlay DEX (dex.overlay) is the one
+                // exception: it supplies the SDK-declared surface that the hand
+                // framework lacks (members are merged without overwriting).
+                if found_idx == 0 && !dex.overlay { continue; }
                 if let Some(cd2) = dex.class_def(desc) { extra_defs.push((i, cd2.clone())); }
             }
         }
