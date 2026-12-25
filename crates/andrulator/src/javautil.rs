@@ -1141,6 +1141,24 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/util/Arrays;", "copyOf", "([Ljava/lang/Object;I)[Ljava/lang/Object;", ACC_PUBLIC | ACC_STATIC, native_arrays_copy_of2);
     vm.reg_method("Ljava/util/Arrays;", "toString", "([Ljava/lang/Object;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_arrays_to_string);
     // ---- minimal java.io / regex / time stubs ----
+    // java.io.ObjectStreamField (used by Kotlin data class serialization helpers)
+    vm.reg_class("Ljava/io/ObjectStreamField;", Some("Ljava/lang/Object;"), &["Ljava/lang/Comparable;"], ACC_PUBLIC);
+    vm.reg_inst_field("Ljava/io/ObjectStreamField;", "name", "Ljava/lang/String;");
+    vm.reg_inst_field("Ljava/io/ObjectStreamField;", "type", "Ljava/lang/Class;");
+    vm.reg_inst_field("Ljava/io/ObjectStreamField;", "typeString", "Ljava/lang/String;");
+    vm.reg_method("Ljava/io/ObjectStreamField;", "<init>", "(Ljava/lang/String;Ljava/lang/Class;)V", ACC_PUBLIC, native_osf_init);
+    vm.reg_method("Ljava/io/ObjectStreamField;", "<init>", "(Ljava/lang/String;Ljava/lang/Class;ZZ)V", ACC_PUBLIC, native_osf_init4);
+    vm.reg_method("Ljava/io/ObjectStreamField;", "<init>", "(Ljava/lang/String;Ljava/lang/String;)V", ACC_PUBLIC, native_osf_init_str);
+    vm.reg_method("Ljava/io/ObjectStreamField;", "getName", "()Ljava/lang/String;", ACC_PUBLIC, native_osf_name);
+    vm.reg_method("Ljava/io/ObjectStreamField;", "getType", "()Ljava/lang/Class;", ACC_PUBLIC, native_osf_type);
+    vm.reg_method("Ljava/io/ObjectStreamField;", "getTypeString", "()Ljava/lang/String;", ACC_PUBLIC, native_osf_name);
+    vm.reg_method("Ljava/io/ObjectStreamField;", "getTypeCode", "()C", ACC_PUBLIC, native_zero2);
+    vm.reg_method("Ljava/io/ObjectStreamField;", "isPrimitive", "()Z", ACC_PUBLIC, native_false);
+    vm.reg_method("Ljava/io/ObjectStreamField;", "isFinal", "()Z", ACC_PUBLIC, native_true2);
+    vm.reg_method("Ljava/io/ObjectStreamField;", "isUnshared", "()Z", ACC_PUBLIC, native_false);
+    vm.reg_method("Ljava/io/ObjectStreamField;", "compareTo", "(Ljava/lang/Object;)I", ACC_PUBLIC, native_osf_compare);
+    vm.reg_method("Ljava/io/ObjectStreamField;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_osf_name);
+
     vm.reg_class("Ljava/io/Closeable;", Some("Ljava/lang/Object;"), &["Ljava/lang/AutoCloseable;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_method("Ljava/io/Closeable;", "close", "()V", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
     vm.reg_class("Ljava/io/Flushable;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
@@ -4896,4 +4914,40 @@ fn native_cti_set_index(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     vm.set_instance_field(r, "pos", Val::Int(idx))?;
     let ch = chars.get(idx as usize).copied().unwrap_or('\u{ffff}');
     Ok(Val::Int(ch as i32))
+}
+
+// ---- java.io.ObjectStreamField ----
+fn osf_set(vm: &mut Vm, r: u32, name: Val, typ: Val, type_str: Val) {
+    let _ = vm.set_instance_field(r, "name", name);
+    let _ = vm.set_instance_field(r, "type", typ);
+    let _ = vm.set_instance_field(r, "typeString", type_str);
+}
+fn native_osf_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let name = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let typ = args.get(2).copied().unwrap_or(Val::Ref(0));
+    let mut ts = String::new();
+    if let Some(d) = vm.class_obj_desc(typ.as_ref()) { ts = d; }
+    let tstr = vm.alloc_string(&ts);
+    osf_set(vm, r, name, typ, Val::Ref(tstr));
+    Ok(Val::Int(0))
+}
+fn native_osf_init4(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { native_osf_init(vm, args) }
+fn native_osf_init_str(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let name = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let tstr = args.get(2).copied().unwrap_or(Val::Ref(0));
+    osf_set(vm, r, name, Val::Ref(0), tstr);
+    Ok(Val::Int(0))
+}
+fn native_osf_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    Ok(match vm.get_instance_field(args[0].as_ref(), "name") { Ok(Val::Ref(r)) if r != 0 => Val::Ref(r), _ => Val::Ref(vm.alloc_string("")) })
+}
+fn native_osf_type(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    Ok(match vm.get_instance_field(args[0].as_ref(), "type") { Ok(v @ Val::Ref(r)) if r != 0 => v, _ => Val::Ref(0) })
+}
+fn native_osf_compare(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = match vm.get_instance_field(args[0].as_ref(), "name") { Ok(Val::Ref(r)) if r != 0 => vm.str_of(r).map(String::from).unwrap_or_default(), _ => String::new() };
+    let b = match vm.get_instance_field(args.get(1).map(|v| v.as_ref()).unwrap_or(0), "name") { Ok(Val::Ref(r)) if r != 0 => vm.str_of(r).map(String::from).unwrap_or_default(), _ => String::new() };
+    Ok(Val::Int(if a < b { -1 } else if a > b { 1 } else { 0 }))
 }

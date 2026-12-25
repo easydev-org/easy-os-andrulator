@@ -294,6 +294,9 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Boolean;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_boolean_to_string_inst);
     vm.reg_method("Ljava/lang/Boolean;", "valueOf", "(Ljava/lang/String;)Ljava/lang/Boolean;", ACC_PUBLIC | ACC_STATIC, native_boolean_value_of_string);
     vm.reg_method("Ljava/lang/Boolean;", "parseBoolean", "(Ljava/lang/String;)Z", ACC_PUBLIC | ACC_STATIC, native_boolean_parse);
+    vm.reg_method("Ljava/lang/Boolean;", "getBoolean", "(Ljava/lang/String;)Z", ACC_PUBLIC | ACC_STATIC, native_boolean_get_boolean);
+    vm.reg_method("Ljava/lang/Integer;", "getInteger", "(Ljava/lang/String;)Ljava/lang/Integer;", ACC_PUBLIC | ACC_STATIC, native_integer_get_integer);
+    vm.reg_method("Ljava/lang/Integer;", "getInteger", "(Ljava/lang/String;I)Ljava/lang/Integer;", ACC_PUBLIC | ACC_STATIC, native_integer_get_integer_def);
     vm.reg_method("Ljava/lang/Boolean;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_boolean_equals);
     vm.reg_method("Ljava/lang/Boolean;", "hashCode", "()I", ACC_PUBLIC, native_boolean_hash);
     vm.reg_method("Ljava/lang/Boolean;", "compareTo", "(Ljava/lang/Boolean;)I", ACC_PUBLIC, native_boolean_compare_to);
@@ -990,6 +993,9 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/ArrayDeque;", "isEmpty", "()Z", ACC_PUBLIC, native_al_is_empty);
     vm.reg_method("Ljava/util/ArrayDeque;", "add", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_al_add);
     vm.reg_method("Ljava/util/ArrayDeque;", "iterator", "()Ljava/util/Iterator;", ACC_PUBLIC, native_al_iterator);
+    vm.reg_method("Ljava/util/ArrayDeque;", "descendingIterator", "()Ljava/util/Iterator;", ACC_PUBLIC, native_al_descending_iterator);
+    vm.reg_method("Ljava/util/LinkedList;", "descendingIterator", "()Ljava/util/Iterator;", ACC_PUBLIC, native_al_descending_iterator);
+    vm.reg_method("Ljava/util/Deque;", "descendingIterator", "()Ljava/util/Iterator;", ACC_PUBLIC | ACC_ABSTRACT, native_al_descending_iterator);
     vm.reg_method("Ljava/util/ArrayDeque;", "clear", "()V", ACC_PUBLIC, native_al_clear);
     vm.reg_method("Ljava/util/ArrayDeque;", "toArray", "()[Ljava/lang/Object;", ACC_PUBLIC, native_al_to_array);
     vm.reg_class("Ljava/util/LinkedList;", Some("Ljava/util/AbstractList;"), &["Ljava/util/List;", "Ljava/util/Deque;"], ACC_PUBLIC);
@@ -1326,6 +1332,7 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/ArrayList$Itr;", "set", "(Ljava/lang/Object;)V", ACC_PUBLIC, native_it_set);
     vm.reg_method("Ljava/util/ArrayList$Itr;", "add", "(Ljava/lang/Object;)V", ACC_PUBLIC, native_it_add);
     vm.reg_inst_field("Ljava/util/ArrayList$Itr;", "lastRet", "I");
+    vm.reg_inst_field("Ljava/util/ArrayList$Itr;", "reverse", "I");
     vm.reg_method("Ljava/util/ArrayList$Itr;", "hasPrevious", "()Z", ACC_PUBLIC, native_it_has_previous);
     vm.reg_method("Ljava/util/ArrayList$Itr;", "previous", "()Ljava/lang/Object;", ACC_PUBLIC, native_it_previous);
     vm.reg_method("Ljava/util/ArrayList$Itr;", "nextIndex", "()I", ACC_PUBLIC, native_it_next_index);
@@ -2833,8 +2840,25 @@ fn list_get_virtual(vm: &mut Vm, list: u32, i: i32) -> Val {
         Err(_) => al_at(vm, list, i),
     }
 }
+fn native_al_descending_iterator(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let size = list_size_virtual(vm, r);
+    let it = vm.alloc_obj("Ljava/util/ArrayList$Itr;")?;
+    vm.set_instance_field(it, "list", Val::Ref(r))?;
+    vm.set_instance_field(it, "index", Val::Int(size - 1))?;
+    vm.set_instance_field(it, "lastRet", Val::Int(-1))?;
+    vm.set_instance_field(it, "reverse", Val::Int(1))?;
+    Ok(Val::Ref(it))
+}
+fn it_reverse(vm: &Vm, r: u32) -> bool {
+    matches!(vm.get_instance_field(r, "reverse"), Ok(Val::Int(v)) if v != 0)
+}
 fn native_it_has_next(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
-    let (list, index) = it_list(vm, args[0].as_ref());
+    let r = args[0].as_ref();
+    let (list, index) = it_list(vm, r);
+    if it_reverse(vm, r) {
+        return Ok(Val::Int(if index >= 0 { 1 } else { 0 }));
+    }
     let size = list_size_virtual(vm, list);
     Ok(Val::Int(if index < size { 1 } else { 0 }))
 }
@@ -3560,6 +3584,12 @@ fn native_ad_peek(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 fn native_it_next(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let (list, index) = it_list(vm, r);
+    if it_reverse(vm, r) {
+        if index < 0 { return Err(vm.make_exception("Ljava/util/NoSuchElementException;", "iterator exhausted")); }
+        vm.set_instance_field(r, "index", Val::Int(index - 1))?;
+        let _ = vm.set_instance_field(r, "lastRet", Val::Int(index));
+        return Ok(list_get_virtual(vm, list, index));
+    }
     let size = list_size_virtual(vm, list);
     if index >= size { return Err(vm.make_exception("Ljava/util/NoSuchElementException;", "iterator exhausted")); }
     vm.set_instance_field(r, "index", Val::Int(index + 1))?;
@@ -4310,10 +4340,11 @@ fn native_long_value_of(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Ref(r))
 }
 fn native_long_get_long(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
-    // System property lookup: never set in this runtime -> returns the default.
+    let k = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
     let def = if args.len() >= 3 { args[2].as_long() } else { 0 };
+    let val = if let Some(v) = sys_prop_str(vm, &k) { v.parse::<i64>().unwrap_or(def) } else { def };
     let r = vm.alloc_obj("Ljava/lang/Long;")?;
-    vm.set_instance_field(r, "value", Val::Long(def))?;
+    vm.set_instance_field(r, "value", Val::Long(val))?;
     Ok(Val::Ref(r))
 }
 fn native_long_get_long2(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(args.get(2).map(|v| v.as_ref()).unwrap_or(0))) }
@@ -7592,3 +7623,39 @@ fn native_aia_add_get(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     arr_int_set(vm, a, i, n)?;
     Ok(Val::Int(n))
 }
+
+fn sys_prop_str(vm: &mut Vm, key: &str) -> Option<String> {
+    if let Some(v) = vm.sys_props.get(key) { return Some(v.clone()); }
+    let v: &str = match key {
+        "os.name" => "Android", "os.version" => "15", "line.separator" => "\n",
+        "java.vm.name" => "Dalvik", "file.separator" => "/", "path.separator" => ":",
+        "user.language" => "en", "user.country" => "US", "user.dir" => "/",
+        "java.io.tmpdir" => "/tmp", "user.home" => "/", "user.name" => "u0_a0",
+        "java.vendor" => "The Android Project", "java.vm.vendor" => "The Android Project",
+        "java.specification.version" => "17", "java.class.version" => "61.0",
+        "java.runtime.version" => "17.0.0", "java.ext.dirs" => "", "java.class.path" => ".",
+        "java.library.path" => "/vendor/lib:/system/lib", "os.arch" => "aarch64",
+        "java.vm.version" => "2.1.0", "java.version" => "17",
+        _ => "",
+    };
+    if v.is_empty() { None } else { Some(String::from(v)) }
+}
+fn native_boolean_get_boolean(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let k = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let v = sys_prop_str(vm, &k).unwrap_or_default();
+    Ok(Val::Int(if v.eq_ignore_ascii_case("true") { 1 } else { 0 }))
+}
+fn native_integer_get_integer(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let k = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    match sys_prop_str(vm, &k).and_then(|s| s.parse::<i32>().ok()) {
+        Some(n) => Ok(Val::Ref(native_integer_value_of(vm, &[Val::Int(n)])?.as_ref())),
+        None => Ok(Val::Ref(0)),
+    }
+}
+fn native_integer_get_integer_def(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let k = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let def = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let n = sys_prop_str(vm, &k).and_then(|s| s.parse::<i32>().ok()).unwrap_or(def);
+    Ok(Val::Ref(native_integer_value_of(vm, &[Val::Int(n)])?.as_ref()))
+}
+
