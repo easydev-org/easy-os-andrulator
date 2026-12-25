@@ -643,6 +643,58 @@ pub fn is_stub_api_class(desc: &str) -> bool {
         || desc.starts_with("Lkotlinx/")
 }
 
+/// Split a JVM parameter descriptor list into individual type descriptors.
+pub fn parse_param_descs(params: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let b = params.as_bytes();
+    let mut i = 0usize;
+    while i < b.len() {
+        let c = b[i] as char;
+        if c == '[' {
+            let start = i;
+            while i < b.len() && b[i] == b'[' { i += 1; }
+            if i < b.len() && b[i] == b'L' {
+                while i < b.len() && b[i] != b';' { i += 1; }
+                if i < b.len() { i += 1; }
+            } else if i < b.len() { i += 1; }
+            out.push(String::from(&params[start..i]));
+        } else if c == 'L' {
+            let start = i;
+            while i < b.len() && b[i] != b';' { i += 1; }
+            if i < b.len() { i += 1; }
+            out.push(String::from(&params[start..i]));
+        } else {
+            out.push(String::from(&params[i..i + 1]));
+            i += 1;
+        }
+    }
+    out
+}
+
+fn key_ret(key: &str) -> &str {
+    match key.rfind(')') { Some(i) => &key[i + 1..], None => "V" }
+}
+
+/// Coerce a returned value to the declared return descriptor (handles return
+/// type differences between an overlay SDK signature and our real method).
+fn coerce_ret(v: Val, want: &str, have: &str) -> Val {
+    if want == have { return v; }
+    match (want, have) {
+        ("V", _) => Val::Int(0),
+        ("J", "I" | "S" | "B" | "C" | "Z") => Val::Long(v.as_long()),
+        ("J", "F") => Val::Long(v.as_float() as i64),
+        ("J", "D") => Val::Long(v.as_double() as i64),
+        ("I" | "S" | "B" | "C" | "Z", "J") => Val::Int(v.as_long() as i32),
+        ("I" | "S" | "B" | "C" | "Z", "F") => Val::Int(v.as_float() as i32),
+        ("I" | "S" | "B" | "C" | "Z", "D") => Val::Int(v.as_double() as i32),
+        ("F", "I" | "J" | "S" | "B" | "C") => Val::Float(v.as_long() as f32),
+        ("F", "D") => Val::Float(v.as_double() as f32),
+        ("D", "I" | "J" | "S" | "B" | "C") => Val::Double(v.as_long() as f64),
+        ("D", "F") => Val::Double(v.as_float() as f64),
+        _ => v,
+    }
+}
+
 impl<'h> Vm<'h> {
     pub fn new(host: &'h mut dyn Host, dexs: Vec<Dex>) -> Vm<'h> {
         let mut vm = Vm {
@@ -1347,6 +1399,63 @@ impl<'h> Vm<'h> {
         false
     }
 
+    /// Find a real (non-overlay) method with the same name whose parameters are
+    /// compatible with the requested key's parameters. Used when an APK calls an
+    /// SDK signature that differs from our hand framework only in return type or
+    /// erasure (e.g. `Handler.removeCallbacks(Runnable)V` vs our `...Z`).
+    fn find_compatible_method(&self, class_desc: &str, key: &str) -> Option<(String, String)> {
+        let lp = key.find('(')?;
+        let rp = key.find(')')?;
+        let name = &key[..lp];
+        let want = parse_param_descs(&key[lp + 1..rp]);
+        let mut stack: Vec<String> = vec![String::from(class_desc)];
+        let mut seen: Vec<String> = Vec::new();
+        let mut visited = 0usize;
+        while let Some(d) = stack.pop() {
+            if seen.contains(&d) { continue; }
+            seen.push(d.clone());
+            visited += 1;
+            if visited > 64 { break; }
+            if let Some(c) = self.classes.get(&d) {
+                for (k, m) in c.methods.iter() {
+                    if !k.starts_with(name) { continue; }
+                    let klp = match k.find('(') { Some(x) => x, None => continue };
+                    if &k[..klp] != name { continue; }
+                    let krp = match k.find(')') { Some(x) => x, None => continue };
+                    let have = parse_param_descs(&k[klp + 1..krp]);
+                    if have.len() != want.len() { continue; }
+                    if !have.iter().zip(want.iter()).all(|(h, w)| self.param_compatible(w, h)) { continue; }
+                    if let MethodKind::Dex { dex_idx, .. } = &m.kind {
+                        if self.dexs.get(*dex_idx).map(|x| x.overlay).unwrap_or(false) { continue; }
+                    }
+                    return Some((d.clone(), k.clone()));
+                }
+                if let Some(sc) = &c.superclass { stack.push(sc.clone()); }
+                for i in c.interfaces.iter() { stack.push(i.clone()); }
+            }
+        }
+        None
+    }
+
+    fn param_compatible(&self, want: &str, have: &str) -> bool {
+        if want == have { return true; }
+        if have == "Ljava/lang/Object;" { return true; }
+        // primitive widening
+        match (want, have) {
+            ("J", "I" | "S" | "B" | "C") => return true,
+            ("F", "I" | "J" | "S" | "B" | "C") => return true,
+            ("D", "I" | "J" | "F" | "S" | "B" | "C") => return true,
+            ("I", "S" | "B" | "C") => return true,
+            _ => {}
+        }
+        if want.starts_with('L') && have.starts_with('L') {
+            // want is the declared argument type, have is our parameter type:
+            // compatible if want is assignable to have.
+            return self.is_instance_of(want, have) || self.is_instance_of(have, want);
+        }
+        false
+    }
+
     pub fn find_method(&self, class_desc: &str, key: &str) -> Option<(String, &MethodDef)> {
         // Arrays are instances of java.lang.Object (clone, equals, hashCode, toString).
         if class_desc.starts_with('[') {
@@ -1699,6 +1808,12 @@ impl<'h> Vm<'h> {
                         return Ok(Val::Int(0));
                     }
                     None if is_stub_api_class(owner) && !key.starts_with('<') => {
+                        // A real method with a compatible signature on the class
+                        // hierarchy (return-type / erasure differences).
+                        if let Some((o2, k2)) = self.find_compatible_method(owner, key) {
+                            let r = self.call_def(&o2, &k2, args)?;
+                            return Ok(coerce_ret(r, key_ret(key), key_ret(&k2)));
+                        }
                         // Unknown method on any Android/AndroidX/KotlinX framework
                         // class (including classes present in the APK's DEX but
                         // referencing platform helpers we do not implement yet).
@@ -1741,12 +1856,16 @@ impl<'h> Vm<'h> {
             } else { native_id };
             return crate::java::call_native(self, nid, args);
         }
-        // ABI overlay DEX: declarations only. Methods behave like the generic
-        // Android API stub (type-appropriate defaults / synthesized objects);
-        // constructors are no-ops.
+        // ABI overlay DEX: declarations only. Prefer a compatible real method
+        // on the hand framework (signature differs only in return type or
+        // erasure); otherwise behave like the generic Android API stub.
         if self.dexs.get(dex_idx).map(|d| d.overlay).unwrap_or(false) {
             if key.starts_with('<') { return Ok(Val::Int(0)); }
-            self.record_stub_call(args.get(0).map(|_| owner).unwrap_or(owner), key);
+            if let Some((o2, k2)) = self.find_compatible_method(owner, key) {
+                let r = self.call_def(&o2, &k2, args)?;
+                return Ok(coerce_ret(r, key_ret(key), key_ret(&k2)));
+            }
+            self.record_stub_call(owner, key);
             return crate::java::generic_android_stub(self, owner, key, args);
         }
         let code = match code {
