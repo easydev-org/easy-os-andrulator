@@ -85,6 +85,14 @@ pub struct EncodedMethod {
 }
 
 #[derive(Debug, Clone)]
+pub struct Annotation {
+    /// 0 = build, 1 = runtime, 2 = system
+    pub visibility: u8,
+    pub type_desc: String,
+    pub elements: Vec<(String, EncodedValue)>,
+}
+
+#[derive(Debug, Clone)]
 pub enum EncodedValue {
     Int(i32),
     Long(i64),
@@ -95,6 +103,9 @@ pub enum EncodedValue {
     Type(String),
     Null,
     Bool(bool),
+    Enum(String, String),
+    Array(Vec<EncodedValue>),
+    Annotation(Annotation),
     Other,
 }
 
@@ -110,6 +121,13 @@ pub struct ClassDef {
     pub instance_fields: Vec<EncodedField>,
     pub direct_methods: Vec<EncodedMethod>,
     pub virtual_methods: Vec<EncodedMethod>,
+    /// Runtime/build annotations on the class itself (including system
+    /// annotations such as dalvik/annotation/AnnotationDefault).
+    pub annotations: Vec<Annotation>,
+    /// method_idx -> annotations
+    pub method_annotations: Vec<(u32, Vec<Annotation>)>,
+    /// field_idx -> annotations
+    pub field_annotations: Vec<(u32, Vec<Annotation>)>,
 }
 
 pub struct Dex {
@@ -311,7 +329,7 @@ impl Dex {
             let super_idx = rd_u32(data, base + 8)? as usize;
             let interfaces_off = rd_u32(data, base + 12)? as usize;
             let source_idx = rd_u32(data, base + 16)? as usize;
-            let _annotations_off = rd_u32(data, base + 20)?;
+            let annotations_off = rd_u32(data, base + 20)? as usize;
             let class_data_off = rd_u32(data, base + 24)? as usize;
             let static_values_off = rd_u32(data, base + 28)? as usize;
             let class = types.get(class_idx).cloned().ok_or_else(|| DexError(String::from("dex: class def type")))?;
@@ -380,9 +398,13 @@ impl Dex {
                     if static_values.len() > static_fields.len() { static_values.truncate(static_fields.len()); }
                 }
             }
+            let (annotations, method_annotations, field_annotations) = if annotations_off != 0 {
+                parse_annotations_directory(data, annotations_off, &strings, &types, &fields, &methods).unwrap_or_default()
+            } else { (Vec::new(), Vec::new(), Vec::new()) };
             classes.push(ClassDef {
                 class, access, superclass, interfaces, source_file,
                 static_fields, static_values, instance_fields, direct_methods, virtual_methods,
+                annotations, method_annotations, field_annotations,
             });
         }
 
@@ -444,6 +466,70 @@ fn parse_code(data: &[u8], off: usize, types: &[String]) -> DexResult<CodeItem> 
     Ok(CodeItem { registers_size, ins_size, outs_size, insns, tries })
 }
 
+
+fn parse_annotation_item(
+    data: &[u8], off: usize,
+    strings: &[String], types: &[String], fields: &[FieldId], methods: &[MethodId],
+) -> DexResult<Annotation> {
+    let mut p = off;
+    if p >= data.len() { return err("dex: annotation item eof"); }
+    let visibility = data[p]; p += 1;
+    let tid = uleb(data, &mut p)? as usize;
+    let n = uleb(data, &mut p)? as usize;
+    let mut elements = Vec::new();
+    for _ in 0..n.min(4096) {
+        let name_idx = uleb(data, &mut p)? as usize;
+        let v = parse_encoded_value(data, &mut p, strings, types, fields, methods, 0)?;
+        elements.push((strings.get(name_idx).cloned().unwrap_or_default(), v));
+    }
+    Ok(Annotation {
+        visibility,
+        type_desc: types.get(tid).cloned().unwrap_or_default(),
+        elements,
+    })
+}
+
+fn parse_annotation_set(
+    data: &[u8], off: usize,
+    strings: &[String], types: &[String], fields: &[FieldId], methods: &[MethodId],
+) -> DexResult<Vec<Annotation>> {
+    if off == 0 { return Ok(Vec::new()); }
+    let size = rd_u32(data, off)? as usize;
+    let mut out = Vec::new();
+    for i in 0..size.min(4096) {
+        let aoff = rd_u32(data, off + 4 + i * 4)? as usize;
+        out.push(parse_annotation_item(data, aoff, strings, types, fields, methods)?);
+    }
+    Ok(out)
+}
+
+fn parse_annotations_directory(
+    data: &[u8], off: usize,
+    strings: &[String], types: &[String], fields: &[FieldId], methods: &[MethodId],
+) -> DexResult<(Vec<Annotation>, Vec<(u32, Vec<Annotation>)>, Vec<(u32, Vec<Annotation>)>)> {
+    let class_ann_off = rd_u32(data, off)? as usize;
+    let fields_size = rd_u32(data, off + 4)? as usize;
+    let methods_size = rd_u32(data, off + 8)? as usize;
+    let class_anns = parse_annotation_set(data, class_ann_off, strings, types, fields, methods)?;
+    let mut field_anns = Vec::new();
+    let mut p = off + 16;
+    for _ in 0..fields_size.min(65536) {
+        let fidx = rd_u32(data, p)?;
+        let aoff = rd_u32(data, p + 4)? as usize;
+        p += 8;
+        let anns = parse_annotation_set(data, aoff, strings, types, fields, methods)?;
+        if !anns.is_empty() { field_anns.push((fidx, anns)); }
+    }
+    let mut method_anns = Vec::new();
+    for _ in 0..methods_size.min(65536) {
+        let midx = rd_u32(data, p)?;
+        let aoff = rd_u32(data, p + 4)? as usize;
+        p += 8;
+        let anns = parse_annotation_set(data, aoff, strings, types, fields, methods)?;
+        if !anns.is_empty() { method_anns.push((midx, anns)); }
+    }
+    Ok((class_anns, method_anns, field_anns))
+}
 
 fn parse_encoded_array(
     data: &[u8], off: usize,
@@ -521,23 +607,43 @@ fn parse_encoded_value(
             let idx = read_le_fixed(data, p, arg + 1)? as usize;
             EncodedValue::Type(fields.get(idx).map(|f| { let mut s = String::new(); s.push_str(&f.class); s.push_str(&f.name); s }).unwrap_or_default())
         }
-        0x1a | 0x1b => { // method / method-type index
+        0x15 | 0x16 => { // method_type / method_handle: skip index
+            let _idx = read_le_fixed(data, p, arg + 1)?;
+            EncodedValue::Other
+        }
+        0x1a => { // method index
             let idx = read_le_fixed(data, p, arg + 1)? as usize;
             EncodedValue::Type(methods.get(idx).map(|m| { let mut s = String::new(); s.push_str(&m.class); s.push_str(&m.name); s }).unwrap_or_default())
         }
-        0x1c => { // array: nested; flatten not needed
+        0x1b => { // enum: field index
+            let idx = read_le_fixed(data, p, arg + 1)? as usize;
+            match fields.get(idx) {
+                Some(f) => EncodedValue::Enum(f.class.clone(), f.name.clone()),
+                None => EncodedValue::Other,
+            }
+        }
+        0x1c => { // array
             let n = uleb(data, p)? as usize;
-            for _ in 0..n.min(4096) { let _ = parse_encoded_value(data, p, strings, types, fields, methods, depth + 1)?; }
-            EncodedValue::Other
+            let mut out = Vec::with_capacity(n.min(4096));
+            for _ in 0..n.min(4096) {
+                out.push(parse_encoded_value(data, p, strings, types, fields, methods, depth + 1)?);
+            }
+            EncodedValue::Array(out)
         }
         0x1d => { // annotation
-            let _tid = uleb(data, p)?;
+            let tid = uleb(data, p)? as usize;
             let n = uleb(data, p)? as usize;
+            let mut elements = Vec::new();
             for _ in 0..n.min(4096) {
-                let _name = uleb(data, p)?;
-                let _ = parse_encoded_value(data, p, strings, types, fields, methods, depth + 1)?;
+                let name_idx = uleb(data, p)? as usize;
+                let v = parse_encoded_value(data, p, strings, types, fields, methods, depth + 1)?;
+                elements.push((strings.get(name_idx).cloned().unwrap_or_default(), v));
             }
-            EncodedValue::Other
+            EncodedValue::Annotation(Annotation {
+                visibility: 0,
+                type_desc: types.get(tid).cloned().unwrap_or_default(),
+                elements,
+            })
         }
         0x1e => EncodedValue::Null,
         0x1f => EncodedValue::Bool(arg != 0),

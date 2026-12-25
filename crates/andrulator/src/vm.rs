@@ -443,6 +443,12 @@ pub struct Class {
     /// (no DEX/builtin definition): they satisfy interface casts so real APKs
     /// can proceed past missing framework classes.
     pub auto_stub: bool,
+    /// Annotations declared on this class (DEX annotations directory).
+    pub class_annotations: Vec<crate::dex::Annotation>,
+    /// Method key -> annotations declared on that method.
+    pub method_annotations: BTreeMap<String, Vec<crate::dex::Annotation>>,
+    /// Field name -> annotations declared on that field.
+    pub field_annotations: BTreeMap<String, Vec<crate::dex::Annotation>>,
 }
 
 pub struct MethodDef {
@@ -703,6 +709,9 @@ impl<'h> Vm<'h> {
         let handler = self.get_instance_field(recv, "h")?;
         let h = handler.as_ref();
         if h == 0 { return Err(self.make_exception("Ljava/lang/NullPointerException;", "proxy handler")); }
+        if self.obj(h).map(|o| o.class == "Ljava/lang/reflect/AnnotationInvocationHandler;").unwrap_or(false) {
+            return crate::java::annotation_proxy_invoke(self, recv, h, key);
+        }
         let m = self.alloc_obj("Ljava/lang/reflect/Method;")?;
         let mut decl = String::from(owner);
         if decl.starts_with('[') || decl.is_empty() { decl = String::from("Ljava/lang/Object;"); }
@@ -903,6 +912,9 @@ impl<'h> Vm<'h> {
                         methods: BTreeMap::new(),
                         initialized: true,
                         auto_stub: true,
+                        class_annotations: Vec::new(),
+                        method_annotations: BTreeMap::new(),
+                        field_annotations: BTreeMap::new(),
                     };
                     self.classes.insert(String::from(desc), class);
                     if self.stub_classes.len() < 20000 { self.stub_classes.push(String::from(desc)); }
@@ -962,7 +974,7 @@ impl<'h> Vm<'h> {
                     Val::Ref(r)
                 }
                 Some(crate::dex::EncodedValue::Null) | None => Val::default_for(&fid.typ),
-                Some(crate::dex::EncodedValue::Other) => Val::default_for(&fid.typ),
+                Some(crate::dex::EncodedValue::Enum(_, _)) | Some(crate::dex::EncodedValue::Array(_)) | Some(crate::dex::EncodedValue::Annotation(_)) | Some(crate::dex::EncodedValue::Other) => Val::default_for(&fid.typ),
             };
             static_values.push(val);
         }
@@ -978,6 +990,26 @@ impl<'h> Vm<'h> {
             methods,
             initialized: false,
             auto_stub: false,
+            class_annotations: cd.annotations.clone(),
+            method_annotations: {
+                let mut m = BTreeMap::new();
+                for (midx, anns) in cd.method_annotations.iter() {
+                    if let Some(mid) = self.dexs[dex_idx].method(*midx) {
+                        let key = mid.proto.key(&mid.name);
+                        m.insert(key, anns.clone());
+                    }
+                }
+                m
+            },
+            field_annotations: {
+                let mut m = BTreeMap::new();
+                for (fidx, anns) in cd.field_annotations.iter() {
+                    if let Some(fid) = self.dexs[dex_idx].fields.get(*fidx as usize) {
+                        m.insert(fid.name.clone(), anns.clone());
+                    }
+                }
+                m
+            },
         };
         self.classes.insert(String::from(desc), class);
         Ok(())
@@ -1012,6 +1044,9 @@ impl<'h> Vm<'h> {
             methods: BTreeMap::new(),
             initialized: true,
             auto_stub: false,
+            class_annotations: Vec::new(),
+            method_annotations: BTreeMap::new(),
+            field_annotations: BTreeMap::new(),
         };
         self.classes.insert(String::from(desc), class);
     }
@@ -1026,6 +1061,7 @@ impl<'h> Vm<'h> {
                 interfaces: Vec::new(), dex_idx: None, access: 0,
                 inst_fields: Vec::new(), static_fields: Vec::new(), static_values: Vec::new(),
                 methods: BTreeMap::new(), initialized: true, auto_stub: false,
+                class_annotations: Vec::new(), method_annotations: BTreeMap::new(), field_annotations: BTreeMap::new(),
             };
             self.classes.insert(String::from(class), c);
         }

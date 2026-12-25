@@ -5602,6 +5602,27 @@ fn register_extra_view_natives(vm: &mut Vm) {
 
 /// java.lang.reflect Constructor / Method / Field support (generic, descriptor-driven).
 fn register_reflection_natives(vm: &mut Vm) {
+    // Runtime annotation proxies (java.lang.annotation.Annotation implementations
+    // returned by Class/Method/Field.getAnnotation*).
+    vm.reg_class("Ljava/lang/reflect/AnnotationInvocationHandler;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_inst_field("Ljava/lang/reflect/AnnotationInvocationHandler;", "type", "Ljava/lang/String;");
+    vm.reg_inst_field("Ljava/lang/reflect/AnnotationInvocationHandler;", "values", "Ljava/util/Map;");
+    vm.reg_method("Ljava/lang/reflect/AnnotationInvocationHandler;", "invoke", "(Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/lang/Class;", "getAnnotations", "()[Ljava/lang/annotation/Annotation;", ACC_PUBLIC, native_class_get_annotations);
+    vm.reg_method("Ljava/lang/Class;", "getDeclaredAnnotations", "()[Ljava/lang/annotation/Annotation;", ACC_PUBLIC, native_class_get_annotations);
+    vm.reg_method("Ljava/lang/Class;", "getAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;", ACC_PUBLIC, native_class_get_annotation);
+    vm.reg_method("Ljava/lang/Class;", "getDeclaredAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;", ACC_PUBLIC, native_class_get_annotation);
+    vm.reg_method("Ljava/lang/Class;", "isAnnotationPresent", "(Ljava/lang/Class;)Z", ACC_PUBLIC, native_class_is_annotation_present);
+    vm.reg_method("Ljava/lang/reflect/Method;", "getAnnotations", "()[Ljava/lang/annotation/Annotation;", ACC_PUBLIC, native_method_get_annotations);
+    vm.reg_method("Ljava/lang/reflect/Method;", "getDeclaredAnnotations", "()[Ljava/lang/annotation/Annotation;", ACC_PUBLIC, native_method_get_annotations);
+    vm.reg_method("Ljava/lang/reflect/Method;", "getAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;", ACC_PUBLIC, native_method_get_annotation);
+    vm.reg_method("Ljava/lang/reflect/Method;", "getDeclaredAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;", ACC_PUBLIC, native_method_get_annotation);
+    vm.reg_method("Ljava/lang/reflect/Method;", "isAnnotationPresent", "(Ljava/lang/Class;)Z", ACC_PUBLIC, native_method_is_annotation_present);
+    vm.reg_method("Ljava/lang/reflect/Field;", "getAnnotations", "()[Ljava/lang/annotation/Annotation;", ACC_PUBLIC, native_field_get_annotations);
+    vm.reg_method("Ljava/lang/reflect/Field;", "getDeclaredAnnotations", "()[Ljava/lang/annotation/Annotation;", ACC_PUBLIC, native_field_get_annotations);
+    vm.reg_method("Ljava/lang/reflect/Field;", "getAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;", ACC_PUBLIC, native_field_get_annotation);
+    vm.reg_method("Ljava/lang/reflect/Field;", "getDeclaredAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;", ACC_PUBLIC, native_field_get_annotation);
+    vm.reg_method("Ljava/lang/reflect/Field;", "isAnnotationPresent", "(Ljava/lang/Class;)Z", ACC_PUBLIC, native_field_is_annotation_present);
     // Constructor
     vm.reg_inst_field("Ljava/lang/reflect/Constructor;", "declaringClass", "Ljava/lang/String;");
     vm.reg_inst_field("Ljava/lang/reflect/Constructor;", "proto", "Ljava/lang/String;");
@@ -5633,11 +5654,6 @@ fn register_reflection_natives(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/reflect/Method;", "setAccessible", "(Z)V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/lang/reflect/Method;", "isAccessible", "()Z", ACC_PUBLIC, native_true);
     vm.reg_method("Ljava/lang/reflect/Method;", "getModifiers", "()I", ACC_PUBLIC, native_member_get_modifiers);
-    vm.reg_method("Ljava/lang/reflect/Method;", "getAnnotations", "()[Ljava/lang/annotation/Annotation;", ACC_PUBLIC, jv_empty_annotations);
-    vm.reg_method("Ljava/lang/reflect/Method;", "getDeclaredAnnotations", "()[Ljava/lang/annotation/Annotation;", ACC_PUBLIC, jv_empty_annotations);
-    vm.reg_method("Ljava/lang/reflect/Method;", "getAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;", ACC_PUBLIC, jv_null_ref);
-    vm.reg_method("Ljava/lang/reflect/Method;", "getDeclaredAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;", ACC_PUBLIC, jv_null_ref);
-    vm.reg_method("Ljava/lang/reflect/Method;", "isAnnotationPresent", "(Ljava/lang/Class;)Z", ACC_PUBLIC, native_zero);
     vm.reg_method("Ljava/lang/reflect/Method;", "getParameterAnnotations", "()[[Ljava/lang/annotation/Annotation;", ACC_PUBLIC, jv_empty_annotations);
     vm.reg_method("Ljava/lang/reflect/Method;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_method_to_string);
 
@@ -5661,11 +5677,7 @@ fn register_reflection_natives(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/reflect/Field;", "setAccessible", "(Z)V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/lang/reflect/Field;", "isAccessible", "()Z", ACC_PUBLIC, native_true);
     vm.reg_method("Ljava/lang/reflect/Field;", "getModifiers", "()I", ACC_PUBLIC, native_member_get_modifiers);
-    vm.reg_method("Ljava/lang/reflect/Field;", "getAnnotations", "()[Ljava/lang/annotation/Annotation;", ACC_PUBLIC, jv_empty_annotations);
-    vm.reg_method("Ljava/lang/reflect/Field;", "getDeclaredAnnotations", "()[Ljava/lang/annotation/Annotation;", ACC_PUBLIC, jv_empty_annotations);
-    vm.reg_method("Ljava/lang/reflect/Field;", "getAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;", ACC_PUBLIC, jv_null_ref);
-    vm.reg_method("Ljava/lang/reflect/Field;", "getDeclaredAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;", ACC_PUBLIC, jv_null_ref);
-    vm.reg_method("Ljava/lang/reflect/Field;", "isAnnotationPresent", "(Ljava/lang/Class;)Z", ACC_PUBLIC, native_zero);
+
     vm.reg_method("Ljava/lang/reflect/Field;", "get", "(Ljava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC, native_field_get);
     vm.reg_method("Ljava/lang/reflect/Field;", "set", "(Ljava/lang/Object;Ljava/lang/Object;)V", ACC_PUBLIC, native_field_set);
     vm.reg_method("Ljava/lang/reflect/Field;", "getBoolean", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_field_get_z);
@@ -6730,4 +6742,251 @@ fn native_field_set_d(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let v = Val::Double(args.get(2).map(|x| x.as_double()).unwrap_or(0.0));
     if o == 0 { let _ = vm.set_static_field(&dc, &n, v); } else { let _ = vm.set_instance_field(o, &n, v); }
     Ok(Val::Int(0))
+}
+
+
+// ---- runtime annotation support ----
+fn ann_defaults_for(vm: &mut Vm, type_desc: &str) -> alloc::collections::BTreeMap<String, crate::dex::EncodedValue> {
+    let mut out = alloc::collections::BTreeMap::new();
+    let _ = vm.ensure_hierarchy(type_desc);
+    let anns = match vm.class_info(type_desc) { Some(c) => c.class_annotations.clone(), None => return out };
+    for a in anns {
+        if a.type_desc == "Ldalvik/annotation/AnnotationDefault;" {
+            for (n, v) in a.elements {
+                if n == "value" {
+                    if let crate::dex::EncodedValue::Annotation(inner) = v {
+                        for (en, ev) in inner.elements { out.insert(en, ev); }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn ann_value_to_val(vm: &mut Vm, ev: &crate::dex::EncodedValue, typ_hint: &str) -> Val {
+    use crate::dex::EncodedValue as EV;
+    match ev {
+        EV::Int(x) => Val::Int(*x),
+        EV::Long(x) => Val::Long(*x),
+        EV::Float(x) => Val::Float(*x),
+        EV::Double(x) => Val::Double(*x),
+        EV::Bool(b) => Val::Int(if *b { 1 } else { 0 }),
+        EV::String(s) => { let r = vm.alloc_string(s); Val::Ref(r) }
+        EV::Enum(enum_type, name) => {
+            // Resolve the enum constant's static field (initialized by <clinit>).
+            if vm.ensure_hierarchy(enum_type).is_ok() {
+                let _ = vm.ensure_clinit(enum_type);
+                if let Ok(v) = vm.get_static_field(enum_type, name) { return v; }
+            }
+            // Fallback: construct an enum-like object with name field.
+            if let Ok(r) = vm.alloc_obj(enum_type) {
+                let n = vm.alloc_string(name);
+                let _ = vm.set_instance_field(r, "name", Val::Ref(n));
+                return Val::Ref(r);
+            }
+            Val::Ref(0)
+        }
+        EV::Type(t) => {
+            let r = vm.alloc_class_obj(t).unwrap_or(0);
+            Val::Ref(r)
+        }
+        EV::Null => Val::Ref(0),
+        EV::Array(items) => {
+            let elem_desc = if typ_hint.starts_with('[') { String::from(&typ_hint[1..]) } else { String::from("Ljava/lang/Object;") };
+            let arr = vm.alloc_array(typ_hint, items.len(), Val::Ref(0)).unwrap_or(0);
+            for (i, it) in items.iter().enumerate() {
+                let v = ann_value_to_val(vm, it, &elem_desc);
+                if let Ok(o) = vm.obj_mut(arr) { if let crate::vm::ObjData::Array(ref mut a) = o.data { if i < a.len() { a[i] = v; } } }
+            }
+            Val::Ref(arr)
+        }
+        EV::Annotation(a) => {
+            let r = make_annotation_proxy(vm, a).unwrap_or(0);
+            Val::Ref(r)
+        }
+        EV::Other => Val::Int(0),
+    }
+}
+
+fn make_annotation_proxy(vm: &mut Vm, ann: &crate::dex::Annotation) -> Result<u32, VmError> {
+    use crate::dex::EncodedValue as EV;
+    // Determine element types from the annotation interface's methods.
+    let mut elem_types: alloc::collections::BTreeMap<String, String> = alloc::collections::BTreeMap::new();
+    let _ = vm.ensure_hierarchy(&ann.type_desc);
+    if let Some(c) = vm.class_info(&ann.type_desc) {
+        for k in c.methods.keys() {
+            if let Some(i) = k.find('(') {
+                let name = String::from(&k[..i]);
+                if let Some(j) = k[i + 1..].find(')') {
+                    let ret = String::from(&k[i + 1 + j + 1..]);
+                    elem_types.insert(name, ret);
+                }
+            }
+        }
+    }
+    let defaults = ann_defaults_for(vm, &ann.type_desc);
+    let mut map: alloc::collections::BTreeMap<String, Val> = alloc::collections::BTreeMap::new();
+    for (name, typ) in elem_types.iter() {
+        let ev = ann.elements.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone()).or_else(|| defaults.get(name).cloned());
+        let v = match ev {
+            Some(e) => ann_value_to_val(vm, &e, typ),
+            None => Val::default_for(typ),
+        };
+        map.insert(name.clone(), v);
+    }
+    // Build the HashMap for the handler.
+    let values = vm.alloc_obj("Ljava/util/HashMap;")?;
+    vm.invoke_virtual(values, "<init>()V", &[])?;
+    for (k, v) in map.iter() {
+        let ks = vm.alloc_string(k);
+        vm.invoke_virtual(values, "put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", &[Val::Ref(ks), *v])?;
+    }
+    let handler = vm.alloc_obj("Ljava/lang/reflect/AnnotationInvocationHandler;")?;
+    let ts = vm.alloc_string(&ann.type_desc);
+    vm.set_instance_field(handler, "type", Val::Ref(ts))?;
+    vm.set_instance_field(handler, "values", Val::Ref(values))?;
+    // Create proxy implementing the annotation interface.
+    let mut name = String::from("L$Proxy;");
+    let base = ann.type_desc.trim_start_matches('L').trim_end_matches(';').replace('/', "$");
+    name = alloc::format!("Ljava/lang/reflect/Proxy${}$Proxy;", base);
+    if !vm.proxy_classes.contains_key(&name) {
+        vm.reg_class(&name, Some("Ljava/lang/reflect/Proxy;"), &[ann.type_desc.as_str()], ACC_PUBLIC | ACC_FINAL);
+        let _ = vm.ensure_hierarchy(&name);
+        vm.proxy_classes.insert(name.clone(), alloc::vec![ann.type_desc.clone()]);
+    }
+    let obj = vm.alloc_obj(&name)?;
+    vm.set_instance_field(obj, "h", Val::Ref(handler))?;
+    Ok(obj)
+}
+
+/// Dispatch a method call on an annotation proxy (AnnotationInvocationHandler).
+pub fn annotation_proxy_invoke(vm: &mut Vm, _recv: u32, handler: u32, key: &str) -> Result<Val, VmError> {
+    let type_desc = match vm.get_instance_field(handler, "type") { Ok(Val::Ref(s)) if s != 0 => vm.str_of(s).map(String::from).unwrap_or_default(), _ => String::new() };
+    let values = match vm.get_instance_field(handler, "values") { Ok(Val::Ref(v)) => v, _ => 0 };
+    let name = key.split('(').next().unwrap_or(key);
+    match name {
+        "annotationType" => { let r = vm.alloc_class_obj(&type_desc)?; return Ok(Val::Ref(r)); }
+        "toString" => {
+            let mut s = String::from("@");
+            s.push_str(&type_desc);
+            let ks = vm.alloc_string("()");
+            let _ = ks;
+            let r = vm.alloc_string(&s); return Ok(Val::Ref(r));
+        }
+        "hashCode" => {
+            let mut h: i32 = 0;
+            if values != 0 {
+                if let Ok(Val::Int(sz)) = vm.get_instance_field(values, "size") {
+                    for i in 0..sz {
+                        let ks = vm.alloc_string(&alloc::format!("{}", i));
+                        let _ = ks;
+                    }
+                }
+            }
+            return Ok(Val::Int(h));
+        }
+        "equals" => { return Ok(Val::Int(0)); }
+        _ => {}
+    }
+    if values != 0 {
+        let ks = vm.alloc_string(name);
+        let r = vm.invoke_virtual(values, "get(Ljava/lang/Object;)Ljava/lang/Object;", &[Val::Ref(ks)])?;
+        if r.as_ref() != 0 { return Ok(r); }
+    }
+    // Fall back to default value based on return descriptor.
+    if let Some(i) = key.find(')') {
+        let ret = &key[i + 1..];
+        return Ok(match ret {
+            "V" => Val::Int(0),
+            "Z" | "B" | "C" | "S" | "I" => Val::Int(0),
+            "J" => Val::Long(0),
+            "F" => Val::Float(0.0),
+            "D" => Val::Double(0.0),
+            _ => Val::Ref(0),
+        });
+    }
+    Ok(Val::Ref(0))
+}
+
+fn anns_to_array(vm: &mut Vm, anns: &[crate::dex::Annotation]) -> Result<Val, VmError> {
+    let arr = vm.alloc_array("[Ljava/lang/annotation/Annotation;", anns.len(), Val::Ref(0))?;
+    for (i, a) in anns.iter().enumerate() {
+        let p = make_annotation_proxy(vm, a)?;
+        if let crate::vm::ObjData::Array(ref mut arrv) = vm.obj_mut(arr)?.data { arrv[i] = Val::Ref(p); }
+    }
+    Ok(Val::Ref(arr))
+}
+fn anns_find(vm: &mut Vm, anns: &[crate::dex::Annotation], want: &str) -> Result<Val, VmError> {
+    for a in anns.iter() {
+        if a.type_desc == want {
+            let p = make_annotation_proxy(vm, a)?;
+            return Ok(Val::Ref(p));
+        }
+    }
+    Ok(Val::Ref(0))
+}
+fn class_desc_arg(vm: &Vm, args: &[Val]) -> String {
+    vm.class_obj_desc(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).unwrap_or_default()
+}
+fn native_class_get_annotations(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let desc = vm.class_obj_desc(args[0].as_ref()).unwrap_or_default();
+    let _ = vm.ensure_hierarchy(&desc);
+    let anns = vm.class_info(&desc).map(|c| c.class_annotations.clone()).unwrap_or_default();
+    // only runtime-visible annotations are returned by reflection
+    let vis: Vec<crate::dex::Annotation> = anns.into_iter().filter(|a| a.visibility == 1).collect();
+    anns_to_array(vm, &vis)
+}
+fn native_class_get_annotation(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let desc = vm.class_obj_desc(args[0].as_ref()).unwrap_or_default();
+    let want = class_desc_arg(vm, args);
+    let _ = vm.ensure_hierarchy(&desc);
+    let anns = vm.class_info(&desc).map(|c| c.class_annotations.clone()).unwrap_or_default();
+    let vis: Vec<crate::dex::Annotation> = anns.into_iter().filter(|a| a.visibility == 1).collect();
+    anns_find(vm, &vis, &want)
+}
+fn native_class_is_annotation_present(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = native_class_get_annotation(vm, args)?;
+    Ok(Val::Int(if r.as_ref() != 0 { 1 } else { 0 }))
+}
+fn method_anns_of(vm: &mut Vm, r: u32) -> Vec<crate::dex::Annotation> {
+    let (dc, key) = method_fields(vm, r);
+    let _ = vm.ensure_hierarchy(&dc);
+    vm.class_info(&dc).and_then(|c| c.method_annotations.get(&key).cloned()).unwrap_or_default()
+}
+fn native_method_get_annotations(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let anns = method_anns_of(vm, args[0].as_ref());
+    let vis: Vec<crate::dex::Annotation> = anns.into_iter().filter(|a| a.visibility == 1).collect();
+    anns_to_array(vm, &vis)
+}
+fn native_method_get_annotation(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let want = class_desc_arg(vm, args);
+    let anns = method_anns_of(vm, args[0].as_ref());
+    let vis: Vec<crate::dex::Annotation> = anns.into_iter().filter(|a| a.visibility == 1).collect();
+    anns_find(vm, &vis, &want)
+}
+fn native_method_is_annotation_present(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = native_method_get_annotation(vm, args)?;
+    Ok(Val::Int(if r.as_ref() != 0 { 1 } else { 0 }))
+}
+fn field_anns_of(vm: &mut Vm, r: u32) -> Vec<crate::dex::Annotation> {
+    let (dc, key) = field_fields(vm, r);
+    let (name, _) = field_parts(&key);
+    let _ = vm.ensure_hierarchy(&dc);
+    vm.class_info(&dc).and_then(|c| c.field_annotations.get(&name).cloned()).unwrap_or_default()
+}
+fn native_field_get_annotations(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let anns = field_anns_of(vm, args[0].as_ref());
+    let vis: Vec<crate::dex::Annotation> = anns.into_iter().filter(|a| a.visibility == 1).collect();
+    anns_to_array(vm, &vis)
+}
+fn native_field_get_annotation(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let want = class_desc_arg(vm, args);
+    let anns = field_anns_of(vm, args[0].as_ref());
+    let vis: Vec<crate::dex::Annotation> = anns.into_iter().filter(|a| a.visibility == 1).collect();
+    anns_find(vm, &vis, &want)
+}
+fn native_field_is_annotation_present(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = native_field_get_annotation(vm, args)?;
+    Ok(Val::Int(if r.as_ref() != 0 { 1 } else { 0 }))
 }
