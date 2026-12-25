@@ -1415,6 +1415,83 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/time/Duration;", "plusMillis", "(J)Ljava/time/Duration;", ACC_PUBLIC, native_duration_of_millis);
     vm.reg_method("Ljava/time/Duration;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_object_equals);
     vm.reg_method("Ljava/time/Duration;", "hashCode", "()I", ACC_PUBLIC, native_zero2);
+    // java.time.Clock / Instant / LocalDate / Month / TextStyle (used by Compose apps)
+    vm.reg_class("Ljava/time/format/TextStyle;", Some("Ljava/lang/Enum;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_inst_field("Ljava/time/format/TextStyle;", "name", "Ljava/lang/String;");
+    for n in ["FULL", "FULL_STANDALONE", "SHORT", "SHORT_STANDALONE", "NARROW", "NARROW_STANDALONE"] {
+        vm.reg_static_field("Ljava/time/format/TextStyle;", n, "Ljava/time/format/TextStyle;");
+        let o = vm.alloc_obj("Ljava/time/format/TextStyle;").unwrap_or(0);
+        let sr = vm.alloc_string(n);
+        let _ = vm.set_instance_field(o, "name", Val::Ref(sr));
+        let _ = vm.set_static_field("Ljava/time/format/TextStyle;", n, Val::Ref(o));
+    }
+    vm.reg_class("Ljava/time/ZoneId;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;"], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_inst_field("Ljava/time/ZoneId;", "id", "Ljava/lang/String;");
+    vm.reg_method("Ljava/time/ZoneId;", "systemDefault", "()Ljava/time/ZoneId;", ACC_PUBLIC | ACC_STATIC, native_zoneid_system_default);
+    vm.reg_method("Ljava/time/ZoneId;", "of", "(Ljava/lang/String;)Ljava/time/ZoneId;", ACC_PUBLIC | ACC_STATIC, native_zoneid_of);
+    vm.reg_method("Ljava/time/ZoneId;", "getId", "()Ljava/lang/String;", ACC_PUBLIC, native_zoneid_get_id);
+    vm.reg_class("Ljava/time/Instant;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;", "Ljava/lang/Comparable;"], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_inst_field("Ljava/time/Instant;", "millis", "J");
+    vm.reg_method("Ljava/time/Instant;", "now", "()Ljava/time/Instant;", ACC_PUBLIC | ACC_STATIC, native_instant_now);
+    vm.reg_method("Ljava/time/Instant;", "ofEpochMilli", "(J)Ljava/time/Instant;", ACC_PUBLIC | ACC_STATIC, native_instant_of_millis);
+    vm.reg_method("Ljava/time/Instant;", "toEpochMilli", "()J", ACC_PUBLIC, native_instant_to_millis);
+    vm.reg_method("Ljava/time/Instant;", "getEpochSecond", "()J", ACC_PUBLIC, native_instant_epoch_second);
+    vm.reg_method("Ljava/time/Instant;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_instant_to_string);
+    vm.reg_method("Ljava/time/Instant;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_instant_equals);
+    vm.reg_method("Ljava/time/Instant;", "hashCode", "()I", ACC_PUBLIC, native_instant_hash);
+    vm.reg_method("Ljava/time/Instant;", "compareTo", "(Ljava/time/Instant;)I", ACC_PUBLIC, native_instant_compare);
+    vm.reg_class("Ljava/time/Clock;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_inst_field("Ljava/time/Clock;", "millis", "J");
+    vm.reg_method("Ljava/time/Clock;", "systemDefaultZone", "()Ljava/time/Clock;", ACC_PUBLIC | ACC_STATIC, native_clock_system_default);
+    vm.reg_method("Ljava/time/Clock;", "systemUTC", "()Ljava/time/Clock;", ACC_PUBLIC | ACC_STATIC, native_clock_system_default);
+    vm.reg_method("Ljava/time/Clock;", "fixed", "(Ljava/time/Instant;Ljava/time/ZoneId;)Ljava/time/Clock;", ACC_PUBLIC | ACC_STATIC, native_clock_fixed);
+    vm.reg_method("Ljava/time/Clock;", "millis", "()J", ACC_PUBLIC, native_clock_millis);
+    vm.reg_method("Ljava/time/Clock;", "instant", "()Ljava/time/Instant;", ACC_PUBLIC, native_clock_instant);
+    vm.reg_method("Ljava/time/Clock;", "getZone", "()Ljava/time/ZoneId;", ACC_PUBLIC, native_clock_get_zone);
+    vm.reg_class("Ljava/time/temporal/TemporalAdjuster;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_method("Ljava/time/temporal/TemporalAdjuster;", "adjustInto", "(Ljava/time/temporal/Temporal;)Ljava/time/temporal/Temporal;", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
+    vm.reg_class("Ljava/time/temporal/Temporal;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_class("Ljava/time/chrono/ChronoLocalDate;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_class("Ljava/time/Month;", Some("Ljava/lang/Enum;"), &["Ljava/time/temporal/TemporalAccessor;"], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_inst_field("Ljava/time/Month;", "value", "I");
+    vm.reg_method("Ljava/time/Month;", "of", "(I)Ljava/time/Month;", ACC_PUBLIC | ACC_STATIC, native_month_of);
+    vm.reg_method("Ljava/time/Month;", "getValue", "()I", ACC_PUBLIC, native_month_value);
+    vm.reg_method("Ljava/time/Month;", "getDisplayName", "(Ljava/time/format/TextStyle;Ljava/util/Locale;)Ljava/lang/String;", ACC_PUBLIC, native_month_display_name);
+    vm.reg_method("Ljava/time/Month;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_month_display_name);
+    vm.reg_method("Ljava/time/Month;", "name", "()Ljava/lang/String;", ACC_PUBLIC, native_month_display_name);
+    vm.reg_class("Ljava/time/LocalDate;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;", "Ljava/lang/Comparable;", "Ljava/time/chrono/ChronoLocalDate;"], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_inst_field("Ljava/time/LocalDate;", "year", "I");
+    vm.reg_inst_field("Ljava/time/LocalDate;", "month", "I");
+    vm.reg_inst_field("Ljava/time/LocalDate;", "day", "I");
+    vm.reg_method("Ljava/time/LocalDate;", "of", "(III)Ljava/time/LocalDate;", ACC_PUBLIC | ACC_STATIC, native_localdate_of);
+    vm.reg_method("Ljava/time/LocalDate;", "now", "()Ljava/time/LocalDate;", ACC_PUBLIC | ACC_STATIC, native_localdate_now);
+    vm.reg_method("Ljava/time/LocalDate;", "now", "(Ljava/time/Clock;)Ljava/time/LocalDate;", ACC_PUBLIC | ACC_STATIC, native_localdate_now_clock);
+    vm.reg_method("Ljava/time/LocalDate;", "now", "(Ljava/time/ZoneId;)Ljava/time/LocalDate;", ACC_PUBLIC | ACC_STATIC, native_localdate_now);
+    vm.reg_method("Ljava/time/LocalDate;", "parse", "(Ljava/lang/CharSequence;)Ljava/time/LocalDate;", ACC_PUBLIC | ACC_STATIC, native_localdate_parse);
+    vm.reg_method("Ljava/time/LocalDate;", "getYear", "()I", ACC_PUBLIC, native_localdate_year);
+    vm.reg_method("Ljava/time/LocalDate;", "getMonthValue", "()I", ACC_PUBLIC, native_localdate_month_value);
+    vm.reg_method("Ljava/time/LocalDate;", "getMonth", "()Ljava/time/Month;", ACC_PUBLIC, native_localdate_month);
+    vm.reg_method("Ljava/time/LocalDate;", "getDayOfMonth", "()I", ACC_PUBLIC, native_localdate_day);
+    vm.reg_method("Ljava/time/LocalDate;", "getDayOfWeek", "()Ljava/time/DayOfWeek;", ACC_PUBLIC, native_localdate_day_of_week);
+    vm.reg_method("Ljava/time/LocalDate;", "plusDays", "(J)Ljava/time/LocalDate;", ACC_PUBLIC, native_localdate_plus_days);
+    vm.reg_method("Ljava/time/LocalDate;", "minusDays", "(J)Ljava/time/LocalDate;", ACC_PUBLIC, native_localdate_minus_days);
+    vm.reg_method("Ljava/time/LocalDate;", "plusWeeks", "(J)Ljava/time/LocalDate;", ACC_PUBLIC, native_localdate_plus_weeks);
+    vm.reg_method("Ljava/time/LocalDate;", "plusMonths", "(J)Ljava/time/LocalDate;", ACC_PUBLIC, native_localdate_plus_months);
+    vm.reg_method("Ljava/time/LocalDate;", "minusMonths", "(J)Ljava/time/LocalDate;", ACC_PUBLIC, native_localdate_minus_months);
+    vm.reg_method("Ljava/time/LocalDate;", "withDayOfMonth", "(I)Ljava/time/LocalDate;", ACC_PUBLIC, native_localdate_with_day);
+    vm.reg_method("Ljava/time/LocalDate;", "withYear", "(I)Ljava/time/LocalDate;", ACC_PUBLIC, native_localdate_with_year);
+    vm.reg_method("Ljava/time/LocalDate;", "withMonth", "(I)Ljava/time/LocalDate;", ACC_PUBLIC, native_localdate_with_month);
+    vm.reg_method("Ljava/time/LocalDate;", "with", "(Ljava/time/temporal/TemporalAdjuster;)Ljava/time/LocalDate;", ACC_PUBLIC, native_localdate_with_adjuster);
+    vm.reg_method("Ljava/time/LocalDate;", "compareTo", "(Ljava/time/chrono/ChronoLocalDate;)I", ACC_PUBLIC, native_localdate_compare);
+    vm.reg_method("Ljava/time/LocalDate;", "compareTo", "(Ljava/lang/Object;)I", ACC_PUBLIC, native_localdate_compare_obj);
+    vm.reg_method("Ljava/time/LocalDate;", "isAfter", "(Ljava/time/chrono/ChronoLocalDate;)Z", ACC_PUBLIC, native_localdate_is_after);
+    vm.reg_method("Ljava/time/LocalDate;", "isBefore", "(Ljava/time/chrono/ChronoLocalDate;)Z", ACC_PUBLIC, native_localdate_is_before);
+    vm.reg_method("Ljava/time/LocalDate;", "isEqual", "(Ljava/time/chrono/ChronoLocalDate;)Z", ACC_PUBLIC, native_localdate_is_equal);
+    vm.reg_method("Ljava/time/LocalDate;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_localdate_equals);
+    vm.reg_method("Ljava/time/LocalDate;", "hashCode", "()I", ACC_PUBLIC, native_localdate_hash);
+    vm.reg_method("Ljava/time/LocalDate;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_localdate_to_string);
+    vm.reg_method("Ljava/time/DayOfWeek;", "getDisplayName", "(Ljava/time/format/TextStyle;Ljava/util/Locale;)Ljava/lang/String;", ACC_PUBLIC, native_dayofweek_display_name);
+    vm.reg_method("Ljava/time/DayOfWeek;", "name", "()Ljava/lang/String;", ACC_PUBLIC, native_dayofweek_name);
     vm.reg_class("Ljava/nio/charset/Charset;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
     vm.reg_method("Ljava/nio/charset/Charset;", "forName", "(Ljava/lang/String;)Ljava/nio/charset/Charset;", ACC_PUBLIC | ACC_STATIC, native_charset_for_name);
     vm.reg_method("Ljava/nio/charset/Charset;", "defaultCharset", "()Ljava/nio/charset/Charset;", ACC_PUBLIC | ACC_STATIC, native_charset_for_name);
@@ -4305,4 +4382,261 @@ fn native_dfs_months(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_dfs_short_months(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     dfs_str_array(vm, &["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"], false)
+}
+
+// ---- java.time (Clock / Instant / LocalDate / Month) ----
+fn native_zoneid_system_default(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    vm.ensure_hierarchy("Ljava/time/ZoneId;")?;
+    let o = vm.alloc_obj("Ljava/time/ZoneId;")?;
+    let s = vm.alloc_string("UTC");
+    vm.set_instance_field(o, "id", Val::Ref(s))?;
+    Ok(Val::Ref(o))
+}
+fn native_zoneid_of(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    vm.ensure_hierarchy("Ljava/time/ZoneId;")?;
+    let o = vm.alloc_obj("Ljava/time/ZoneId;")?;
+    let id = args.get(0).copied().unwrap_or(Val::Ref(0));
+    vm.set_instance_field(o, "id", id)?;
+    Ok(Val::Ref(o))
+}
+fn native_zoneid_get_id(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    match vm.get_instance_field(args[0].as_ref(), "id") { Ok(v @ Val::Ref(r)) if r != 0 => Ok(v), _ => { let s = vm.alloc_string("UTC"); Ok(Val::Ref(s)) } }
+}
+fn native_instant_now(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let ms = vm.host.wall_ms();
+    native_instant_make(vm, ms)
+}
+fn native_instant_make(vm: &mut Vm, ms: i64) -> Result<Val, VmError> {
+    vm.ensure_hierarchy("Ljava/time/Instant;")?;
+    let o = vm.alloc_obj("Ljava/time/Instant;")?;
+    vm.set_instance_field(o, "millis", Val::Long(ms))?;
+    Ok(Val::Ref(o))
+}
+fn native_instant_of_millis(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    native_instant_make(vm, args.get(0).map(|v| v.as_long()).unwrap_or(0))
+}
+fn instant_millis(vm: &Vm, r: u32) -> i64 {
+    match vm.get_instance_field(r, "millis") { Ok(Val::Long(v)) => v, Ok(Val::Int(v)) => v as i64, _ => 0 }
+}
+fn native_instant_to_millis(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Long(instant_millis(vm, args[0].as_ref()))) }
+fn native_instant_epoch_second(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Long(instant_millis(vm, args[0].as_ref()).div_euclid(1000))) }
+fn native_instant_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let ms = instant_millis(vm, args[0].as_ref());
+    let (y, mo, d, h, mi, sec, _) = civil_from_ms(ms);
+    let s = alloc::format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", y, mo, d, h, mi, sec);
+    let r = vm.alloc_string(&s); Ok(Val::Ref(r))
+}
+fn native_instant_equals(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = args[0].as_ref(); let b = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    if b == 0 { return Ok(Val::Int(0)); }
+    Ok(Val::Int(if instant_millis(vm, a) == instant_millis(vm, b) { 1 } else { 0 }))
+}
+fn native_instant_hash(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(instant_millis(vm, args[0].as_ref()) as i32)) }
+fn native_instant_compare(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = instant_millis(vm, args[0].as_ref());
+    let b = instant_millis(vm, args.get(1).map(|v| v.as_ref()).unwrap_or(0));
+    Ok(Val::Int(if a < b { -1 } else if a > b { 1 } else { 0 }))
+}
+fn native_clock_system_default(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    vm.ensure_hierarchy("Ljava/time/Clock;")?;
+    let o = vm.alloc_obj("Ljava/time/Clock;")?;
+    let ms = vm.host.wall_ms();
+    vm.set_instance_field(o, "millis", Val::Long(ms))?;
+    Ok(Val::Ref(o))
+}
+fn native_clock_fixed(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    vm.ensure_hierarchy("Ljava/time/Clock;")?;
+    let o = vm.alloc_obj("Ljava/time/Clock;")?;
+    let ms = instant_millis(vm, args.get(0).map(|v| v.as_ref()).unwrap_or(0));
+    vm.set_instance_field(o, "millis", Val::Long(ms))?;
+    Ok(Val::Ref(o))
+}
+fn native_clock_millis(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    match vm.get_instance_field(args[0].as_ref(), "millis") { Ok(Val::Long(v)) => Ok(Val::Long(v)), _ => Ok(Val::Long(vm.host.wall_ms())) }
+}
+fn native_clock_instant(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let ms = match vm.get_instance_field(args[0].as_ref(), "millis") { Ok(Val::Long(v)) => v, _ => vm.host.wall_ms() };
+    native_instant_make(vm, ms)
+}
+fn native_clock_get_zone(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { native_zoneid_system_default(vm, &[]) }
+fn native_month_make(vm: &mut Vm, m: i32) -> Result<Val, VmError> {
+    let v = ((m - 1).rem_euclid(12)) + 1;
+    vm.ensure_hierarchy("Ljava/time/Month;")?;
+    let o = vm.alloc_obj("Ljava/time/Month;")?;
+    vm.set_instance_field(o, "value", Val::Int(v))?;
+    Ok(Val::Ref(o))
+}
+fn native_month_of(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { native_month_make(vm, args.get(0).map(|v| v.as_int()).unwrap_or(1)) }
+fn native_month_value(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Int(v)) => Ok(Val::Int(v)), _ => Ok(Val::Int(1)) }
+}
+fn native_month_display_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Int(v)) => v, _ => 1 };
+    const NAMES: [&str; 12] = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+    let s = NAMES[(v - 1).clamp(0, 11) as usize];
+    let r = vm.alloc_string(s); Ok(Val::Ref(r))
+}
+fn localdate_make(vm: &mut Vm, y: i32, m: i32, d: i32) -> Result<Val, VmError> {
+    let (y2, m2, d2) = normalize_ymd(y, m, d);
+    vm.ensure_hierarchy("Ljava/time/LocalDate;")?;
+    let o = vm.alloc_obj("Ljava/time/LocalDate;")?;
+    vm.set_instance_field(o, "year", Val::Int(y2))?;
+    vm.set_instance_field(o, "month", Val::Int(m2))?;
+    vm.set_instance_field(o, "day", Val::Int(d2))?;
+    Ok(Val::Ref(o))
+}
+fn normalize_ymd(y: i32, m: i32, d: i32) -> (i32, i32, i32) {
+    let mut y = y as i64;
+    let mut m = m as i64;
+    // normalize month into 1..12
+    let mo = (m - 1).rem_euclid(12) + 1;
+    y += (m - mo).div_euclid(12);
+    m = mo;
+    let days = days_from_civil(y as i32, m as i32, 1) + (d as i64 - 1);
+    let (yy, mm, dd) = civil_from_days(days);
+    (yy, mm, dd)
+}
+fn localdate_ymd(vm: &Vm, r: u32) -> (i32, i32, i32) {
+    let y = match vm.get_instance_field(r, "year") { Ok(Val::Int(v)) => v, _ => 1970 };
+    let m = match vm.get_instance_field(r, "month") { Ok(Val::Int(v)) => v, _ => 1 };
+    let d = match vm.get_instance_field(r, "day") { Ok(Val::Int(v)) => v, _ => 1 };
+    (y, m, d)
+}
+fn localdate_days(vm: &Vm, r: u32) -> i64 {
+    let (y, m, d) = localdate_ymd(vm, r);
+    days_from_civil(y, m, d)
+}
+fn native_localdate_of(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let y = args.get(0).map(|v| v.as_int()).unwrap_or(1970);
+    let m = args.get(1).map(|v| v.as_int()).unwrap_or(1);
+    let d = args.get(2).map(|v| v.as_int()).unwrap_or(1);
+    localdate_make(vm, y, m, d)
+}
+fn native_localdate_now(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let ms = vm.host.wall_ms();
+    let (y, mo, d, _, _, _, _) = civil_from_ms(ms);
+    localdate_make(vm, y, mo, d)
+}
+fn native_localdate_now_clock(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let clk = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
+    let ms = if clk != 0 {
+        match vm.get_instance_field(clk, "millis") { Ok(Val::Long(v)) => v, _ => vm.host.wall_ms() }
+    } else { vm.host.wall_ms() };
+    let (y, mo, d, _, _, _, _) = civil_from_ms(ms);
+    localdate_make(vm, y, mo, d)
+}
+fn native_localdate_parse(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let parts: Vec<i32> = s.split('-').filter_map(|p| p.parse::<i32>().ok()).collect();
+    if parts.len() >= 3 { localdate_make(vm, parts[0], parts[1], parts[2]) } else { localdate_make(vm, 1970, 1, 1) }
+}
+fn native_localdate_year(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(localdate_ymd(vm, args[0].as_ref()).0)) }
+fn native_localdate_month_value(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(localdate_ymd(vm, args[0].as_ref()).1)) }
+fn native_localdate_month(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { native_month_make(vm, localdate_ymd(vm, args[0].as_ref()).1) }
+fn native_localdate_day(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(localdate_ymd(vm, args[0].as_ref()).2)) }
+fn native_localdate_day_of_week(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // days_from_civil: 1970-01-01 = Thursday (ISO 4). Monday=1..Sunday=7.
+    let days = localdate_days(vm, args[0].as_ref());
+    native_dayofweek_make(vm, (((days + 3).rem_euclid(7)) + 1) as i32)
+}
+fn native_localdate_plus_days(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let days = localdate_days(vm, args[0].as_ref()) + args.get(1).map(|v| v.as_long()).unwrap_or(0);
+    let (y, m, d) = civil_from_days(days);
+    localdate_make(vm, y, m, d)
+}
+fn native_localdate_minus_days(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let days = localdate_days(vm, args[0].as_ref()) - args.get(1).map(|v| v.as_long()).unwrap_or(0);
+    let (y, m, d) = civil_from_days(days);
+    localdate_make(vm, y, m, d)
+}
+fn native_localdate_plus_weeks(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let days = localdate_days(vm, args[0].as_ref()) + args.get(1).map(|v| v.as_long()).unwrap_or(0) * 7;
+    let (y, m, d) = civil_from_days(days);
+    localdate_make(vm, y, m, d)
+}
+fn native_localdate_plus_months(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (y, m, d) = localdate_ymd(vm, args[0].as_ref());
+    let mm = (m as i64) + args.get(1).map(|v| v.as_long()).unwrap_or(0);
+    let y2 = y as i64 + (mm - 1).div_euclid(12);
+    let m2 = (mm - 1).rem_euclid(12) + 1;
+    let (ny, nm, nd) = normalize_ymd(y2 as i32, m2 as i32, d);
+    localdate_make(vm, ny, nm, nd)
+}
+fn native_localdate_minus_months(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (y, m, d) = localdate_ymd(vm, args[0].as_ref());
+    let mm = (m as i64) - args.get(1).map(|v| v.as_long()).unwrap_or(0);
+    let y2 = y as i64 + (mm - 1).div_euclid(12);
+    let m2 = (mm - 1).rem_euclid(12) + 1;
+    let (ny, nm, nd) = normalize_ymd(y2 as i32, m2 as i32, d);
+    localdate_make(vm, ny, nm, nd)
+}
+fn native_localdate_with_day(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (y, m, _) = localdate_ymd(vm, args[0].as_ref());
+    localdate_make(vm, y, m, args.get(1).map(|v| v.as_int()).unwrap_or(1))
+}
+fn native_localdate_with_year(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (_, m, d) = localdate_ymd(vm, args[0].as_ref());
+    localdate_make(vm, args.get(1).map(|v| v.as_int()).unwrap_or(1970), m, d)
+}
+fn native_localdate_with_month(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (y, _, d) = localdate_ymd(vm, args[0].as_ref());
+    localdate_make(vm, y, args.get(1).map(|v| v.as_int()).unwrap_or(1), d)
+}
+fn native_localdate_with_adjuster(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let recv = args.get(0).copied().unwrap_or(Val::Ref(0));
+    let adj = args.get(1).copied().unwrap_or(Val::Ref(0)).as_ref();
+    if adj != 0 {
+        if let Ok(r) = vm.invoke_virtual(adj, "adjustInto(Ljava/time/temporal/Temporal;)Ljava/time/temporal/Temporal;", &[recv]) {
+            let rr = r.as_ref();
+            if rr != 0 {
+                if let Ok(cls) = vm.class_of(rr) {
+                    if cls == "Ljava/time/LocalDate;" { return Ok(r); }
+                }
+            }
+        }
+    }
+    Ok(recv)
+}
+fn native_localdate_compare(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = localdate_days(vm, args[0].as_ref());
+    let b = localdate_days(vm, args.get(1).map(|v| v.as_ref()).unwrap_or(0));
+    Ok(Val::Int(if a < b { -1 } else if a > b { 1 } else { 0 }))
+}
+fn native_localdate_compare_obj(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { native_localdate_compare(vm, args) }
+fn native_localdate_is_after(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = localdate_days(vm, args[0].as_ref());
+    let b = localdate_days(vm, args.get(1).map(|v| v.as_ref()).unwrap_or(0));
+    Ok(Val::Int(if a > b { 1 } else { 0 }))
+}
+fn native_localdate_is_before(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = localdate_days(vm, args[0].as_ref());
+    let b = localdate_days(vm, args.get(1).map(|v| v.as_ref()).unwrap_or(0));
+    Ok(Val::Int(if a < b { 1 } else { 0 }))
+}
+fn native_localdate_is_equal(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = localdate_days(vm, args[0].as_ref());
+    let b = localdate_days(vm, args.get(1).map(|v| v.as_ref()).unwrap_or(0));
+    Ok(Val::Int(if a == b { 1 } else { 0 }))
+}
+fn native_localdate_equals(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let b = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    if b == 0 { return Ok(Val::Int(0)); }
+    let cls = vm.class_of(b).map(String::from).unwrap_or_default();
+    if cls != "Ljava/time/LocalDate;" { return Ok(Val::Int(0)); }
+    Ok(Val::Int(if localdate_days(vm, args[0].as_ref()) == localdate_days(vm, b) { 1 } else { 0 }))
+}
+fn native_localdate_hash(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (y, m, d) = localdate_ymd(vm, args[0].as_ref());
+    Ok(Val::Int(y.wrapping_mul(31).wrapping_add(m).wrapping_mul(31).wrapping_add(d)))
+}
+fn native_localdate_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (y, m, d) = localdate_ymd(vm, args[0].as_ref());
+    let s = alloc::format!("{:04}-{:02}-{:02}", y, m, d);
+    let r = vm.alloc_string(&s); Ok(Val::Ref(r))
+}
+fn native_dayofweek_display_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Int(v)) => v, _ => 1 };
+    const NAMES: [&str; 7] = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+    let s = NAMES[((v - 1).rem_euclid(7)) as usize];
+    let r = vm.alloc_string(s); Ok(Val::Ref(r))
 }
