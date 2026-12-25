@@ -32,17 +32,26 @@ open class View : ViewParent {
     private var systemUiVisibilityValue: Int = 0
     private var importantForAutofillValue: Int = 0
     private var foregroundValue: android.graphics.drawable.Drawable? = null
-    private var stateListAnimatorValue: Any? = null
     private var saveEnabledValue: Boolean = true
     private var clipBoundsValue: android.graphics.Rect? = null
     private var pointerIconValue: android.view.PointerIcon? = null
     private var onApplyWindowInsetsListener: OnApplyWindowInsetsListener? = null
     private var layoutTimeValue: Long = 0L
+    private var outlineProviderValue: ViewOutlineProvider? = ViewOutlineProvider.BACKGROUND
+    private var willNotDrawValue: Boolean = false
+    private var dragListenerValue: OnDragListener? = null
+    private var insetsAnimCallback: android.view.WindowInsetsAnimation.Callback? = null
+    private var stateListAnimatorTyped: android.animation.StateListAnimator? = null
+    internal var disappearingViewsLast: Boolean = false
     var lastTouchEvent: android.view.MotionEvent? = null
     fun getElevation(): Float = elevationValue
     fun setElevation(v: Float) { elevationValue = v; invalidate() }
     fun getTranslationZ(): Float = elevationValue
     fun setTranslationZ(v: Float) { elevationValue = v }
+    fun setTranslationX(v: Float) { translationXValue = v; invalidate() }
+    fun setTranslationY(v: Float) { translationYValue = v; invalidate() }
+    fun getTranslationX(): Float = translationXValue
+    fun getTranslationY(): Float = translationYValue
     fun getFitsSystemWindows(): Boolean = fitsSystemWindowsValue
     fun setFitsSystemWindows(b: Boolean) { fitsSystemWindowsValue = b }
     fun setActivated(b: Boolean) { activatedValue = b; refreshDrawableState(); invalidate() }
@@ -54,10 +63,12 @@ open class View : ViewParent {
     fun getBaseline(): Int = -1
     fun getMeasuredState(): Int = 0
     fun isLaidOut(): Boolean = layoutTimeValue != 0L || right > left || bottom > top
-    fun isHardwareAccelerated(): Boolean = true
+    // Our renderer draws into a software framebuffer: report no hardware
+    // acceleration so views take the software draw path (matches Canvas).
+    fun isHardwareAccelerated(): Boolean = false
     fun getAccessibilityDelegate(): AccessibilityDelegate? = accessibilityDelegateValue
     fun getForeground(): android.graphics.drawable.Drawable? = foregroundValue
-    fun getStateListAnimator(): Any? = stateListAnimatorValue
+    fun getStateListAnimator(): android.animation.StateListAnimator? = stateListAnimatorTyped
     fun setSaveEnabled(b: Boolean) { saveEnabledValue = b }
     fun isSaveEnabled(): Boolean = saveEnabledValue
     fun setClipBounds(r: android.graphics.Rect?) { clipBoundsValue = if (r != null) android.graphics.Rect(r) else null }
@@ -320,6 +331,7 @@ open class View : ViewParent {
     open fun getGlobalVisibleRect(outRect: android.graphics.Rect): Boolean { outRect.set(left, top, right, bottom); return true }
     open fun getDrawingRect(outRect: android.graphics.Rect) { outRect.set(left, top, right, bottom) }
     open fun setFocusable(b: Boolean) { }
+    open fun setFocusable(focusable: Int) { }
     open fun setFocusableInTouchMode(b: Boolean) { }
     open fun isFocused(): Boolean = focused
     open fun findFocus(): View? = if (focused) this else null
@@ -355,12 +367,12 @@ open class View : ViewParent {
     open fun setOnLongClickListener(l: OnLongClickListener?) { onLongClickListener = l }
     open fun setOnKeyListener(l: OnKeyListener?) { keyListener = l }
     open fun setOnGenericMotionListener(l: Any?) { }
-    open fun setOnDragListener(l: Any?) { }
+    open fun setOnDragListener(l: OnDragListener?) { dragListenerValue = l }
     open fun setOnHoverListener(l: Any?) { }
     open fun setOnScrollChangeListener(l: Any?) { }
     open fun setAnimationMatrix(m: android.graphics.Matrix?) { }
     open fun getAnimationMatrix(): android.graphics.Matrix? = null
-    open fun setStateListAnimator(a: Any?) { stateListAnimatorValue = a }
+    open fun setStateListAnimator(a: android.animation.StateListAnimator?) { stateListAnimatorTyped = a }
     open fun setBackground(bg: android.graphics.drawable.Drawable?) { backgroundValue = bg }
     open fun setBackgroundDrawable(bg: android.graphics.drawable.Drawable?) { backgroundValue = bg }
     open fun getBackground(): android.graphics.drawable.Drawable? = backgroundValue
@@ -391,7 +403,7 @@ open class View : ViewParent {
     open fun getDrawableState(): IntArray = IntArray(0)
     open fun createContextMenu(cb: Any?) { }
     open fun setSystemGestureExclusionRects(rects: MutableList<android.graphics.Rect>) { }
-    open fun setWindowInsetsAnimationCallback(cb: Any?) { }
+    open fun setWindowInsetsAnimationCallback(cb: android.view.WindowInsetsAnimation.Callback?) { insetsAnimCallback = cb }
     open fun setAutoHandwritingEnabled(b: Boolean) { }
     open fun setHandwritingBoundsOffsets(a: Float, b: Float, c: Float, d: Float) { }
     open fun setHandwritingDelegateFlags(f: Int) { }
@@ -427,7 +439,8 @@ open class View : ViewParent {
     open fun setBackgroundColor(color: Int) { mBackgroundColor = color; if (handle != 0L) nativeSetColor(handle, color) }
     open fun getBackgroundColor(): Int = mBackgroundColor
     open fun setClipChildren(b: Boolean) { }
-    open fun setWillNotDraw(b: Boolean) { }
+    open fun setWillNotDraw(b: Boolean) { willNotDrawValue = b }
+    open fun willNotDraw(): Boolean = willNotDrawValue
     open fun setLayerType(layerType: Int, paint: android.graphics.Paint?) { }
     open fun setSystemUiVisibility(v: Int) { systemUiVisibilityValue = v; requestLayout(); invalidate() }
     open fun setAlpha(a: Float) { mAlpha = a }
@@ -436,7 +449,8 @@ open class View : ViewParent {
     open fun setScaleY(v: Float) { }
     open fun setPivotX(v: Float) { }
     open fun setPivotY(v: Float) { }
-    open fun setOutlineProvider(p: ViewOutlineProvider?) { }
+    open fun setOutlineProvider(p: ViewOutlineProvider?) { outlineProviderValue = p }
+    open fun getOutlineProvider(): ViewOutlineProvider = outlineProviderValue ?: ViewOutlineProvider.BACKGROUND
     open fun setRenderEffect(e: android.graphics.RenderEffect?) { }
     open fun resetPivot() { }
     open fun setOutlineAmbientShadowColor(c: Int) { }
@@ -668,6 +682,7 @@ open class ViewGroup : View {
     fun setChildrenDrawingCacheEnabled(b: Boolean) { }
     fun setAddStatesFromChildren(b: Boolean) { }
     fun setBaselineAligned(b: Boolean) { }
+    fun setDrawDisappearingViewsLast(b: Boolean) { disappearingViewsLast = b }
     fun cancelPendingInputEvents() { }
     fun startViewTransition(v: View) { }
     fun endViewTransition(v: View) { }

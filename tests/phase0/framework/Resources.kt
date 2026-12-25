@@ -429,6 +429,14 @@ class Configuration {
     var hardKeyboardHidden: Int = 0
     var locales: Any? = null
     fun getLayoutDirection(): Int = 0
+    fun setTo(other: Configuration) {
+        densityDpi = other.densityDpi; screenWidthDp = other.screenWidthDp; screenHeightDp = other.screenHeightDp
+        smallestScreenWidthDp = other.smallestScreenWidthDp; fontScale = other.fontScale
+        fontWeightAdjustment = other.fontWeightAdjustment; orientation = other.orientation
+        uiMode = other.uiMode; screenLayout = other.screenLayout; keyboardHidden = other.keyboardHidden
+        hardKeyboardHidden = other.hardKeyboardHidden; locales = other.locales
+    }
+    fun updateFrom(other: Configuration): Int { setTo(other); return 0 }
     fun getLocales(): android.os.LocaleList = (locales as? android.os.LocaleList) ?: android.os.LocaleList.getDefault()
     fun setLocales(l: android.os.LocaleList?) { locales = l }
     companion object {

@@ -945,11 +945,14 @@ impl<'h> Vm<'h> {
             for (i, dex) in self.dexs.iter().enumerate() {
                 if i == found_idx { continue; }
                 // Boot-DEX classes (index 0) are our hand-written framework:
-                // never merge APK/stdlib copies of Android classes into them.
-                // The generated ABI overlay DEX (dex.overlay) is the one
-                // exception: it supplies the SDK-declared surface that the hand
-                // framework lacks (members are merged without overwriting).
-                if found_idx == 0 && !dex.overlay { continue; }
+                // never merge APK/stdlib/overlay copies of Android classes into
+                // them. Missing SDK members on boot classes are still answered
+                // by the generic Android API stub in call_def; the overlay DEX
+                // only defines classes the boot framework lacks. (Merging the
+                // overlay's jar-derived interfaces into hand classes changed
+                // runtime instanceof behaviour, e.g. Editable/Spannable, and
+                // regressed real APKs.)
+                if found_idx == 0 { continue; }
                 if let Some(cd2) = dex.class_def(desc) { extra_defs.push((i, cd2.clone())); }
             }
         }
@@ -1099,7 +1102,14 @@ impl<'h> Vm<'h> {
             // Merge interfaces from duplicate definitions (R8 may strip marker
             // interfaces such as kotlin.enums.EnumEntries from the APK copy).
             for iface in cdef.interfaces.iter() {
-                if !interfaces.contains(iface) { interfaces.push(iface.clone()); }
+                if !interfaces.contains(iface) {
+                    // Avoid introducing interface cycles: the overlay is derived
+                    // from android.jar and may declare `A : B` where our hand
+                    // framework has `B : A` (e.g. Editable/Spannable).
+                    if !self.interface_reaches(iface, desc) {
+                        interfaces.push(iface.clone());
+                    }
+                }
             }
             if let Some(sc) = &cdef.superclass {
                 if cdef.access & 0x0200 != 0 { continue; }
@@ -1314,6 +1324,25 @@ impl<'h> Vm<'h> {
         None
     }
 
+    /// True if `from` (an interface) transitively extends/reaches `target`
+    /// through the already-loaded class table (used to prevent cycles when
+    /// merging overlay interfaces into hand framework classes).
+    fn interface_reaches(&self, from: &str, target: &str) -> bool {
+        let mut seen: Vec<String> = Vec::new();
+        let mut stack: Vec<String> = vec![String::from(from)];
+        while let Some(d) = stack.pop() {
+            if d == target { return true; }
+            if seen.contains(&d) { continue; }
+            seen.push(d.clone());
+            if seen.len() > 256 { return false; }
+            if let Some(c) = self.classes.get(&d) {
+                if let Some(sc) = &c.superclass { stack.push(sc.clone()); }
+                for i in c.interfaces.iter() { stack.push(i.clone()); }
+            }
+        }
+        false
+    }
+
     pub fn find_method(&self, class_desc: &str, key: &str) -> Option<(String, &MethodDef)> {
         // Arrays are instances of java.lang.Object (clone, equals, hashCode, toString).
         if class_desc.starts_with('[') {
@@ -1439,7 +1468,6 @@ impl<'h> Vm<'h> {
         if sub == sup { return true; }
         if sub.starts_with('[') {
             if sup == "Ljava/lang/Object;" || sup == "Ljava/lang/Cloneable;" || sup == "Ljava/io/Serializable;" { return true; }
-            if sub == sup { return true; }
             // arrays of reference types are covariant; the VM does not track
             // runtime array types per element class, so accept any [L...;
             // to any [L...; (checks are conservative).
@@ -1453,16 +1481,23 @@ impl<'h> Vm<'h> {
         if let Some(c0) = self.classes.get(sub) {
             if c0.auto_stub { return true; }
         }
-        let mut cur = Some(String::from(sub));
-        let mut depth = 0;
-        while let Some(d) = cur {
-            depth += 1;
-            if depth > 64 { return false; }
+        // Iterative BFS over superclasses and interfaces with a visited set:
+        // the hand framework and the android.jar overlay can disagree on
+        // interface direction (e.g. Spannable : Editable vs Editable :
+        // Spannable), so cycles are possible and recursion would overflow.
+        let mut visited: Vec<String> = Vec::new();
+        let mut stack: Vec<String> = vec![String::from(sub)];
+        let mut visited_count = 0usize;
+        while let Some(d) = stack.pop() {
             if d == sup { return true; }
-            let c = match self.classes.get(&d) { Some(c) => c, None => return false };
+            if visited.contains(&d) { continue; }
+            visited.push(d.clone());
+            visited_count += 1;
+            if visited_count > 512 { return false; }
+            let c = match self.classes.get(&d) { Some(c) => c, None => continue };
             if c.auto_stub { return true; }
-            if c.interfaces.iter().any(|i| i == sup || self.is_instance_of(i, sup)) { return true; }
-            cur = c.superclass.clone();
+            if let Some(sc) = &c.superclass { stack.push(sc.clone()); }
+            for i in c.interfaces.iter() { stack.push(i.clone()); }
         }
         false
     }

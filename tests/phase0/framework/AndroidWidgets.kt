@@ -77,8 +77,9 @@ open class TextView : View {
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
 
-    open fun addTextChangedListener(w: Any?) { if (w != null) textWatchers.add(w) }
-    open fun removeTextChangedListener(w: Any?) { textWatchers.remove(w) }
+    open fun addTextChangedListener(w: android.text.TextWatcher?) { if (w != null) textWatchers.add(w) }
+    open fun removeTextChangedListener(w: android.text.TextWatcher?) { textWatchers.remove(w) }
+    open fun addTextChangedListenerAny(w: Any?) { if (w != null) textWatchers.add(w) }
     open fun setTransformationMethod(m: Any?) { }
     open fun getTransformationMethod(): android.text.method.TransformationMethod? = null
     enum class BufferType { NORMAL, SPANNABLE, EDITABLE }
@@ -111,9 +112,10 @@ open class TextView : View {
     open fun setTextIsSelectable(b: Boolean) { selectableValue = b }
     open fun setInputType(t: Int) { inputTypeValue = t }
     open fun getInputType(): Int = inputTypeValue
-    open fun setCompoundDrawables(l: Any?, t: Any?, r: Any?, b: Any?) { compoundDrawables = arrayOf(l, t, r, b); requestLayout(); invalidate() }
-    open fun setCompoundDrawablesRelative(l: Any?, t: Any?, r: Any?, b: Any?) { }
-    open fun setCompoundDrawablesWithIntrinsicBounds(l: Any?, t: Any?, r: Any?, b: Any?) { }
+    open fun setCompoundDrawables(l: android.graphics.drawable.Drawable?, t: android.graphics.drawable.Drawable?, r: android.graphics.drawable.Drawable?, b: android.graphics.drawable.Drawable?) { compoundDrawables = arrayOf(l, t, r, b); requestLayout(); invalidate() }
+    open fun getCompoundDrawables(): Array<android.graphics.drawable.Drawable?> = arrayOf(compoundDrawables[0] as? android.graphics.drawable.Drawable, compoundDrawables[1] as? android.graphics.drawable.Drawable, compoundDrawables[2] as? android.graphics.drawable.Drawable, compoundDrawables[3] as? android.graphics.drawable.Drawable)
+    open fun setCompoundDrawablesRelative(l: android.graphics.drawable.Drawable?, t: android.graphics.drawable.Drawable?, r: android.graphics.drawable.Drawable?, b: android.graphics.drawable.Drawable?) { }
+    open fun setCompoundDrawablesWithIntrinsicBounds(l: android.graphics.drawable.Drawable?, t: android.graphics.drawable.Drawable?, r: android.graphics.drawable.Drawable?, b: android.graphics.drawable.Drawable?) { }
     open fun setCompoundDrawablesWithIntrinsicBounds(l: Int, t: Int, r: Int, b: Int) { }
     open fun setTypeface(tf: Any?) { typefaceValue = tf as? android.graphics.Typeface; invalidate() }
     open fun setTypeface(tf: Any?, style: Int) { typefaceValue = tf as? android.graphics.Typeface; invalidate() }

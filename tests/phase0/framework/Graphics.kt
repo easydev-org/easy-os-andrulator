@@ -517,8 +517,6 @@ class Typeface {
     fun getStyle(): Int = styleValue
     fun getWeight(): Int = weightValue
     fun isBold(): Boolean = (styleValue and 1) != 0
-    override fun equals(other: Any?): Boolean = other is Typeface && other.styleValue == styleValue && other.weightValue == weightValue
-    override fun hashCode(): Int = styleValue * 31 + weightValue
     class Builder(family: Typeface?) {
         fun setWeight(w: Int): Builder { return this }
         fun setItalic(i: Boolean): Builder { return this }
@@ -598,17 +596,6 @@ class Rect {
     fun intersect(r: Rect): Boolean { return false }
     fun offset(dx: Int, dy: Int) { left += dx; right += dx; top += dy; bottom += dy }
     fun inset(dx: Int, dy: Int) { left += dx; right -= dx; top += dy; bottom -= dy }
-    fun setEmpty() { left = 0; top = 0; right = 0; bottom = 0 }
-    fun centerX(): Int = (left + right) shr 1
-    fun centerY(): Int = (top + bottom) shr 1
-    fun setIntersect(a: Rect, b: Rect): Boolean {
-        if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) {
-            left = maxOf(a.left, b.left); top = maxOf(a.top, b.top)
-            right = minOf(a.right, b.right); bottom = minOf(a.bottom, b.bottom)
-            return true
-        }
-        return false
-    }
     override fun equals(other: Any?): Boolean = other is Rect && other.left == left && other.top == top && other.right == right && other.bottom == bottom
     override fun hashCode(): Int = ((left * 31 + top) * 31 + right) * 31 + bottom
     override fun toString(): String = "Rect($left, $top - $right, $bottom)"

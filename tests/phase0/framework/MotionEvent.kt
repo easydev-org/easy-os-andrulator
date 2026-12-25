@@ -228,12 +228,6 @@ class ViewConfiguration {
     fun getKeyRepeatTimeout(): Int = 500
     fun getKeyRepeatDelay(): Int = 50
     fun hasPermanentMenuKey(): Boolean = false
-    fun getScaledHorizontalScrollFactor(): Float = 8f
-    fun getScaledVerticalScrollFactor(): Float = 8f
-    fun getScrollFriction(): Float = 0.015f
-    fun getScaledHoverSlop(): Int = 8
-    fun getScaledHandwritingSlop(): Int = 8
-    fun shouldShowMenuShortcutsWhenKeyboardPresent(): Boolean = false
     companion object {
         @JvmStatic fun get(context: android.content.Context?): ViewConfiguration = ViewConfiguration()
     }

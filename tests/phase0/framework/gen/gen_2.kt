@@ -18,6 +18,14 @@ open class TimeInterpolator {
     constructor()
 }
 
+open class StateListAnimator {
+    private val states: ArrayList<Pair<IntArray, Animator?>> = ArrayList()
+    constructor()
+    open fun addState(stateSpec: IntArray, animator: Animator?) { states.add(Pair(stateSpec, animator)) }
+    open fun jumpToCurrentState() { }
+    open fun clone(): android.animation.StateListAnimator = StateListAnimator()
+}
+
 open class ValueAnimator {
     constructor()
     open fun addListener(landroidanimationanimatoranimatorlistener: android.animation.Animator.AnimatorListener): Unit { }

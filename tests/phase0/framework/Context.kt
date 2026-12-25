@@ -303,8 +303,16 @@ open class ContextWrapper(base: Context?) : Context(base) {
 }
 
 open class ContentResolver {
-    fun registerContentObserver(uri: Any?, notifyForDescendants: Boolean, observer: Any?) { }
-    fun unregisterContentObserver(observer: Any?) { }
+    private val observers = ArrayList<android.database.ContentObserver>()
+    private var settingsValues: HashMap<String, Any?>? = null
+    fun registerContentObserver(uri: android.net.Uri?, notifyForDescendants: Boolean, observer: android.database.ContentObserver?) { if (observer != null && !observers.contains(observer)) observers.add(observer) }
+    fun unregisterContentObserver(observer: android.database.ContentObserver?) { observers.remove(observer) }
+    fun getType(uri: android.net.Uri?): String? = null
+    fun query(uri: android.net.Uri?, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): android.database.Cursor = android.database.Cursor()
+    fun query(uri: android.net.Uri?, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?, cancellationSignal: android.os.CancellationSignal?): android.database.Cursor = query(uri, projection, selection, selectionArgs, sortOrder)
+    fun query(uri: android.net.Uri?, projection: Array<String>?, queryArgs: android.os.Bundle?, cancellationSignal: android.os.CancellationSignal?): android.database.Cursor = android.database.Cursor()
+    fun call(uri: android.net.Uri?, method: String?, arg: String?, extras: android.os.Bundle?): android.os.Bundle? = null
+    fun call(authority: String?, method: String?, arg: String?, extras: android.os.Bundle?): android.os.Bundle? = null
 }
 
 

@@ -19,6 +19,11 @@ open class TextPaint : Paint {
 }
 
 interface CharSequence2
+interface TextWatcher {
+    fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) { }
+    fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { }
+    fun afterTextChanged(s: Editable?) { }
+}
 interface Editable {
     fun length(): Int
     fun setSpan(what: Any?, start: Int, end: Int, flags: Int)

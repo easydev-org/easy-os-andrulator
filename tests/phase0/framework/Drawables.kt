@@ -77,7 +77,6 @@ open class DrawableWrapper(private var wrapped: Drawable?) : Drawable() {
     fun setDrawable(d: Drawable?) { wrapped = d }
     fun getDrawable(): Drawable? = wrapped
     override fun draw(canvas: android.graphics.Canvas) { wrapped?.draw(canvas) }
-    override fun invalidateSelf() { wrapped?.invalidateSelf() }
     override fun getIntrinsicWidth(): Int = wrapped?.getIntrinsicWidth() ?: -1
     override fun getIntrinsicHeight(): Int = wrapped?.getIntrinsicHeight() ?: -1
     override fun mutate(): Drawable { wrapped?.mutate(); return this }

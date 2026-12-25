@@ -18,8 +18,29 @@ open class DropBoxManager {
 open class Environment {
     constructor()
     companion object {
-        @JvmStatic fun getExternalStorageDirectory(): Any? = null
-        @JvmStatic fun getExternalStorageState(ljavaiofile: Any?): String = ""
+        const val DIRECTORY_MUSIC = "Music"
+        const val DIRECTORY_PODCASTS = "Podcasts"
+        const val DIRECTORY_RINGTONES = "Ringtones"
+        const val DIRECTORY_ALARMS = "Alarms"
+        const val DIRECTORY_NOTIFICATIONS = "Notifications"
+        const val DIRECTORY_PICTURES = "Pictures"
+        const val DIRECTORY_MOVIES = "Movies"
+        const val DIRECTORY_DOWNLOADS = "Download"
+        const val DIRECTORY_DCIM = "DCIM"
+        const val DIRECTORY_DOCUMENTS = "Documents"
+        const val MEDIA_MOUNTED = "mounted"
+        @JvmStatic fun getExternalStorageDirectory(): java.io.File = java.io.File("/storage/emulated/0")
+        @JvmStatic fun getExternalStoragePublicDirectory(type: String?): java.io.File = java.io.File("/storage/emulated/0/" + (type ?: ""))
+        @JvmStatic fun getDataDirectory(): java.io.File = java.io.File("/data")
+        @JvmStatic fun getRootDirectory(): java.io.File = java.io.File("/system")
+        @JvmStatic fun getExternalStorageState(): String = "mounted"
+        @JvmStatic fun getExternalStorageState(file: java.io.File?): String = "mounted"
+        @JvmStatic fun isExternalStorageRemovable(): Boolean = false
+        @JvmStatic fun isExternalStorageRemovable(file: java.io.File?): Boolean = false
+        @JvmStatic fun isExternalStorageLegacy(): Boolean = false
+        @JvmStatic fun isExternalStorageLegacy(file: java.io.File?): Boolean = false
+        @JvmStatic fun isExternalStorageManager(): Boolean = true
+        @JvmStatic fun isExternalStorageManager(file: java.io.File?): Boolean = true
     }
 }
 

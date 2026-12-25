@@ -309,11 +309,15 @@ impl Host for FramebufferHost {
     fn clear_color(&mut self, _handle: i64, color: u32) {
         for p in self.pixels.iter_mut() { *p = color; }
     }
-    fn set_frame(&mut self, _handle: i64, _l: i32, _t: i32, r: i32, b: i32) {
-        // Host framebuffer is a single window: record the largest layout
-        // bounds so root-view dimensions are reported after traversal.
-        if r > 0 && r > self.view_w { self.view_w = r; }
-        if b > 0 && b > self.view_h { self.view_h = b; }
+    fn set_frame(&mut self, _handle: i64, l: i32, t: i32, r: i32, b: i32) {
+        // Host framebuffer is a single window: the root view is laid out from
+        // (0,0). Only record bounds for views anchored at the origin so
+        // offscreen pager children (e.g. laid out at x=1080) do not inflate the
+        // reported window size.
+        if l == 0 && t == 0 {
+            if r > 0 && r > self.view_w { self.view_w = r; }
+            if b > 0 && b > self.view_h { self.view_h = b; }
+        }
     }
     fn set_color(&mut self, _handle: i64, color: u32) {
         if color != 0 {

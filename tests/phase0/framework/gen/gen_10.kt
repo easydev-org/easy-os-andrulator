@@ -56,6 +56,7 @@ open class ShortcutInfo {
         open fun setExtras(landroidospersistablebundle: android.os.PersistableBundle): android.content.pm.ShortcutInfo.Builder = Stub.make("Landroid/content/pm/ShortcutInfo\$Builder;", 2) as android.content.pm.ShortcutInfo.Builder
         open fun setIcon(landroidgraphicsdrawableicon: android.graphics.drawable.Icon): android.content.pm.ShortcutInfo.Builder = Stub.make("Landroid/content/pm/ShortcutInfo\$Builder;", 2) as android.content.pm.ShortcutInfo.Builder
         open fun setIntents(landroidcontentintent: Array<Any?>): android.content.pm.ShortcutInfo.Builder = Stub.make("Landroid/content/pm/ShortcutInfo\$Builder;", 2) as android.content.pm.ShortcutInfo.Builder
+        open fun setIntent(intent: android.content.Intent?): android.content.pm.ShortcutInfo.Builder = this
         open fun setLocusId(landroidcontentlocusid: android.content.LocusId): android.content.pm.ShortcutInfo.Builder = Stub.make("Landroid/content/pm/ShortcutInfo\$Builder;", 2) as android.content.pm.ShortcutInfo.Builder
         open fun setLongLabel(ljavalangcharsequence: CharSequence): android.content.pm.ShortcutInfo.Builder = Stub.make("Landroid/content/pm/ShortcutInfo\$Builder;", 2) as android.content.pm.ShortcutInfo.Builder
         open fun setLongLived(z: Boolean): android.content.pm.ShortcutInfo.Builder = Stub.make("Landroid/content/pm/ShortcutInfo\$Builder;", 2) as android.content.pm.ShortcutInfo.Builder
