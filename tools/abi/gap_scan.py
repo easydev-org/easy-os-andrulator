@@ -142,13 +142,19 @@ def apk_dex_files(apk_path):
 
 
 def scan_apk(apk_path):
-    """Framework classes/methods/fields referenced by an APK's DEX files."""
-    refs = {"classes": set(), "methods": set(), "fields": set()}
+    """Framework classes/methods/fields referenced by an APK's DEX files.
+
+    `defs` holds classes defined by the APK's own DEX closure (including bundled
+    androidx/support classes): references into those are provided by the APK,
+    not by the boot framework, so they are excluded from static gaps.
+    """
+    refs = {"classes": set(), "methods": set(), "fields": set(), "defs": set()}
     try:
         with zipfile.ZipFile(apk_path) as z:
             for n in sorted(apk_dex_files(apk_path)):
                 data = z.read(n)
-                _defs, types, methods, fields = parse_dex_refs(data)
+                defs, types, methods, fields = parse_dex_refs(data)
+                refs["defs"] |= defs
                 for t in types:
                     if t.startswith(FRAMEWORK_PREFIXES):
                         refs["classes"].add(t)
@@ -163,19 +169,108 @@ def scan_apk(apk_path):
     return refs
 
 
+def parse_dex_defined(data):
+    """(classes_defined, method_keys, field_keys) from DEX class_defs + class_data.
+
+    Unlike reading method_ids/field_ids pools (which also contain every
+    referenced method/field), this reports only members actually declared by a
+    class in this DEX.  Inherited members are resolved by the caller through
+    the class hierarchy.
+    """
+    (string_ids_size, string_ids_off, type_ids_size, type_ids_off,
+     proto_ids_size, proto_ids_off, field_ids_size, field_ids_off,
+     method_ids_size, method_ids_off, class_defs_size, class_defs_off) = struct.unpack_from(
+        "<IIIIIIIIIIII", data, 0x38)
+
+    def u32(off):
+        return struct.unpack_from("<I", data, off)[0]
+
+    strings = []
+    for i in range(string_ids_size):
+        off = u32(string_ids_off + 4 * i)
+        _l, p = _uleb128(data, off)
+        end = data.index(b"\x00", p)
+        strings.append(data[p:end].decode("utf-8", "replace"))
+    types = [strings[u32(type_ids_off + 4 * i)] for i in range(type_ids_size)]
+
+    def read_type_list(off):
+        if off == 0:
+            return []
+        n = u32(off)
+        return [types[struct.unpack_from("<H", data, off + 4 + 2 * k)[0]] for k in range(n)]
+
+    protos = []
+    for i in range(proto_ids_size):
+        base = proto_ids_off + 12 * i
+        ret = types[u32(base + 4)]
+        params = read_type_list(u32(base + 8))
+        protos.append("(" + "".join(params) + ")" + ret)
+    fields = []
+    for i in range(field_ids_size):
+        cls_i, typ_i, name_i = struct.unpack_from("<HHI", data, field_ids_off + 8 * i)
+        fields.append((types[cls_i], strings[name_i], types[typ_i]))
+    methods = []
+    for i in range(method_ids_size):
+        cls_i, proto_i, name_i = struct.unpack_from("<HHI", data, method_ids_off + 8 * i)
+        methods.append((types[cls_i], strings[name_i], protos[proto_i]))
+
+    defs = []
+    mkeys = set()
+    fkeys = set()
+    for i in range(class_defs_size):
+        base = class_defs_off + 32 * i
+        cdesc = types[u32(base)]
+        defs.append(cdesc)
+        cdata_off = u32(base + 24)
+        if cdata_off == 0:
+            continue
+        p = cdata_off
+        sf, p = _uleb128(data, p)
+        inf, p = _uleb128(data, p)
+        dm, p = _uleb128(data, p)
+        vm, p = _uleb128(data, p)
+
+        def skip_fields(p, n):
+            idx = 0
+            for _ in range(n):
+                d, p = _uleb128(data, p)
+                _acc, p = _uleb128(data, p)
+                idx += d
+                if idx < len(fields):
+                    c, n2, t = fields[idx]
+                    fkeys.add("%s.%s:%s" % (c, n2, t))
+            return p
+
+        def skip_methods(p, n):
+            idx = 0
+            for _ in range(n):
+                d, p = _uleb128(data, p)
+                _acc, p = _uleb128(data, p)
+                _code, p = _uleb128(data, p)
+                idx += d
+                if idx < len(methods):
+                    c, n2, pr = methods[idx]
+                    mkeys.add("%s.%s%s" % (c, n2, pr))
+            return p
+
+        p = skip_fields(p, sf)
+        p = skip_fields(p, inf)
+        p = skip_methods(p, dm)
+        p = skip_methods(p, vm)
+    return set(defs), mkeys, fkeys
+
+
 def boot_defined():
     """(classes, method keys, field keys) defined by our boot framework DEX.
 
     Keys use the same spelling as scan_apk: "Lcls;.name(proto)ret" and
-    "Lcls;.name:typ".
+    "Lcls;.name:typ".  Only class-declared members count (not the DEX
+    method/field reference pools).
     """
     if not os.path.isfile(BOOT_DEX):
         return set(), set(), set()
     data = open(BOOT_DEX, "rb").read()
-    classes, _types, methods, fields = parse_dex_refs(data)
-    mkeys = set("%s.%s%s" % (c, n, p) for (c, n, p) in methods)
-    fkeys = set("%s.%s:%s" % (c, n, t) for (c, n, t) in fields)
-    return classes, mkeys, fkeys
+    return parse_dex_defined(data)
 
 
 def _load_json(path):
@@ -332,16 +427,17 @@ def cmd_report(apks, dump_paths):
         hier = boot_hierarchy()
         for apk in apks:
             r = scan_apk(apk)
+            adefs = r.get("defs", set())
             for c in r["classes"]:
-                if c.startswith("Landroid/") and c not in boot_classes:
+                if c.startswith("Landroid/") and c not in boot_classes and c not in adefs:
                     cls_count[c] += 1
             for m in r["methods"]:
                 if m.startswith("Landroid/"):
                     mm = re.match(r"^(L[^;]+;)\.(.*)$", m)
-                    if mm and not boot_has_member(boot_methods, hier, mm.group(1), mm.group(2)):
+                    if mm and mm.group(1) not in adefs and not boot_has_member(boot_methods, hier, mm.group(1), mm.group(2)):
                         meth_count[m] += 1
             for f in r["fields"]:
-                if f.startswith("Landroid/") and f not in boot_fields:
+                if f.startswith("Landroid/") and f not in boot_fields and f.split(";")[0] + ";" not in adefs:
                     fld_count[f] += 1
         print("-- top static missing android classes (apks referencing):")
         for k, n in cls_count.most_common(25):
@@ -441,13 +537,20 @@ def summarize_static(apks):
     ref_classes = set()
     ref_methods = set()
     ref_fields = set()
+    per_apk = []
     for apk in apks:
         r = scan_apk(apk)
+        per_apk.append(r)
         ref_classes |= r["classes"]
         ref_methods |= r["methods"]
         ref_fields |= r["fields"]
     android_classes = {c for c in ref_classes if c.startswith("Landroid/")}
-    missing_classes = sorted(c for c in android_classes if c not in boot_classes)
+    # A symbol defined by an APK's own DEX closure (bundled androidx/support
+    # classes, R8 classes) is provided by the APK, not the boot framework.
+    apk_defined = set()
+    for r in per_apk:
+        apk_defined |= r.get("defs", set())
+    missing_classes = sorted(c for c in android_classes if c not in boot_classes and c not in apk_defined)
     # method-level gaps, resolving inherited members (ViewGroup -> View etc.)
     def missing_method_keys(methods_iter):
         out = []
@@ -459,6 +562,8 @@ def summarize_static(apks):
                 out.append(m)
                 continue
             cls, key = mm.group(1), mm.group(2)
+            if cls in apk_defined:
+                continue
             if not boot_has_member(boot_methods, hier, cls, key):
                 out.append(m)
         return out
@@ -471,6 +576,8 @@ def summarize_static(apks):
                 out.append(f)
                 continue
             cls, name, typ = mm.group(1), mm.group(2), mm.group(3)
+            if cls in apk_defined:
+                continue
             if (cls + "." + name + ":" + typ) in boot_fields:
                 continue
             # inherited field resolution
