@@ -135,6 +135,8 @@ pub struct ResData {
     pub values: alloc::collections::BTreeMap<u32, (u8, u32, String)>,
     /// complex entries: id -> (parent, [(attr, type, data)]).
     pub bags: alloc::collections::BTreeMap<u32, (u32, Vec<(u32, u8, u32)>)>,
+    /// plurals entries: id -> [(attr_id, string)] (attr 0x01000004=other, 0x01000006=one, ...).
+    pub plurals: alloc::collections::BTreeMap<u32, Vec<(u32, alloc::string::String)>>,
     /// id -> (type_name, entry_name).
     pub info: alloc::collections::BTreeMap<u32, (String, String)>,
     /// (type, entry) -> id.
@@ -222,6 +224,14 @@ impl Host for FramebufferHost {
     }
     fn res_value(&mut self, id: u32) -> Option<(u8, u32, String)> { self.res.values.get(&id).cloned() }
     fn res_bag(&mut self, id: u32) -> Option<(u32, Vec<(u32, u8, u32)>)> { self.res.bags.get(&id).cloned() }
+    fn res_plural(&mut self, id: u32, quantity: i32) -> Option<alloc::string::String> {
+        let items = self.res.plurals.get(&id)?;
+        let want = if quantity == 1 { 0x01000006u32 } else { 0x01000004u32 }; // one / other
+        if let Some((_, s)) = items.iter().find(|(k, _)| *k == want) { return Some(s.clone()); }
+        // Fallback for languages with more categories: prefer other, then any.
+        if let Some((_, s)) = items.iter().find(|(k, _)| *k == 0x01000004) { return Some(s.clone()); }
+        items.first().map(|(_, s)| s.clone())
+    }
     fn res_info(&mut self, id: u32) -> Option<(String, String)> { self.res.info.get(&id).cloned() }
     fn res_find(&mut self, typ: &str, name: &str) -> Option<u32> {
         self.res.names.get(&(alloc::string::String::from(typ), alloc::string::String::from(name))).copied()
@@ -400,6 +410,9 @@ impl Host for FramebufferHost {
     }
     fn net_tls_info(&mut self, handle: i64) -> Option<(String, String, Vec<Vec<u8>>)> {
         if let Some(n) = self.net.as_mut() { n.tls_info(handle) } else { None }
+    }
+    fn jar_verify(&mut self, sig_der: &[u8], sf_data: &[u8]) -> Option<Vec<Vec<u8>>> {
+        if let Some(n) = self.net.as_mut() { n.jar_verify(sig_der, sf_data) } else { None }
     }
 }
 

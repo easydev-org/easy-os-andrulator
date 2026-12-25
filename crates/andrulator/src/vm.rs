@@ -145,6 +145,8 @@ pub trait Host {
     fn res_value(&mut self, _id: u32) -> Option<(u8, u32, String)> { None }
     /// Complex entry (style/theme/array): (parent_id, [(attr_id, type, data)]).
     fn res_bag(&mut self, _id: u32) -> Option<(u32, Vec<(u32, u8, u32)>)> { None }
+    /// Resolve a plurals resource (`getQuantityString`) for the given quantity.
+    fn res_plural(&mut self, _id: u32, _quantity: i32) -> Option<alloc::string::String> { None }
     /// (type_name, entry_name) of a resource id.
     fn res_info(&mut self, _id: u32) -> Option<(String, String)> { None }
     /// Find a resource id by (type, entry name).
@@ -241,6 +243,9 @@ pub trait Host {
     /// TLS session info after a successful handshake: (protocol, cipher_suite,
     /// peer certificate chain in DER).
     fn net_tls_info(&mut self, _handle: i64) -> Option<(String, String, Vec<Vec<u8>>)> { None }
+    /// Verify a PKCS#7 signed-data block `sig_der` over detached content
+    /// `sf_data`; return the signer certificate DER bytes on success.
+    fn jar_verify(&mut self, _sig_der: &[u8], _sf_data: &[u8]) -> Option<Vec<Vec<u8>>> { None }
 }
 
 /// Host-side networking provider (TCP + TLS sockets). The VM itself has no OS
@@ -255,6 +260,8 @@ pub trait NetHost {
     fn resolve(&mut self, host: &str) -> Vec<Vec<u8>> { let _ = host; Vec::new() }
     fn tls_start(&mut self, handle: i64, host: &str) -> bool { let _ = (handle, host); false }
     fn tls_info(&mut self, handle: i64) -> Option<(String, String, Vec<Vec<u8>>)> { let _ = handle; None }
+    /// Verify a PKCS#7 signed-data block over detached content; return signer cert DER(s).
+    fn jar_verify(&mut self, sig_der: &[u8], sf_data: &[u8]) -> Option<Vec<Vec<u8>>> { let _ = (sig_der, sf_data); None }
 }
 
 /// SQLite bind argument (host-backed SQLite implementation).
@@ -359,6 +366,7 @@ impl<'a> Host for ResHost<'a> {
     fn stop_service(&mut self, comp: &str) -> Option<String> { self.inner.stop_service(comp) }
     fn res_value(&mut self, id: u32) -> Option<(u8, u32, String)> { self.inner.res_value(id) }
     fn res_bag(&mut self, id: u32) -> Option<(u32, Vec<(u32, u8, u32)>)> { self.inner.res_bag(id) }
+    fn res_plural(&mut self, id: u32, quantity: i32) -> Option<String> { self.inner.res_plural(id, quantity) }
     fn res_info(&mut self, id: u32) -> Option<(String, String)> { self.inner.res_info(id) }
     fn res_find(&mut self, typ: &str, name: &str) -> Option<u32> { self.inner.res_find(typ, name) }
     fn res_file(&mut self, id: u32) -> Option<Vec<u8>> { self.inner.res_file(id) }
@@ -406,6 +414,7 @@ impl<'a> Host for ResHost<'a> {
     fn net_resolve(&mut self, host: &str) -> Vec<Vec<u8>> { self.inner.net_resolve(host) }
     fn net_tls_start(&mut self, handle: i64, host: &str) -> bool { self.inner.net_tls_start(handle, host) }
     fn net_tls_info(&mut self, handle: i64) -> Option<(String, String, Vec<Vec<u8>>)> { self.inner.net_tls_info(handle) }
+    fn jar_verify(&mut self, sig_der: &[u8], sf_data: &[u8]) -> Option<Vec<Vec<u8>>> { self.inner.jar_verify(sig_der, sf_data) }
 }
 
 /// Sentinel returned by `find_method` for native-fallback methods (see `Vm::native_methods`).
@@ -533,6 +542,14 @@ pub struct Vm<'h> {
     pub pending_taps: Vec<(u32, f32, f32)>,
     /// Monotonic counter for UUID.randomUUID uniqueness (never touches `steps`).
     pub uuid_counter: u64,
+    /// Open ZIP/JAR archives (java.util.zip.ZipFile / java.util.jar.JarFile).
+    pub zip_table: crate::jar::ZipTable,
+    /// MessageDigest accumulator buffers (id stored in the guest object).
+    pub md_table: Vec<Vec<u8>>,
+    /// FileInputStream content cache (id stored in the guest object) so that
+    /// reading a large file in chunks does not re-read it from the host on
+    /// every call.
+    pub fis_cache: Vec<Vec<u8>>,
     /// Max frames the ActivityThread main loop runs (ANDR_MAX_FRAMES).
     pub max_frames: i32,
     /// Extra GC roots pushed by native code while holding references only in
@@ -644,6 +661,9 @@ impl<'h> Vm<'h> {
             gc_requested: false,
             pending_taps: Vec::new(),
             uuid_counter: 1,
+            zip_table: crate::jar::ZipTable::new(),
+            md_table: Vec::new(),
+            fis_cache: Vec::new(),
             max_frames: 60,
             gc_roots: Vec::new(),
             gc_frame_ptrs: Vec::new(),
@@ -2207,11 +2227,27 @@ impl<'h> Vm<'h> {
                         }
                         0x75 => { // invoke-super/range
                             let base = self.superclass_of(owner).unwrap_or_else(|| String::from("Ljava/lang/Object;"));
-                            let (o, _) = match self.find_method(&base, &key) {
-                                Some(x) => x,
-                                None => return Err(VmError::Fatal(format!("super method {}.{} not found", mid_class, key))),
-                            };
-                            self.call_def(&o, &key, &args)
+                            match self.find_method(&base, &key) {
+                                Some((o, _)) => self.call_def(&o, &key, &args),
+                                None => {
+                                    // Interface super call (Java 8 default method): resolve
+                                    // in the named interface, then Kotlin $DefaultImpls.
+                                    let mut iface_impl: Option<String> = None;
+                                    if let Some(c) = self.classes.get(mid_class) {
+                                        if let Some(m) = c.methods.get(&key) {
+                                            let usable = match &m.kind { MethodKind::Native(_) => true, MethodKind::Dex { code, .. } => code.is_some() };
+                                            if usable { iface_impl = Some(String::from(mid_class)); }
+                                        }
+                                    }
+                                    if let Some(o) = iface_impl {
+                                        self.call_def(&o, &key, &args)
+                                    } else if let Some((dimpl, dkey)) = self.find_interface_default_impl(mid_class, &key) {
+                                        self.call_def(&dimpl, &dkey, &args)
+                                    } else {
+                                        Err(VmError::Fatal(format!("super method {}.{} not found", mid_class, key)))
+                                    }
+                                }
+                            }
                         }
                         0x76 => { // invoke-direct/range
                             let recv = args[0].as_ref();

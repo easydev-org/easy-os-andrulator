@@ -73,11 +73,15 @@ fn write_at(vm: &mut Vm, path: &str, pos: i64, data: &[u8], append: bool) -> i64
     end as i64
 }
 
+fn has_inst_field(vm: &Vm, r: u32, name: &str) -> bool {
+    let cls = match vm.class_of(r) { Ok(c) => String::from(c), Err(_) => return false };
+    vm.instance_field_slot(&cls, name).is_ok()
+}
 fn set_path_and_fields(vm: &mut Vm, r: u32, path: &str, pos: i64, append: bool) -> Result<(), VmError> {
     let s = vm.alloc_string(path);
     vm.set_instance_field(r, "path", Val::Ref(s))?;
     vm.set_instance_field(r, "pos", Val::Long(pos))?;
-    vm.set_instance_field(r, "append", Val::Int(if append { 1 } else { 0 }))?;
+    if has_inst_field(vm, r, "append") { vm.set_instance_field(r, "append", Val::Int(if append { 1 } else { 0 }))?; }
     vm.set_instance_field(r, "closed", Val::Int(0))?;
     Ok(())
 }
@@ -313,19 +317,32 @@ fn fis_init_str(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
     let recv = a[0].as_ref();
     let path = val_string(vm, a.get(1).copied().unwrap_or(Val::Ref(0)));
     set_path_and_fields(vm, recv, &path, 0, false)?;
+    vm.set_instance_field(recv, "fcid", Val::Int(-1))?;
     Ok(Val::Int(0))
 }
 fn fis_init_file(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
     let recv = a[0].as_ref();
     let path = file_path(vm, a.get(1).map(|v| v.as_ref()).unwrap_or(0));
     set_path_and_fields(vm, recv, &path, 0, false)?;
+    vm.set_instance_field(recv, "fcid", Val::Int(-1))?;
     Ok(Val::Int(0))
+}
+/// Load (or return cached) full contents of a FileInputStream. Cache id is
+/// stored in the guest object's `fcid` field; cleared on close.
+fn fis_cached(vm: &mut Vm, recv: u32) -> Vec<u8> {
+    let id = match vm.get_instance_field(recv, "fcid") { Ok(Val::Int(v)) if v >= 0 => v as usize, _ => usize::MAX };
+    if id < vm.fis_cache.len() { return vm.fis_cache[id].clone(); }
+    let path = file_path(vm, recv);
+    let data = read_bytes(vm, &path);
+    vm.fis_cache.push(data.clone());
+    let nid = (vm.fis_cache.len() - 1) as i32;
+    let _ = vm.set_instance_field(recv, "fcid", Val::Int(nid));
+    data
 }
 fn fis_read_byte(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
     let recv = a[0].as_ref();
-    let path = file_path(vm, recv);
     let pos = match vm.get_instance_field(recv, "pos") { Ok(Val::Long(p)) => p.max(0) as usize, _ => 0 };
-    let data = read_bytes(vm, &path);
+    let data = fis_cached(vm, recv);
     if pos >= data.len() { return Ok(Val::Int(-1)); }
     vm.set_instance_field(recv, "pos", Val::Long((pos + 1) as i64))?;
     Ok(Val::Int(data[pos] as i8 as i32))
@@ -335,9 +352,8 @@ fn fis_read_bytes(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
     let arr = a.get(1).map(|v| v.as_ref()).unwrap_or(0);
     let cap = byte_array_data(vm, arr).len();
     if cap == 0 { return Ok(Val::Int(0)); }
-    let path = file_path(vm, recv);
     let pos = match vm.get_instance_field(recv, "pos") { Ok(Val::Long(p)) => p.max(0) as usize, _ => 0 };
-    let data = read_bytes(vm, &path);
+    let data = fis_cached(vm, recv);
     if pos >= data.len() { return Ok(Val::Int(-1)); }
     let n = (data.len() - pos).min(cap);
     if let ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data {
@@ -351,9 +367,8 @@ fn fis_read_range(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
     let arr = a.get(1).map(|v| v.as_ref()).unwrap_or(0);
     let off = a.get(2).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
     let len = a.get(3).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
-    let path = file_path(vm, recv);
     let pos = match vm.get_instance_field(recv, "pos") { Ok(Val::Long(p)) => p.max(0) as usize, _ => 0 };
-    let data = read_bytes(vm, &path);
+    let data = fis_cached(vm, recv);
     if pos >= data.len() { return Ok(Val::Int(-1)); }
     let n = (data.len() - pos).min(len);
     if let ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data {
@@ -1154,6 +1169,7 @@ pub fn register(vm: &mut Vm) {
     vm.reg_inst_field("Ljava/io/FileInputStream;", "pos", "J");
     vm.reg_inst_field("Ljava/io/FileInputStream;", "closed", "Z");
     vm.reg_inst_field("Ljava/io/FileInputStream;", "channel", "Ljava/nio/channels/FileChannel;");
+    vm.reg_inst_field("Ljava/io/FileInputStream;", "fcid", "I");
     vm.reg_method("Ljava/io/FileInputStream;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, fis_init_str);
     vm.reg_method("Ljava/io/FileInputStream;", "<init>", "(Ljava/io/File;)V", ACC_PUBLIC, fis_init_file);
     vm.reg_method("Ljava/io/FileInputStream;", "<init>", "(Ljava/io/FileDescriptor;)V", ACC_PUBLIC, noop);

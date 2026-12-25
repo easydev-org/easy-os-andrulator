@@ -4,6 +4,7 @@
 
 mod hostfs;
 mod hostnet;
+mod jarverify;
 use andrulator::android::{fb_hash, fb_lit, FramebufferHost};
 use andrulator::dex::Dex;
 use andrulator::vm::{Host, ResHost, Vm};
@@ -105,6 +106,18 @@ fn fill_res_data(res: &mut andrulator::android::ResData, apk: &Apk, arsc: &andru
             if let Some(bag) = &e.bag {
                 let items: Vec<(u32, u8, u32)> = bag.items.iter().map(|(a, v)| (*a, v.res_type, v.data)).collect();
                 res.bags.insert(*id, (bag.parent, items));
+                if tname == "plurals" {
+                    let mut plist: Vec<(u32, String)> = Vec::new();
+                    for (a, v) in bag.items.iter() {
+                        let sv = if v.res_type == andrulator_apk::TYPE_STRING {
+                            arsc.strings.get(v.data as usize).cloned()
+                        } else if v.res_type == andrulator_apk::TYPE_REFERENCE {
+                            arsc.get_string(v.data)
+                        } else { None };
+                        if let Some(sv) = sv { plist.push((*a, sv)); }
+                    }
+                    res.plurals.insert(*id, plist);
+                }
             } else {
                 let (t, d, s) = resolve(*id);
                 res.values.insert(*id, (t, d, s.clone()));

@@ -238,6 +238,9 @@ impl NetHost for HostNet {
             true
         }
     }
+    fn jar_verify(&mut self, sig_der: &[u8], sf_data: &[u8]) -> Option<Vec<Vec<u8>>> {
+        crate::jarverify::verify_pkcs7(sig_der, sf_data)
+    }
     fn tls_info(&mut self, handle: i64) -> Option<(String, String, Vec<Vec<u8>>)> {
         let api = self.api.as_ref()?;
         let ssl = match self.conns.get(&handle) {

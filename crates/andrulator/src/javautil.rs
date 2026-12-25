@@ -29,6 +29,47 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/util/Locale;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_locale_to_language_tag);
     vm.reg_method("Ljava/util/Locale;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_locale_equals);
     vm.reg_method("Ljava/util/Locale;", "hashCode", "()I", ACC_PUBLIC, native_locale_hash);
+    vm.reg_method("Ljava/util/Locale;", "getScript", "()Ljava/lang/String;", ACC_PUBLIC, |vm, args| {
+        let t = locale_tag(vm, args[0].as_ref());
+        let parts: Vec<&str> = t.split('-').collect();
+        let script = parts.get(1).filter(|x| x.len() == 4).copied().unwrap_or("");
+        let r = vm.alloc_string(script); Ok(Val::Ref(r))
+    });
+    vm.reg_method("Ljava/util/Locale;", "getVariant", "()Ljava/lang/String;", ACC_PUBLIC, |vm, _args| { let r = vm.alloc_string(""); Ok(Val::Ref(r)) });
+    vm.reg_method("Ljava/util/Locale;", "getISO3Country", "()Ljava/lang/String;", ACC_PUBLIC, native_locale_get_country);
+    vm.reg_method("Ljava/util/Locale;", "getDisplayName", "()Ljava/lang/String;", ACC_PUBLIC, native_locale_to_language_tag);
+    vm.reg_method("Ljava/util/Locale;", "getDisplayName", "(Ljava/util/Locale;)Ljava/lang/String;", ACC_PUBLIC, native_locale_to_language_tag);
+    vm.reg_method("Ljava/util/Locale;", "getDisplayLanguage", "()Ljava/lang/String;", ACC_PUBLIC, native_locale_get_language);
+    vm.reg_method("Ljava/util/Locale;", "getDisplayCountry", "()Ljava/lang/String;", ACC_PUBLIC, native_locale_get_country);
+    vm.reg_class("Ljava/util/Locale$Builder;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_inst_field("Ljava/util/Locale$Builder;", "tag", "Ljava/lang/String;");
+    vm.reg_method("Ljava/util/Locale$Builder;", "<init>", "()V", ACC_PUBLIC, |vm, args| {
+        let s = vm.alloc_string(""); vm.set_instance_field(args[0].as_ref(), "tag", Val::Ref(s))?; Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/util/Locale$Builder;", "setLanguage", "(Ljava/lang/String;)Ljava/util/Locale$Builder;", ACC_PUBLIC, |vm, args| {
+        let lang = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+        let s = vm.alloc_string(&lang); let r = args[0].as_ref(); vm.set_instance_field(r, "tag", Val::Ref(s))?; Ok(Val::Ref(r))
+    });
+    vm.reg_method("Ljava/util/Locale$Builder;", "setScript", "(Ljava/lang/String;)Ljava/util/Locale$Builder;", ACC_PUBLIC, |vm, args| {
+        let r = args[0].as_ref();
+        let cur = match vm.get_instance_field(r, "tag") { Ok(Val::Ref(s)) if s != 0 => vm.str_of(s).map(String::from).unwrap_or_default(), _ => String::new() };
+        let sc = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+        let tag = if cur.is_empty() { sc } else { alloc::format!("{}-{}", cur, sc) };
+        let s = vm.alloc_string(&tag); vm.set_instance_field(r, "tag", Val::Ref(s))?; Ok(Val::Ref(r))
+    });
+    vm.reg_method("Ljava/util/Locale$Builder;", "setRegion", "(Ljava/lang/String;)Ljava/util/Locale$Builder;", ACC_PUBLIC, |vm, args| {
+        let r = args[0].as_ref();
+        let cur = match vm.get_instance_field(r, "tag") { Ok(Val::Ref(s)) if s != 0 => vm.str_of(s).map(String::from).unwrap_or_default(), _ => String::new() };
+        let rg = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+        let tag = if cur.is_empty() { rg } else { alloc::format!("{}-{}", cur, rg) };
+        let s = vm.alloc_string(&tag); vm.set_instance_field(r, "tag", Val::Ref(s))?; Ok(Val::Ref(r))
+    });
+    vm.reg_method("Ljava/util/Locale$Builder;", "build", "()Ljava/util/Locale;", ACC_PUBLIC, |vm, args| {
+        let r = args[0].as_ref();
+        let tag = match vm.get_instance_field(r, "tag") { Ok(Val::Ref(s)) if s != 0 => vm.str_of(s).map(String::from).unwrap_or_default(), _ => String::from("en") };
+        let loc = vm.alloc_obj("Ljava/util/Locale;")?;
+        let ts = vm.alloc_string(&tag); vm.set_instance_field(loc, "tag", Val::Ref(ts))?; Ok(Val::Ref(loc))
+    });
     vm.reg_class("Ljava/io/PrintStream;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     vm.reg_method("Ljava/io/PrintStream;", "println", "(Ljava/lang/Object;)V", ACC_PUBLIC, native_println);
     vm.reg_method("Ljava/io/PrintStream;", "println", "(Ljava/lang/String;)V", ACC_PUBLIC, native_println);

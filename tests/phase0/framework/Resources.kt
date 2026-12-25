@@ -16,6 +16,7 @@ open class Resources {
     }
     private val config: Configuration = Configuration()
     external fun nativeGetString(id: Int): String
+    external fun nativeGetQuantityString(id: Int, quantity: Int): String
     external fun nativeGetColor(id: Int): Int
     external fun nativeResolve(id: Int): Array<Any?>
     external fun nativeResolveType(id: Int): Int
@@ -205,9 +206,9 @@ open class Resources {
     fun getBoolean(id: Int): Boolean = nativeResolveData(id) != 0
     fun getInteger(id: Int): Int = nativeResolveData(id)
     fun getText(id: Int): CharSequence = nativeGetString(id)
-    fun getQuantityString(id: Int, quantity: Int): String = nativeGetString(id)
-    fun getQuantityString(id: Int, quantity: Int, vararg args: Any?): String = formatString(nativeGetString(id), args)
-    fun getQuantityText(id: Int, quantity: Int): CharSequence = nativeGetString(id)
+    fun getQuantityString(id: Int, quantity: Int): String = nativeGetQuantityString(id, quantity)
+    fun getQuantityString(id: Int, quantity: Int, vararg args: Any?): String = formatString(nativeGetQuantityString(id, quantity), args)
+    fun getQuantityText(id: Int, quantity: Int): CharSequence = nativeGetQuantityString(id, quantity)
     fun getIdentifier(name: String, defType: String?, defPackage: String?): Int = nativeFindIdentifier(defType ?: "", name)
     fun getResourceName(resid: Int): String {
         val t = nativeGetTypeName(resid); val e = nativeGetEntryName(resid)

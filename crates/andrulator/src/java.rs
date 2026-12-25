@@ -46,6 +46,7 @@ pub fn register_builtins(vm: &mut Vm) {
     crate::javautil::register_map_helpers(vm);
     crate::fileio::register(vm);
     crate::net::register(vm);
+    crate::jar::register(vm);
 
     // java.lang.String
     vm.reg_method("Ljava/lang/String;", "<init>", "()V", ACC_PUBLIC, native_noop);
@@ -151,6 +152,10 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/StringBuilder;", "append", "(F)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_float);
     vm.reg_method("Ljava/lang/StringBuilder;", "append", "(D)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_double);
     vm.reg_method("Ljava/lang/StringBuilder;", "append", "(Ljava/lang/CharSequence;II)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_seq);
+    vm.reg_method("Ljava/lang/StringBuilder;", "append", "([C)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_chars);
+    vm.reg_method("Ljava/lang/StringBuilder;", "append", "([CII)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_chars);
+    vm.reg_method("Ljava/lang/StringBuilder;", "append", "([CII)Ljava/lang/Appendable;", ACC_PUBLIC, native_sb_append_chars);
+    vm.reg_method("Ljava/lang/StringBuilder;", "append", "([C)Ljava/lang/Appendable;", ACC_PUBLIC, native_sb_append_chars);
     vm.reg_method("Ljava/lang/StringBuilder;", "<init>", "()V", ACC_PUBLIC, native_sb_new);
     vm.reg_method("Ljava/lang/StringBuilder;", "<init>", "(I)V", ACC_PUBLIC, native_sb_new);
     vm.reg_method("Ljava/lang/StringBuilder;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_sb_new_with_string);
@@ -662,6 +667,7 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/String;", "split", "(Ljava/lang/String;I)[Ljava/lang/String;", ACC_PUBLIC, native_string_split_limit);
     vm.reg_method("Ljava/lang/String;", "intern", "()Ljava/lang/String;", ACC_PUBLIC, native_identity);
     vm.reg_method("Ljava/lang/String;", "format", "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_string_format);
+    vm.reg_method("Ljava/lang/String;", "format", "(Ljava/util/Locale;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_string_format);
     vm.reg_method("Ljava/lang/String;", "join", "(Ljava/lang/CharSequence;[Ljava/lang/CharSequence;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_string_join);
     vm.reg_method("Ljava/lang/String;", "valueOf", "(C)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_string_value_of_char);
     vm.reg_method("Ljava/lang/String;", "valueOf", "([C)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_string_value_of_chars);
@@ -1998,10 +2004,194 @@ fn native_string_split_limit(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> 
     }
     Ok(Val::Ref(arr))
 }
-fn native_string_format(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
-    let fmt = str_arg(vm, args, 0);
-    let r = vm.alloc_string(&fmt); Ok(Val::Ref(r))
+fn fmt_boxed(vm: &Vm, v: Val) -> Val {
+    if let Val::Ref(r) = v {
+        if r != 0 {
+            let cls = vm.class_of(r).map(String::from).unwrap_or_default();
+            if matches!(cls.as_str(), "Ljava/lang/Byte;" | "Ljava/lang/Short;" | "Ljava/lang/Integer;" | "Ljava/lang/Long;" | "Ljava/lang/Character;" | "Ljava/lang/Boolean;" | "Ljava/lang/Float;" | "Ljava/lang/Double;") {
+                if let Ok(x) = vm.get_instance_field(r, "value") { return x; }
+            }
+        }
+    }
+    v
 }
+fn pad_num(s: String, width: usize, zero: bool, left: bool, sign: Option<char>) -> String {
+    let mut body = s;
+    let mut prefix = String::new();
+    if let Some(c) = sign { if body.starts_with('-') || body.starts_with('+') || body.starts_with(' ') { let c0 = body.remove(0); prefix.push(c0); } else { prefix.push(c); } }
+    if body.len() >= width { let mut o = prefix; o.push_str(&body); return o; }
+    let pad = width - body.len() - prefix.len();
+    let mut o = String::new();
+    if left {
+        o.push_str(&prefix); o.push_str(&body); for _ in 0..pad { o.push(' '); }
+    } else if zero {
+        o.push_str(&prefix); for _ in 0..pad { o.push('0'); } o.push_str(&body);
+    } else {
+        for _ in 0..pad { o.push(' '); } o.push_str(&prefix); o.push_str(&body);
+    }
+    o
+}
+fn fmt_int(mut v: i128, conv: char, alt: bool) -> String {
+    let mut neg = false;
+    if v < 0 { neg = true; v = -v; }
+    let base: u128 = match conv { 'x' | 'X' => 16, 'o' => 8, _ => 10 };
+    let mut digits: Vec<char> = Vec::new();
+    let mut n = v as u128;
+    if n == 0 { digits.push('0'); }
+    let upper = conv == 'X';
+    while n > 0 { let d = (n % base) as u32; n /= base; digits.push(if d < 10 { (b'0' + d as u8) as char } else if upper { (b'A' + (d - 10) as u8) as char } else { (b'a' + (d - 10) as u8) as char }); }
+    digits.reverse();
+    let mut s = String::new();
+    if neg { s.push('-'); }
+    else if alt && matches!(conv, 'x' | 'X') { s.push_str(if upper { "0X" } else { "0x" }); }
+    else if alt && conv == 'o' { s.push('0'); }
+    for c in digits { s.push(c); }
+    s
+}
+fn native_string_format(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // Supports String.format(fmt, Object... args) and String.format(locale, fmt, Object...).
+    let mut fi = 0usize;
+    if args.len() >= 2 && vm.class_of(args[0].as_ref()).map(|c| c == "Ljava/util/Locale;").unwrap_or(false) { fi = 1; }
+    let fmt = str_arg(vm, args, fi);
+    let varargs: Vec<Val> = if args.len() > fi + 1 {
+        let a = args[fi + 1].as_ref();
+        if a != 0 && vm.class_of(a).map(|c| c.starts_with("[Ljava/lang/Object;")).unwrap_or(false) {
+            match vm.obj(a)?.data { crate::vm::ObjData::Array(ref arr) => arr.clone(), _ => Vec::new() }
+        } else { args[fi + 1..].to_vec() }
+    } else { Vec::new() };
+    let mut out = String::new();
+    let chars: Vec<char> = fmt.chars().collect();
+    let mut i = 0usize;
+    let mut next_arg = 0usize;
+    while i < chars.len() {
+        let c = chars[i];
+        if c != '%' { out.push(c); i += 1; continue; }
+        i += 1;
+        if i >= chars.len() { break; }
+        if chars[i] == '%' { out.push('%'); i += 1; continue; }
+        if chars[i] == 'n' { out.push('\n'); i += 1; continue; }
+        // optional argument index (e.g. 1$)
+        let mut explicit_idx: Option<usize> = None;
+        {
+            let mut j = i; let mut num = String::new();
+            while j < chars.len() && chars[j].is_ascii_digit() { num.push(chars[j]); j += 1; }
+            if !num.is_empty() && j < chars.len() && chars[j] == '$' { explicit_idx = num.parse::<usize>().ok().map(|n| n.saturating_sub(1)); i = j + 1; }
+        }
+        let mut left = false; let mut zero = false; let mut plus = false; let mut space = false; let mut alt = false;
+        while i < chars.len() {
+            match chars[i] {
+                '-' => { left = true; i += 1; }
+                '0' => { zero = true; i += 1; }
+                '+' => { plus = true; i += 1; }
+                ' ' => { space = true; i += 1; }
+                '#' => { alt = true; i += 1; }
+                ',' => { i += 1; }
+                '(' => { i += 1; }
+                _ => break,
+            }
+        }
+        let mut width = 0usize;
+        while i < chars.len() && chars[i].is_ascii_digit() { width = width * 10 + chars[i].to_digit(10).unwrap() as usize; i += 1; }
+        let mut precision: Option<usize> = None;
+        if i < chars.len() && chars[i] == '.' {
+            i += 1; let mut p = 0usize;
+            while i < chars.len() && chars[i].is_ascii_digit() { p = p * 10 + chars[i].to_digit(10).unwrap() as usize; i += 1; }
+            precision = Some(p);
+        }
+        // skip date/time prefix T, length modifiers
+        while i < chars.len() && matches!(chars[i], 't' | 'T') { i += 1; if i < chars.len() { i += 1; } }
+        if i >= chars.len() { break; }
+        let conv = chars[i]; i += 1;
+        let ai = match explicit_idx { Some(n) => n, None => { let n = next_arg; next_arg += 1; n } };
+        let raw = varargs.get(ai).copied().unwrap_or(Val::Ref(0));
+        let raw_cls = if let Val::Ref(r) = raw { if r != 0 { vm.class_of(r).map(String::from).unwrap_or_default() } else { String::new() } } else { String::new() };
+        let v = fmt_boxed(vm, raw);
+        let str_arg_val = |vm: &mut Vm, v: Val| -> String {
+            if v.as_ref() == 0 { return String::from("null"); }
+            if let Some(s) = vm.str_of(v.as_ref()) { return String::from(s); }
+            match vm.invoke_virtual(v.as_ref(), "toString()Ljava/lang/String;", &[]) {
+                Ok(Val::Ref(r)) if r != 0 => vm.str_of(r).map(String::from).unwrap_or_default(),
+                _ => String::new(),
+            }
+        };
+        match conv {
+            'd' | 'x' | 'X' | 'o' => {
+                let iv: i128 = match v {
+                    Val::Long(l) => l as i128, Val::Int(x) => x as i128,
+                    Val::Float(f) => f as i128, Val::Double(d) => d as i128,
+                    Val::Ref(_) => str_arg_val(vm, v).trim().parse::<i128>().unwrap_or(0),
+                };
+                let sign = if plus { Some('+') } else if space { Some(' ') } else { None };
+                // Byte/Short values format as their natural width (matching Java Formatter).
+                let is_byte = raw_cls == "Ljava/lang/Byte;";
+                let is_short = raw_cls == "Ljava/lang/Short;";
+                let body = if (conv == 'x' || conv == 'X' || conv == 'o') && (iv < 0 || is_byte || is_short) {
+                    let bits: u128 = if matches!(v, Val::Long(_)) { (iv as i64 as u64) as u128 }
+                        else if is_byte { (iv as u8) as u128 }
+                        else if is_short { (iv as u16) as u128 }
+                        else { (iv as i32 as u32) as u128 };
+                    let base: u128 = if conv == 'o' { 8 } else { 16 };
+                    let upper = conv == 'X';
+                    let mut ds = Vec::new(); let mut n = bits;
+                    if n == 0 { ds.push('0'); }
+                    while n > 0 { let d = (n % base) as u32; n /= base; ds.push(if d < 10 { (b'0' + d as u8) as char } else if upper { (b'A' + (d - 10) as u8) as char } else { (b'a' + (d - 10) as u8) as char }); }
+                    ds.reverse(); ds.into_iter().collect::<String>()
+                } else { fmt_int(iv, conv, alt) };
+                let s = pad_num(body, width, zero, left, sign);
+                out.push_str(&s);
+            }
+            's' | 'S' => {
+                let mut s = str_arg_val(vm, v);
+                if let Some(p) = precision { s = s.chars().take(p).collect(); }
+                if conv == 'S' { s = s.to_uppercase(); }
+                if s.len() < width { let pad = width - s.len(); if left { s.push_str(&" ".repeat(pad)); } else { s = alloc::format!("{}{}", " ".repeat(pad), s); } }
+                out.push_str(&s);
+            }
+            'c' | 'C' => {
+                let code = match v { Val::Int(x) => x as u32, Val::Long(l) => l as u32, Val::Ref(r) => { if let Ok(Val::Int(x)) = vm.get_instance_field(r, "value") { x as u32 } else { 0 } }, _ => 0 };
+                let mut s = { let mut t = String::new(); t.push(char::from_u32(code).unwrap_or('\0')); t };
+                if conv == 'C' { s = s.to_uppercase(); }
+                if s.len() < width { let pad = width - s.len(); if left { s.push_str(&" ".repeat(pad)); } else { s = alloc::format!("{}{}", " ".repeat(pad), s); } }
+                out.push_str(&s);
+            }
+            'f' | 'e' | 'E' | 'g' | 'G' => {
+                let dv: f64 = match v { Val::Double(d) => d, Val::Float(f) => f as f64, Val::Long(l) => l as f64, Val::Int(x) => x as f64, Val::Ref(_) => str_arg_val(vm, v).trim().parse::<f64>().unwrap_or(0.0), _ => 0.0 };
+                let p = precision.unwrap_or(6);
+                let body = match conv {
+                    'e' | 'E' => { let s = alloc::format!("{:.*e}", p, dv); let s = normalize_exp(&s); if conv == 'E' { s.to_uppercase() } else { s } }
+                    'g' | 'G' => { let s = alloc::format!("{}", dv); if conv == 'G' { s.to_uppercase() } else { s } }
+                    _ => alloc::format!("{:.*}", p, dv),
+                };
+                let sign = if plus { Some('+') } else if space { Some(' ') } else { None };
+                let s = pad_num(body, width, zero, left, sign);
+                out.push_str(&s);
+            }
+            'b' | 'B' => {
+                let mut s = if v.as_ref() == 0 { String::from("false") } else if let Val::Int(x) = v { if x != 0 { String::from("true") } else { String::from("false") } } else { String::from("true") };
+                if conv == 'B' { s = s.to_uppercase(); }
+                if s.len() < width { let pad = width - s.len(); if left { s.push_str(&" ".repeat(pad)); } else { s = alloc::format!("{}{}", " ".repeat(pad), s); } }
+                out.push_str(&s);
+            }
+            'h' | 'H' => {
+                let s = if v.as_ref() == 0 { String::from("null") } else { alloc::format!("{:x}", str_arg_val(vm, v).len()) };
+                out.push_str(&if conv == 'H' { s.to_uppercase() } else { s });
+            }
+            _ => { out.push('%'); out.push(conv); }
+        }
+    }
+    let r = vm.alloc_string(&out); Ok(Val::Ref(r))
+}
+fn normalize_exp(s: &str) -> String {
+    // Rust formats exponent as "e3" or "e-3"; Java uses "e+03"/"e-03".
+    if let Some(pos) = s.find('e') {
+        let (mant, exp) = (&s[..pos], &s[pos+1..]);
+        let (sign, digits) = if let Some(d) = exp.strip_prefix('-') { ('-', d) } else if let Some(d) = exp.strip_prefix('+') { ('+', d) } else { ('+', exp) };
+        let d2 = if digits.len() < 2 { alloc::format!("0{}", digits) } else { String::from(digits) };
+        return alloc::format!("{}e{}{}", mant, sign, d2);
+    }
+    String::from(s)
+}
+
 fn native_string_join(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let delim = str_arg(vm, args, 0);
     let arr = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
@@ -3752,6 +3942,19 @@ fn native_sb_append_double(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     sb_store(vm, r, &s)?;
     Ok(Val::Ref(r))
 }
+fn native_sb_append_chars(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let mut s = sb_state(vm, r);
+    let arr = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let all: Vec<char> = match vm.obj(arr) { Ok(o) => match &o.data { crate::vm::ObjData::Array(a) => a.iter().map(|v: &Val| char::from_u32(v.as_int() as u32).unwrap_or('\0')).collect::<Vec<char>>(), _ => Vec::new() }, Err(_) => Vec::new() };
+    let (off, len) = if args.len() >= 4 {
+        (args.get(2).map(|v| v.as_int()).unwrap_or(0).max(0) as usize, args.get(3).map(|v| v.as_int()).unwrap_or(0).max(0) as usize)
+    } else { (0, all.len()) };
+    let end = (off + len).min(all.len());
+    if off <= end { for c in &all[off..end] { s.push(*c); } }
+    sb_store(vm, r, &s)?;
+    Ok(Val::Ref(r))
+}
 fn native_sb_append_seq(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let mut s = sb_state(vm, r);
@@ -4290,6 +4493,7 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/util/DisplayInfo;", "nativeHeight", "()I", native_display_height);
     vm.register_native("Landroid/util/DisplayInfo;", "nativeDensityDpi", "()I", native_display_density);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetString", "(I)Ljava/lang/String;", native_get_string);
+    vm.register_native("Landroid/content/res/Resources;", "nativeGetQuantityString", "(II)Ljava/lang/String;", native_get_quantity_string);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetColor", "(I)I", native_get_color);
     vm.register_native("Landroid/content/res/Resources;", "nativeResolve", "(I)[Ljava/lang/Object;", native_res_resolve);
     vm.register_native("Landroid/content/res/Resources;", "nativeResolveType", "(I)I", native_res_type);
@@ -4487,6 +4691,15 @@ fn native_get_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     match vm.host.get_string(id) {
         Some(s) => { let r = vm.alloc_string(&s); Ok(Val::Ref(r)) }
         None => Err(vm.make_exception("Landroid/content/res/Resources$NotFoundException;", &alloc::format!("string resource {:#x} not found", id))),
+    }
+}
+fn native_get_quantity_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let id = args.get(1).map(|v| v.as_int()).unwrap_or(0) as u32;
+    let q = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    if let Some(s) = vm.host.res_plural(id, q) { let r = vm.alloc_string(&s); return Ok(Val::Ref(r)); }
+    match vm.host.get_string(id) {
+        Some(s) => { let r = vm.alloc_string(&s); Ok(Val::Ref(r)) }
+        None => Err(vm.make_exception("Landroid/content/res/Resources$NotFoundException;", &alloc::format!("plural resource {:#x} not found", id))),
     }
 }
 fn native_get_color(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
