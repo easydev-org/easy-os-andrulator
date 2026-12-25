@@ -68,6 +68,55 @@ class Looper private constructor(isMain: Boolean) {
     }
 
     fun peekWhen(): Long = if (head == tail) Long.MAX_VALUE else items[head]!!.whenMillis
+    fun removeCallbacks(r: Runnable, token: Any? = null): Int {
+        var removed = 0
+        var i = head
+        while (i < tail) {
+            val m = items[i]
+            if (m != null && m.callback === r && (token == null || m.obj === token)) {
+                // shift left
+                var j = i
+                while (j + 1 < tail) { items[j] = items[j + 1]; j++ }
+                items[tail - 1] = null
+                tail--
+                removed++
+            } else i++
+        }
+        if (head == tail) { head = 0; tail = 0 }
+        return removed
+    }
+    fun removeCallbacksAndMessages(token: Any?): Int {
+        var removed = 0
+        var i = head
+        while (i < tail) {
+            val m = items[i]
+            if (m != null && (token == null || m.obj === token || m.target === token)) {
+                var j = i
+                while (j + 1 < tail) { items[j] = items[j + 1]; j++ }
+                items[tail - 1] = null
+                tail--
+                removed++
+            } else i++
+        }
+        if (head == tail) { head = 0; tail = 0 }
+        return removed
+    }
+    fun removeMessages(what: Int, token: Any? = null): Int {
+        var removed = 0
+        var i = head
+        while (i < tail) {
+            val m = items[i]
+            if (m != null && m.what == what && (token == null || m.obj === token)) {
+                var j = i
+                while (j + 1 < tail) { items[j] = items[j + 1]; j++ }
+                items[tail - 1] = null
+                tail--
+                removed++
+            } else i++
+        }
+        if (head == tail) { head = 0; tail = 0 }
+        return removed
+    }
     fun hasMessages(): Boolean = head != tail
     fun addIdleHandler(h: Runnable) { idleHandlers.add(h) }
     fun removeIdleHandler(h: Runnable) { idleHandlers.remove(h) }
