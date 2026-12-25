@@ -212,6 +212,7 @@ pub fn register(vm: &mut Vm) {
     vm.reg_class("Ljava/lang/ClassLoader;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     vm.reg_method("Ljava/lang/ClassLoader;", "getSystemClassLoader", "()Ljava/lang/ClassLoader;", ACC_PUBLIC | ACC_STATIC, native_new_classloader);
     vm.reg_method("Ljava/lang/ClassLoader;", "getSystemResource", "(Ljava/lang/String;)Ljava/net/URL;", ACC_PUBLIC | ACC_STATIC, native_null_ref);
+    vm.reg_method("Ljava/lang/ClassLoader;", "getSystemResourceAsStream", "(Ljava/lang/String;)Ljava/io/InputStream;", ACC_PUBLIC | ACC_STATIC, native_null_ref);
     vm.reg_method("Ljava/lang/ClassLoader;", "getSystemResources", "(Ljava/lang/String;)Ljava/util/Enumeration;", ACC_PUBLIC | ACC_STATIC, native_empty_enumeration);
     vm.reg_method("Ljava/lang/ClassLoader;", "getResource", "(Ljava/lang/String;)Ljava/net/URL;", ACC_PUBLIC, native_null_ref);
     vm.reg_method("Ljava/lang/ClassLoader;", "getResources", "(Ljava/lang/String;)Ljava/util/Enumeration;", ACC_PUBLIC, native_empty_enumeration);

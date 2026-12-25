@@ -2,19 +2,29 @@ package android.util
 
 class SparseArray<E> {
     private val map = HashMap<Int, E>()
+    constructor()
+    constructor(initialCapacity: Int)
     fun put(key: Int, value: E) { map.put(key, value) }
+    fun append(key: Int, value: E) { map.put(key, value) }
     fun get(key: Int): E? = map.get(key)
     fun get(key: Int, def: E): E = map.get(key) ?: def
     fun size(): Int = map.size
     fun remove(key: Int) { map.remove(key) }
+    fun removeAt(index: Int) { val k = keyAt(index); if (k != 0 || map.containsKey(k)) map.remove(k) }
     fun clear() { map.clear() }
-    fun keyAt(i: Int): Int = i
-    fun valueAt(i: Int): E? = null
-    fun indexOfKey(key: Int): Int = 0
+    fun keyAt(i: Int): Int = map.keys.toList().getOrNull(i) ?: 0
+    fun valueAt(i: Int): E? = map.values.toList().getOrNull(i)
+    fun valueAt(i: Int, def: E): E = map.values.toList().getOrNull(i) ?: def
+    fun indexOfKey(key: Int): Int = map.keys.toList().indexOf(key)
+    fun indexOfValue(value: E): Int = map.values.toList().indexOf(value)
+    fun contains(key: Int): Boolean = map.containsKey(key)
+    fun clone(): SparseArray<E> { val c = SparseArray<E>(); c.map.putAll(map); return c }
 }
 
 class LongSparseArray<E> {
     private val map = HashMap<Long, E>()
+    constructor()
+    constructor(initialCapacity: Int)
     fun put(key: Long, value: E) { map.put(key, value) }
     fun get(key: Long): E? = map.get(key)
     fun size(): Int = map.size
@@ -24,6 +34,8 @@ class LongSparseArray<E> {
 
 class SparseBooleanArray {
     private val map = HashMap<Int, Boolean>()
+    constructor()
+    constructor(initialCapacity: Int)
     fun put(key: Int, value: Boolean) { map.put(key, value) }
     fun get(key: Int): Boolean = map.get(key) ?: false
     fun get(key: Int, def: Boolean): Boolean = map.get(key) ?: def
@@ -33,6 +45,8 @@ class SparseBooleanArray {
 
 class SparseIntArray {
     private val map = HashMap<Int, Int>()
+    constructor()
+    constructor(initialCapacity: Int)
     fun put(key: Int, value: Int) { map.put(key, value) }
     fun get(key: Int): Int = map.get(key) ?: 0
     fun get(key: Int, def: Int): Int = map.get(key) ?: def

@@ -144,6 +144,8 @@ open class View : ViewParent {
     open fun forceLayout() { layoutRequested = true }
     open fun invalidate() { invalidated = true }
     open fun isShowingLayoutBounds(): Boolean = false
+    /** API 29+: map of attribute resource id -> source resource id (never null). */
+    open fun getAttributeSourceResourceMap(): Map<Int, Int> = HashMap()
     open fun invalidateOutline() { }
     open fun requestFocus(): Boolean = true
     open fun requestFocus(direction: Int, previouslyFocusedRect: android.graphics.Rect?): Boolean = true

@@ -791,6 +791,7 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/ArrayList;", "remove", "(I)Ljava/lang/Object;", ACC_PUBLIC, native_al_remove_at);
     vm.reg_method("Ljava/util/ArrayList;", "contains", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_al_contains);
     vm.reg_method("Ljava/util/ArrayList;", "indexOf", "(Ljava/lang/Object;)I", ACC_PUBLIC, native_al_index_of);
+    vm.reg_method("Ljava/util/ArrayList;", "lastIndexOf", "(Ljava/lang/Object;)I", ACC_PUBLIC, native_al_last_index_of);
     vm.reg_method("Ljava/util/ArrayList;", "iterator", "()Ljava/util/Iterator;", ACC_PUBLIC, native_al_iterator);
     vm.reg_method("Ljava/util/ArrayList;", "clear", "()V", ACC_PUBLIC, native_al_clear);
     vm.reg_method("Ljava/util/ArrayList;", "toArray", "()[Ljava/lang/Object;", ACC_PUBLIC, native_al_to_array);
@@ -2664,6 +2665,27 @@ fn native_al_index_of(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
         if vr != 0 && needle != 0 {
             if vm.str_of(vr).is_some() && vm.str_of(vr) == vm.str_of(needle) { return Ok(Val::Int(i)); }
         }
+    }
+    Ok(Val::Int(-1))
+}
+fn al_eq(vm: &mut Vm, a: Val, b: Val) -> bool {
+    let ar = a.as_ref(); let br = b.as_ref();
+    if ar == br { return true; }
+    if ar == 0 || br == 0 { return false; }
+    if let (Some(sa), Some(sb)) = (vm.str_of(ar).map(String::from), vm.str_of(br).map(String::from)) { return sa == sb; }
+    // fall back to virtual equals
+    if let Ok(r) = vm.invoke_virtual(ar, "equals(Ljava/lang/Object;)Z", &[Val::Ref(br)]) { return r.as_int() != 0; }
+    false
+}
+fn native_al_last_index_of(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let (size, data) = al_state(vm, r);
+    let needle = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let mut i = size - 1;
+    while i >= 0 {
+        let v = if let crate::vm::ObjData::Array(ref a) = vm.obj(data)?.data { a[i as usize] } else { Val::Ref(0) };
+        if al_eq(vm, v, needle) { return Ok(Val::Int(i)); }
+        i -= 1;
     }
     Ok(Val::Int(-1))
 }
