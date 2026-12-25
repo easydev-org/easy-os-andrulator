@@ -417,6 +417,7 @@ fn main() {
             println!("label={:?}", label);
             for l in &host.logs { println!("log {}", l); }
             println!("view {}x{} rendered={} lit_pixels={} fb_hash={:016x}", host.view_w, host.view_h, host.rendered, fb_lit(&host), fb_hash(&host));
+            if host.text_log { for l in &host.drawn_text { println!("{}", l); } }
             if std::env::var("ANDR_STUB_REPORT").is_ok() { for l in stub_report.iter() { println!("{}", l); } }
             if let Ok(path) = std::env::var("ANDR_DUMP_FB") {
                 let mut out = format!("P3\n{} {}\n255\n", host.w, host.h);
