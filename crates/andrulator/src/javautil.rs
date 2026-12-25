@@ -1506,7 +1506,14 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     // Collections.reverse etc. not needed yet
 }
 
-fn native_abstract(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Err(VmError::Fatal(String::from("abstract/native method called"))) }
+fn native_abstract(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    if vm.throw_trace {
+        let mut ctx = String::new();
+        for f in vm.call_names.iter().rev().take(10) { ctx.push_str(" <- "); ctx.push_str(f); }
+        vm.log_lines.push(alloc::format!("[absdbg] abstract method called {}", ctx));
+    }
+    Err(VmError::Fatal(String::from("abstract/native method called")))
+}
 fn native_new_runtime(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { let r = vm.alloc_obj("Ljava/lang/Runtime;")?; Ok(Val::Ref(r)) }
 fn native_available_processors(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(1)) }
 fn native_max_memory(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Long(64 * 1024 * 1024)) }

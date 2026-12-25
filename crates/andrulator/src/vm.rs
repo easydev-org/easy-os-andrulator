@@ -2855,7 +2855,9 @@ impl<'h> Vm<'h> {
                     VmError::Throw(r) => self.exc_message(*r),
                     VmError::Fatal(s) => s.clone(),
                 };
-                self.log_lines.push(alloc::format!("[bg-throw] {}", msg));
+                let mut ctx = String::new();
+                for f in self.call_names.iter().rev().take(8) { ctx.push_str(" <- "); ctx.push_str(f); }
+                self.log_lines.push(alloc::format!("[bg-throw] {} {}", msg, ctx));
             }
         }
         self.current_thread = prev;
