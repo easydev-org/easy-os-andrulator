@@ -573,6 +573,8 @@ pub struct Vm<'h> {
     /// be keyed by the VM's current thread identity object instead of just
     /// being a field on the ThreadLocal instance.
     pub tl_values: BTreeMap<(u32, u32), Val>,
+    /// sun.misc.Unsafe field offsets: index i represents offset (i+1)*8 -> (declaring class, field name).
+    pub unsafe_fields: Vec<(String, String)>,
     /// FileInputStream content cache (id stored in the guest object) so that
     /// reading a large file in chunks does not re-read it from the host on
     /// every call.
@@ -696,6 +698,7 @@ impl<'h> Vm<'h> {
             sys_props: BTreeMap::new(),
             fis_cache: Vec::new(),
             tl_values: BTreeMap::new(),
+            unsafe_fields: Vec::new(),
             max_frames: 60,
             gc_roots: Vec::new(),
             gc_frame_ptrs: Vec::new(),

@@ -1221,7 +1221,37 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/concurrent/atomic/AtomicReferenceArray;", "getAndSet", "(ILjava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC, native_ara_get_set);
     vm.reg_method("Ljava/util/concurrent/atomic/AtomicReferenceArray;", "compareAndSet", "(ILjava/lang/Object;Ljava/lang/Object;)Z", ACC_PUBLIC, native_ara_cas);
     vm.reg_class("Ljava/util/concurrent/atomic/AtomicLongArray;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;"], ACC_PUBLIC);
+    vm.reg_inst_field("Ljava/util/concurrent/atomic/AtomicLongArray;", "array", "[J");
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicLongArray;", "<init>", "(I)V", ACC_PUBLIC, native_ala_init);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicLongArray;", "<init>", "([J)V", ACC_PUBLIC, native_ala_init_arr);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicLongArray;", "length", "()I", ACC_PUBLIC, native_ala_len);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicLongArray;", "get", "(I)J", ACC_PUBLIC, native_ala_get);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicLongArray;", "set", "(IJ)V", ACC_PUBLIC, native_ala_set);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicLongArray;", "lazySet", "(IJ)V", ACC_PUBLIC, native_ala_set);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicLongArray;", "getAndSet", "(IJ)J", ACC_PUBLIC, native_ala_get_set);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicLongArray;", "compareAndSet", "(IJJ)Z", ACC_PUBLIC, native_ala_cas);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicLongArray;", "incrementAndGet", "(I)J", ACC_PUBLIC, native_ala_inc);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicLongArray;", "getAndIncrement", "(I)J", ACC_PUBLIC, native_ala_get_inc);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicLongArray;", "decrementAndGet", "(I)J", ACC_PUBLIC, native_ala_dec);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicLongArray;", "getAndAdd", "(IJ)J", ACC_PUBLIC, native_ala_get_add);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicLongArray;", "addAndGet", "(IJ)J", ACC_PUBLIC, native_ala_add_get);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicLongArray;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_ala_to_string);
+
     vm.reg_class("Ljava/util/concurrent/atomic/AtomicIntegerArray;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;"], ACC_PUBLIC);
+    vm.reg_inst_field("Ljava/util/concurrent/atomic/AtomicIntegerArray;", "array", "[I");
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicIntegerArray;", "<init>", "(I)V", ACC_PUBLIC, native_aia_init);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicIntegerArray;", "<init>", "([I)V", ACC_PUBLIC, native_aia_init_arr);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicIntegerArray;", "length", "()I", ACC_PUBLIC, native_aia_len);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicIntegerArray;", "get", "(I)I", ACC_PUBLIC, native_aia_get);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicIntegerArray;", "set", "(II)V", ACC_PUBLIC, native_aia_set);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicIntegerArray;", "lazySet", "(II)V", ACC_PUBLIC, native_aia_set);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicIntegerArray;", "getAndSet", "(II)I", ACC_PUBLIC, native_aia_get_set);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicIntegerArray;", "compareAndSet", "(III)Z", ACC_PUBLIC, native_aia_cas);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicIntegerArray;", "incrementAndGet", "(I)I", ACC_PUBLIC, native_aia_inc);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicIntegerArray;", "getAndIncrement", "(I)I", ACC_PUBLIC, native_aia_get_inc);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicIntegerArray;", "decrementAndGet", "(I)I", ACC_PUBLIC, native_aia_dec);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicIntegerArray;", "getAndAdd", "(II)I", ACC_PUBLIC, native_aia_get_add);
+    vm.reg_method("Ljava/util/concurrent/atomic/AtomicIntegerArray;", "addAndGet", "(II)I", ACC_PUBLIC, native_aia_add_get);
     vm.reg_class("Ljava/util/concurrent/atomic/AtomicMarkableReference;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     vm.reg_method("Ljava/util/concurrent/atomic/AtomicMarkableReference;", "<init>", "(Ljava/lang/Object;Z)V", ACC_PUBLIC, native_noop);
     vm.reg_class("Ljava/lang/IllegalAccessError;", Some("Ljava/lang/IncompatibleClassChangeError;"), &[], ACC_PUBLIC);
@@ -5835,6 +5865,35 @@ fn register_reflection_natives(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/reflect/Proxy;", "newProxyInstance", "(Ljava/lang/ClassLoader;[Ljava/lang/Class;Ljava/lang/reflect/InvocationHandler;)Ljava/lang/Object;", ACC_PUBLIC | ACC_STATIC, native_proxy_new_instance);
     vm.reg_method("Ljava/lang/reflect/Proxy;", "isProxyClass", "(Ljava/lang/Class;)Z", ACC_PUBLIC | ACC_STATIC, native_proxy_is_proxy_class);
 
+    // sun.misc.Unsafe (used by kotlinx.coroutines AtomicFU / StateFlowImpl on Android)
+    vm.reg_class("Lsun/misc/Unsafe;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_static_field("Lsun/misc/Unsafe;", "theUnsafe", "Lsun/misc/Unsafe;");
+    {
+        let u = vm.alloc_obj("Lsun/misc/Unsafe;").unwrap_or(0);
+        let _ = vm.set_static_field("Lsun/misc/Unsafe;", "theUnsafe", Val::Ref(u));
+    }
+    vm.reg_method("Lsun/misc/Unsafe;", "objectFieldOffset", "(Ljava/lang/reflect/Field;)J", ACC_PUBLIC, native_unsafe_field_offset);
+    vm.reg_method("Lsun/misc/Unsafe;", "arrayBaseOffset", "(Ljava/lang/Class;)I", ACC_PUBLIC, native_zero);
+    vm.reg_method("Lsun/misc/Unsafe;", "arrayIndexScale", "(Ljava/lang/Class;)I", ACC_PUBLIC, native_one);
+    vm.reg_method("Lsun/misc/Unsafe;", "getObjectVolatile", "(Ljava/lang/Object;J)Ljava/lang/Object;", ACC_PUBLIC, native_unsafe_get_obj);
+    vm.reg_method("Lsun/misc/Unsafe;", "putObjectVolatile", "(Ljava/lang/Object;JLjava/lang/Object;)V", ACC_PUBLIC, native_unsafe_put_obj);
+    vm.reg_method("Lsun/misc/Unsafe;", "getObject", "(Ljava/lang/Object;J)Ljava/lang/Object;", ACC_PUBLIC, native_unsafe_get_obj);
+    vm.reg_method("Lsun/misc/Unsafe;", "putObject", "(Ljava/lang/Object;JLjava/lang/Object;)V", ACC_PUBLIC, native_unsafe_put_obj);
+    vm.reg_method("Lsun/misc/Unsafe;", "getIntVolatile", "(Ljava/lang/Object;J)I", ACC_PUBLIC, native_unsafe_get_int);
+    vm.reg_method("Lsun/misc/Unsafe;", "putIntVolatile", "(Ljava/lang/Object;JI)V", ACC_PUBLIC, native_unsafe_put_int);
+    vm.reg_method("Lsun/misc/Unsafe;", "getInt", "(Ljava/lang/Object;J)I", ACC_PUBLIC, native_unsafe_get_int);
+    vm.reg_method("Lsun/misc/Unsafe;", "putInt", "(Ljava/lang/Object;JI)V", ACC_PUBLIC, native_unsafe_put_int);
+    vm.reg_method("Lsun/misc/Unsafe;", "getLongVolatile", "(Ljava/lang/Object;J)J", ACC_PUBLIC, native_unsafe_get_long);
+    vm.reg_method("Lsun/misc/Unsafe;", "putLongVolatile", "(Ljava/lang/Object;JJ)V", ACC_PUBLIC, native_unsafe_put_long);
+    vm.reg_method("Lsun/misc/Unsafe;", "getLong", "(Ljava/lang/Object;J)J", ACC_PUBLIC, native_unsafe_get_long);
+    vm.reg_method("Lsun/misc/Unsafe;", "putLong", "(Ljava/lang/Object;JJ)V", ACC_PUBLIC, native_unsafe_put_long);
+    vm.reg_method("Lsun/misc/Unsafe;", "compareAndSwapObject", "(Ljava/lang/Object;JLjava/lang/Object;Ljava/lang/Object;)Z", ACC_PUBLIC, native_unsafe_cas_obj);
+    vm.reg_method("Lsun/misc/Unsafe;", "compareAndSwapInt", "(Ljava/lang/Object;JII)Z", ACC_PUBLIC, native_unsafe_cas_int);
+    vm.reg_method("Lsun/misc/Unsafe;", "compareAndSwapLong", "(Ljava/lang/Object;JJJ)Z", ACC_PUBLIC, native_unsafe_cas_long);
+    vm.reg_method("Lsun/misc/Unsafe;", "getAndSetObject", "(Ljava/lang/Object;JLjava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC, native_unsafe_get_set_obj);
+    vm.reg_method("Lsun/misc/Unsafe;", "getAndAddInt", "(Ljava/lang/Object;JI)I", ACC_PUBLIC, native_unsafe_get_add_int);
+    vm.reg_method("Lsun/misc/Unsafe;", "getAndSetInt", "(Ljava/lang/Object;JI)I", ACC_PUBLIC, native_unsafe_get_set_int);
+
     // Field
     vm.reg_inst_field("Ljava/lang/reflect/Field;", "declaringClass", "Ljava/lang/String;");
     vm.reg_inst_field("Ljava/lang/reflect/Field;", "key", "Ljava/lang/String;");
@@ -7182,4 +7241,354 @@ fn native_field_get_annotation(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError
 fn native_field_is_annotation_present(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = native_field_get_annotation(vm, args)?;
     Ok(Val::Int(if r.as_ref() != 0 { 1 } else { 0 }))
+}
+
+// ---- sun.misc.Unsafe ----
+fn native_one(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { let _ = vm; Ok(Val::Int(1)) }
+fn unsafe_field_name(vm: &Vm, offset: i64) -> Option<String> {
+    if offset <= 0 { return None; }
+    let idx = (offset / 8 - 1) as usize;
+    vm.unsafe_fields.get(idx).map(|(_, name)| name.clone())
+}
+fn unsafe_field_value(vm: &Vm, obj: u32, offset: i64) -> Val {
+    if let Some(name) = unsafe_field_name(vm, offset) {
+        if let Ok(v) = vm.get_instance_field(obj, &name) { return v; }
+    }
+    Val::Int(0)
+}
+fn native_unsafe_field_offset(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let f = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let (dc, key) = field_fields(vm, f);
+    let (name, _) = field_parts(&key);
+    if let Some(pos) = vm.unsafe_fields.iter().position(|(c, n)| c == &dc && n == &name) {
+        return Ok(Val::Long(((pos as i64) + 1) * 8));
+    }
+    vm.unsafe_fields.push((dc, name));
+    Ok(Val::Long((vm.unsafe_fields.len() as i64) * 8))
+}
+fn native_unsafe_get_obj(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let obj = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let off = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    let v = unsafe_field_value(vm, obj, off);
+    Ok(match v { Val::Int(0) => Val::Ref(0), other => other })
+}
+fn native_unsafe_put_obj(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let obj = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let off = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    let val = args.get(3).copied().unwrap_or(Val::Ref(0));
+    let val = if matches!(val, Val::Int(0)) { Val::Ref(0) } else { val };
+    if let Some(name) = unsafe_field_name(vm, off) { let _ = vm.set_instance_field(obj, &name, val); }
+    Ok(Val::Int(0))
+}
+fn native_unsafe_get_int(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let obj = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let off = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    Ok(Val::Int(unsafe_field_value(vm, obj, off).as_int()))
+}
+fn native_unsafe_put_int(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let obj = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let off = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    let val = args.get(3).map(|v| v.as_int()).unwrap_or(0);
+    if let Some(name) = unsafe_field_name(vm, off) { let _ = vm.set_instance_field(obj, &name, Val::Int(val)); }
+    Ok(Val::Int(0))
+}
+fn native_unsafe_get_long(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let obj = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let off = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    let v = unsafe_field_value(vm, obj, off);
+    Ok(match v { Val::Long(x) => Val::Long(x), Val::Int(x) => Val::Long(x as i64), Val::Double(x) => Val::Long(x.to_bits() as i64), _ => Val::Long(0) })
+}
+fn native_unsafe_put_long(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let obj = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let off = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    let val = args.get(3).map(|v| v.as_long()).unwrap_or(0);
+    if let Some(name) = unsafe_field_name(vm, off) {
+        // preserve Double fields if the stored value was a Double constant
+        let cur = vm.get_instance_field(obj, &name).unwrap_or(Val::Int(0));
+        let nv = match cur { Val::Double(_) => Val::Double(f64::from_bits(val as u64)), _ => Val::Long(val) };
+        let _ = vm.set_instance_field(obj, &name, nv);
+    }
+    Ok(Val::Int(0))
+}
+fn unsafe_same(a: Val, b: Val) -> bool {
+    let ar = a.as_ref(); let br = b.as_ref();
+    if ar != 0 || br != 0 { return ar == br; }
+    // both null-ish
+    matches!(a, Val::Ref(_) | Val::Int(0)) && matches!(b, Val::Ref(_) | Val::Int(0))
+}
+fn native_unsafe_cas_obj(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let obj = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let off = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    let expect = args.get(3).copied().unwrap_or(Val::Ref(0));
+    let update = args.get(4).copied().unwrap_or(Val::Ref(0));
+    let cur = unsafe_field_value(vm, obj, off);
+    if unsafe_same(cur, expect) {
+        let nv = if matches!(update, Val::Int(0)) { Val::Ref(0) } else { update };
+        if let Some(name) = unsafe_field_name(vm, off) { let _ = vm.set_instance_field(obj, &name, nv); }
+        Ok(Val::Int(1))
+    } else { Ok(Val::Int(0)) }
+}
+fn native_unsafe_cas_int(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let obj = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let off = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    let expect = args.get(3).map(|v| v.as_int()).unwrap_or(0);
+    let update = args.get(4).map(|v| v.as_int()).unwrap_or(0);
+    let cur = unsafe_field_value(vm, obj, off).as_int();
+    if cur == expect {
+        if let Some(name) = unsafe_field_name(vm, off) { let _ = vm.set_instance_field(obj, &name, Val::Int(update)); }
+        Ok(Val::Int(1))
+    } else { Ok(Val::Int(0)) }
+}
+fn native_unsafe_cas_long(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let obj = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let off = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    let expect = args.get(3).map(|v| v.as_long()).unwrap_or(0);
+    let update = args.get(4).map(|v| v.as_long()).unwrap_or(0);
+    let cur = unsafe_field_value(vm, obj, off).as_long();
+    if cur == expect {
+        if let Some(name) = unsafe_field_name(vm, off) {
+            let old = vm.get_instance_field(obj, &name).unwrap_or(Val::Int(0));
+            let nv = match old { Val::Double(_) => Val::Double(f64::from_bits(update as u64)), _ => Val::Long(update) };
+            let _ = vm.set_instance_field(obj, &name, nv);
+        }
+        Ok(Val::Int(1))
+    } else { Ok(Val::Int(0)) }
+}
+fn native_unsafe_get_set_obj(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let obj = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let off = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    let update = args.get(3).copied().unwrap_or(Val::Ref(0));
+    let cur = unsafe_field_value(vm, obj, off);
+    let nv = if matches!(update, Val::Int(0)) { Val::Ref(0) } else { update };
+    if let Some(name) = unsafe_field_name(vm, off) { let _ = vm.set_instance_field(obj, &name, nv); }
+    let cur = if matches!(cur, Val::Int(0)) { Val::Ref(0) } else { cur };
+    Ok(cur)
+}
+fn native_unsafe_get_add_int(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let obj = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let off = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    let delta = args.get(3).map(|v| v.as_int()).unwrap_or(0);
+    let cur = unsafe_field_value(vm, obj, off).as_int();
+    if let Some(name) = unsafe_field_name(vm, off) { let _ = vm.set_instance_field(obj, &name, Val::Int(cur.wrapping_add(delta))); }
+    Ok(Val::Int(cur))
+}
+fn native_unsafe_get_set_int(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let obj = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let off = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    let update = args.get(3).map(|v| v.as_int()).unwrap_or(0);
+    let cur = unsafe_field_value(vm, obj, off).as_int();
+    if let Some(name) = unsafe_field_name(vm, off) { let _ = vm.set_instance_field(obj, &name, Val::Int(update)); }
+    Ok(Val::Int(cur))
+}
+
+// ---- AtomicLongArray / AtomicIntegerArray ----
+fn ala_arr(vm: &Vm, r: u32) -> u32 {
+    match vm.get_instance_field(r, "array") { Ok(Val::Ref(a)) => a, _ => 0 }
+}
+fn arr_long_get(vm: &Vm, arr: u32, i: i32) -> Result<i64, VmError> {
+    if let crate::vm::ObjData::Array(ref a) = vm.obj(arr)?.data {
+        if i >= 0 && (i as usize) < a.len() { return Ok(a[i as usize].as_long()); }
+    }
+    Ok(0)
+}
+fn arr_long_set(vm: &mut Vm, arr: u32, i: i32, v: i64) -> Result<(), VmError> {
+    if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data {
+        if i >= 0 && (i as usize) < a.len() { a[i as usize] = Val::Long(v); }
+    }
+    Ok(())
+}
+fn arr_int_get(vm: &Vm, arr: u32, i: i32) -> Result<i32, VmError> {
+    if let crate::vm::ObjData::Array(ref a) = vm.obj(arr)?.data {
+        if i >= 0 && (i as usize) < a.len() { return Ok(a[i as usize].as_int()); }
+    }
+    Ok(0)
+}
+fn arr_int_set(vm: &mut Vm, arr: u32, i: i32, v: i32) -> Result<(), VmError> {
+    if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data {
+        if i >= 0 && (i as usize) < a.len() { a[i as usize] = Val::Int(v); }
+    }
+    Ok(())
+}
+fn native_ala_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let n = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let a = vm.alloc_array("[J", n, Val::Long(0))?;
+    vm.set_instance_field(r, "array", Val::Ref(a))?;
+    Ok(Val::Int(0))
+}
+fn native_ala_init_arr(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let src = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let vals: Vec<Val> = match vm.obj(src)?.data { crate::vm::ObjData::Array(ref a) => a.clone(), _ => Vec::new() };
+    let a = vm.alloc_array("[J", vals.len(), Val::Long(0))?;
+    for (i, v) in vals.iter().enumerate() { arr_long_set(vm, a, i as i32, v.as_long())?; }
+    vm.set_instance_field(r, "array", Val::Ref(a))?;
+    Ok(Val::Int(0))
+}
+fn native_ala_len(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = ala_arr(vm, args[0].as_ref());
+    let n = if a != 0 { match vm.obj(a)?.data { crate::vm::ObjData::Array(ref v) => v.len() as i32, _ => 0 } } else { 0 };
+    Ok(Val::Int(n))
+}
+fn native_ala_get(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = ala_arr(vm, args[0].as_ref());
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    Ok(Val::Long(arr_long_get(vm, a, i)?))
+}
+fn native_ala_set(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = ala_arr(vm, args[0].as_ref());
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let v = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    arr_long_set(vm, a, i, v)?;
+    Ok(Val::Int(0))
+}
+fn native_ala_get_set(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = ala_arr(vm, args[0].as_ref());
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let v = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    let cur = arr_long_get(vm, a, i)?;
+    arr_long_set(vm, a, i, v)?;
+    Ok(Val::Long(cur))
+}
+fn native_ala_cas(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = ala_arr(vm, args[0].as_ref());
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let expect = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    let update = args.get(3).map(|v| v.as_long()).unwrap_or(0);
+    let cur = arr_long_get(vm, a, i)?;
+    if cur == expect { arr_long_set(vm, a, i, update)?; Ok(Val::Int(1)) } else { Ok(Val::Int(0)) }
+}
+fn native_ala_inc(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = ala_arr(vm, args[0].as_ref());
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let n = arr_long_get(vm, a, i)?.wrapping_add(1);
+    arr_long_set(vm, a, i, n)?;
+    Ok(Val::Long(n))
+}
+fn native_ala_get_inc(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = ala_arr(vm, args[0].as_ref());
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let cur = arr_long_get(vm, a, i)?;
+    arr_long_set(vm, a, i, cur.wrapping_add(1))?;
+    Ok(Val::Long(cur))
+}
+fn native_ala_dec(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = ala_arr(vm, args[0].as_ref());
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let n = arr_long_get(vm, a, i)?.wrapping_sub(1);
+    arr_long_set(vm, a, i, n)?;
+    Ok(Val::Long(n))
+}
+fn native_ala_get_add(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = ala_arr(vm, args[0].as_ref());
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let d = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    let cur = arr_long_get(vm, a, i)?;
+    arr_long_set(vm, a, i, cur.wrapping_add(d))?;
+    Ok(Val::Long(cur))
+}
+fn native_ala_add_get(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = ala_arr(vm, args[0].as_ref());
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let d = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    let n = arr_long_get(vm, a, i)?.wrapping_add(d);
+    arr_long_set(vm, a, i, n)?;
+    Ok(Val::Long(n))
+}
+fn native_ala_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = ala_arr(vm, args[0].as_ref());
+    let vals: Vec<i64> = if a != 0 { match vm.obj(a)?.data { crate::vm::ObjData::Array(ref v) => v.iter().map(|x| x.as_long()).collect(), _ => Vec::new() } } else { Vec::new() };
+    let mut s = String::from("[");
+    for (i, v) in vals.iter().enumerate() { if i > 0 { s.push_str(", "); } s.push_str(&alloc::format!("{}", v)); }
+    s.push(']');
+    let r = vm.alloc_string(&s); Ok(Val::Ref(r))
+}
+fn aia_arr(vm: &Vm, r: u32) -> u32 {
+    match vm.get_instance_field(r, "array") { Ok(Val::Ref(a)) => a, _ => 0 }
+}
+fn native_aia_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let n = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let a = vm.alloc_array("[I", n, Val::Int(0))?;
+    vm.set_instance_field(r, "array", Val::Ref(a))?;
+    Ok(Val::Int(0))
+}
+fn native_aia_init_arr(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let src = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let vals: Vec<Val> = match vm.obj(src)?.data { crate::vm::ObjData::Array(ref a) => a.clone(), _ => Vec::new() };
+    let a = vm.alloc_array("[I", vals.len(), Val::Int(0))?;
+    for (i, v) in vals.iter().enumerate() { arr_int_set(vm, a, i as i32, v.as_int())?; }
+    vm.set_instance_field(r, "array", Val::Ref(a))?;
+    Ok(Val::Int(0))
+}
+fn native_aia_len(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = aia_arr(vm, args[0].as_ref());
+    let n = if a != 0 { match vm.obj(a)?.data { crate::vm::ObjData::Array(ref v) => v.len() as i32, _ => 0 } } else { 0 };
+    Ok(Val::Int(n))
+}
+fn native_aia_get(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = aia_arr(vm, args[0].as_ref());
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    Ok(Val::Int(arr_int_get(vm, a, i)?))
+}
+fn native_aia_set(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = aia_arr(vm, args[0].as_ref());
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let v = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    arr_int_set(vm, a, i, v)?;
+    Ok(Val::Int(0))
+}
+fn native_aia_get_set(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = aia_arr(vm, args[0].as_ref());
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let v = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    let cur = arr_int_get(vm, a, i)?;
+    arr_int_set(vm, a, i, v)?;
+    Ok(Val::Int(cur))
+}
+fn native_aia_cas(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = aia_arr(vm, args[0].as_ref());
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let expect = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    let update = args.get(3).map(|v| v.as_int()).unwrap_or(0);
+    let cur = arr_int_get(vm, a, i)?;
+    if cur == expect { arr_int_set(vm, a, i, update)?; Ok(Val::Int(1)) } else { Ok(Val::Int(0)) }
+}
+fn native_aia_inc(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = aia_arr(vm, args[0].as_ref());
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let n = arr_int_get(vm, a, i)?.wrapping_add(1);
+    arr_int_set(vm, a, i, n)?;
+    Ok(Val::Int(n))
+}
+fn native_aia_get_inc(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = aia_arr(vm, args[0].as_ref());
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let cur = arr_int_get(vm, a, i)?;
+    arr_int_set(vm, a, i, cur.wrapping_add(1))?;
+    Ok(Val::Int(cur))
+}
+fn native_aia_dec(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = aia_arr(vm, args[0].as_ref());
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let n = arr_int_get(vm, a, i)?.wrapping_sub(1);
+    arr_int_set(vm, a, i, n)?;
+    Ok(Val::Int(n))
+}
+fn native_aia_get_add(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = aia_arr(vm, args[0].as_ref());
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let d = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    let cur = arr_int_get(vm, a, i)?;
+    arr_int_set(vm, a, i, cur.wrapping_add(d))?;
+    Ok(Val::Int(cur))
+}
+fn native_aia_add_get(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = aia_arr(vm, args[0].as_ref());
+    let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let d = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    let n = arr_int_get(vm, a, i)?.wrapping_add(d);
+    arr_int_set(vm, a, i, n)?;
+    Ok(Val::Int(n))
 }
