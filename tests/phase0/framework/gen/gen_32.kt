@@ -3,22 +3,133 @@ package android.net
 import andru.stub.Stub
 
 open class ConnectivityManager {
+    private val callbacks: ArrayList<Pair<android.net.NetworkRequest?, android.net.ConnectivityManager.NetworkCallback>> = ArrayList()
+    private val defaultCallbacks: ArrayList<android.net.ConnectivityManager.NetworkCallback> = ArrayList()
     constructor()
-    open fun getNetworkInfo(i: Int): android.net.NetworkInfo = Stub.make("Landroid/net/NetworkInfo;", 2) as android.net.NetworkInfo
-    open fun getRestrictBackgroundStatus(): Int = 0
+    private fun activeNetwork(): android.net.Network = android.net.Network(1)
+    open fun getActiveNetwork(): android.net.Network = activeNetwork()
+    open fun getActiveNetworkInfo(): android.net.NetworkInfo = android.net.NetworkInfo(1)
+    open fun getNetworkInfo(i: Int): android.net.NetworkInfo = android.net.NetworkInfo(i)
+    open fun getNetworkCapabilities(network: android.net.Network?): android.net.NetworkCapabilities {
+        if (network == null) return android.net.NetworkCapabilities()
+        val caps = android.net.NetworkCapabilities()
+        caps.internet = true
+        caps.validated = true
+        caps.notMetered = true
+        return caps
+    }
     open fun isActiveNetworkMetered(): Boolean = false
+    open fun registerNetworkCallback(request: android.net.NetworkRequest, callback: android.net.ConnectivityManager.NetworkCallback) {
+        callbacks.add(Pair(request, callback))
+        val net = activeNetwork()
+        try { callback.onAvailable(net) } catch (e: Throwable) { }
+        try { callback.onCapabilitiesChanged(net, getNetworkCapabilities(net)!!) } catch (e: Throwable) { }
+        try { callback.onBlockedStatusChanged(net, false) } catch (e: Throwable) { }
+    }
+    open fun registerDefaultNetworkCallback(callback: android.net.ConnectivityManager.NetworkCallback) {
+        defaultCallbacks.add(callback)
+        val net = activeNetwork()
+        try { callback.onAvailable(net) } catch (e: Throwable) { }
+        try { callback.onCapabilitiesChanged(net, getNetworkCapabilities(net)!!) } catch (e: Throwable) { }
+        try { callback.onBlockedStatusChanged(net, false) } catch (e: Throwable) { }
+    }
+    open fun unregisterNetworkCallback(callback: android.net.ConnectivityManager.NetworkCallback) {
+        callbacks.removeAll { it.second === callback }
+        defaultCallbacks.remove(callback)
+    }
+    open fun addDefaultNetworkActiveListener(l: Any?) { }
+    open fun removeDefaultNetworkActiveListener(l: Any?) { }
+    open fun getRestrictBackgroundStatus(): Int = 0
+
+    open class NetworkCallback {
+        constructor()
+        open fun onAvailable(network: android.net.Network) { }
+        open fun onLost(network: android.net.Network) { }
+        open fun onCapabilitiesChanged(network: android.net.Network, networkCapabilities: android.net.NetworkCapabilities) { }
+        open fun onLinkPropertiesChanged(network: android.net.Network, linkProperties: Any?) { }
+        open fun onUnavailable() { }
+        open fun onBlockedStatusChanged(network: android.net.Network, blocked: Boolean) { }
+    }
+}
+
+open class Network {
+    private val netId: Int
+    constructor() { netId = 1 }
+    constructor(id: Int) { netId = id }
+    fun getNetworkHandle(): Long = netId.toLong()
+    override fun hashCode(): Int = netId
+    override fun equals(other: Any?): Boolean = other is android.net.Network && other.netId == netId
+    override fun toString(): String = "Network(" + netId + ")"
+}
+
+open class NetworkCapabilities {
+    var internet: Boolean = false
+    var validated: Boolean = false
+    var notMetered: Boolean = false
+    var metered: Boolean = true
+    var transportWifi: Boolean = true
+    var transportCellular: Boolean = false
+    var transportEthernet: Boolean = false
+    var transportVpn: Boolean = false
+    constructor()
+    open fun hasCapability(c: Int): Boolean = when (c) {
+        12, 13, 14, 15, 16 -> internet
+        NET_CAPABILITY_NOT_METERED -> notMetered
+        NET_CAPABILITY_NOT_RESTRICTED, NET_CAPABILITY_NOT_VPN -> true
+        NET_CAPABILITY_NOT_ROAMING -> true
+        else -> false
+    }
+    open fun hasTransport(t: Int): Boolean = when (t) {
+        TRANSPORT_WIFI -> transportWifi
+        TRANSPORT_CELLULAR -> transportCellular
+        TRANSPORT_ETHERNET -> transportEthernet
+        TRANSPORT_VPN -> transportVpn
+        TRANSPORT_BLUETOOTH -> false
+        else -> false
+    }
+    companion object {
+        const val NET_CAPABILITY_INTERNET = 12
+        const val NET_CAPABILITY_NOT_METERED = 11
+        const val NET_CAPABILITY_NOT_RESTRICTED = 13
+        const val NET_CAPABILITY_NOT_VPN = 15
+        const val NET_CAPABILITY_VALIDATED = 16
+        const val NET_CAPABILITY_NOT_ROAMING = 18
+        const val TRANSPORT_CELLULAR = 0
+        const val TRANSPORT_WIFI = 1
+        const val TRANSPORT_BLUETOOTH = 2
+        const val TRANSPORT_ETHERNET = 3
+        const val TRANSPORT_VPN = 4
+    }
 }
 
 open class NetworkRequest {
+    private var capsValue: IntArray = IntArray(0)
+    private var transportValues: IntArray = IntArray(0)
+    constructor()
+    internal constructor(caps: IntArray, transports: IntArray) { capsValue = caps; transportValues = transports }
+    open fun hasCapability(c: Int): Boolean = capsValue.contains(c)
+    open fun hasTransport(t: Int): Boolean = transportValues.contains(t)
+    open fun getCapabilities(): IntArray = capsValue
+    open fun getTransportTypes(): IntArray = transportValues
+    open fun canBeSatisfiedBy(caps: android.net.NetworkCapabilities?): Boolean {
+        if (caps == null) return false
+        for (c in capsValue) { if (!caps.hasCapability(c)) return false }
+        if (transportValues.isNotEmpty()) {
+            var any = false
+            for (t in transportValues) { if (caps.hasTransport(t)) { any = true; break } }
+            if (!any) return false
+        }
+        return true
+    }
     class Builder {
-        private val caps: ArrayList<Int> = ArrayList()
-        private val transports: ArrayList<Int> = ArrayList()
+        private val caps = ArrayList<Int>()
+        private val transports = ArrayList<Int>()
         fun addCapability(c: Int): Builder { if (!caps.contains(c)) caps.add(c); return this }
         fun removeCapability(c: Int): Builder { caps.remove(c); return this }
         fun addTransportType(t: Int): Builder { if (!transports.contains(t)) transports.add(t); return this }
         fun removeTransportType(t: Int): Builder { transports.remove(t); return this }
         fun setUsesForcedMetered(b: Boolean): Builder { return this }
-        fun build(): NetworkRequest = NetworkRequest()
+        fun build(): NetworkRequest = NetworkRequest(caps.toIntArray(), transports.toIntArray())
     }
     companion object {
         const val NET_CAPABILITY_INTERNET = 12
@@ -28,8 +139,17 @@ open class NetworkRequest {
 }
 
 open class NetworkInfo {
-    constructor()
-    open fun getType(): Int = 0
+    private val typeValue: Int
+    constructor() { typeValue = 0 }
+    constructor(type: Int) { typeValue = type }
+    open fun getType(): Int = typeValue
+    open fun isConnected(): Boolean = true
+    open fun isAvailable(): Boolean = true
+    open fun isRoaming(): Boolean = false
+    open fun getState(): NetworkInfo.State = NetworkInfo.State.CONNECTED
+    open fun getSubtype(): Int = 0
+    open fun getTypeName(): String = "WIFI"
+    enum class State { CONNECTING, CONNECTED, DISCONNECTING, DISCONNECTED, SUSPENDED, UNKNOWN }
 }
 
 open class TrafficStats {

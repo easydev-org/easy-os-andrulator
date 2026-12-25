@@ -97,6 +97,7 @@ open class Context {
         "audio" -> ensureService("Landroid/media/AudioManager;")
         USER_SERVICE -> ensureService("Landroid/os/UserManager;")
         "jobscheduler" -> ensureService("Landroid/app/job/JobScheduler;")
+        "connectivity" -> ensureService("Landroid/net/ConnectivityManager;")
         else -> ensureService("Landroid/content/" + name + ";")
     }
 
