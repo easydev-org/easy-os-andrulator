@@ -576,8 +576,27 @@ class Bitmap {
     companion object {
         @JvmStatic fun createBitmap(width: Int, height: Int, config: Config): Bitmap = Bitmap(width, height, config)
         @JvmStatic fun createBitmap(width: Int, height: Int, config: Config, hasAlpha: Boolean, colorSpace: ColorSpace?): Bitmap = Bitmap(width, height, config)
-        @JvmStatic fun createBitmap(src: Bitmap, x: Int, y: Int, w: Int, h: Int): Bitmap = Bitmap(w, h, src.configValue)
-        @JvmStatic fun createBitmap(src: Bitmap, x: Int, y: Int, w: Int, h: Int, m: Matrix?, filter: Boolean): Bitmap = Bitmap(w, h, src.configValue)
+        @JvmStatic fun createBitmap(src: Bitmap, x: Int, y: Int, w: Int, h: Int): Bitmap {
+            val px = IntArray(w * h)
+            val sw = src.widthValue; val sh = src.heightValue
+            for (yy in 0 until h) {
+                val sy = y + yy
+                if (sy < 0 || sy >= sh) continue
+                for (xx in 0 until w) {
+                    val sx = x + xx
+                    if (sx < 0 || sx >= sw) continue
+                    px[yy * w + xx] = src.pixels[sy * sw + sx]
+                }
+            }
+            return Bitmap(w, h, src.configValue, px)
+        }
+        @JvmStatic fun createBitmap(src: Bitmap, x: Int, y: Int, w: Int, h: Int, m: Matrix?, filter: Boolean): Bitmap = createBitmap(src, x, y, w, h)
+        @JvmStatic external fun nativeScaleBitmap(pixels: IntArray, w: Int, h: Int, dw: Int, dh: Int): IntArray
+        @JvmStatic fun createScaledBitmap(src: Bitmap, dstWidth: Int, dstHeight: Int, filter: Boolean): Bitmap {
+            if (src.widthValue == dstWidth && src.heightValue == dstHeight) return src
+            val px = nativeScaleBitmap(src.pixels, src.widthValue, src.heightValue, dstWidth, dstHeight)
+            return Bitmap(dstWidth, dstHeight, src.configValue, px)
+        }
         @JvmStatic fun createBitmap(colors: IntArray, width: Int, height: Int, config: Config): Bitmap = Bitmap(width, height, config)
         @JvmStatic fun createBitmap(metrics: android.util.DisplayMetrics?, width: Int, height: Int, config: Config): Bitmap = Bitmap(width, height, config)
         @JvmStatic fun createBitmap(metrics: android.util.DisplayMetrics?, width: Int, height: Int, config: Config, hasAlpha: Boolean, colorSpace: ColorSpace?): Bitmap = Bitmap(width, height, config)

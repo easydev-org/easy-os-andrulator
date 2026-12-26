@@ -1517,6 +1517,34 @@ fn native_bitmap_decode_png_old(vm: &mut Vm, args: &[Val]) -> Result<Val, VmErro
     let arr = alloc_int_array(vm, &out)?;
     Ok(Val::Ref(arr))
 }
+fn native_bitmap_scale(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // args: (this/Companion, int[] pixels, int w, int h, int dw, int dh)
+    let base = if args.len() >= 6 { 1 } else { 0 };
+    let arr = args.get(base).map(|v| v.as_ref()).unwrap_or(0);
+    let w = args.get(base + 1).map(|v| v.as_int()).unwrap_or(0).max(1);
+    let h = args.get(base + 2).map(|v| v.as_int()).unwrap_or(0).max(1);
+    let dw = args.get(base + 3).map(|v| v.as_int()).unwrap_or(0).max(1);
+    let dh = args.get(base + 4).map(|v| v.as_int()).unwrap_or(0).max(1);
+    let src: Vec<i32> = match vm.obj(arr) {
+        Ok(o) => match &o.data { crate::vm::ObjData::Array(a) => a.iter().map(|v| v.as_int()).collect(), _ => Vec::new() },
+        Err(_) => Vec::new(),
+    };
+    let out = vm.alloc_array("[I", (dw as usize) * (dh as usize), Val::Int(0))?;
+    {
+        let mut px: Vec<i32> = Vec::with_capacity((dw as usize) * (dh as usize));
+        for y in 0..dh {
+            let sy = ((y as i64 * h as i64) / dh as i64).min(h as i64 - 1) as usize;
+            for x in 0..dw {
+                let sx = ((x as i64 * w as i64) / dw as i64).min(w as i64 - 1) as usize;
+                px.push(src.get(sy * w as usize + sx).copied().unwrap_or(0));
+            }
+        }
+        if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(out)?.data {
+            for (i, v) in px.iter().enumerate() { a[i] = Val::Int(*v); }
+        }
+    }
+    Ok(Val::Ref(out))
+}
 fn native_noop(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
 fn native_cond_await(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     // Single-threaded VM: use the await point to run queued background tasks
@@ -4998,6 +5026,8 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/util/DisplayInfo;", "nativeHeight", "()I", native_display_height);
     vm.register_native("Landroid/util/DisplayInfo;", "nativeDensityDpi", "()I", native_display_density);
     vm.register_native("Landroid/graphics/BitmapFactory;", "nativeDecodePng", "([BIZLandroid/graphics/BitmapFactory$Options;)Landroid/graphics/Bitmap;", native_bitmap_decode_png);
+    vm.register_native("Landroid/graphics/Bitmap;", "nativeScaleBitmap", "([IIIII)[I", native_bitmap_scale);
+    vm.register_native("Landroid/graphics/Bitmap$Companion;", "nativeScaleBitmap", "([IIIII)[I", native_bitmap_scale);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetString", "(I)Ljava/lang/String;", native_get_string);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetQuantityString", "(II)Ljava/lang/String;", native_get_quantity_string);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetColor", "(I)I", native_get_color);
