@@ -70,6 +70,7 @@ open class TextView : View {
     private var typefaceValue: android.graphics.Typeface? = null
     private var textWatchers: ArrayList<Any?> = ArrayList()
     private var compoundDrawables: Array<Any?> = arrayOf(null, null, null, null)
+    private var compoundDrawablePadding: Int = 0
     private var lineCountValue: Int = -1
 
     constructor() : super()
@@ -96,6 +97,10 @@ open class TextView : View {
     open fun setTextSize(unit: Int, size: Float) { textSizeValue = size; invalidate() }
     open fun getTextSize(): Float = textSizeValue
     open fun setTextColor(color: Int) { textColorValue = color; invalidate() }
+    open fun setTextColor(colors: android.content.res.ColorStateList?) {
+        if (colors != null) { textColorValue = colors.getDefaultColor(); invalidate() }
+    }
+    open fun getTextColors(): android.content.res.ColorStateList = android.content.res.ColorStateList.valueOf(textColorValue)
     open fun getCurrentTextColor(): Int = textColorValue
     open fun setGravity(g: Int) { gravityValue = g }
     open fun getGravity(): Int = gravityValue
@@ -114,7 +119,12 @@ open class TextView : View {
     open fun getInputType(): Int = inputTypeValue
     open fun setCompoundDrawables(l: android.graphics.drawable.Drawable?, t: android.graphics.drawable.Drawable?, r: android.graphics.drawable.Drawable?, b: android.graphics.drawable.Drawable?) { compoundDrawables = arrayOf(l, t, r, b); requestLayout(); invalidate() }
     open fun getCompoundDrawables(): Array<android.graphics.drawable.Drawable?> = arrayOf(compoundDrawables[0] as? android.graphics.drawable.Drawable, compoundDrawables[1] as? android.graphics.drawable.Drawable, compoundDrawables[2] as? android.graphics.drawable.Drawable, compoundDrawables[3] as? android.graphics.drawable.Drawable)
-    open fun setCompoundDrawablesRelative(l: android.graphics.drawable.Drawable?, t: android.graphics.drawable.Drawable?, r: android.graphics.drawable.Drawable?, b: android.graphics.drawable.Drawable?) { }
+    open fun setCompoundDrawablesRelative(l: android.graphics.drawable.Drawable?, t: android.graphics.drawable.Drawable?, r: android.graphics.drawable.Drawable?, b: android.graphics.drawable.Drawable?) { compoundDrawables = arrayOf(l, t, r, b); requestLayout(); invalidate() }
+    open fun getCompoundDrawablesRelative(): Array<android.graphics.drawable.Drawable?> = getCompoundDrawables()
+    open fun setCompoundDrawablePadding(pad: Int) { compoundDrawablePadding = pad }
+    open fun getCompoundDrawablePadding(): Int = compoundDrawablePadding
+    open fun setCompoundDrawablesRelativeWithIntrinsicBounds(l: android.graphics.drawable.Drawable?, t: android.graphics.drawable.Drawable?, r: android.graphics.drawable.Drawable?, b: android.graphics.drawable.Drawable?) { setCompoundDrawablesRelative(l, t, r, b) }
+    open fun setCompoundDrawablesRelativeWithIntrinsicBounds(l: Int, t: Int, r: Int, b: Int) { }
     open fun setCompoundDrawablesWithIntrinsicBounds(l: android.graphics.drawable.Drawable?, t: android.graphics.drawable.Drawable?, r: android.graphics.drawable.Drawable?, b: android.graphics.drawable.Drawable?) { }
     open fun setCompoundDrawablesWithIntrinsicBounds(l: Int, t: Int, r: Int, b: Int) { }
     open fun setTypeface(tf: Any?) { typefaceValue = tf as? android.graphics.Typeface; invalidate() }

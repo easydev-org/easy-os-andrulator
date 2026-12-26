@@ -660,8 +660,8 @@ class TypedArray {
     fun close() { }
 }
 
-open class ColorStateList(private val colors: IntArray) {
-    fun getDefaultColor(): Int = if (colors.isNotEmpty()) colors[0] else 0
+open class ColorStateList(private val colors: IntArray = IntArray(0)) {
+    fun getDefaultColor(): Int = if (colors != null && colors.isNotEmpty()) colors[0] else 0
     fun getColorForState(state: IntArray?, defaultColor: Int): Int = getDefaultColor()
     fun isStateful(): Boolean = colors.size > 1
     companion object {
