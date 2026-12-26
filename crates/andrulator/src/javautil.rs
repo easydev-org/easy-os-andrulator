@@ -308,6 +308,7 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/io/BufferedOutputStream;", "<init>", "(Ljava/io/OutputStream;I)V", ACC_PUBLIC, native_noop);
     vm.reg_class("Ljava/io/BufferedReader;", Some("Ljava/io/Reader;"), &[], ACC_PUBLIC);
     vm.reg_inst_field("Ljava/io/BufferedReader;", "in", "Ljava/io/Reader;");
+    vm.reg_inst_field("Ljava/io/BufferedReader;", "pushback", "I");
     vm.reg_method("Ljava/io/BufferedReader;", "<init>", "(Ljava/io/Reader;)V", ACC_PUBLIC, native_reader_init);
     vm.reg_method("Ljava/io/BufferedReader;", "<init>", "(Ljava/io/Reader;I)V", ACC_PUBLIC, native_reader_init);
     vm.reg_method("Ljava/io/BufferedReader;", "read", "()I", ACC_PUBLIC, native_reader_read);
@@ -325,6 +326,7 @@ pub fn register(vm: &mut Vm) {
     vm.reg_inst_field("Ljava/io/InputStreamReader;", "in", "Ljava/io/InputStream;");
     vm.reg_inst_field("Ljava/io/InputStreamReader;", "pending", "Ljava/lang/String;");
     vm.reg_inst_field("Ljava/io/InputStreamReader;", "ppos", "I");
+    vm.reg_inst_field("Ljava/io/InputStreamReader;", "pushback", "I");
     vm.reg_method("Ljava/io/InputStreamReader;", "<init>", "(Ljava/io/InputStream;)V", ACC_PUBLIC, native_isr_init);
     vm.reg_method("Ljava/io/InputStreamReader;", "<init>", "(Ljava/io/InputStream;Ljava/lang/String;)V", ACC_PUBLIC, native_isr_init);
     vm.reg_method("Ljava/io/InputStreamReader;", "<init>", "(Ljava/io/InputStream;Ljava/nio/charset/Charset;)V", ACC_PUBLIC, native_isr_init);
@@ -2621,6 +2623,13 @@ fn reader_in(vm: &Vm, r: u32) -> u32 {
     match vm.get_instance_field(r, "in") { Ok(Val::Ref(p)) => p, _ => 0 }
 }
 fn reader_next(vm: &mut Vm, r: u32) -> Result<i32, VmError> {
+    // One-char pushback (used by readLine for CRLF handling).
+    if let Ok(Val::Int(pb)) = vm.get_instance_field(r, "pushback") {
+        if pb >= 0 {
+            let _ = vm.set_instance_field(r, "pushback", Val::Int(-1));
+            return Ok(pb);
+        }
+    }
     // InputStreamReader: decode bytes from the wrapped InputStream.
     let cls = vm.class_of(r).map(String::from).unwrap_or_default();
     if cls == "Ljava/io/InputStreamReader;" {
@@ -2691,7 +2700,14 @@ fn native_buffered_read_line(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> 
         if c < 0 { break; }
         got = true;
         if c == 10 { break; }
-        if c == 13 { break; }
+        if c == 13 {
+            // CRLF: consume the following LF if present.
+            let n = reader_next(vm, r)?;
+            if n >= 0 && n != 10 {
+                let _ = vm.set_instance_field(r, "pushback", Val::Int(n));
+            }
+            break;
+        }
         if let Some(ch) = char::from_u32(c as u32) { out.push(ch); }
     }
     if !got { return Ok(Val::Ref(0)); }
