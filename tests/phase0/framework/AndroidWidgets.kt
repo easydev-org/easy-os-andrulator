@@ -87,7 +87,8 @@ open class TextView : View {
     open fun setText(t: CharSequence?, type: BufferType?) { setText(t) }
     open fun setText(t: CharSequence?, type: BufferType?, notify: Boolean) { setText(t) }
     open fun getBufferType(): BufferType = BufferType.NORMAL
-    open fun setText(t: CharSequence?) { textValue = t ?: ""; layoutValue = null; invalidate() }
+    internal fun setTextValue(t: CharSequence?) { textValue = t ?: ""; layoutValue = null; invalidate() }
+    open fun setText(t: CharSequence?) { setTextValue(t) }
     open fun setText(resid: Int) { try { textValue = context!!.resources.getString(resid) } catch (e: Throwable) { } }
     open fun setText(resid: Int, type: BufferType?) { setText(resid) }
     open fun getText(): CharSequence = textValue
@@ -278,10 +279,32 @@ open class Button : TextView {
 }
 
 open class EditText : TextView {
+    private var editableValue: android.text.SpannableStringBuilder? = null
     constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    override fun setText(t: CharSequence?) {
+        var e = editableValue
+        if (e == null) { e = android.text.SpannableStringBuilder(); editableValue = e }
+        e.clear(); e.append(t ?: "")
+        setTextValue(e.toString())
+    }
+    override fun getText(): CharSequence {
+        var e = editableValue
+        if (e == null) {
+            e = android.text.SpannableStringBuilder(super.getText().toString())
+            editableValue = e
+            setTextValue(e.toString())
+        }
+        return e
+    }
+    override fun append(t: CharSequence?) {
+        var e = editableValue
+        if (e == null) { getText(); e = editableValue }
+        e?.append(t)
+        setTextValue(e?.toString() ?: "")
+    }
     open fun setSelection(i: Int) { }
     open fun setSelection(a: Int, b: Int) { }
     open fun getSelectionStart(): Int = 0

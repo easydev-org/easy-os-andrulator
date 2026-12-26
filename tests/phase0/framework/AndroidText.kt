@@ -24,29 +24,66 @@ interface TextWatcher {
     fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { }
     fun afterTextChanged(s: Editable?) { }
 }
-interface Editable {
-    fun length(): Int
-    fun setSpan(what: Any?, start: Int, end: Int, flags: Int)
-    fun getSpans(start: Int, end: Int, type: Class<*>): Array<Any>
-    fun getSpanFlags(what: Any?): Int
-    fun getSpanStart(what: Any?): Int
-    fun removeSpan(what: Any?)
-}
-interface Spannable : Editable
-interface Spanned {
-    fun length(): Int
+interface Spanned : CharSequence {
+    override val length: Int
     fun getSpans(start: Int, end: Int, type: Class<*>): Array<Any>
     fun nextSpanTransition(start: Int, limit: Int, type: Class<*>): Int
     fun getSpanStart(tag: Any?): Int
     fun getSpanEnd(tag: Any?): Int
     fun getSpanFlags(tag: Any?): Int
-    fun get(i: Int): Char
+    override fun get(index: Int): Char
+}
+interface Editable : Spanned {
+    fun setSpan(what: Any?, start: Int, end: Int, flags: Int)
+    fun removeSpan(what: Any?)
+    fun clear()
+    fun append(text: CharSequence?): Editable
+    fun append(text: CharSequence?, start: Int, end: Int): Editable
+    fun replace(st: Int, en: Int, text: CharSequence?): Editable
+    fun replace(st: Int, en: Int, text: CharSequence?, start: Int, end: Int): Editable
+    fun insert(where: Int, text: CharSequence?): Editable
+    fun insert(where: Int, text: CharSequence?, start: Int, end: Int): Editable
+    fun delete(st: Int, en: Int): Editable
+}
+interface Spannable : Editable
+/** Mutable SpannableStringBuilder used by EditText.getText() / Editable APIs. */
+open class SpannableStringBuilder : Editable {
+    private val sb: StringBuilder = StringBuilder()
+    private val spans: ArrayList<SpannableString.SpanEntry> = ArrayList()
+    constructor() : super()
+    constructor(text: CharSequence?) : super() { if (text != null) sb.append(text) }
+    override val length: Int get() = sb.length
+    override fun get(index: Int): Char = sb[index]
+    override fun subSequence(start: Int, end: Int): CharSequence = sb.substring(start, end)
+    override fun toString(): String = sb.toString()
+    override fun clear() { sb.setLength(0); spans.clear() }
+    override fun append(text: CharSequence?): Editable { if (text != null) sb.append(text); return this }
+    override fun append(text: CharSequence?, start: Int, end: Int): Editable { if (text != null) sb.append(text, start, end); return this }
+    override fun replace(st: Int, en: Int, text: CharSequence?): Editable { sb.replace(st, en, text?.toString() ?: ""); return this }
+    override fun replace(st: Int, en: Int, text: CharSequence?, start: Int, end: Int): Editable { sb.replace(st, en, text?.subSequence(start, end)?.toString() ?: ""); return this }
+    override fun insert(where: Int, text: CharSequence?): Editable { sb.insert(where, text?.toString() ?: ""); return this }
+    override fun insert(where: Int, text: CharSequence?, start: Int, end: Int): Editable { sb.insert(where, text?.subSequence(start, end)?.toString() ?: ""); return this }
+    override fun delete(st: Int, en: Int): Editable { if (st >= 0 && en <= sb.length && st < en) sb.delete(st, en); return this }
+    override fun setSpan(what: Any?, start: Int, end: Int, flags: Int) {
+        spans.removeAll { it.what == what }
+        spans.add(SpannableString.SpanEntry(what, start, end, flags))
+    }
+    override fun getSpans(start: Int, end: Int, type: Class<*>): Array<Any> {
+        val out = ArrayList<Any>()
+        for (s in spans) if (type.isInstance(s.what) && s.start <= end && s.end >= start) out.add(s.what as Any)
+        return out.toTypedArray()
+    }
+    override fun getSpanFlags(what: Any?): Int = spans.firstOrNull { it.what == what }?.flags ?: 0
+    override fun getSpanStart(what: Any?): Int = spans.firstOrNull { it.what == what }?.start ?: -1
+    override fun getSpanEnd(what: Any?): Int = spans.firstOrNull { it.what == what }?.end ?: -1
+    override fun removeSpan(what: Any?) { spans.removeAll { it.what == what } }
+    override fun nextSpanTransition(start: Int, limit: Int, type: Class<*>): Int = limit
 }
 open class SpannableString(text: CharSequence) : Spannable {
     val text: CharSequence = text
     private val spans: ArrayList<SpanEntry> = ArrayList()
     class SpanEntry(val what: Any?, val start: Int, val end: Int, val flags: Int)
-    override fun length(): Int = text.length
+    override val length: Int get() = text.length
     override fun setSpan(what: Any?, start: Int, end: Int, flags: Int) {
         spans.removeAll { it.what == what }
         spans.add(SpanEntry(what, start, end, flags))
@@ -60,12 +97,20 @@ open class SpannableString(text: CharSequence) : Spannable {
     }
     override fun getSpanFlags(what: Any?): Int = spans.firstOrNull { it.what == what }?.flags ?: 0
     override fun getSpanStart(what: Any?): Int = spans.firstOrNull { it.what == what }?.start ?: -1
-    fun getSpanEnd(what: Any?): Int = spans.firstOrNull { it.what == what }?.end ?: -1
+    override fun getSpanEnd(what: Any?): Int = spans.firstOrNull { it.what == what }?.end ?: -1
+    override fun get(index: Int): Char = text[index]
     override fun removeSpan(what: Any?) { spans.removeAll { it.what == what } }
-    fun nextSpanTransition(start: Int, limit: Int, type: Class<*>?): Int = limit
+    override fun nextSpanTransition(start: Int, limit: Int, type: Class<*>): Int = limit
+    override fun clear() { }
+    override fun append(text: CharSequence?): Editable = this
+    override fun append(text: CharSequence?, start: Int, end: Int): Editable = this
+    override fun replace(st: Int, en: Int, text: CharSequence?): Editable = this
+    override fun replace(st: Int, en: Int, text: CharSequence?, start: Int, end: Int): Editable = this
+    override fun insert(where: Int, text: CharSequence?): Editable = this
+    override fun insert(where: Int, text: CharSequence?, start: Int, end: Int): Editable = this
+    override fun delete(st: Int, en: Int): Editable = this
     override fun toString(): String = text.toString()
-    fun charAt(i: Int): Char = text[i]
-    fun subSequence(start: Int, end: Int): CharSequence = text.subSequence(start, end)
+    override fun subSequence(start: Int, end: Int): CharSequence = text.subSequence(start, end)
 }
 class Annotation(private val keyValue: String, private val valueValue: String) {
     fun getKey(): String = keyValue

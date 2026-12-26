@@ -435,7 +435,13 @@ fn main() {
         let name = prov.attr("name").and_then(|a| match &a.value { AxmlValue::String(s) => Some(s.clone()), _ => None }).unwrap_or_default();
         if name.is_empty() { continue; }
         let full = if name.starts_with('.') { format!("{}{}", package, name) } else if name.contains('.') { name } else { format!("{}.{}", package, name) };
-        let auth = prov.attr("authorities").and_then(|a| match &a.value { AxmlValue::String(s) => Some(s.clone()), _ => None }).unwrap_or_default();
+        let auth = prov.attr("authorities").and_then(|a| match &a.value {
+            AxmlValue::String(s) => Some(s.clone()),
+            // android:authorities="@string/..." (resource reference): resolve
+            // through the resource table so FileProvider gets a real authority.
+            AxmlValue::Ref(id) => arsc.get_string(*id),
+            _ => None,
+        }).unwrap_or_default();
         let mut metas: Vec<String> = Vec::new();
         for md in prov.children_named("meta-data") {
             let key = md.attr("name").and_then(|a| match &a.value { AxmlValue::String(s) => Some(s.clone()), _ => None }).unwrap_or_default();

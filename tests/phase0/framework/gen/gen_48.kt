@@ -61,10 +61,3 @@ open class Selection {
     }
 }
 
-open class SpannableStringBuilder {
-    constructor()
-    constructor(ljavalangcharsequence: CharSequence)
-    open fun append(c: Char): android.text.SpannableStringBuilder = Stub.make("Landroid/text/SpannableStringBuilder;", 2) as android.text.SpannableStringBuilder
-    open fun length(): Int = 0
-    open fun setSpan(ljavalangobject: Any?, i: Int, i2: Int, i3: Int): Unit { }
-}

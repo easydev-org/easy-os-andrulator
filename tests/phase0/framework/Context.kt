@@ -54,7 +54,18 @@ open class Context {
     private var layoutInflaterValue: android.view.LayoutInflater? = null
 
     constructor() { }
-    constructor(base: Context?) {
+    constructor(base: Context?) { adoptBase(base) }
+    /** Copy identity from a base context without touching its theme (used by
+     *  createConfigurationContext, where the base's getTheme may itself call
+     *  createConfigurationContext and would recurse). */
+    internal constructor(base: Context?, adoptTheme: Boolean) {
+        if (base != null) {
+            packageName = base.packageName
+            applicationContext = base.applicationContext
+            if (adoptTheme) themeValue = base.getTheme()
+        }
+    }
+    private fun adoptBase(base: Context?) {
         if (base != null) {
             packageName = base.packageName
             applicationContext = base.applicationContext
@@ -96,7 +107,18 @@ open class Context {
         WINDOW_SERVICE -> windowManagerInstance()
         LAYOUT_INFLATER_SERVICE -> {
             var li = layoutInflaterValue
-            if (li == null) { li = android.view.LayoutInflater(this); layoutInflaterValue = li }
+            if (li == null) {
+                li = android.view.LayoutInflater(this)
+                // Like Android, the Activity is the inflater's private factory
+                // (FragmentActivity overrides Activity.onCreateView to handle
+                // <fragment> tags), even when the inflater is obtained through
+                // LayoutInflater.from(context) before getLayoutInflater().
+                val self = this
+                if (self is android.view.LayoutInflater.Factory2) {
+                    try { li.setPrivateFactory(self) } catch (e: Throwable) { }
+                }
+                layoutInflaterValue = li
+            }
             li
         }
         INPUT_METHOD_SERVICE -> ensureService("Landroid/view/inputmethod/InputMethodManager;")
@@ -295,7 +317,13 @@ open class Context {
     }
     fun getObbDir(): Any? = null
     fun createDeviceProtectedStorageContext(): Context = this
-    fun createConfigurationContext(overrideConfiguration: android.content.res.Configuration): Context = this
+    fun createConfigurationContext(overrideConfiguration: android.content.res.Configuration): Context {
+        // Android returns a distinct context with resources for the override
+        // configuration; returning `this` makes apps that call
+        // createConfigurationContext(cfg).getResources() recurse forever
+        // (e.g. Notally's ContextThemeWrapper subclass).
+        return Context(this, false)
+    }
     fun createDisplayContext(display: android.view.Display): Context = this
     fun isDeviceProtectedStorage(): Boolean = false
     private var themeValue: android.content.res.Resources.Theme? = null
@@ -361,6 +389,15 @@ interface ComponentCallbacks2 : ComponentCallbacks {
     fun onTrimMemory(level: Int) { }
 }
 
+/** Non-self-referential base context for an Activity: delegating theme and
+ *  resources back to the activity keeps its applied theme while avoiding a
+ *  `getBaseContext()` cycle (apps walk the ContextWrapper chain). */
+internal class ActivityBaseContext(val activity: android.app.Activity) : Context(activity) {
+    // The Activity itself owns the theme/resources; this base only needs to be a
+    // non-self-referential Context for apps walking getBaseContext(). Do not
+    // delegate back into the activity (would recurse through ContextWrapper).
+}
+
 open class ContextWrapper(base: Context?) : Context(base) {
     private var baseValue: Context? = base
     open fun getBaseContext(): Context? = baseValue
@@ -368,12 +405,12 @@ open class ContextWrapper(base: Context?) : Context(base) {
     open fun attachBaseContext(base: Context?) { setBaseContext(base) }
     override fun getTheme(): android.content.res.Resources.Theme {
         val b = baseValue
-        if (b != null && b !== this) return b.getTheme()
+        if (b != null && b !== this && b !is ActivityBaseContext) return b.getTheme()
         return super.getTheme()
     }
     override val resources: Resources get() {
         val b = baseValue
-        if (b != null && b !== this) return b.resources
+        if (b != null && b !== this && b !is ActivityBaseContext) return b.resources
         return super.resources
     }
 }

@@ -48,8 +48,9 @@ open class ActivityThread {
         // cache per-configuration state there (e.g. current language). Set the
         // base context first so that a throwing override still leaves the
         // activity with a usable base (getBaseContext() != null).
-        try { activity.setBaseContext(activity) } catch (e: Throwable) { }
-        try { activity.attachBaseContext(activity) } catch (e: Throwable) { }
+        val baseCtx = android.content.ActivityBaseContext(activity)
+        try { activity.setBaseContext(baseCtx) } catch (e: Throwable) { }
+        try { activity.attachBaseContext(baseCtx) } catch (e: Throwable) { }
         activities.add(activity)
         taskStack.add(activity.javaClass.name)
         if (intent != null) startedBy.add(intent)
@@ -88,7 +89,9 @@ open class ActivityThread {
             target.setThemeFromManifest()
             target.registerWithWindowManager()
             target.setIntent(intent)
-            try { target.attachBaseContext(target) } catch (e: Throwable) { }
+            val baseCtx = android.content.ActivityBaseContext(target)
+            try { target.setBaseContext(baseCtx) } catch (e: Throwable) { }
+            try { target.attachBaseContext(baseCtx) } catch (e: Throwable) { }
             activities.add(target)
             taskStack.add(target.javaClass.name)
             startedBy.add(intent)
@@ -407,7 +410,7 @@ open class ActivityThread {
             val top = current?.let { it.getTopActivity() }
             if (top != null && a.packageName.isEmpty()) a.packageName = top.packageName
             applicationInstance = a
-            try { a.attachBaseContext(applicationBaseContext ?: a) } catch (e: Throwable) { }
+            try { a.attachBaseContext(applicationBaseContext ?: android.content.Context(a)) } catch (e: Throwable) { }
             try { a.onCreate() } catch (e: Throwable) { }
             try { installProviders(a) } catch (e: Throwable) { }
             return a

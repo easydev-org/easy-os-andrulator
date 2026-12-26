@@ -239,6 +239,12 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
         else -> super.getSystemService(name)
     }
     @Suppress("UNCHECKED_CAST")
+    fun <T : View> requireViewById(id: Int): T {
+        val v = findViewById<T>(id)
+        if (v == null) throw IllegalArgumentException("ID does not reference a View inside this Activity")
+        return v
+    }
+    @Suppress("UNCHECKED_CAST")
     fun <T : View> findViewById(id: Int): T? {
         val root = windowValue.getDecorView()
         return (if (root.getId() == id) root else findViewByld(root, id)) as? T
