@@ -1672,9 +1672,13 @@ impl<'h> Vm<'h> {
         if sup.starts_with('[') { return false; }
         // Auto-stubbed framework classes are synthesized with no supertypes;
         // they satisfy any interface/class cast so real APKs proceed past
-        // missing framework classes.
+        // missing framework classes. Likewise, casting to a missing framework
+        // class/interface is permitted (it can only be satisfied by a stub).
         if let Some(c0) = self.classes.get(sub) {
             if c0.auto_stub { return true; }
+        }
+        if let Some(c1) = self.classes.get(sup) {
+            if c1.auto_stub { return true; }
         }
         // Iterative BFS over superclasses and interfaces with a visited set:
         // the hand framework and the android.jar overlay can disagree on
@@ -1690,7 +1694,10 @@ impl<'h> Vm<'h> {
             visited_count += 1;
             if visited_count > 512 { return false; }
             let c = match self.classes.get(&d) { Some(c) => c, None => continue };
-            if c.auto_stub { return true; }
+            // NOTE: do NOT treat an auto-stub ancestor as satisfying every
+            // cast: an app class implementing a missing framework interface
+            // (e.g. android.nfc.NfcAdapter$ReaderCallback) would then match any
+            // target type (broke AppCompat's instance-of AppCompatWindowCallback).
             if let Some(sc) = &c.superclass { stack.push(sc.clone()); }
             for i in c.interfaces.iter() { stack.push(i.clone()); }
         }
