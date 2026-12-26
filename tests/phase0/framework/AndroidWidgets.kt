@@ -3,6 +3,8 @@ package android.widget
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.database.DataSetObservable
+import android.database.DataSetObserver
 import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
@@ -539,6 +541,7 @@ interface SpinnerAdapter : Adapter {
 
 /** Base implementation of Adapter (real: subclasses override getCount/getView). */
 open class BaseAdapter : ListAdapter, SpinnerAdapter {
+    private val mDataSetObservable: DataSetObservable = DataSetObservable()
     constructor()
     override fun getCount(): Int = 0
     override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View? = convertView
@@ -548,11 +551,17 @@ open class BaseAdapter : ListAdapter, SpinnerAdapter {
     override fun hasStableIds(): Boolean = false
     override fun areAllItemsEnabled(): Boolean = true
     override fun isEnabled(position: Int): Boolean = true
-    open fun notifyDataSetChanged() { }
-    open fun notifyDataSetInvalidated() { }
+    open fun notifyDataSetChanged() { mDataSetObservable.notifyChanged() }
+    open fun notifyDataSetInvalidated() { mDataSetObservable.notifyInvalidated() }
     override fun isEmpty(): Boolean = getCount() == 0
     override fun getItemViewType(position: Int): Int = 0
     override fun getViewTypeCount(): Int = 1
+    override fun registerDataSetObserver(o: Any?) {
+        if (o is DataSetObserver) mDataSetObservable.registerObserver(o)
+    }
+    override fun unregisterDataSetObserver(o: Any?) {
+        if (o is DataSetObserver) mDataSetObservable.unregisterObserver(o)
+    }
 }
 
 /** Real ArrayAdapter backed by an in-memory list of items. */
@@ -622,11 +631,42 @@ open class ListView : ViewGroup {
     private var divider: Any? = null
     private var dividerHeight: Int = 0
     private var choiceModeValue: Int = 0
+    private var dataSetObserver: DataSetObserver? = null
     constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
-    open fun setAdapter(a: ListAdapter?) { adapterValue = a; removeAllViews(); val n = a?.getCount() ?: 0; for (i in 0 until n) { val v = a?.getView(i, null, this); if (v != null) addView(v) } }
+    private fun rebuildItems() {
+        removeAllViews()
+        val a = adapterValue ?: return
+        val n = try { a.getCount() } catch (e: Throwable) { 0 }
+        if (n <= 0) return
+        for (i in 0 until n) {
+            val v = try { a.getView(i, null, this) } catch (e: Throwable) { null }
+            if (v != null) {
+                if (v.getLayoutParams() == null) v.setLayoutParams(ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(v)
+            }
+        }
+        requestLayout()
+        invalidate()
+    }
+    open fun setAdapter(a: ListAdapter?) {
+        val old = adapterValue
+        if (old != null && dataSetObserver != null) {
+            try { old.unregisterDataSetObserver(dataSetObserver) } catch (e: Throwable) { }
+        }
+        adapterValue = a
+        if (a != null) {
+            val obs = object : DataSetObserver() {
+                override fun onChanged() { rebuildItems() }
+                override fun onInvalidated() { rebuildItems() }
+            }
+            dataSetObserver = obs
+            try { a.registerDataSetObserver(obs) } catch (e: Throwable) { }
+        }
+        rebuildItems()
+    }
     open fun setAdapter(a: Adapter?) { setAdapter(a as? ListAdapter) }
     open fun getAdapter(): ListAdapter? = adapterValue
     open fun setOnItemClickListener(l: Any?) { onItemClickListener = l }

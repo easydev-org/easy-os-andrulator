@@ -1061,10 +1061,20 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/concurrent/Future;", "cancel", "(Z)Z", ACC_PUBLIC | ACC_ABSTRACT, native_zero);
     vm.reg_method("Ljava/util/concurrent/Future;", "isDone", "()Z", ACC_PUBLIC | ACC_ABSTRACT, native_true);
     vm.reg_class("Ljava/util/concurrent/FutureTask;", Some("Ljava/lang/Object;"), &["Ljava/util/concurrent/Future;", "Ljava/lang/Runnable;"], ACC_PUBLIC);
-    vm.reg_method("Ljava/util/concurrent/FutureTask;", "<init>", "(Ljava/util/concurrent/Callable;)V", ACC_PUBLIC, native_noop);
-    vm.reg_method("Ljava/util/concurrent/FutureTask;", "<init>", "(Ljava/lang/Runnable;Ljava/lang/Object;)V", ACC_PUBLIC, native_noop);
-    vm.reg_method("Ljava/util/concurrent/FutureTask;", "run", "()V", ACC_PUBLIC, native_noop);
-    vm.reg_method("Ljava/util/concurrent/FutureTask;", "cancel", "(Z)Z", ACC_PUBLIC, native_zero);
+    vm.reg_inst_field("Ljava/util/concurrent/FutureTask;", "callable", "Ljava/util/concurrent/Callable;");
+    vm.reg_inst_field("Ljava/util/concurrent/FutureTask;", "state", "I");
+    vm.reg_inst_field("Ljava/util/concurrent/FutureTask;", "outcome", "Ljava/lang/Object;");
+    vm.reg_inst_field("Ljava/util/concurrent/FutureTask;", "runner", "Ljava/lang/Thread;");
+    vm.reg_method("Ljava/util/concurrent/FutureTask;", "<init>", "(Ljava/util/concurrent/Callable;)V", ACC_PUBLIC, native_futuretask_init_callable);
+    vm.reg_method("Ljava/util/concurrent/FutureTask;", "<init>", "(Ljava/lang/Runnable;Ljava/lang/Object;)V", ACC_PUBLIC, native_futuretask_init_runnable);
+    vm.reg_method("Ljava/util/concurrent/FutureTask;", "run", "()V", ACC_PUBLIC, native_futuretask_run);
+    vm.reg_method("Ljava/util/concurrent/FutureTask;", "runAndReset", "()Z", ACC_PUBLIC, native_futuretask_run);
+    vm.reg_method("Ljava/util/concurrent/FutureTask;", "get", "()Ljava/lang/Object;", ACC_PUBLIC, native_futuretask_get);
+    vm.reg_method("Ljava/util/concurrent/FutureTask;", "get", "(JLjava/util/concurrent/TimeUnit;)Ljava/lang/Object;", ACC_PUBLIC, native_futuretask_get);
+    vm.reg_method("Ljava/util/concurrent/FutureTask;", "cancel", "(Z)Z", ACC_PUBLIC, native_futuretask_cancel);
+    vm.reg_method("Ljava/util/concurrent/FutureTask;", "isDone", "()Z", ACC_PUBLIC, native_futuretask_is_done);
+    vm.reg_method("Ljava/util/concurrent/FutureTask;", "isCancelled", "()Z", ACC_PUBLIC, native_futuretask_is_cancelled);
+    vm.reg_method("Ljava/util/concurrent/FutureTask;", "done", "()V", ACC_PUBLIC, native_noop);
     vm.reg_class("Ljava/util/concurrent/TimeUnit;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
     for f in ["NANOSECONDS", "MICROSECONDS", "MILLISECONDS", "SECONDS", "MINUTES", "HOURS", "DAYS"] {
         vm.reg_static_field("Ljava/util/concurrent/TimeUnit;", f, "Ljava/util/concurrent/TimeUnit;");
@@ -3712,6 +3722,80 @@ fn run_on_worker_thread(vm: &mut Vm, task: u32) {
         }
     }
     vm.current_thread = prev;
+}
+fn native_futuretask_init_callable(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    vm.set_instance_field(r, "callable", args.get(1).copied().unwrap_or(Val::Ref(0)))?;
+    vm.set_instance_field(r, "state", Val::Int(0))?;
+    Ok(Val::Int(0))
+}
+fn native_futuretask_init_runnable(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let state = args.get(2).copied().unwrap_or(Val::Ref(0));
+    vm.reg_inst_field("Ljava/util/concurrent/FutureTask;", "runnable", "Ljava/lang/Runnable;");
+    let _ = vm.set_instance_field(r, "outcome", state);
+    // Wrap the Runnable as a Callable-like: store it in callable; native run handles Runnable objects.
+    let _ = vm.set_instance_field(r, "callable", args.get(1).copied().unwrap_or(Val::Ref(0)));
+    vm.set_instance_field(r, "state", Val::Int(0))?;
+    Ok(Val::Int(0))
+}
+fn native_futuretask_run(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    if r == 0 { return Ok(Val::Int(0)); }
+    let st = vm.get_instance_field(r, "state").map(|v| v.as_int()).unwrap_or(0);
+    if st != 0 { return Ok(Val::Int(0)); }
+    let c = vm.get_instance_field(r, "callable").map(|v| v.as_ref()).unwrap_or(0);
+    let mut outcome = Val::Ref(0);
+    if c != 0 {
+        // If the stored object is a Callable (has call()), invoke call(); if it is a
+        // plain Runnable (constructor(Runnable, result)), invoke run().
+        let cls = vm.class_of(c).map(String::from).unwrap_or_default();
+        let is_callable = vm.find_method(&cls, "call()Ljava/lang/Object;").is_some() && {
+            // Runnable also can be a Callable only if it defines call(); use call if overridden.
+            let m = vm.find_method(&cls, "call()Ljava/lang/Object;");
+            m.map(|(o, _)| o != "Ljava/lang/Object;").unwrap_or(false)
+        };
+        if is_callable {
+            outcome = match vm.invoke_virtual(c, "call()Ljava/lang/Object;", &[]) {
+                Ok(v) => v,
+                Err(_) => Val::Ref(0),
+            };
+        } else {
+            let _ = vm.invoke_virtual(c, "run()V", &[]);
+            outcome = vm.get_instance_field(r, "outcome").unwrap_or(Val::Ref(0));
+        }
+    }
+    let _ = vm.set_instance_field(r, "outcome", outcome);
+    vm.set_instance_field(r, "state", Val::Int(1))?;
+    // Virtual dispatch: FutureTask subclasses (AsyncTask's) override done().
+    let _ = vm.invoke_virtual(r, "done()V", &[]);
+    Ok(Val::Int(0))
+}
+fn native_futuretask_get(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    if r == 0 { return Ok(Val::Ref(0)); }
+    Ok(vm.get_instance_field(r, "outcome").unwrap_or(Val::Ref(0)))
+}
+fn native_futuretask_cancel(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    if r == 0 { return Ok(Val::Int(0)); }
+    let st = vm.get_instance_field(r, "state").map(|v| v.as_int()).unwrap_or(0);
+    if st == 0 {
+        let _ = vm.set_instance_field(r, "state", Val::Int(3));
+        let _ = vm.invoke_virtual(r, "done()V", &[]);
+        return Ok(Val::Int(1));
+    }
+    Ok(Val::Int(0))
+}
+fn native_futuretask_is_done(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    if r == 0 { return Ok(Val::Int(0)); }
+    Ok(Val::Int(if vm.get_instance_field(r, "state").map(|v| v.as_int()).unwrap_or(0) != 0 { 1 } else { 0 }))
+}
+fn native_futuretask_is_cancelled(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    if r == 0 { return Ok(Val::Int(0)); }
+    Ok(Val::Int(if vm.get_instance_field(r, "state").map(|v| v.as_int()).unwrap_or(0) == 3 { 1 } else { 0 }))
 }
 fn native_execute(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let task = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
