@@ -542,7 +542,8 @@ open class LayoutInflater(val context: Context?) {
         val ar = LayoutAttrResolver(context, node)
         // Fully-qualified names: try to load directly.
         if (name.contains('.')) {
-            if (name.startsWith("android.widget.") || name.startsWith("android.view.") || name.startsWith("android.app.")) {
+            if (name.startsWith("android.widget.") || name.startsWith("android.view.") || name.startsWith("android.app.") ||
+                name.startsWith("android.webkit.")) {
                 return createFrameworkView(name, context, ar)
             }
             // Custom / app-DEX classes (including androidx.* / material defined in
@@ -562,10 +563,14 @@ open class LayoutInflater(val context: Context?) {
             }
             return null
         }
-        // Shorthand names (TextView, LinearLayout, ...): android.widget then android.view.
+        // Shorthand names (TextView, LinearLayout, ...): android.widget then android.view,
+        // then android.webkit (WebView).
+        if (name == "WebView") return createFrameworkView("android.webkit.WebView", context, ar)
         val w = createFrameworkView("android.widget.$name", context, ar)
         if (w != null) return w
-        return createFrameworkView("android.view.$name", context, ar)
+        val v = createFrameworkView("android.view.$name", context, ar)
+        if (v != null) return v
+        return createFrameworkView("android.webkit.$name", context, ar)
     }
 
     private fun createFrameworkView(name: String, context: Context?, ar: LayoutAttrResolver): View? {
@@ -647,6 +652,11 @@ open class LayoutInflater(val context: Context?) {
             val lv = ListView()
             lv.context = context
             return lv
+        }
+        if (name == "android.webkit.WebView") {
+            val wv = android.webkit.WebView(context)
+            wv.context = context
+            return wv
         }
         // Any other framework widget/container: instantiate the real class
         // (SeekBar, GridView, Spinner, WebView, GridLayout, ...) so the object
