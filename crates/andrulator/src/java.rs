@@ -2562,19 +2562,46 @@ fn native_al_new_collection(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
             }
         } else {
             // APK-shipped List/Collection implementations (Kotlin ArrayDeque
-            // stored in `elementData`/`head`, ArrayAsCollection, ...): copy via
-            // their virtual size()/get() methods, falling back to toArray().
+            // stored in `elementData`/`head`, ArrayAsCollection, ...). Prefer
+            // iterator() (works for Sets like Compose's SnapshotMapEntrySet,
+            // which have no get(int)); fall back to size()/get() for Lists,
+            // then toArray().
             let mut copied = false;
-            let sz = vm.invoke_virtual(src, "size()I", &[]).map(|v| v.as_int()).unwrap_or(-1);
-            if sz >= 0 {
-                let mut ok = true;
-                for i in 0..sz {
-                    match vm.invoke_virtual(src, "get(I)Ljava/lang/Object;", &[Val::Int(i)]) {
-                        Ok(v) => { let _ = vm.invoke_virtual(recv, "add(Ljava/lang/Object;)Z", &[v]); }
-                        Err(_) => { ok = false; break; }
+            if vm.find_method(&cls, "iterator()Ljava/util/Iterator;").is_some() {
+                if let Ok(it) = vm.invoke_virtual(src, "iterator()Ljava/util/Iterator;", &[]) {
+                    let ir = it.as_ref();
+                    if ir != 0 {
+                        let mut n = 0usize;
+                        let mut ok = true;
+                        loop {
+                            n += 1;
+                            if n > 1_000_000 { ok = false; break; }
+                            let has = match vm.invoke_virtual(ir, "hasNext()Z", &[]) {
+                                Ok(v) => v.as_int() != 0,
+                                Err(_) => { ok = false; break; }
+                            };
+                            if !has { break; }
+                            match vm.invoke_virtual(ir, "next()Ljava/lang/Object;", &[]) {
+                                Ok(v) => { let _ = vm.invoke_virtual(recv, "add(Ljava/lang/Object;)Z", &[v]); }
+                                Err(_) => { ok = false; break; }
+                            }
+                        }
+                        copied = ok;
                     }
                 }
-                copied = ok;
+            }
+            if !copied && vm.is_instance_of(&cls, "Ljava/util/List;") {
+                let mut ok = true;
+                let sz = vm.invoke_virtual(src, "size()I", &[]).map(|v| v.as_int()).unwrap_or(-1);
+                if sz >= 0 {
+                    for i in 0..sz {
+                        match vm.invoke_virtual(src, "get(I)Ljava/lang/Object;", &[Val::Int(i)]) {
+                            Ok(v) => { let _ = vm.invoke_virtual(recv, "add(Ljava/lang/Object;)Z", &[v]); }
+                            Err(_) => { ok = false; break; }
+                        }
+                    }
+                    copied = ok;
+                }
             }
             if !copied {
                 if let Ok(arr) = vm.invoke_virtual(src, "toArray()[Ljava/lang/Object;", &[]) {
