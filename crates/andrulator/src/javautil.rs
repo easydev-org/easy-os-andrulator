@@ -1832,6 +1832,21 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/time/LocalDate;", "withYear", "(I)Ljava/time/LocalDate;", ACC_PUBLIC, native_localdate_with_year);
     vm.reg_method("Ljava/time/LocalDate;", "withMonth", "(I)Ljava/time/LocalDate;", ACC_PUBLIC, native_localdate_with_month);
     vm.reg_method("Ljava/time/LocalDate;", "with", "(Ljava/time/temporal/TemporalAdjuster;)Ljava/time/LocalDate;", ACC_PUBLIC, native_localdate_with_adjuster);
+    vm.reg_method("Ljava/time/LocalDate;", "format", "(Ljava/time/format/DateTimeFormatter;)Ljava/lang/String;", ACC_PUBLIC, native_localdate_format);
+    vm.reg_method("Ljava/time/LocalDate;", "atStartOfDay", "()Ljava/time/LocalDateTime;", ACC_PUBLIC, native_localdate_at_start_of_day);
+    vm.reg_method("Ljava/time/LocalDate;", "atStartOfDay", "(Ljava/time/ZoneId;)Ljava/time/ZonedDateTime;", ACC_PUBLIC, native_localdate_at_start_of_day_zone);
+    vm.reg_method("Ljava/time/LocalDate;", "atTime", "(II)Ljava/time/LocalDateTime;", ACC_PUBLIC, native_localdate_at_time);
+    vm.reg_method("Ljava/time/LocalDate;", "atTime", "(III)Ljava/time/LocalDateTime;", ACC_PUBLIC, native_localdate_at_time);
+    vm.reg_method("Ljava/time/LocalDate;", "atTime", "(Ljava/time/LocalTime;)Ljava/time/LocalDateTime;", ACC_PUBLIC, native_localdate_at_time_lt);
+    vm.reg_method("Ljava/time/LocalDate;", "minusWeeks", "(J)Ljava/time/LocalDate;", ACC_PUBLIC, native_localdate_minus_weeks);
+    vm.reg_method("Ljava/time/LocalDate;", "minusYears", "(J)Ljava/time/LocalDate;", ACC_PUBLIC, native_localdate_minus_years);
+    vm.reg_method("Ljava/time/LocalDate;", "plusYears", "(J)Ljava/time/LocalDate;", ACC_PUBLIC, native_localdate_plus_years);
+    vm.reg_method("Ljava/time/LocalDate;", "getDayOfYear", "()I", ACC_PUBLIC, native_localdate_day_of_year);
+    vm.reg_method("Ljava/time/LocalDate;", "getChronology", "()Ljava/time/chrono/Chronology;", ACC_PUBLIC, native_null_ref);
+    vm.reg_method("Ljava/time/LocalDate;", "toEpochDay", "()J", ACC_PUBLIC, native_localdate_to_epoch_day);
+    vm.reg_method("Ljava/time/LocalDate;", "isLeapYear", "()Z", ACC_PUBLIC, native_localdate_is_leap_year);
+    vm.reg_method("Ljava/time/LocalDate;", "lengthOfMonth", "()I", ACC_PUBLIC, native_localdate_length_of_month);
+    vm.reg_method("Ljava/time/LocalDate;", "ofEpochDay", "(J)Ljava/time/LocalDate;", ACC_PUBLIC | ACC_STATIC, native_localdate_of_epoch_day);
     vm.reg_method("Ljava/time/LocalDate;", "compareTo", "(Ljava/time/chrono/ChronoLocalDate;)I", ACC_PUBLIC, native_localdate_compare);
     vm.reg_method("Ljava/time/LocalDate;", "compareTo", "(Ljava/lang/Object;)I", ACC_PUBLIC, native_localdate_compare_obj);
     vm.reg_method("Ljava/time/LocalDate;", "isAfter", "(Ljava/time/chrono/ChronoLocalDate;)Z", ACC_PUBLIC, native_localdate_is_after);
@@ -5625,6 +5640,104 @@ fn native_localdate_day_of_week(vm: &mut Vm, args: &[Val]) -> Result<Val, VmErro
     // days_from_civil: 1970-01-01 = Thursday (ISO 4). Monday=1..Sunday=7.
     let days = localdate_days(vm, args[0].as_ref());
     native_dayofweek_make(vm, (((days + 3).rem_euclid(7)) + 1) as i32)
+}
+fn localdate_fields(vm: &Vm, r: u32) -> (i32, i32, i32) {
+    let y = match vm.get_instance_field(r, "year") { Ok(Val::Int(v)) => v, _ => 1970 };
+    let m = match vm.get_instance_field(r, "month") { Ok(Val::Int(v)) => v, _ => 1 };
+    let d = match vm.get_instance_field(r, "day") { Ok(Val::Int(v)) => v, _ => 1 };
+    (y, m, d)
+}
+fn native_localdate_format(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let fmt = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let pat = if fmt != 0 { match vm.get_instance_field(fmt, "pattern") { Ok(Val::Ref(p)) if p != 0 => vm.str_of(p).map(String::from).unwrap_or_default(), _ => String::from("yyyy-MM-dd") } } else { String::from("yyyy-MM-dd") };
+    let (y, mo, d) = localdate_fields(vm, args[0].as_ref());
+    let (y, mo, d) = (y, mo, d);
+    let mut out = String::new();
+    let chars: Vec<char> = pat.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\'' { i += 1; while i < chars.len() && chars[i] != '\'' { out.push(chars[i]); i += 1; } i += 1; continue; }
+        if c == 'y' || c == 'M' || c == 'd' || c == 'E' || c == 'u' {
+            let st = i; while i < chars.len() && chars[i] == c { i += 1; }
+            let n = i - st;
+            match c {
+                'y' => { if n == 2 { out.push_str(&alloc::format!("{:02}", y % 100)); } else { out.push_str(&alloc::format!("{:0width$}", y, width = n)); } }
+                'M' => { if n >= 3 { const N: [&str; 12] = ["January","February","March","April","May","June","July","August","September","October","November","December"]; out.push_str(N[((mo - 1).clamp(0, 11)) as usize]); } else { out.push_str(&alloc::format!("{:0width$}", mo, width = n)); } }
+                'd' => { out.push_str(&alloc::format!("{:0width$}", d, width = n)); }
+                'E' | 'u' => { let wd = (days_from_civil(y, mo, d) + 4).rem_euclid(7); let iso = if wd == 0 { 7 } else { wd }; if c == 'u' { out.push_str(&alloc::format!("{}", iso)); } else { const W: [&str; 7] = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"]; out.push_str(W[wd as usize]); } }
+                _ => {}
+            }
+            continue;
+        }
+        out.push(c); i += 1;
+    }
+    let sr = vm.alloc_string(&out); Ok(Val::Ref(sr))
+}
+fn native_localdate_at_start_of_day(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (y, mo, d) = localdate_fields(vm, args[0].as_ref());
+    localdt_make(vm, y, mo, d, 0, 0, 0)
+}
+fn native_localdate_at_start_of_day_zone(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (y, mo, d) = localdate_fields(vm, args[0].as_ref());
+    let z = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let zid = if z != 0 { vm.invoke_virtual(z, "getId()Ljava/lang/String;", &[]).ok().and_then(|v| if let Val::Ref(r) = v { vm.str_of(r).map(String::from) } else { None }).unwrap_or_else(|| String::from("UTC")) } else { String::from("UTC") };
+    let off = parse_zone_offset_ms(&zid);
+    let ms = days_from_civil(y, mo, d) * 86_400_000 - off;
+    zoneddt_make(vm, ms, &zid)
+}
+fn native_localdate_at_time(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (y, mo, d) = localdate_fields(vm, args[0].as_ref());
+    localdt_make(vm, y, mo, d, args.get(1).map(|v| v.as_int()).unwrap_or(0), args.get(2).map(|v| v.as_int()).unwrap_or(0), args.get(3).map(|v| v.as_int()).unwrap_or(0))
+}
+fn native_localdate_at_time_lt(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (y, mo, d) = localdate_fields(vm, args[0].as_ref());
+    let lt = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let h = match vm.get_instance_field(lt, "hour") { Ok(Val::Int(v)) => v, _ => 0 };
+    let mi = match vm.get_instance_field(lt, "minute") { Ok(Val::Int(v)) => v, _ => 0 };
+    let s = match vm.get_instance_field(lt, "second") { Ok(Val::Int(v)) => v, _ => 0 };
+    localdt_make(vm, y, mo, d, h, mi, s)
+}
+fn native_localdate_minus_weeks(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (y, mo, d) = localdate_fields(vm, args[0].as_ref());
+    let (y2, m2, d2) = normalize_ymd(y, mo, d - (args.get(1).map(|v| v.as_long()).unwrap_or(0) * 7) as i32);
+    localdate_make(vm, y2, m2, d2)
+}
+fn native_localdate_minus_years(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (y, mo, d) = localdate_fields(vm, args[0].as_ref());
+    let (y2, m2, d2) = normalize_ymd(y - args.get(1).map(|v| v.as_long()).unwrap_or(0) as i32, mo, d);
+    localdate_make(vm, y2, m2, d2)
+}
+fn native_localdate_plus_years(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (y, mo, d) = localdate_fields(vm, args[0].as_ref());
+    let (y2, m2, d2) = normalize_ymd(y + args.get(1).map(|v| v.as_long()).unwrap_or(0) as i32, mo, d);
+    localdate_make(vm, y2, m2, d2)
+}
+fn native_localdate_day_of_year(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (y, mo, d) = localdate_fields(vm, args[0].as_ref());
+    let jan1 = days_from_civil(y, 1, 1);
+    let cur = days_from_civil(y, mo, d);
+    Ok(Val::Int((cur - jan1 + 1) as i32))
+}
+fn native_localdate_to_epoch_day(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (y, mo, d) = localdate_fields(vm, args[0].as_ref());
+    Ok(Val::Long(days_from_civil(y, mo, d)))
+}
+fn native_localdate_is_leap_year(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (y, _, _) = localdate_fields(vm, args[0].as_ref());
+    Ok(Val::Int(if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 { 1 } else { 0 }))
+}
+fn native_localdate_length_of_month(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (y, mo, _) = localdate_fields(vm, args[0].as_ref());
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let n = match mo { 1|3|5|7|8|10|12 => 31, 4|6|9|11 => 30, 2 => if leap { 29 } else { 28 }, _ => 30 };
+    Ok(Val::Int(n))
+}
+fn native_localdate_of_epoch_day(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let days = args.get(0).map(|v| v.as_long()).unwrap_or(0);
+    let ms = days * 86_400_000;
+    let (y, mo, d, _, _, _, _) = civil_from_ms(ms);
+    localdate_make(vm, y, mo, d)
 }
 fn native_localdate_plus_days(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let days = localdate_days(vm, args[0].as_ref()) + args.get(1).map(|v| v.as_long()).unwrap_or(0);
