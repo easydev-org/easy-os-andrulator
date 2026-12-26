@@ -17,7 +17,10 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback {
     private var destroyed: Boolean = false
     private var started: Boolean = false
     private var resumed: Boolean = false
-    private var intentValue: Intent = Intent()
+    // Real Android launches the launcher activity with an ACTION_MAIN intent;
+    // code that inspects getIntent().getAction() (e.g. initIntent()) expects a
+    // non-null action rather than a bare Intent().
+    private var intentValue: Intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
     var resultCode: Int = 0
     var resultData: Intent? = null
     var onBackPressedCallback: Runnable? = null
