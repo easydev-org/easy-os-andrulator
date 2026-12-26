@@ -648,6 +648,22 @@ open class LayoutInflater(val context: Context?) {
             lv.context = context
             return lv
         }
+        if (name == "android.widget.GridLayout" || name == "android.view.GridLayout" ||
+            name == "android.widget.TableLayout" || name == "android.widget.TableRow" ||
+            name == "android.widget.RadioGroup" || name == "android.widget.AbsoluteLayout" ||
+            name == "android.widget.ScrollView2" || name == "android.widget.ViewAnimator" ||
+            name == "android.widget.ViewFlipper" || name == "android.widget.ViewSwitcher" ||
+            name == "android.widget.AdapterViewFlipper" || name == "android.widget.StackView") {
+            val v = GenericWidget(name)
+            v.context = context
+            return v
+        }
+        // Any other framework container: generic ViewGroup so children inflate.
+        if (name.startsWith("android.widget.") || name.startsWith("android.view.")) {
+            val v = GenericWidget(name)
+            v.context = context
+            return v
+        }
         // androidx / material / appcompat widgets: map by class-name suffix to our
         // real widget implementations so casts (e.g. to TextView) succeed.
         if (name.startsWith("androidx.") || name.startsWith("com.google.android.material.") ||
