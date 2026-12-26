@@ -364,12 +364,48 @@ open class TextureView : View {
 open class SurfaceView : View {
     constructor() : super()
     constructor(context: Context?) : super(context)
-    fun getHolder(): SurfaceHolder = object : SurfaceHolder {
-        override fun getSurface(): Surface = Surface()
-        override fun addCallback(cb: Any?) { }
-        override fun setFixedSize(w: Int, h: Int) { }
+    constructor(context: Context?, attrs: android.util.AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: android.util.AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    constructor(context: Context?, attrs: android.util.AttributeSet?, defStyleAttr: Int, defStyleRes: Int) : super(context, attrs, defStyleAttr)
+    private val holderCallbacks: ArrayList<Any?> = ArrayList()
+    private val surfaceObj: Surface = Surface()
+    private var holderW: Int = android.util.DisplayInfo.width()
+    private var holderH: Int = android.util.DisplayInfo.height()
+    private val holderValue: SurfaceHolder = object : SurfaceHolder {
+        override fun getSurface(): Surface = surfaceObj
+        override fun addCallback(cb: Any?) {
+            if (cb != null && !holderCallbacks.contains(cb)) holderCallbacks.add(cb)
+            // Notify immediately that the surface exists (like a window whose
+            // surface is already created when the view attaches).
+            try {
+                cb?.javaClass?.getMethod("surfaceCreated", SurfaceHolder::class.java)?.invoke(cb, this)
+                cb?.javaClass?.getMethod("surfaceChanged", SurfaceHolder::class.java, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)?.invoke(cb, this, 1, holderW, holderH)
+            } catch (e: Throwable) { }
+        }
+        override fun removeCallback(cb: Any?) { holderCallbacks.remove(cb) }
+        override fun setFixedSize(w: Int, h: Int) { holderW = w; holderH = h }
         override fun setSizeFromLayout() { }
         override fun setFormat(f: Int) { }
-        override fun getSurfaceFrame(): Rect = Rect()
+        override fun getSurfaceFrame(): Rect = Rect(0, 0, holderW, holderH)
+        override fun lockCanvas(frame: android.graphics.Rect?): android.graphics.Canvas = surfaceObj.lockCanvas(frame)
+        override fun lockCanvas(x: Int, y: Int, w: Int, h: Int): android.graphics.Canvas = surfaceObj.lockCanvas(null)
+        override fun lockHardwareCanvas(): android.graphics.Canvas = surfaceObj.lockHardwareCanvas()
+        override fun unlockCanvasAndPost(canvas: android.graphics.Canvas?) { surfaceObj.unlockCanvasAndPost(canvas) }
+    }
+    private var holderCreated: Boolean = false
+    fun getHolder(): SurfaceHolder {
+        if (!holderCreated) {
+            holderCreated = true
+            // Deliver surfaceCreated/surfaceChanged on first access (the view is
+            // usually attached by the time a render thread is started).
+            val cbs = ArrayList(holderCallbacks)
+            for (cb in cbs) {
+                try {
+                    cb?.javaClass?.getMethod("surfaceCreated", SurfaceHolder::class.java)?.invoke(cb, holderValue)
+                    cb?.javaClass?.getMethod("surfaceChanged", SurfaceHolder::class.java, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)?.invoke(cb, holderValue, 1, holderW, holderH)
+                } catch (e: Throwable) { }
+            }
+        }
+        return holderValue
     }
 }

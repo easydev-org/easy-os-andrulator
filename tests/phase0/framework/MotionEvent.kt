@@ -302,10 +302,22 @@ class Surface {
 interface SurfaceHolder {
     fun getSurface(): Surface
     fun addCallback(cb: Any?)
+    fun removeCallback(cb: Any?) { }
     fun setFixedSize(w: Int, h: Int)
     fun setSizeFromLayout()
     fun setFormat(f: Int)
     fun getSurfaceFrame(): android.graphics.Rect
+    fun lockCanvas(frame: android.graphics.Rect?): android.graphics.Canvas? = null
+    fun lockCanvas(x: Int, y: Int, w: Int, h: Int): android.graphics.Canvas? = null
+    fun unlockCanvasAndPost(canvas: android.graphics.Canvas?) { }
+    fun lockHardwareCanvas(): android.graphics.Canvas? = null
+    fun isCreating(): Boolean = false
+    /** SurfaceHolder.Callback lives inside the interface in Android. */
+    interface Callback {
+        fun surfaceCreated(holder: SurfaceHolder?) { }
+        fun surfaceChanged(holder: SurfaceHolder?, format: Int, width: Int, height: Int) { }
+        fun surfaceDestroyed(holder: SurfaceHolder?) { }
+    }
 }
 class Display {
     fun getRefreshRate(): Float = 60f
