@@ -5,21 +5,6 @@ import kotlin.jvm.JvmStatic
 /** Single-threaded message queue with delayed delivery and Handler targets. */
 class Looper private constructor(isMain: Boolean) {
     constructor() : this(false)
-    class Message(var what: Int, var obj: Any?) {
-        var target: Handler? = null
-        var callback: Runnable? = null
-        var arg1: Int = 0
-        var arg2: Int = 0
-        var whenMillis: Long = 0
-        var data: Bundle? = null
-        constructor() : this(0, null)
-        constructor(what: Int) : this(what, null)
-        companion object {
-            @JvmStatic fun obtain(): Message = Message(0, null)
-            @JvmStatic fun obtain(what: Int): Message = Message(what, null)
-            @JvmStatic fun obtain(what: Int, obj: Any?): Message = Message(what, obj)
-        }
-    }
     private var items: Array<Message?> = arrayOfNulls(16)
     private var head: Int = 0
     private var tail: Int = 0
@@ -73,7 +58,7 @@ class Looper private constructor(isMain: Boolean) {
         var i = head
         while (i < tail) {
             val m = items[i]
-            if (m != null && m.callback === r && (token == null || m.obj === token)) {
+            if (m != null && m.getCallback() === r && (token == null || m.obj === token)) {
                 // shift left
                 var j = i
                 while (j + 1 < tail) { items[j] = items[j + 1]; j++ }
@@ -90,7 +75,7 @@ class Looper private constructor(isMain: Boolean) {
         var i = head
         while (i < tail) {
             val m = items[i]
-            if (m != null && (token == null || m.obj === token || m.target === token)) {
+            if (m != null && (token == null || m.obj === token || m.getTarget() === token)) {
                 var j = i
                 while (j + 1 < tail) { items[j] = items[j + 1]; j++ }
                 items[tail - 1] = null
@@ -129,10 +114,10 @@ class Looper private constructor(isMain: Boolean) {
             if (m > now) break
             val msg = poll() ?: break
             n++
-            if (msg.callback != null) {
-                msg.callback!!.run()
+            if (msg.getCallback() != null) {
+                msg.getCallback()!!.run()
             } else {
-                val h = msg.target
+                val h = msg.getTarget()
                 if (h != null && !h.dispatchMessage(msg)) h.handleMessage(msg)
             }
         }
@@ -146,8 +131,8 @@ class Looper private constructor(isMain: Boolean) {
     fun loop(handler: Handler) {
         while (true) {
             val m = poll() ?: break
-            if (m.target == null) m.target = handler
-            if (m.callback != null) m.callback!!.run() else handler.handleMessage(m)
+            if (m.getTarget() == null) m.setTarget(handler)
+            if (m.getCallback() != null) m.getCallback()!!.run() else handler.handleMessage(m)
         }
     }
 

@@ -8,6 +8,54 @@ class CancellationSignal {
     fun isCanceled(): Boolean = false
 }
 
+/** Real android.os.Message: fields + obtain pool + sendToTarget into target Handler. */
+open class Message {
+    @JvmField var what: Int = 0
+    @JvmField var obj: Any? = null
+    @JvmField var arg1: Int = 0
+    @JvmField var arg2: Int = 0
+    @JvmField var data: Bundle? = null
+    private var targetField: Handler? = null
+    private var callbackField: Runnable? = null
+    var whenMillis: Long = 0
+    private var asynchronous: Boolean = false
+    constructor() { }
+    constructor(what: Int, obj: Any?) { this.what = what; this.obj = obj }
+    open fun isAsynchronous(): Boolean = asynchronous
+    open fun setAsynchronous(z: Boolean) { asynchronous = z }
+    open fun sendToTarget() { val t = targetField; if (t != null) t.sendMessage(this) }
+    open fun getTarget(): Handler? = targetField
+    open fun setTarget(h: Handler?) { targetField = h }
+    open fun getCallback(): Runnable? = callbackField
+    open fun setCallback(r: Runnable?) { callbackField = r }
+    open fun getWhen(): Long = whenMillis
+    open fun setWhen(w: Long) { whenMillis = w }
+    open fun getData(): Bundle { var d = data; if (d == null) { d = Bundle(); data = d }; return d }
+    open fun setData(b: Bundle?) { data = b }
+    open fun peekData(): Bundle? = data
+    open fun getObj(): Any? = obj
+    open fun setObj(o: Any?) { obj = o }
+    open fun getWhat(): Int = what
+    open fun setWhat(w: Int) { what = w }
+    open fun getArg1(): Int = arg1
+    open fun setArg1(a: Int) { arg1 = a }
+    open fun getArg2(): Int = arg2
+    open fun setArg2(a: Int) { arg2 = a }
+    open fun recycle() { }
+    open fun copyFrom(o: Message?) {
+        if (o == null) return
+        what = o.what; arg1 = o.arg1; arg2 = o.arg2; obj = o.obj; data = o.data; callbackField = o.callbackField
+    }
+    override fun toString(): String = "Message{what=" + what + " arg1=" + arg1 + " arg2=" + arg2 + " obj=" + obj + "}"
+    companion object {
+        @JvmStatic fun obtain(): Message = Message()
+        @JvmStatic fun obtain(what: Int): Message = Message(what, null)
+        @JvmStatic fun obtain(what: Int, obj: Any?): Message = Message(what, obj)
+        @JvmStatic fun obtain(h: Handler?, what: Int): Message = Message(what, null).also { it.targetField = h }
+        @JvmStatic fun obtain(h: Handler?, what: Int, obj: Any?): Message = Message(what, obj).also { it.targetField = h }
+        @JvmStatic fun obtain(o: Message): Message = Message().also { it.copyFrom(o) }
+    }
+}
 open class Handler {
     private var looperField: Looper
     private var callback: Callback? = null
@@ -18,62 +66,67 @@ open class Handler {
     constructor(l: Looper, cb: Callback?, async: Boolean) { looperField = l; callback = cb }
     fun getLooper(): Looper = looperField
     fun getImpl(): Any? = this
-    fun getMessageName(msg: Looper.Message?): String? = msg?.let { "Message(" + it.what + ")" }
-    interface Callback { fun handleMessage(msg: Looper.Message): Boolean }
-    open fun handleMessage(msg: Looper.Message) { }
-    internal fun dispatchMessage(msg: Looper.Message): Boolean {
+    fun getMessageName(msg: Message?): String? = msg?.let { "Message(" + it.what + ")" }
+    interface Callback { fun handleMessage(msg: Message): Boolean }
+    open fun handleMessage(msg: Message) { }
+    internal fun dispatchMessage(msg: Message): Boolean {
         val cb = callback
         if (cb != null) return cb.handleMessage(msg)
         return false
     }
-    fun sendMessage(msg: Looper.Message): Boolean {
-        msg.target = this
+    fun obtainMessage(): Message = Message().also { it.setTarget(this) }
+    fun obtainMessage(what: Int): Message = Message(what, null).also { it.setTarget(this) }
+    fun obtainMessage(what: Int, obj: Any?): Message = Message(what, obj).also { it.setTarget(this) }
+    fun obtainMessage(what: Int, arg1: Int, arg2: Int): Message = Message(what, null).also { it.setTarget(this); it.arg1 = arg1; it.arg2 = arg2 }
+    fun obtainMessage(what: Int, arg1: Int, arg2: Int, obj: Any?): Message = Message(what, obj).also { it.setTarget(this); it.arg1 = arg1; it.arg2 = arg2 }
+    fun sendMessage(msg: Message): Boolean {
+        msg.setTarget(this)
         msg.whenMillis = Looper.now()
         looperField.enqueue(msg)
         return true
     }
-    fun sendMessageDelayed(msg: Looper.Message, delayMillis: Long): Boolean {
-        msg.target = this
+    fun sendMessageDelayed(msg: Message, delayMillis: Long): Boolean {
+        msg.setTarget(this)
         msg.whenMillis = Looper.now() + delayMillis
         looperField.enqueue(msg)
         return true
     }
-    fun sendMessageAtTime(msg: Looper.Message, uptimeMillis: Long): Boolean {
-        msg.target = this
+    fun sendMessageAtTime(msg: Message, uptimeMillis: Long): Boolean {
+        msg.setTarget(this)
         msg.whenMillis = uptimeMillis
         looperField.enqueue(msg)
         return true
     }
     fun post(r: Runnable): Boolean {
-        val m = Looper.Message()
-        m.callback = r
-        m.target = this
+        val m = Message()
+        m.setCallback(r)
+        m.setTarget(this)
         m.whenMillis = Looper.now()
         looperField.enqueue(m)
         return true
     }
     fun postDelayed(r: Runnable, delayMillis: Long): Boolean {
-        val m = Looper.Message()
-        m.callback = r
-        m.target = this
+        val m = Message()
+        m.setCallback(r)
+        m.setTarget(this)
         m.whenMillis = Looper.now() + delayMillis
         looperField.enqueue(m)
         return true
     }
     fun postAtTime(r: Runnable, uptimeMillis: Long): Boolean {
-        val m = Looper.Message()
-        m.callback = r
-        m.target = this
+        val m = Message()
+        m.setCallback(r)
+        m.setTarget(this)
         m.whenMillis = uptimeMillis
         looperField.enqueue(m)
         return true
     }
     fun postAtFrontOfQueue(r: Runnable): Boolean { return post(r) }
     fun hasMessages(what: Int): Boolean { return false }
-    fun sendEmptyMessage(what: Int): Boolean { return sendMessage(Looper.Message(what, null)) }
-    fun sendEmptyMessageDelayed(what: Int, delayMillis: Long): Boolean { return sendMessageDelayed(Looper.Message(what, null), delayMillis) }
-    fun sendEmptyMessageAtTime(what: Int, uptimeMillis: Long): Boolean { return sendMessageAtTime(Looper.Message(what, null), uptimeMillis) }
-    fun sendMessageAtFrontOfQueue(msg: Looper.Message): Boolean { return sendMessage(msg) }
+    fun sendEmptyMessage(what: Int): Boolean { return sendMessage(Message(what, null)) }
+    fun sendEmptyMessageDelayed(what: Int, delayMillis: Long): Boolean { return sendMessageDelayed(Message(what, null), delayMillis) }
+    fun sendEmptyMessageAtTime(what: Int, uptimeMillis: Long): Boolean { return sendMessageAtTime(Message(what, null), uptimeMillis) }
+    fun sendMessageAtFrontOfQueue(msg: Message): Boolean { return sendMessage(msg) }
     fun removeCallbacks(r: Runnable): Boolean { looperField.removeCallbacks(r, null); return true }
     fun removeCallbacks(r: Runnable, token: Any?) { looperField.removeCallbacks(r, token) }
     fun removeMessages(what: Int) { looperField.removeMessages(what, null) }

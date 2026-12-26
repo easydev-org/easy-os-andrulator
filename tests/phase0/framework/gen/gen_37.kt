@@ -56,18 +56,6 @@ open class IInterface {
     constructor()
 }
 
-open class Message {
-    constructor()
-    @JvmField var obj: Any? = null
-    @JvmField var what: Int = 0
-    open fun isAsynchronous(): Boolean = false
-    open fun sendToTarget(): Unit { }
-    open fun setAsynchronous(z: Boolean): Unit { }
-    companion object {
-        @JvmStatic fun obtain(): android.os.Message = Stub.make("Landroid/os/Message;", 3) as android.os.Message
-    }
-}
-
 open class OperationCanceledException {
     constructor()
 }
