@@ -59,7 +59,66 @@ open class Resources {
     fun getDisplayMetrics(): DisplayMetrics = metrics
     fun getConfiguration(): Configuration = config
     fun getColor(id: Int, theme: Theme?): Int = resolveColor(id, theme)
-    fun getColorStateList(id: Int, theme: Theme?): ColorStateList = ColorStateList(intArrayOf(resolveColor(id, theme)))
+    fun getColorStateList(id: Int, theme: Theme?): ColorStateList {
+        val tn = try { nativeGetTypeName(id) } catch (e: Throwable) { "" }
+        if (tn == "color") {
+            val csl = colorStateListFromXml(id, theme)
+            if (csl != null) return csl
+        }
+        return ColorStateList(intArrayOf(resolveColor(id, theme)))
+    }
+    /** Parse a color selector XML resource into a ColorStateList. */
+    fun colorStateListFromXml(id: Int, theme: Theme?): ColorStateList? {
+        val raw = try { nativeInflateXml(id) } catch (e: Throwable) { null } ?: return null
+        if (raw.isEmpty()) return null
+        val root = try { android.view.LayoutInflater(null).parseLayoutTree(raw) } catch (e: Throwable) { null } ?: return null
+        if (root.name != "selector" && root.name != "color") return null
+        val specs = ArrayList<IntArray>()
+        val cols = ArrayList<Int>()
+        fun resolveVal(v: String?): Int {
+            if (v == null || v.isEmpty()) return 0
+            if (v.startsWith("#")) { val c = parseColor(v); return c ?: 0 }
+            if (v.startsWith("@")) {
+                val rid = v.substring(1).toLongOrNull()?.toInt() ?: return 0
+                return resolveColor(rid, theme)
+            }
+            if (v.startsWith("?")) {
+                val rid = v.substring(1).toLongOrNull()?.toInt() ?: return 0
+                val tv = theme?.resolveAttrValue(rid) ?: return 0
+                if (tv.type in 0x1c..0x1f) return tv.data
+                if (tv.type == 1 && tv.data != 0) return resolveColor(tv.data, theme)
+                return 0
+            }
+            return parseColor(v) ?: 0
+        }
+        if (root.name == "color") {
+            val c = resolveVal(root.named["color"] ?: root.named["value"] ?: root.named["@color"])
+            return if (c != 0) ColorStateList.valueOf(c) else null
+        }
+        for (child in root.children) {
+            if (child.name != "item") continue
+            var colStr: String? = null
+            var defaultColor = false
+            val stateList = ArrayList<Int>()
+            for ((k, v) in child.named) {
+                if (k == "color") colStr = v
+                else if (k.startsWith("state_")) {
+                    val stId = try { nativeFindIdentifier("attr", k) } catch (e: Throwable) { 0 }
+                    if (stId != 0) {
+                        val on = v == "true" || v == "1" || v == "-1"
+                        stateList.add(if (on) stId else -stId)
+                    }
+                }
+            }
+            if (colStr == null) continue
+            val c = resolveVal(colStr)
+            if (stateList.isEmpty()) { if (cols.isEmpty()) { cols.add(c); specs.add(IntArray(0)) }; defaultColor = true }
+            else { cols.add(c); specs.add(stateList.toIntArray()) }
+            if (defaultColor) { /* first default wins */ }
+        }
+        if (cols.isEmpty()) return null
+        return ColorStateList(cols.toIntArray(), specs.toTypedArray())
+    }
     fun getDrawable(i: Int): android.graphics.drawable.Drawable? = getDrawable(i, null)
     fun getDrawable(i: Int, theme: Theme?): android.graphics.drawable.Drawable? {
         var id = i
@@ -835,7 +894,15 @@ class TypedArray {
             return try { r.getColorStateList(d, themeRef) } catch (e: Throwable) { null }
         }
         if (t in 0x1c..0x1f) return ColorStateList.valueOf(d)
-        if (t == 3 && strings[i] != null) { val c = parseHex(strings[i]!!); if (c != null) return ColorStateList.valueOf(c) }
+        if (t == 3 && strings[i] != null) {
+            val s = strings[i]!!
+            val c = parseHex(s)
+            if (c != null) return ColorStateList.valueOf(c)
+            if (s.startsWith("res/color/") || s.endsWith(".xml")) {
+                val rid = if (i in resourceIds.indices) resourceIds[i] else 0
+                if (rid != 0) { val csl = resRef?.colorStateListFromXml(rid, themeRef); if (csl != null) return csl }
+            }
+        }
         return null
     }
     private fun parseHex(s: String): Int? {
