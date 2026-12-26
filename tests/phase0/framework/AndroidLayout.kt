@@ -648,18 +648,34 @@ open class LayoutInflater(val context: Context?) {
             lv.context = context
             return lv
         }
-        if (name == "android.widget.GridLayout" || name == "android.view.GridLayout" ||
-            name == "android.widget.TableLayout" || name == "android.widget.TableRow" ||
-            name == "android.widget.RadioGroup" || name == "android.widget.AbsoluteLayout" ||
-            name == "android.widget.ScrollView2" || name == "android.widget.ViewAnimator" ||
-            name == "android.widget.ViewFlipper" || name == "android.widget.ViewSwitcher" ||
-            name == "android.widget.AdapterViewFlipper" || name == "android.widget.StackView") {
-            val v = GenericWidget(name)
-            v.context = context
-            return v
-        }
-        // Any other framework container: generic ViewGroup so children inflate.
-        if (name.startsWith("android.widget.") || name.startsWith("android.view.")) {
+        // Any other framework widget/container: instantiate the real class
+        // (SeekBar, GridView, Spinner, WebView, GridLayout, ...) so the object
+        // has the right runtime type and app casts succeed; children then
+        // inflate through the normal ViewGroup path.
+        if (name.startsWith("android.widget.") || name.startsWith("android.view.") ||
+            name.startsWith("android.webkit.")) {
+            try {
+                val cls = Class.forName(name)
+                var obj: Any? = null
+                val attrSet = AttributeSetImpl(ar.node)
+                val ctors = listOf(
+                    arrayOf<Class<*>>(Context::class.java, AttributeSet::class.java),
+                    arrayOf<Class<*>>(Context::class.java),
+                    emptyArray<Class<*>>()
+                )
+                for (sig in ctors) {
+                    val ctor = try { cls.getConstructor(*sig) } catch (e: Throwable) { null } ?: continue
+                    obj = try {
+                        when (sig.size) {
+                            2 -> ctor.newInstance(context, attrSet)
+                            1 -> ctor.newInstance(context)
+                            else -> ctor.newInstance()
+                        }
+                    } catch (e: Throwable) { null }
+                    if (obj != null) break
+                }
+                if (obj is View) return obj
+            } catch (e: Throwable) { }
             val v = GenericWidget(name)
             v.context = context
             return v
