@@ -526,6 +526,8 @@ pub struct Vm<'h> {
     pub driver_enabled: bool,
     /// Installed app registry entries: "pkg|label|version|activities|perms".
     pub installed_apps: Vec<String>,
+    /// Manifest <activity>/<meta-data> entries: (full activity class, key, "T:value").
+    pub activity_meta: Vec<(String, String, String)>,
     /// Runtime permissions granted to the current app (checked by checkSelfPermission).
     pub granted_permissions: Vec<String>,
     /// Activity started from another app (cross-app intent resolution).
@@ -733,6 +735,7 @@ impl<'h> Vm<'h> {
             activities: Vec::new(),
             driver_enabled: true,
             installed_apps: Vec::new(),
+            activity_meta: Vec::new(),
             granted_permissions: Vec::new(),
             pending_activity: None,
             theme_res_id: 0,
@@ -3203,6 +3206,22 @@ impl<'h> Vm<'h> {
     /// True when a synthetic tap is still queued (used by ActivityThread.runMainLoop
     /// to keep pumping frames until scheduled taps have been delivered).
     pub fn has_pending_taps(&self) -> bool { !self.pending_taps.is_empty() }
+
+    /// Earliest pending java.util.Timer due time (ms), or -1 when none.
+    pub fn next_timer_ms(&self) -> i64 {
+        self.timers.iter().map(|(at, _, _)| *at).min().unwrap_or(-1)
+    }
+
+    /// Make the earliest pending Timer due now (the deterministic main loop
+    /// has no other work, so fast-forward the timer instead of waiting).
+    pub fn fire_next_timer_now(&mut self) -> bool {
+        if self.timers.is_empty() { return false; }
+        let now = self.host.now_ms();
+        let mut idx = 0usize;
+        for i in 1..self.timers.len() { if self.timers[i].0 < self.timers[idx].0 { idx = i; } }
+        self.timers[idx].0 = now;
+        true
+    }
 
     pub fn trace_push(&mut self, line: String) {
         if self.steps < self.trace_from { return; }

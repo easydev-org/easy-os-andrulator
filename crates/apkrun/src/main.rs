@@ -363,9 +363,27 @@ fn main() {
     // keeping the manifest declaration order for the remainder.
     let mut activities: Vec<String> = Vec::new();
     let mut launcher: Option<String> = None;
+    let mut activity_meta: Vec<(String, String, String)> = Vec::new();
     for act in app.children_named("activity") {
         let name = act.attr("name").and_then(|a| match &a.value { AxmlValue::String(s) => Some(s.clone()), _ => None }).unwrap_or_default();
         let full = if name.starts_with('.') { format!("{}{}", package, name) } else if name.contains('.') { name } else { format!("{}.{}", package, name) };
+        for md in act.children_named("meta-data") {
+            let key = md.attr("name").and_then(|a| match &a.value { AxmlValue::String(s) => Some(s.clone()), _ => None }).unwrap_or_default();
+            if key.is_empty() { continue; }
+            let val = if let Some(a) = md.attr("value") {
+                match &a.value {
+                    AxmlValue::String(v) => format!("S:{}", v),
+                    AxmlValue::Int(v) => format!("I:{}", v),
+                    AxmlValue::Bool(v) => format!("Z:{}", if *v { 1 } else { 0 }),
+                    AxmlValue::Float(v) => format!("F:{}", v),
+                    AxmlValue::Ref(v) => format!("R:{}", v),
+                    _ => continue,
+                }
+            } else if let Some(a) = md.attr("resource") {
+                match &a.value { AxmlValue::Ref(v) => format!("R:{}", v), _ => continue }
+            } else { continue };
+            activity_meta.push((full.clone(), key, val));
+        }
         let mut is_launcher = false;
         for f in act.children_named("intent-filter") {
             let has_main = f.children_named("action").any(|a| a.attr("name").map(|v| matches!(&v.value, AxmlValue::String(s) if s == "android.intent.action.MAIN")).unwrap_or(false));
@@ -505,6 +523,8 @@ fn main() {
         vm.package_name = package.clone();
         vm.application_class = application_class.clone();
         vm.activities = activities.clone();
+        vm.activity_meta = activity_meta.clone();
+        if std::env::var("ANDR_META_DEBUG").is_ok() { eprintln!("[meta] {:?}", activity_meta); }
         vm.trace = trace;
         if let Ok(m) = std::env::var("ANDR_TRACE_MATCH") { vm.trace_match = Some(m); }
         if std::env::var("ANDR_THROW_TRACE").is_ok() { vm.throw_trace = true; }

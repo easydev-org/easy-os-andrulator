@@ -23,6 +23,7 @@ class PackageManager(private val context: Context?) {
     external fun nativeGetPackageName(): String
     external fun nativeGetActivities(): Array<String>
     external fun nativeGetInstalledApps(): Array<String>
+    external fun nativeGetActivityMeta(className: String): Array<String>
     fun getPackageName(): String {
         val c = context
         if (c != null) return c.packageName
@@ -83,17 +84,42 @@ class PackageManager(private val context: Context?) {
         out.applicationInfo = getApplicationInfo(pkg, 0)
         return out
     }
+    private fun metaDataFor(cls: String): android.os.Bundle {
+        val b = android.os.Bundle()
+        try {
+            for (entry in nativeGetActivityMeta(cls)) {
+                val eq = entry.indexOf('=')
+                if (eq <= 0) continue
+                val key = entry.substring(0, eq)
+                val raw = entry.substring(eq + 1)
+                if (raw.length < 2) continue
+                val v = raw.substring(2)
+                when (raw[0]) {
+                    'S' -> b.putString(key, v)
+                    'I' -> b.putInt(key, v.toIntOrNull() ?: 0)
+                    'Z' -> b.putBoolean(key, v == "1")
+                    'F' -> b.putFloat(key, v.toFloatOrNull() ?: 0f)
+                    'R' -> b.putInt(key, v.toIntOrNull() ?: 0)
+                }
+            }
+        } catch (e: Throwable) { }
+        return b
+    }
+    private fun fillMeta(ai: ActivityInfo, cls: String): ActivityInfo {
+        ai.metaData = metaDataFor(cls)
+        return ai
+    }
     fun getActivityInfo(component: String, flags: Int): ActivityInfo? {
         if (component.contains('/')) {
             val pkg = component.substringBefore('/')
             val cls = component.substringAfter('/')
             val r = recordFor(pkg)
-            if (r != null && r.activities.contains(cls)) { val ai = ActivityInfo(cls, pkg); return ai }
+            if (r != null && r.activities.contains(cls)) return fillMeta(ActivityInfo(cls, pkg), cls)
             return null
         }
         val r = recordFor(getPackageName())
-        if (r != null && r.activities.contains(component)) return ActivityInfo(component, getPackageName())
-        return ActivityInfo(component, getPackageName())
+        if (r != null && r.activities.contains(component)) return fillMeta(ActivityInfo(component, getPackageName()), component)
+        return fillMeta(ActivityInfo(component, getPackageName()), component)
     }
     fun getLaunchIntentForPackage(packageName: String): Intent? {
         val r = recordFor(packageName) ?: return null

@@ -4897,10 +4897,13 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/app/ActivityThread;", "nativePumpBackgroundTasks", "(I)I", native_pump_background_tasks);
     vm.register_native("Landroid/app/ActivityThread;", "nativeTakeTap", "(I)Ljava/lang/String;", native_take_tap);
     vm.register_native("Landroid/app/ActivityThread;", "nativeHasPendingTaps", "()Z", native_has_pending_taps);
+    vm.register_native("Landroid/app/ActivityThread;", "nativeNextTimerMs", "()J", native_next_timer_ms);
+    vm.register_native("Landroid/app/ActivityThread;", "nativeFireNextTimerNow", "()Z", native_fire_next_timer_now);
     vm.register_native("Landroid/app/ActivityThread;", "nativeGetApplicationClass", "()Ljava/lang/String;", native_get_application_class);
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetPackageName", "()Ljava/lang/String;", native_pm_package_name);
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetActivities", "()[Ljava/lang/String;", native_pm_activities);
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetInstalledApps", "()[Ljava/lang/String;", native_pm_installed_apps);
+    vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetActivityMeta", "(Ljava/lang/String;)[Ljava/lang/String;", native_pm_activity_meta);
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeCheckPermission", "(Ljava/lang/String;Ljava/lang/String;)I", native_check_permission);
     vm.register_native("Landroid/content/Context;", "nativeCheckPermission", "(Ljava/lang/String;Ljava/lang/String;)I", native_check_permission);
     vm.register_native("Landroid/os/Looper;", "nativeMainThread", "()Ljava/lang/Thread;", native_looper_main_thread);
@@ -5323,6 +5326,12 @@ fn native_pump_background_tasks(vm: &mut Vm, args: &[Val]) -> Result<Val, VmErro
     let n = vm.pump_background_tasks(max);
     Ok(Val::Int(n as i32))
 }
+fn native_fire_next_timer_now(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    Ok(Val::Int(if vm.fire_next_timer_now() { 1 } else { 0 }))
+}
+fn native_next_timer_ms(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    Ok(Val::Long(vm.next_timer_ms()))
+}
 fn native_has_pending_taps(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Int(if vm.has_pending_taps() { 1 } else { 0 }))
 }
@@ -5354,6 +5363,19 @@ fn fmt_desc_array(vm: &mut Vm, desc: &str, items: &[String]) -> Result<Val, VmEr
         if let crate::vm::ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data { v[i] = Val::Ref(sr); }
     }
     Ok(Val::Ref(arr))
+}
+fn native_pm_activity_meta(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // Instance method: args[0] is the PackageManager receiver, the class name
+    // is the last argument.
+    let cls = vm.str_of(args.last().map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let mut out: Vec<String> = Vec::new();
+    for (act, key, val) in vm.activity_meta.iter() {
+        let matches = act == &cls
+            || (!cls.contains('.') && act.ends_with(&alloc::format!(".{}", cls)))
+            || (cls.starts_with('.') && act.ends_with(cls.as_str()));
+        if matches { out.push(alloc::format!("{}={}", key, val)); }
+    }
+    fmt_desc_array(vm, "[Ljava/lang/String;", &out)
 }
 fn native_pm_installed_apps(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let apps = vm.installed_apps.clone();

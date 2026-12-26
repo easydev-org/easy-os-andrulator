@@ -283,6 +283,10 @@ open class ActivityThread {
             var wakeAt = Long.MAX_VALUE
             if (Choreographer.hasCallbacks() || nativeHasPendingTaps()) wakeAt = nextFrameMs
             if (nextWhen < wakeAt) wakeAt = nextWhen
+            // Pending java.util.Timer tasks (e.g. a splash-screen redirect timer):
+            // jump the clock to the earliest due time so it fires promptly.
+            val nextTimer = nativeNextTimerMs()
+            if (nextTimer >= 0 && nextTimer < wakeAt) wakeAt = nextTimer
             // Never block the deterministic main loop for a far-future delayed
             // message (WorkManager/JobScheduler post minutes/hours ahead): cap
             // the wait to one frame interval and let the frame budget advance.
@@ -301,7 +305,11 @@ open class ActivityThread {
             val v = root?.getView()
             val pendingTraversal = root != null && (root.traversalScheduled || (v != null && (v.isLayoutRequested() || v.isDirty())))
             val hasDelayed = Looper.hasMainMessages()
-            if (!Choreographer.hasCallbacks() && !nativeHasPendingTaps() && !hasDelayed && !pendingTraversal && emptyRounds >= 2) break
+            val hasTimer = nativeNextTimerMs() >= 0
+            if (!Choreographer.hasCallbacks() && !nativeHasPendingTaps() && !hasDelayed && !pendingTraversal && hasTimer) {
+                // Nothing else to do: fast-forward the pending Timer so it fires now.
+                nativeFireNextTimerNow()
+            } else if (!Choreographer.hasCallbacks() && !nativeHasPendingTaps() && !hasDelayed && !pendingTraversal && !hasTimer && emptyRounds >= 2) break
         }
         pumpWork(4)
         return frames
@@ -313,6 +321,8 @@ open class ActivityThread {
     external fun nativePumpBackgroundTasks(max: Int): Int
     external fun nativeTakeTap(frame: Int): String?
     external fun nativeHasPendingTaps(): Boolean
+    external fun nativeNextTimerMs(): Long
+    external fun nativeFireNextTimerNow(): Boolean
 
     companion object {
         private var current: ActivityThread? = null
