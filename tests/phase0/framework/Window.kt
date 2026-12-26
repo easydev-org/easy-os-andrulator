@@ -35,7 +35,13 @@ open class Window {
     fun setTitle(t: CharSequence?) { }
     fun setTitleColor(color: Int) { }
     fun requestFeature(feature: Int): Boolean = true
-    fun findViewById(id: Int): View? = decorViewValue.findViewById<View>(id) ?: decorViewValue
+    // Android Window.findViewById returns null when the id is not present.
+    // Returning the decor view here made apps' check-cast(null, Toolbar) into
+    // a FrameLayout->Toolbar ClassCastException.
+    fun findViewById(id: Int): View? {
+        if (decorViewValue.getId() == id) return decorViewValue
+        return decorViewValue.findViewById<View>(id)
+    }
     fun setDecorFitsSystemWindows(b: Boolean) { }
     fun setStatusBarColor(color: Int, a: Int) { statusBarColorValue = color }
     private var insetsControllerValue: android.view.WindowInsetsController? = null
