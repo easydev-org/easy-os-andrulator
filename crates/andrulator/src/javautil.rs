@@ -3113,7 +3113,25 @@ fn native_thread_start(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     }
     let prev = vm.current_thread;
     vm.current_thread = Some(r);
-    let _ = vm.invoke_virtual(r, "run()V", &[]);
+    // Single-threaded VM: a non-daemon Thread that runs an endless loop (e.g.
+    // a SurfaceView render thread cycling lockCanvas/unlockCanvasAndPost) must
+    // not block the main loop forever. Run it with a bounded step budget and
+    // abandon the thread when it is exhausted.
+    let prev_deadline = vm.thread_step_deadline;
+    if prev_deadline == 0 {
+        vm.thread_step_deadline = vm.steps.saturating_add(2_000_000);
+    }
+    let res = vm.invoke_virtual(r, "run()V", &[]);
+    vm.thread_step_deadline = prev_deadline;
+    if let Err(VmError::Fatal(ref msg)) = res {
+        if !msg.contains("inline thread budget exceeded") {
+            vm.current_thread = prev;
+            return Ok(Val::Int(0));
+        }
+    } else if let Err(_) = res {
+        vm.current_thread = prev;
+        return Ok(Val::Int(0));
+    }
     vm.current_thread = prev;
     Ok(Val::Int(0))
 }

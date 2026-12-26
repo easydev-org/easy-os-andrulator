@@ -511,6 +511,10 @@ pub struct Vm<'h> {
     /// (e.g. OkHttp TaskRunner). When it reaches zero the loop is aborted so
     /// the single-threaded VM can return to the caller.
     pub idle_wait_budget: u32,
+    /// Step deadline for an inline Thread.run() started by Thread.start()
+    /// (0 = none). Single-threaded VM: an endless render loop in a worker
+    /// thread is aborted after this budget so the main loop can proceed.
+    pub thread_step_deadline: u64,
     /// Cached Thread object for the VM's main thread (Thread.currentThread()).
     pub main_thread: Option<Ref>,
     pub current_thread: Option<Ref>,
@@ -729,6 +733,7 @@ impl<'h> Vm<'h> {
             trace_from: 0,
             stat_every: 50000,
             idle_wait_budget: 0,
+            thread_step_deadline: 0,
             main_thread: None,
             current_thread: None,
             trace_match: None,
@@ -2146,7 +2151,14 @@ impl<'h> Vm<'h> {
         loop {
             if fr.pc >= len { return Err(VmError::Fatal(String::from("pc out of bounds"))); }
             self.steps += 1;
-            if self.steps > self.step_limit { return Err(VmError::Fatal(String::from("step limit exceeded"))); }
+            if self.steps > self.step_limit {
+                let mut ctx = String::new();
+                for f in self.call_names.iter().rev().take(8) { ctx.push_str(" <- "); ctx.push_str(f); }
+                return Err(VmError::Fatal(alloc::format!("step limit exceeded at {} pc={:x}{}", owner, fr.pc, ctx)));
+            }
+            if self.thread_step_deadline != 0 && self.steps > self.thread_step_deadline {
+                return Err(VmError::Fatal(String::from("inline thread budget exceeded")));
+            }
             if self.stat_trace && self.steps >= self.stat_from && self.steps % self.stat_every == 0 {
                 let line = alloc::format!("[STAT {}] steps={} objs={} gc_cycles={} gc_live={} gc_free={} thresh={} calls={} last={}\n",
                     self.host.now_ms(), self.steps, self.objs.len(), self.gc_cycles, self.gc_live, self.gc_free, self.gc_threshold, self.call_depth, self.last_call);
