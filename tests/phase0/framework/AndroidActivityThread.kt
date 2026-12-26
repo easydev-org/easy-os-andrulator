@@ -36,7 +36,14 @@ open class ActivityThread {
     fun attach(activity: Activity, intent: Intent?) {
         try { val p = android.content.pm.PackageManager(activity).nativeGetPackageName(); if (p.isNotEmpty()) activity.packageName = p } catch (e: Throwable) { }
         applicationBaseContext = activity
-        activity.setIntent(intent ?: Intent())
+        // Launcher starts the activity with ACTION_MAIN; a null intent or one
+        // with a null action (ActivityThread.main passes an empty Intent)
+        // must not leave getIntent().getAction() null (apps call
+        // getIntent().getAction().equals(...)).
+        val launchIntent = if (intent == null || intent.getAction() == null)
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        else intent
+        activity.setIntent(launchIntent)
         activities.add(activity)
         taskStack.add(activity.javaClass.name)
         if (intent != null) startedBy.add(intent)
