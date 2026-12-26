@@ -494,6 +494,7 @@ pub struct Vm<'h> {
     pub steps: u64,
     pub step_limit: u64,
     pub trace: bool,
+    pub stub_trace: bool,
     /// Instruction-level tracing (very expensive); enabled only by ANDR_INSN_TRACE.
     pub insn_trace: bool,
     /// Periodic GC/step statistics to stderr (ANDR_STAT_TRACE).
@@ -710,6 +711,7 @@ impl<'h> Vm<'h> {
             steps: 0,
             step_limit: 200_000_000,
             trace: false,
+            stub_trace: false,
             insn_trace: false,
             stat_trace: false,
             last_call: String::new(),
@@ -834,6 +836,11 @@ impl<'h> Vm<'h> {
         let k = format!("{}.{}", owner, key);
         let e = self.stub_methods.entry(k).or_insert(0);
         *e += 1;
+        if self.stub_trace {
+            let mut ctx = String::new();
+            for f in self.call_names.iter().rev().take(6) { ctx.push_str(" <- "); ctx.push_str(f); }
+            self.log_lines.push(alloc::format!("[stub] {}.{} {}", owner, key, ctx));
+        }
     }
 
     /// NDJSON dump of every framework class whose methods/fields fell through
@@ -1521,6 +1528,43 @@ impl<'h> Vm<'h> {
                 }
             }
         }
+        // 1a2. Java 8 / Kotlin interface default methods: walk the interfaces
+        // implemented by the class hierarchy and use a DEX method that has a
+        // real body (e.g. androidx.lifecycle.DefaultLifecycleObserver.onStart).
+        {
+            let mut ifaces: Vec<String> = Vec::new();
+            let mut cur = Some(String::from(class_desc));
+            let mut depth = 0;
+            while let Some(d) = cur {
+                depth += 1;
+                if depth > 64 { break; }
+                if let Some(c) = self.classes.get(&d) {
+                    for i in c.interfaces.iter() { if !ifaces.contains(i) { ifaces.push(i.clone()); } }
+                    cur = c.superclass.clone();
+                } else { break; }
+            }
+            let mut visited: Vec<String> = Vec::new();
+            let mut idx = 0usize;
+            while idx < ifaces.len() {
+                let i = ifaces[idx].clone();
+                idx += 1;
+                if visited.contains(&i) { continue; }
+                visited.push(i.clone());
+                if visited.len() > 128 { break; }
+                if let Some(c) = self.classes.get(&i) {
+                    if let Some(m) = c.methods.get(key) {
+                        let usable = match &m.kind {
+                            MethodKind::Native(_) => true,
+                            MethodKind::Dex { code, .. } => code.is_some(),
+                        };
+                        if usable { return Some((i.clone(), m)); }
+                    }
+                    for sup in c.interfaces.iter() {
+                        if !ifaces.contains(sup) { ifaces.push(sup.clone()); }
+                    }
+                }
+            }
+        }
         // 1b. native fallback stubs (only after the DEX hierarchy has no implementation)
         let mut cur = Some(String::from(class_desc));
         let mut depth = 0;
@@ -1894,11 +1938,12 @@ impl<'h> Vm<'h> {
             self.call_depth -= 1;
             return Err(VmError::Fatal(format!("call depth limit exceeded at {}.{}", owner, key)));
         }
-        if self.throw_trace && self.call_names.len() < 256 {
+        let trace_names = self.throw_trace || self.stub_trace;
+        if trace_names && self.call_names.len() < 256 {
             self.call_names.push(format!("{}.{}", owner, key));
         }
         let res = self.exec_method(dex_idx, owner, &code, &proto, args);
-        if self.throw_trace && !self.call_names.is_empty() {
+        if trace_names && !self.call_names.is_empty() {
             self.call_names.pop();
         }
         self.call_depth -= 1;

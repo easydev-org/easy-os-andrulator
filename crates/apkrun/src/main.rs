@@ -377,6 +377,7 @@ fn main() {
         vm.trace = trace;
         if let Ok(m) = std::env::var("ANDR_TRACE_MATCH") { vm.trace_match = Some(m); }
         if std::env::var("ANDR_THROW_TRACE").is_ok() { vm.throw_trace = true; }
+        if std::env::var("ANDR_STUB_TRACE").is_ok() { vm.stub_trace = true; }
         if std::env::var("ANDR_INSN_TRACE").is_ok() { vm.insn_trace = true; }
         if std::env::var("ANDR_STAT_TRACE").is_ok() { vm.stat_trace = true; }
         if let Ok(v) = std::env::var("ANDR_STAT_FROM") { if let Ok(n) = v.parse::<u64>() { vm.stat_from = n; } }
@@ -401,6 +402,9 @@ fn main() {
         let r = vm.run_main_class(&main_class);
         if let Err(andrulator::vm::VmError::Throw(ex)) = &r { exc_msg = vm.exc_message(*ex); }
         let mut lines = vm.log_lines.clone();
+        if std::env::var("ANDR_STUB_TRACE").is_ok() {
+            for l in lines.iter() { if l.starts_with("[stub]") { eprintln!("{}", l); } }
+        }
         if show_errors || show_logs {
             for l in lines.iter() { if l.starts_with("[") { eprintln!("{}", l); } }
         }
