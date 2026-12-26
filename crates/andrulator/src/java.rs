@@ -5245,7 +5245,16 @@ fn native_stub_make(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
         return match vm.alloc_array(&desc, 0, elem) { Ok(r) => Ok(Val::Ref(r)), Err(_) => Ok(Val::Ref(0)) };
     }
     if desc.starts_with('L') {
-        match vm.alloc_obj(&desc) {
+        // Collection interfaces/abstract classes: allocate a real empty
+        // implementation so callers can safely call isEmpty()/size()/iterator().
+        let impl_desc = match desc.as_str() {
+            "Ljava/util/List;" | "Ljava/util/Collection;" | "Ljava/lang/Iterable;" | "Ljava/util/ArrayList;" | "Ljava/util/AbstractList;" => Some("Ljava/util/ArrayList;"),
+            "Ljava/util/Set;" | "Ljava/util/HashSet;" | "Ljava/util/AbstractSet;" => Some("Ljava/util/HashSet;"),
+            "Ljava/util/Map;" | "Ljava/util/HashMap;" | "Ljava/util/AbstractMap;" => Some("Ljava/util/HashMap;"),
+            _ => None,
+        };
+        let target = impl_desc.unwrap_or(&desc);
+        match vm.alloc_obj(target) {
             Ok(r) => { let _ = vm.invoke_virtual(r, "<init>()V", &[]); Ok(Val::Ref(r)) }
             Err(_) => Ok(Val::Ref(0)),
         }
