@@ -484,6 +484,11 @@ open class View : ViewParent {
     open fun setOutlineAmbientShadowColor(c: Int) { }
     open fun setOutlineSpotShadowColor(c: Int) { }
 
+    // Called by LayoutInflater once a view and its children have been inflated
+    // (Android View.onFinishInflate); androidx/material widgets initialize their
+    // child references here.
+    open fun onFinishInflate() { }
+
     open fun onAttachedToWindow() {
         attached = true
         for (l in attachListeners) l.onViewAttachedToWindow(this)

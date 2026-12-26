@@ -474,6 +474,9 @@ open class LayoutInflater(val context: Context?) {
                 if (cv != null && cv !== view) view.addView(cv)
             }
         }
+        // Android LayoutInflater calls onFinishInflate() once the view and its
+        // subtree are complete (androidx/material widgets resolve child views here).
+        try { view.onFinishInflate() } catch (e: Throwable) { }
         return view
     }
 
