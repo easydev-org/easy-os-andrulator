@@ -1655,6 +1655,40 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_static_field("Ljava/text/BreakIterator;", "DONE", "I");
     let _ = vm.set_static_field("Ljava/text/BreakIterator;", "DONE", Val::Int(-1));
 
+    vm.reg_class("Ljava/time/format/FormatStyle;", Some("Ljava/lang/Enum;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_inst_field("Ljava/time/format/FormatStyle;", "name", "Ljava/lang/String;");
+    for n in ["FULL", "LONG", "MEDIUM", "SHORT"] {
+        vm.reg_static_field("Ljava/time/format/FormatStyle;", n, "Ljava/time/format/FormatStyle;");
+        let o = vm.alloc_obj("Ljava/time/format/FormatStyle;").unwrap_or(0);
+        let sr = vm.alloc_string(n);
+        let _ = vm.set_instance_field(o, "name", Val::Ref(sr));
+        let _ = vm.set_static_field("Ljava/time/format/FormatStyle;", n, Val::Ref(o));
+    }
+    vm.reg_class("Ljava/time/format/DateTimeFormatter;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_inst_field("Ljava/time/format/DateTimeFormatter;", "pattern", "Ljava/lang/String;");
+    vm.reg_method("Ljava/time/format/DateTimeFormatter;", "ofPattern", "(Ljava/lang/String;)Ljava/time/format/DateTimeFormatter;", ACC_PUBLIC | ACC_STATIC, native_dtf_of_pattern);
+    vm.reg_method("Ljava/time/format/DateTimeFormatter;", "ofPattern", "(Ljava/lang/String;Ljava/util/Locale;)Ljava/time/format/DateTimeFormatter;", ACC_PUBLIC | ACC_STATIC, native_dtf_of_pattern);
+    vm.reg_method("Ljava/time/format/DateTimeFormatter;", "ofLocalizedDateTime", "(Ljava/time/format/FormatStyle;)Ljava/time/format/DateTimeFormatter;", ACC_PUBLIC | ACC_STATIC, native_dtf_of_localized);
+    vm.reg_method("Ljava/time/format/DateTimeFormatter;", "ofLocalizedDate", "(Ljava/time/format/FormatStyle;)Ljava/time/format/DateTimeFormatter;", ACC_PUBLIC | ACC_STATIC, native_dtf_of_localized);
+    vm.reg_method("Ljava/time/format/DateTimeFormatter;", "ofLocalizedTime", "(Ljava/time/format/FormatStyle;)Ljava/time/format/DateTimeFormatter;", ACC_PUBLIC | ACC_STATIC, native_dtf_of_localized);
+    vm.reg_method("Ljava/time/format/DateTimeFormatter;", "ofLocalizedDateTime", "(Ljava/time/format/FormatStyle;Ljava/time/format/FormatStyle;)Ljava/time/format/DateTimeFormatter;", ACC_PUBLIC | ACC_STATIC, native_dtf_of_localized);
+    vm.reg_method("Ljava/time/format/DateTimeFormatter;", "withZone", "(Ljava/time/ZoneId;)Ljava/time/format/DateTimeFormatter;", ACC_PUBLIC, native_identity_self);
+    vm.reg_method("Ljava/time/format/DateTimeFormatter;", "withLocale", "(Ljava/util/Locale;)Ljava/time/format/DateTimeFormatter;", ACC_PUBLIC, native_identity_self);
+    vm.reg_method("Ljava/time/format/DateTimeFormatter;", "withPattern", "(Ljava/lang/String;)Ljava/time/format/DateTimeFormatter;", ACC_PUBLIC, native_dtf_of_pattern);
+    vm.reg_method("Ljava/time/format/DateTimeFormatter;", "format", "(Ljava/time/temporal/TemporalAccessor;)Ljava/lang/String;", ACC_PUBLIC, native_dtf_format);
+    vm.reg_method("Ljava/time/format/DateTimeFormatter;", "formatTo", "(Ljava/time/temporal/TemporalAccessor;Ljava/lang/Appendable;)V", ACC_PUBLIC, native_dtf_format_to);
+    vm.reg_class("Ljava/time/temporal/TemporalAccessor;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_method("Ljava/time/temporal/TemporalAccessor;", "isSupported", "(Ljava/time/temporal/TemporalField;)Z", ACC_PUBLIC | ACC_ABSTRACT, native_false2);
+    vm.reg_class("Ljava/time/temporal/TemporalField;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_class("Ljava/time/temporal/ChronoField;", Some("Ljava/lang/Enum;"), &["Ljava/time/temporal/TemporalField;"], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_inst_field("Ljava/time/temporal/ChronoField;", "name", "Ljava/lang/String;");
+    for n in ["NANO_OF_SECOND", "MICRO_OF_SECOND", "MILLI_OF_SECOND", "INSTANT_SECONDS", "SECOND_OF_MINUTE", "MINUTE_OF_HOUR", "HOUR_OF_DAY", "DAY_OF_MONTH", "MONTH_OF_YEAR", "YEAR", "DAY_OF_WEEK", "DAY_OF_YEAR", "EPOCH_DAY", "PROLEPTIC_MONTH", "YEAR_OF_ERA", "ERA", "AMPM_OF_DAY", "CLOCK_HOUR_OF_DAY", "CLOCK_HOUR_OF_AMPM", "HOUR_OF_AMPM", "MINUTE_OF_DAY", "SECOND_OF_DAY", "OFFSET_SECONDS", "ALIGNED_DAY_OF_WEEK_IN_MONTH", "ALIGNED_DAY_OF_WEEK_IN_YEAR", "ALIGNED_WEEK_OF_MONTH", "ALIGNED_WEEK_OF_YEAR", "DAY_OF_YEAR2"] {
+        vm.reg_static_field("Ljava/time/temporal/ChronoField;", n, "Ljava/time/temporal/ChronoField;");
+        let o = vm.alloc_obj("Ljava/time/temporal/ChronoField;").unwrap_or(0);
+        let sr = vm.alloc_string(n);
+        let _ = vm.set_instance_field(o, "name", Val::Ref(sr));
+        let _ = vm.set_static_field("Ljava/time/temporal/ChronoField;", n, Val::Ref(o));
+    }
     vm.reg_class("Ljava/time/format/TextStyle;", Some("Ljava/lang/Enum;"), &[], ACC_PUBLIC | ACC_FINAL);
     vm.reg_inst_field("Ljava/time/format/TextStyle;", "name", "Ljava/lang/String;");
     for n in ["FULL", "FULL_STANDALONE", "SHORT", "SHORT_STANDALONE", "NARROW", "NARROW_STANDALONE"] {
@@ -5087,6 +5121,118 @@ fn native_zoneid_of(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_zoneid_get_id(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     match vm.get_instance_field(args[0].as_ref(), "id") { Ok(v @ Val::Ref(r)) if r != 0 => Ok(v), _ => { let s = vm.alloc_string("UTC"); Ok(Val::Ref(s)) } }
+}
+fn native_dtf_of_pattern(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let pat = if args.len() >= 2 && vm.str_of(args[0].as_ref()).is_none() {
+        // instance method withPattern: receiver is args[0]
+        args.get(1).copied().unwrap_or(Val::Ref(0))
+    } else { args.get(0).copied().unwrap_or(Val::Ref(0)) };
+    vm.ensure_hierarchy("Ljava/time/format/DateTimeFormatter;")?;
+    let o = vm.alloc_obj("Ljava/time/format/DateTimeFormatter;")?;
+    vm.set_instance_field(o, "pattern", pat)?;
+    Ok(Val::Ref(o))
+}
+fn native_dtf_of_localized(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    vm.ensure_hierarchy("Ljava/time/format/DateTimeFormatter;")?;
+    let o = vm.alloc_obj("Ljava/time/format/DateTimeFormatter;")?;
+    let p = vm.alloc_string("yyyy-MM-dd HH:mm:ss");
+    vm.set_instance_field(o, "pattern", Val::Ref(p))?;
+    Ok(Val::Ref(o))
+}
+fn temporal_field(vm: &Vm, t: u32, name: &str) -> i64 {
+    // Read common accessors on the TemporalAccessor (LocalDate/LocalTime/Instant/ZonedDateTime/LocalDateTime).
+    let cls = match vm.class_of(t) { Ok(c) => String::from(c), Err(_) => return 0 };
+    let (y, mo, d, h, mi, sec) = if cls == "Ljava/time/Instant;" {
+        let ms = instant_millis(vm, t);
+        let (y, mo, d, h, mi, s, _) = civil_from_ms(ms);
+        (y, mo, d, h, mi, s)
+    } else if cls == "Ljava/time/ZonedDateTime;" {
+        let (y, mo, d, h, mi, s, _) = civil_from_ms(zdt_local_ms(vm, t));
+        (y, mo, d, h, mi, s)
+    } else {
+        let g = |f: &str, dflt: i32| match vm.get_instance_field(t, f) { Ok(Val::Int(v)) => v, _ => dflt };
+        if cls == "Ljava/time/LocalTime;" {
+            let (_, _, _, h, mi, s, _) = civil_from_ms(0);
+            let hh = g("hour", h); let mm = g("minute", mi); let ss = g("second", s);
+            (1970, 1, 1, hh, mm, ss)
+        } else if cls == "Ljava/time/LocalDateTime;" {
+            (g("year", 1970), g("month", 1), g("day", 1), g("hour", 0), g("minute", 0), g("second", 0))
+        } else {
+            (g("year", 1970), g("month", 1), g("day", 1), 0, 0, 0)
+        }
+    };
+    match name {
+        "YEAR" => y as i64,
+        "MONTH_OF_YEAR" => mo as i64,
+        "DAY_OF_MONTH" => d as i64,
+        "HOUR_OF_DAY" | "CLOCK_HOUR_OF_DAY" => h as i64,
+        "MINUTE_OF_HOUR" => mi as i64,
+        "SECOND_OF_MINUTE" => sec as i64,
+        _ => 0,
+    }
+}
+fn dtf_format_str(vm: &mut Vm, pat: &str, t: u32) -> String {
+    let cls = match vm.class_of(t) { Ok(c) => String::from(c), Err(_) => String::new() };
+    let (y, mo, d, h, mi, sec) = if cls == "Ljava/time/Instant;" || cls == "Ljava/time/ZonedDateTime;" {
+        let ms = if cls == "Ljava/time/ZonedDateTime;" { zdt_local_ms(vm, t) } else { instant_millis(vm, t) };
+        let (y, mo, d, h, mi, s, _) = civil_from_ms(ms);
+        (y, mo, d, h, mi, s)
+    } else {
+        let g = |f: &str, dflt: i32| match vm.get_instance_field(t, f) { Ok(Val::Int(v)) => v, _ => dflt };
+        if cls == "Ljava/time/LocalTime;" {
+            let (_, _, _, h, mi, s, _) = civil_from_ms(0);
+            (1970, 1, 1, g("hour", h), g("minute", mi), g("second", s))
+        } else if cls == "Ljava/time/LocalDateTime;" {
+            (g("year", 1970), g("month", 1), g("day", 1), g("hour", 0), g("minute", 0), g("second", 0))
+        } else { (g("year", 1970), g("month", 1), g("day", 1), 0, 0, 0) }
+    };
+    let ms_val = if cls == "Ljava/time/Instant;" { instant_millis(vm, t) } else { 0 };
+    let mut out = String::new();
+    let chars: Vec<char> = pat.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\'' {
+            i += 1;
+            while i < chars.len() && chars[i] != '\'' { out.push(chars[i]); i += 1; }
+            i += 1;
+            continue;
+        }
+        if c == 'y' || c == 'M' || c == 'd' || c == 'H' || c == 'm' || c == 's' || c == 'h' || c == 'S' {
+            let start = i;
+            while i < chars.len() && chars[i] == c { i += 1; }
+            let n = i - start;
+            match c {
+                'y' => { if n == 2 { out.push_str(&alloc::format!("{:02}", y % 100)); } else { out.push_str(&alloc::format!("{:0width$}", y, width = n)); } }
+                'M' => { if n >= 3 { const N: [&str; 12] = ["January","February","March","April","May","June","July","August","September","October","November","December"]; out.push_str(N[((mo - 1).clamp(0, 11)) as usize]); } else { out.push_str(&alloc::format!("{:0width$}", mo, width = n)); } }
+                'd' => { out.push_str(&alloc::format!("{:0width$}", d, width = n)); }
+                'H' => { out.push_str(&alloc::format!("{:0width$}", h, width = n)); }
+                'h' => { let hh = if h % 12 == 0 { 12 } else { h % 12 }; out.push_str(&alloc::format!("{:0width$}", hh, width = n)); }
+                'm' => { out.push_str(&alloc::format!("{:0width$}", mi, width = n)); }
+                's' => { out.push_str(&alloc::format!("{:0width$}", sec, width = n)); }
+                'S' => { let frac = ms_val.rem_euclid(1000) as i32; let mut s = alloc::format!("{:03}", frac); while s.len() < n { s.push('0'); } s.truncate(n); out.push_str(&s); }
+                _ => {}
+            }
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+fn native_dtf_format(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let pat = match vm.get_instance_field(args[0].as_ref(), "pattern") { Ok(Val::Ref(p)) if p != 0 => vm.str_of(p).map(String::from).unwrap_or_default(), _ => String::from("yyyy-MM-dd") };
+    let t = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let out = dtf_format_str(vm, &pat, t);
+    let sr = vm.alloc_string(&out); Ok(Val::Ref(sr))
+}
+fn native_dtf_format_to(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let pat = match vm.get_instance_field(args[0].as_ref(), "pattern") { Ok(Val::Ref(p)) if p != 0 => vm.str_of(p).map(String::from).unwrap_or_default(), _ => String::from("yyyy-MM-dd") };
+    let t = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let out = dtf_format_str(vm, &pat, t);
+    let app = args.get(2).map(|v| v.as_ref()).unwrap_or(0);
+    if app != 0 { let sr = vm.alloc_string(&out); let _ = vm.invoke_virtual(app, "append(Ljava/lang/CharSequence;)Ljava/lang/Appendable;", &[Val::Ref(sr)]); }
+    Ok(Val::Int(0))
 }
 fn native_instant_at_zone(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let ms = instant_millis(vm, args[0].as_ref());
