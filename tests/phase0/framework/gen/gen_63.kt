@@ -14,12 +14,93 @@ open class WebView : android.view.ViewGroup {
     constructor() : super()
     constructor(context: android.content.Context?) : super(context)
     constructor(context: android.content.Context?, attrs: android.util.AttributeSet?) : super(context, attrs)
-    open fun loadUrl(url: String?) { }
-    open fun loadUrl(url: String?, additionalHttpHeaders: MutableMap<String, String>?) { }
-    open fun loadData(data: String?, mimeType: String?, encoding: String?) { }
-    open fun loadDataWithBaseURL(baseUrl: String?, data: String?, mimeType: String?, encoding: String?, historyUrl: String?) { }
-    open fun getUrl(): String? = null
-    open fun getTitle(): String? = null
+    private var urlValue: String? = null
+    private var titleValue: String? = null
+    private var clientValue: android.webkit.WebViewClient? = null
+    private var chromeClientValue: android.webkit.WebChromeClient? = null
+    private var contentText: String = ""
+    private var contentView: android.widget.TextView? = null
+    open fun loadUrl(url: String?) { loadUrl(url, null) }
+    open fun loadUrl(url: String?, additionalHttpHeaders: MutableMap<String, String>?) {
+        urlValue = url
+        var html: String? = null
+        val u = url ?: ""
+        val host = when {
+            u.startsWith("https://localhost") -> "https://localhost"
+            u.startsWith("http://localhost") -> "http://localhost"
+            u.startsWith("capacitor://localhost") -> "capacitor://localhost"
+            else -> null
+        }
+        if (host != null) {
+            var path = u.substring(host.length).substringBefore('#').substringBefore('?')
+            if (path.isEmpty() || path == "/") path = "/index.html"
+            val assetPath = "public" + path
+            html = try {
+                val st = context?.getAssets()?.open(assetPath)
+                if (st != null) {
+                    val b = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
+                    while (true) { val n = st.read(buf); if (n <= 0) break; b.write(buf, 0, n) }
+                    st.close()
+                    String(b.toByteArray(), java.nio.charset.StandardCharsets.UTF_8)
+                } else null
+            } catch (e: Throwable) { null }
+        }
+        if (html == null && (u.startsWith("file://") || u.startsWith("/"))) {
+            html = try { java.io.File(if (u.startsWith("file://")) u.substring(7) else u).readText() } catch (e: Throwable) { null }
+        }
+        loadHtml(url, html ?: "")
+    }
+    open fun loadData(data: String?, mimeType: String?, encoding: String?) { loadHtml(null, data ?: "") }
+    open fun loadDataWithBaseURL(baseUrl: String?, data: String?, mimeType: String?, encoding: String?, historyUrl: String?) { loadHtml(baseUrl, data ?: "") }
+    private fun loadHtml(base: String?, html: String) {
+        contentText = extractVisibleText(html)
+        titleValue = extractTitle(html)
+        try { clientValue?.onPageStarted(this, base, null) } catch (e: Throwable) { }
+        val tv = contentView ?: android.widget.TextView(context).also { tv ->
+            tv.setTextSize(14f)
+            tv.setTextColor(0xFF000000.toInt())
+            tv.setLayoutParams(android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+            contentView = tv
+            addView(tv)
+        }
+        tv.setText(contentText)
+        try { chromeClientValue?.onProgressChanged(this, 100) } catch (e: Throwable) { }
+        try { clientValue?.onPageFinished(this, base) } catch (e: Throwable) { }
+        requestLayout(); invalidate()
+    }
+    /** Very small HTML-to-visible-text reduction (title, scripts/styles removed). */
+    private fun extractVisibleText(html: String): String {
+        var s = html
+        s = s.replace(Regex("(?is)<script[^>]*>.*?</script>"), " ")
+        s = s.replace(Regex("(?is)<style[^>]*>.*?</style>"), " ")
+        s = s.replace(Regex("(?is)<noscript[^>]*>.*?</noscript>"), " ")
+        s = s.replace(Regex("(?s)<!--.*?-->"), " ")
+        s = s.replace(Regex("(?is)<(br|/p|/div|/li|/h[1-6]|/tr|/section|/article|/header|/footer|/title)[^>]*>"), "\n")
+        s = s.replace(Regex("(?s)<[^>]+>"), " ")
+        s = s.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'")
+        val lines = ArrayList<String>()
+        for (raw in s.split('\n')) {
+            val line = raw.replace(Regex("\\s+"), " ").trim()
+            if (line.isNotEmpty()) lines.add(line)
+        }
+        return lines.joinToString("\n")
+    }
+    private fun extractTitle(html: String): String? {
+        val m = Regex("(?is)<title[^>]*>(.*?)</title>").find(html) ?: return null
+        return m.groupValues[1].trim()
+    }
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        setMeasuredDimension(if (fixedWidth > 0) fixedWidth else w, if (fixedHeight > 0) fixedHeight else h)
+        val c = contentView
+        if (c != null) c.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.AT_MOST))
+    }
+    open fun getUrl(): String? = urlValue
+    open fun getTitle(): String? = titleValue
     open fun getProgress(): Int = 100
     open fun canGoBack(): Boolean = false
     open fun canGoForward(): Boolean = false
@@ -30,10 +111,17 @@ open class WebView : android.view.ViewGroup {
     open fun clearHistory() { }
     open fun clearCache(b: Boolean) { }
     open fun getSettings(): android.webkit.WebSettings = android.webkit.WebSettings()
-    open fun setWebViewClient(client: android.webkit.WebViewClient?) { }
-    open fun setWebChromeClient(client: android.webkit.WebChromeClient?) { }
+    open fun setWebViewClient(client: android.webkit.WebViewClient?) { clientValue = client }
+    open fun setWebChromeClient(client: android.webkit.WebChromeClient?) { chromeClientValue = client }
     open fun setDownloadListener(l: android.webkit.DownloadListener?) { }
-    open fun evaluateJavascript(script: String?, resultCallback: android.webkit.ValueCallback<String>?) { }
+    open fun addJavascriptInterface(obj: Any?, name: String?) { }
+    open fun removeJavascriptInterface(name: String?) { }
+    open fun evaluateJavascript(script: String?, resultCallback: android.webkit.ValueCallback<String>?) {
+        try { resultCallback?.onReceiveValue("null") } catch (e: Throwable) { }
+    }
+    open fun postUrl(url: String?, postData: ByteArray?) { loadUrl(url) }
+    open fun setNetworkAvailable(networkUp: Boolean) { }
+    open fun getWebViewClassLoader(): ClassLoader? = WebView::class.java.classLoader
     open fun destroy() { }
     open fun onPause() { }
     open fun onResume() { }
