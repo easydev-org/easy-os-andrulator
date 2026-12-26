@@ -4991,7 +4991,7 @@ fn native_get_color(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 /// Fallback for common Android framework color resources (android.R.color.*)
 /// when the app's resources.arsc does not contain the framework package.
 /// Values follow AOSP frameworks/base/core/res/res/values/colors.xml.
-fn framework_color(id: u32) -> Option<u32> {
+pub fn framework_color(id: u32) -> Option<u32> {
     Some(match id {
         0x0106_000b => 0xffff_ffff, // white
         0x0106_000c => 0xff00_0000, // black

@@ -76,7 +76,31 @@ fn encode_layout(root: &andrulator_apk::AxmlElement) -> String {
     out
 }
 
+/// Parsed Android framework resources (framework-res.apk). Used to resolve
+/// references into package 0x01 (android.R.*) that apps inherit from the
+/// platform theme/layouts. Loaded lazily from ANDR_FRAMEWORK_RES or the
+/// sysroot path; absent on hosts without it (falls back to the small builtin
+/// color/string table in the VM).
+fn framework_res() -> Option<&'static andrulator_apk::ResTable> {
+    use std::sync::OnceLock;
+    static FR: OnceLock<Option<andrulator_apk::ResTable>> = OnceLock::new();
+    FR.get_or_init(|| {
+        let mut paths: Vec<String> = Vec::new();
+        if let Ok(p) = std::env::var("ANDR_FRAMEWORK_RES") { if !p.is_empty() { paths.push(p); } }
+        paths.push(String::from("/root/work/android/sysroot/system/system/framework/framework-res.apk"));
+        paths.push(String::from("/system/framework/framework-res.apk"));
+        for p in paths {
+            let data = match std::fs::read(&p) { Ok(d) => d, Err(_) => continue };
+            let apk = match Apk::parse(data) { Ok(a) => a, Err(_) => continue };
+            let arsc_data = match apk.read("resources.arsc") { Ok(d) => d, Err(_) => continue };
+            if let Ok(t) = parse_arsc(&arsc_data) { return Some(t); }
+        }
+        None
+    }).as_ref()
+}
+
 fn fill_res_data(res: &mut andrulator::android::ResData, apk: &Apk, arsc: &andrulator_apk::ResTable, manifest_root: &andrulator_apk::AxmlElement) {
+    let fw = framework_res();
     let resolve = |id: u32| -> (u8, u32, String) {
         let mut cur = id;
         for _ in 0..8 {
@@ -97,9 +121,34 @@ fn fill_res_data(res: &mut andrulator::android::ResData, apk: &Apk, arsc: &andru
                 }
                 None => {
                     // Reference into the Android framework package
-                    // (android.R.*): keep it as a reference so the VM can
-                    // resolve it through its framework fallback table.
+                    // (android.R.*): resolve through framework-res.apk when
+                    // available, else keep the reference for the VM fallback.
                     if cur >= 0x0100_0000 && cur < 0x0200_0000 {
+                        // Preserve the established builtin fallback colors (the
+                        // 11-APK corpus baselines depend on them); use the real
+                        // framework table for everything else.
+                        if andrulator::java::framework_color(cur).is_some() {
+                            return (andrulator_apk::TYPE_REFERENCE, cur, String::new());
+                        }
+                        if let Some(ft) = fw {
+                            let mut fcur = cur;
+                            for _ in 0..8 {
+                                match ft.get_entry(fcur) {
+                                    Some(fe) => {
+                                        if fe.res_type == andrulator_apk::TYPE_REFERENCE && fe.data != fcur {
+                                            if fe.data == 0 { return (1, fcur, String::new()); }
+                                            fcur = fe.data;
+                                            continue;
+                                        }
+                                        let fs = if fe.res_type == andrulator_apk::TYPE_STRING {
+                                            ft.strings.get(fe.data as usize).cloned().unwrap_or_default()
+                                        } else { String::new() };
+                                        return (fe.res_type, fe.data, fs);
+                                    }
+                                    None => break,
+                                }
+                            }
+                        }
                         return (andrulator_apk::TYPE_REFERENCE, cur, String::new());
                     }
                     break;
