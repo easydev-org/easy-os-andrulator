@@ -808,7 +808,7 @@ open class GenericWidget(val typeName: String) : ViewGroup() {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
-        setMeasuredDimension(if (width > 0) width else w, if (height > 0) height else h)
+        setMeasuredDimension(if (fixedWidth > 0) fixedWidth else w, if (fixedHeight > 0) fixedHeight else h)
     }
 }
 

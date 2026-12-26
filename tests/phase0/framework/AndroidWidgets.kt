@@ -138,7 +138,7 @@ open class TextView : View {
             val tp = android.text.TextPaint()
             tp.setTextSize(if (textSizeValue > 0f) textSizeValue else 14f)
             tp.setColor(textColorValue)
-            layoutValue = android.text.Layout(textValue, tp, if (measuredWidth > 0) measuredWidth else width)
+            layoutValue = android.text.Layout(textValue, tp, if (measuredWidth > 0) measuredWidth else fixedWidth)
         }
         return layoutValue
     }
@@ -476,7 +476,7 @@ open class ScrollView : FrameLayout {
             c.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
             if (c.measuredHeight > contentH) contentH = c.measuredHeight
         }
-        setMeasuredDimension(if (width > 0) width else w, if (height > 0) height else h)
+        setMeasuredDimension(if (fixedWidth > 0) fixedWidth else w, if (fixedHeight > 0) fixedHeight else h)
     }
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         for (i in 0 until getChildCount()) {
@@ -652,7 +652,7 @@ open class ListView : ViewGroup {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
-        setMeasuredDimension(if (width > 0) width else w, if (height > 0) height else h)
+        setMeasuredDimension(if (fixedWidth > 0) fixedWidth else w, if (fixedHeight > 0) fixedHeight else h)
     }
 }
 
@@ -694,7 +694,7 @@ open class RelativeLayout : ViewGroup {
             val ch = if (lp != null && lp.height > 0) lp.height else h
             c.measure(MeasureSpec.makeMeasureSpec(cw, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(ch, MeasureSpec.AT_MOST))
         }
-        setMeasuredDimension(if (width > 0) width else w, if (height > 0) height else h)
+        setMeasuredDimension(if (fixedWidth > 0) fixedWidth else w, if (fixedHeight > 0) fixedHeight else h)
     }
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         for (i in 0 until getChildCount()) {
@@ -751,7 +751,7 @@ open class Toolbar : ViewGroup {
     open fun inflateMenu(id: Int) { }
     open fun getMenu(): Any? = null
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), if (height > 0) height else 48)
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), if (fixedHeight > 0) fixedHeight else 48)
     }
 }
 
@@ -794,7 +794,7 @@ open class Spinner : ViewGroup {
     open fun setDropDownWidth(w: Int) { }
     open fun setPrompt(p: CharSequence?) { }
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), if (height > 0) height else 48)
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), if (fixedHeight > 0) fixedHeight else 48)
     }
 }
 

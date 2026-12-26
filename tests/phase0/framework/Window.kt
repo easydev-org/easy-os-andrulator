@@ -186,8 +186,8 @@ open class LinearLayout : ViewGroup {
             if (c.measuredWidth > maxW) maxW = c.measuredWidth
             if (c.measuredHeight > maxH) maxH = c.measuredHeight
         }
-        if (orientationValue == VERTICAL) setMeasuredDimension(if (width > 0) width else maxW, if (height > 0) height else totalH)
-        else setMeasuredDimension(if (width > 0) width else totalW, if (height > 0) height else maxH)
+        if (orientationValue == VERTICAL) setMeasuredDimension(if (fixedWidth > 0) fixedWidth else maxW, if (fixedHeight > 0) fixedHeight else totalH)
+        else setMeasuredDimension(if (fixedWidth > 0) fixedWidth else totalW, if (fixedHeight > 0) fixedHeight else maxH)
     }
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         if (orientationValue == VERTICAL) {

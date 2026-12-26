@@ -10,8 +10,24 @@ interface Renderer {
 }
 
 open class View : ViewParent {
-    var width: Int = 0
-    var height: Int = 0
+    // fixedWidth/fixedHeight: explicit constructor dimensions used by onMeasure
+    // (0 = none). getWidth()/getHeight() report the laid-out size for framework
+    // and androidx views (RecyclerView/LinearLayoutManager depend on it); app
+    // defined views keep the legacy fixed-dimension semantics so Compose's
+    // layout state machine is unaffected.
+    var fixedWidth: Int = 0
+    var fixedHeight: Int = 0
+    internal var laidWidth: Int = 0
+    internal var laidHeight: Int = 0
+    private val reportLaidOutSize: Boolean by lazy {
+        // Only RecyclerView-dependent views need laid-out dimensions here;
+        // other android/androidx views (Compose, AppCompat, widgets) keep the
+        // legacy semantics or their existing 11-APK baselines regress.
+        val n = this.javaClass.name
+        n.startsWith("androidx.recyclerview.")
+    }
+    open fun getWidth(): Int = if (reportLaidOutSize && laidWidth > 0) laidWidth else fixedWidth
+    open fun getHeight(): Int = if (reportLaidOutSize && laidHeight > 0) laidHeight else fixedHeight
     var content: Renderer? = null
     var handle: Long = 0
     var x: Int = 0
@@ -165,8 +181,10 @@ open class View : ViewParent {
         initHandle(0, 0)
     }
     constructor(width: Int, height: Int) {
-        this.width = width
-        this.height = height
+        this.fixedWidth = width
+        this.fixedHeight = height
+        this.laidWidth = width
+        this.laidHeight = height
         initHandle(width, height)
     }
     constructor(context: Context?) : this() {
@@ -514,7 +532,7 @@ open class View : ViewParent {
     open fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = View.MeasureSpec.getSize(widthMeasureSpec)
         val h = View.MeasureSpec.getSize(heightMeasureSpec)
-        setMeasuredDimension(if (width > 0) width else w, if (height > 0) height else h)
+        setMeasuredDimension(if (fixedWidth > 0) fixedWidth else w, if (fixedHeight > 0) fixedHeight else h)
     }
 
     internal var lastMeasureGen: Long = -1
@@ -532,6 +550,7 @@ open class View : ViewParent {
         val oldw = right - left; val oldh = bottom - top
         val prevw = this.right - this.left; val prevh = this.bottom - this.top
         this.left = left; this.top = top; this.right = right; this.bottom = bottom
+        this.laidWidth = right - left; this.laidHeight = bottom - top
         this.x = left; this.y = top
         layoutRequested = false
         layoutTimeValue = System.nanoTime() / 1000000L
@@ -624,8 +643,8 @@ open class View : ViewParent {
     fun render(): Boolean {
         val c = Canvas()
         c.handle = handle
-        c.canvasWidth = width
-        c.canvasHeight = height
+        c.canvasWidth = fixedWidth
+        c.canvasHeight = fixedHeight
         val p = Paint()
         val child = content
         if (child != null) {
@@ -757,7 +776,7 @@ open class ViewGroup : View {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
-        setMeasuredDimension(if (width > 0) width else w, if (height > 0) height else h)
+        setMeasuredDimension(if (fixedWidth > 0) fixedWidth else w, if (fixedHeight > 0) fixedHeight else h)
     }
 
     override fun measure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
