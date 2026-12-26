@@ -496,6 +496,7 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Double;", "isNaN", "()Z", ACC_PUBLIC, native_double_is_nan_inst);
     vm.reg_method("Ljava/lang/Double;", "isInfinite", "()Z", ACC_PUBLIC, native_double_is_infinite);
     vm.reg_method("Ljava/lang/Double;", "isInfinite", "(D)Z", ACC_PUBLIC | ACC_STATIC, native_double_is_infinite_s);
+    vm.reg_method("Ljava/lang/Double;", "isFinite", "(D)Z", ACC_PUBLIC | ACC_STATIC, native_double_is_finite_s);
     vm.reg_method("Ljava/lang/Double;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_double_to_string_inst);
     vm.reg_method("Ljava/lang/Double;", "parseDouble", "(Ljava/lang/String;)D", ACC_PUBLIC | ACC_STATIC, native_double_parse);
     vm.reg_method("Ljava/lang/Double;", "compareTo", "(Ljava/lang/Double;)I", ACC_PUBLIC, native_double_compare_to);
@@ -3823,6 +3824,7 @@ fn native_double_float_value(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { O
 fn native_double_is_nan_inst(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(if vm.get_instance_field(a[0].as_ref(), "value").map(|v| v.as_double().is_nan()).unwrap_or(false) { 1 } else { 0 })) }
 fn native_double_is_infinite(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(if vm.get_instance_field(a[0].as_ref(), "value").map(|v| v.as_double().is_infinite()).unwrap_or(false) { 1 } else { 0 })) }
 fn native_double_is_infinite_s(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(if a[0].as_double().is_infinite() { 1 } else { 0 })) }
+fn native_double_is_finite_s(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(if a[0].as_double().is_finite() { 1 } else { 0 })) }
 fn native_double_to_string_inst(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { native_double_to_string(vm, &[Val::Double(vm.get_instance_field(a[0].as_ref(), "value").map(|v| v.as_double()).unwrap_or(0.0))]) }
 fn native_double_parse(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let s = vm.str_of(a[0].as_ref()).unwrap_or(""); Ok(Val::Double(parse_f64(s))) }
 fn parse_f64(s: &str) -> f64 {

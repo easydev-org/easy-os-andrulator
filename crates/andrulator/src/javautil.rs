@@ -485,6 +485,15 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/text/DateFormat;", "setTimeZone", "(Ljava/util/TimeZone;)V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/text/DateFormat;", "setLenient", "(Z)V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/text/DateFormat;", "isLenient", "()Z", ACC_PUBLIC, native_true2);
+    vm.reg_method("Ljava/text/DateFormat;", "getDateInstance", "()Ljava/text/DateFormat;", ACC_PUBLIC | ACC_STATIC, native_sdf_default);
+    vm.reg_method("Ljava/text/DateFormat;", "getDateInstance", "(I)Ljava/text/DateFormat;", ACC_PUBLIC | ACC_STATIC, native_sdf_default);
+    vm.reg_method("Ljava/text/DateFormat;", "getDateInstance", "(ILjava/util/Locale;)Ljava/text/DateFormat;", ACC_PUBLIC | ACC_STATIC, native_sdf_default);
+    vm.reg_method("Ljava/text/DateFormat;", "getTimeInstance", "()Ljava/text/DateFormat;", ACC_PUBLIC | ACC_STATIC, native_sdf_time_default);
+    vm.reg_method("Ljava/text/DateFormat;", "getTimeInstance", "(I)Ljava/text/DateFormat;", ACC_PUBLIC | ACC_STATIC, native_sdf_time_default);
+    vm.reg_method("Ljava/text/DateFormat;", "getTimeInstance", "(ILjava/util/Locale;)Ljava/text/DateFormat;", ACC_PUBLIC | ACC_STATIC, native_sdf_time_default);
+    vm.reg_method("Ljava/text/DateFormat;", "getDateTimeInstance", "()Ljava/text/DateFormat;", ACC_PUBLIC | ACC_STATIC, native_sdf_default);
+    vm.reg_method("Ljava/text/DateFormat;", "getDateTimeInstance", "(II)Ljava/text/DateFormat;", ACC_PUBLIC | ACC_STATIC, native_sdf_default);
+    vm.reg_method("Ljava/text/DateFormat;", "getDateTimeInstance", "(IILjava/util/Locale;)Ljava/text/DateFormat;", ACC_PUBLIC | ACC_STATIC, native_sdf_default);
     vm.reg_class("Ljava/text/ParsePosition;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     vm.reg_inst_field("Ljava/text/ParsePosition;", "index", "I");
     vm.reg_method("Ljava/text/ParsePosition;", "<init>", "(I)V", ACC_PUBLIC, native_pp_init);
@@ -734,6 +743,18 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/util/Collections;", "synchronizedList", "(Ljava/util/List;)Ljava/util/List;", ACC_PUBLIC | ACC_STATIC, native_identity_arg0);
     vm.reg_method("Ljava/util/Collections;", "synchronizedMap", "(Ljava/util/Map;)Ljava/util/Map;", ACC_PUBLIC | ACC_STATIC, native_identity_arg0);
     vm.reg_method("Ljava/util/Collections;", "synchronizedSet", "(Ljava/util/Set;)Ljava/util/Set;", ACC_PUBLIC | ACC_STATIC, native_identity_arg0);
+    vm.reg_method("Ljava/util/Collections;", "synchronizedCollection", "(Ljava/util/Collection;)Ljava/util/Collection;", ACC_PUBLIC | ACC_STATIC, native_identity_arg0);
+    vm.reg_method("Ljava/util/Collections;", "synchronizedSortedSet", "(Ljava/util/SortedSet;)Ljava/util/SortedSet;", ACC_PUBLIC | ACC_STATIC, native_identity_arg0);
+    vm.reg_method("Ljava/util/Collections;", "synchronizedSortedMap", "(Ljava/util/SortedMap;)Ljava/util/SortedMap;", ACC_PUBLIC | ACC_STATIC, native_identity_arg0);
+    vm.reg_method("Ljava/util/Collections;", "unmodifiableSortedSet", "(Ljava/util/SortedSet;)Ljava/util/SortedSet;", ACC_PUBLIC | ACC_STATIC, native_identity_arg0);
+    vm.reg_method("Ljava/util/Collections;", "unmodifiableSortedMap", "(Ljava/util/SortedMap;)Ljava/util/SortedMap;", ACC_PUBLIC | ACC_STATIC, native_identity_arg0);
+    vm.reg_method("Ljava/util/Collections;", "unmodifiableNavigableSet", "(Ljava/util/NavigableSet;)Ljava/util/NavigableSet;", ACC_PUBLIC | ACC_STATIC, native_identity_arg0);
+    vm.reg_method("Ljava/util/Collections;", "unmodifiableNavigableMap", "(Ljava/util/NavigableMap;)Ljava/util/NavigableMap;", ACC_PUBLIC | ACC_STATIC, native_identity_arg0);
+    vm.reg_method("Ljava/util/Collections;", "binarySearch", "(Ljava/util/List;Ljava/lang/Object;)I", ACC_PUBLIC | ACC_STATIC, native_coll_binary_search);
+    vm.reg_method("Ljava/util/Collections;", "binarySearch", "(Ljava/util/List;Ljava/lang/Object;Ljava/util/Comparator;)I", ACC_PUBLIC | ACC_STATIC, native_coll_binary_search_cmp);
+    vm.reg_method("Ljava/util/Collections;", "list", "(Ljava/util/Enumeration;)Ljava/util/ArrayList;", ACC_PUBLIC | ACC_STATIC, native_coll_list_enum);
+    vm.reg_method("Ljava/util/Collections;", "enumeration", "(Ljava/util/Collection;)Ljava/util/Enumeration;", ACC_PUBLIC | ACC_STATIC, native_coll_enumeration);
+    vm.reg_method("Ljava/util/Collections;", "newSetFromMap", "(Ljava/util/Map;)Ljava/util/Set;", ACC_PUBLIC | ACC_STATIC, native_new_set_from_map);
     vm.reg_method("Ljava/util/Collections;", "unmodifiableMap", "(Ljava/util/Map;)Ljava/util/Map;", ACC_PUBLIC | ACC_STATIC, native_identity_arg0);
     vm.reg_method("Ljava/util/Collections;", "unmodifiableSet", "(Ljava/util/Set;)Ljava/util/Set;", ACC_PUBLIC | ACC_STATIC, native_identity_arg0);
     vm.reg_method("Ljava/util/Collections;", "unmodifiableCollection", "(Ljava/util/Collection;)Ljava/util/Collection;", ACC_PUBLIC | ACC_STATIC, native_identity_arg0);
@@ -4043,6 +4064,68 @@ fn native_pp_set(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 fn native_df_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let pat = args.get(1).copied().filter(|v| v.as_ref() != 0).unwrap_or_else(|| { let r = vm.alloc_string(""); Val::Ref(r) });
     let _ = vm.set_instance_field(args[0].as_ref(), "pattern", pat); Ok(Val::Int(0))
+}
+fn native_sdf_default(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let o = vm.alloc_obj("Ljava/text/SimpleDateFormat;")?;
+    let pat = vm.alloc_string("yyyy-MM-dd");
+    let _ = vm.set_instance_field(o, "pattern", Val::Ref(pat));
+    Ok(Val::Ref(o))
+}
+fn native_sdf_time_default(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let o = vm.alloc_obj("Ljava/text/SimpleDateFormat;")?;
+    let pat = vm.alloc_string("HH:mm:ss");
+    let _ = vm.set_instance_field(o, "pattern", Val::Ref(pat));
+    Ok(Val::Ref(o))
+}
+fn native_coll_binary_search(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let list = args.first().map(|v| v.as_ref()).unwrap_or(0);
+    let key = args.get(1).copied().unwrap_or(Val::Ref(0));
+    if list == 0 { return Ok(Val::Int(-1)); }
+    let sz = vm.invoke_virtual(list, "size()I", &[]).map(|v| v.as_int()).unwrap_or(0);
+    for i in 0..sz {
+        let e = vm.invoke_virtual(list, "get(I)Ljava/lang/Object;", &[Val::Int(i)])?;
+        let eq = if key.as_ref() != 0 && e.as_ref() != 0 {
+            vm.invoke_virtual(e.as_ref(), "equals(Ljava/lang/Object;)Z", &[key]).map(|v| v.as_int() != 0).unwrap_or(false)
+        } else { e.as_ref() == key.as_ref() };
+        if eq { return Ok(Val::Int(i)); }
+    }
+    Ok(Val::Int(-1))
+}
+fn native_coll_binary_search_cmp(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let list = args.first().map(|v| v.as_ref()).unwrap_or(0);
+    let key = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let cmp = args.get(2).copied().unwrap_or(Val::Ref(0)).as_ref();
+    if list == 0 { return Ok(Val::Int(-1)); }
+    let sz = vm.invoke_virtual(list, "size()I", &[]).map(|v| v.as_int()).unwrap_or(0);
+    for i in 0..sz {
+        let e = vm.invoke_virtual(list, "get(I)Ljava/lang/Object;", &[Val::Int(i)])?;
+        if cmp != 0 {
+            let c = vm.invoke_virtual(cmp, "compare(Ljava/lang/Object;Ljava/lang/Object;)I", &[e, key]).map(|v| v.as_int()).unwrap_or(1);
+            if c == 0 { return Ok(Val::Int(i)); }
+        }
+    }
+    Ok(Val::Int(-1))
+}
+fn native_coll_list_enum(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let out = vm.alloc_obj("Ljava/util/ArrayList;")?;
+    let _ = vm.invoke_virtual(out, "<init>()V", &[]);
+    let en = args.first().map(|v| v.as_ref()).unwrap_or(0);
+    if en != 0 {
+        for _ in 0..100000 {
+            let has = vm.invoke_virtual(en, "hasMoreElements()Z", &[]).map(|v| v.as_int() != 0).unwrap_or(false);
+            if !has { break; }
+            let v = vm.invoke_virtual(en, "nextElement()Ljava/lang/Object;", &[])?;
+            let _ = vm.invoke_virtual(out, "add(Ljava/lang/Object;)Z", &[v]);
+        }
+    }
+    Ok(Val::Ref(out))
+}
+fn native_coll_enumeration(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let coll = args.first().map(|v| v.as_ref()).unwrap_or(0);
+    let it = if coll != 0 { vm.invoke_virtual(coll, "iterator()Ljava/util/Iterator;", &[])? } else { Val::Ref(0) };
+    let en = vm.alloc_obj("Ljava/util/Enumeration;")?;
+    let _ = vm.set_instance_field(en, "it", it);
+    Ok(Val::Ref(en))
 }
 fn fmt_pattern(vm: &Vm, r: u32) -> String {
     match vm.get_instance_field(r, "pattern") { Ok(Val::Ref(p)) if p != 0 => vm.str_of(p).map(String::from).unwrap_or_default(), _ => String::new() }
