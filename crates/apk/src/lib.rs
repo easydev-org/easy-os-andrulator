@@ -434,8 +434,15 @@ fn config_score(cfg: &ResConfig) -> Option<i32> {
         if cfg.orientation == 1 { s += 5; } else { return None; }
     }
     if cfg.density != 0 {
-        if cfg.density > 640 { return None; }
-        s += 20;
+        // 0xffff = nodpi (density independent); 0xfffe = anydpi. Both are
+        // compatible with every device and should not be discarded.
+        if cfg.density == 0xffff || cfg.density == 0xfffe {
+            s += 15;
+        } else if cfg.density > 640 {
+            return None;
+        } else {
+            s += 20;
+        }
     }
     if cfg.sdk != 0 {
         if cfg.sdk > 35 { return None; }

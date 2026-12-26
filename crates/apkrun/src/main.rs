@@ -545,6 +545,11 @@ fn main() {
     let show_logs = std::env::var("ANDR_SHOW_LOGS").is_ok();
     let show_errors = std::env::var("ANDR_SHOW_ERRORS").is_ok();
     let (res, lines, stub_report) = {
+        if std::env::var("ANDR_RES_DEBUG").is_ok() {
+            for id in [0x7f020000u32, 0x7f020001, 0x7f020002] {
+                eprintln!("[resdbg] {:#x} info={:?} val={:?} file={}", id, host.res.info.get(&id), host.res.values.get(&id), host.res.files.contains_key(&id));
+            }
+        }
         let mut rh = ResHost { inner: &mut host, strings, colors };
         let mut vm = Vm::new(&mut rh, dexs);
         vm.package_name = package.clone();

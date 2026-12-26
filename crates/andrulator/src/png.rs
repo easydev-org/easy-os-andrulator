@@ -98,7 +98,16 @@ pub fn decode(data: &[u8]) -> Option<PngImage> {
     for (i, p) in palette.iter_mut().enumerate() {
         if i < trns.len() { p[3] = trns[i]; }
     }
-    let raw = crate::zip::inflate_raw(&idat).ok()?;
+    // PNG IDAT is a zlib stream (2-byte header + DEFLATE + 4-byte Adler-32).
+    // Strip the zlib header; the raw DEFLATE payload follows.
+    if idat.len() < 3 { return None; }
+    let cmf = idat[0];
+    if (cmf & 0x0f) != 8 { return None; }
+    let flg = idat[1];
+    let mut zoff = 2usize;
+    if (flg & 0x20) != 0 { zoff += 4; } // FDICT preset dictionary
+    if zoff >= idat.len() { return None; }
+    let raw = crate::zip::inflate_raw(&idat[zoff..]).ok()?;
     let bits_per_pixel = channels * depth;
     let stride = (width as usize * bits_per_pixel + 7) / 8;
     let bpp = if bits_per_pixel >= 8 { bits_per_pixel / 8 } else { 1 };

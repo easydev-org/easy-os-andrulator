@@ -1431,6 +1431,53 @@ fn alloc_int_array(vm: &mut Vm, vals: &[i32]) -> Result<u32, VmError> {
     Ok(arr)
 }
 fn native_bitmap_decode_png(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // args: (byte[] data, int sampleSize, boolean justBounds, Options opts)
+    // Returns Bitmap? and fills opts.outWidth/outHeight (and outMimeType).
+    let data = arg_bytes(vm, args.get(0).copied().unwrap_or(Val::Ref(0)));
+    let sample = args.get(1).map(|v| v.as_int()).unwrap_or(1).max(1) as u32;
+    let just = args.get(2).map(|v| v.as_int()).unwrap_or(0) != 0;
+    let opts = args.get(3).map(|v| v.as_ref()).unwrap_or(0);
+    if data.len() < 8 { return Ok(Val::Ref(0)); }
+    let (w, h) = match crate::png::dimensions(&data) { Some(d) => d, None => return Ok(Val::Ref(0)) };
+    let img = crate::png::decode(&data);
+    let (dw, dh) = match &img {
+        Some(i) => (((i.width + sample - 1) / sample).max(1), ((i.height + sample - 1) / sample).max(1)),
+        None => (w, h),
+    };
+    if opts != 0 {
+        let _ = vm.set_instance_field(opts, "outWidth", Val::Int(dw as i32));
+        let _ = vm.set_instance_field(opts, "outHeight", Val::Int(dh as i32));
+        let mime = vm.alloc_string("image/png");
+        let _ = vm.set_instance_field(opts, "outMimeType", Val::Ref(mime));
+    }
+    if just { return Ok(Val::Ref(0)); }
+    let img = match img { Some(i) => i, None => return Ok(Val::Ref(0)) };
+    let n = (dw as usize) * (dh as usize);
+    let arr = vm.alloc_array("[I", n, Val::Int(0))?;
+    {
+        let mut px = alloc::vec::Vec::with_capacity(n);
+        for y in 0..dh {
+            let sy = (y * sample).min(img.height - 1) as usize;
+            for x in 0..dw {
+                let sx = (x * sample).min(img.width - 1) as usize;
+                px.push(img.pixels[sy * img.width as usize + sx] as i32);
+            }
+        }
+        if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data {
+            for (i, v) in px.iter().enumerate() { a[i] = Val::Int(*v); }
+        }
+    }
+    let bm = vm.alloc_obj("Landroid/graphics/Bitmap;")?;
+    let _ = vm.set_instance_field(bm, "pixels", Val::Ref(arr));
+    let _ = vm.set_instance_field(bm, "widthValue", Val::Int(dw as i32));
+    let _ = vm.set_instance_field(bm, "heightValue", Val::Int(dh as i32));
+    // configValue: try to resolve Bitmap$Config.ARGB_8888 when available.
+    if let Ok(Val::Ref(cfg)) = vm.get_static_field("Landroid/graphics/Bitmap$Config;", "ARGB_8888") {
+        if cfg != 0 { let _ = vm.set_instance_field(bm, "configValue", Val::Ref(cfg)); }
+    }
+    Ok(Val::Ref(bm))
+}
+fn native_bitmap_decode_png_old(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let data = arg_bytes(vm, args.get(0).copied().unwrap_or(Val::Ref(0)));
     let sample = args.get(1).map(|v| v.as_int()).unwrap_or(1).max(1) as u32;
     let just = args.get(2).map(|v| v.as_int()).unwrap_or(0) != 0;
@@ -4944,7 +4991,7 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/util/DisplayInfo;", "nativeWidth", "()I", native_display_width);
     vm.register_native("Landroid/util/DisplayInfo;", "nativeHeight", "()I", native_display_height);
     vm.register_native("Landroid/util/DisplayInfo;", "nativeDensityDpi", "()I", native_display_density);
-    vm.register_native("Landroid/graphics/BitmapFactory;", "nativeDecodePng", "([BIZ)[I", native_bitmap_decode_png);
+    vm.register_native("Landroid/graphics/BitmapFactory;", "nativeDecodePng", "([BIZLandroid/graphics/BitmapFactory$Options;)Landroid/graphics/Bitmap;", native_bitmap_decode_png);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetString", "(I)Ljava/lang/String;", native_get_string);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetQuantityString", "(II)Ljava/lang/String;", native_get_quantity_string);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetColor", "(I)I", native_get_color);

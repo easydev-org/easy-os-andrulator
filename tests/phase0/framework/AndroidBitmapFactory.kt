@@ -37,27 +37,19 @@ open class BitmapFactory {
     }
 
     companion object {
-        @JvmStatic external fun nativeDecodePng(data: ByteArray, sampleSize: Int, justBounds: Boolean): IntArray?
+        @JvmStatic external fun nativeDecodePng(data: ByteArray, sampleSize: Int, justBounds: Boolean, opts: Options?): Bitmap?
 
         private fun decodeBytes(data: ByteArray?, opts: Options?): Bitmap? {
             if (data == null || data.isEmpty()) return null
             val sample = (opts?.inSampleSize ?: 1).let { if (it < 1) 1 else it }
             val just = opts?.inJustDecodeBounds ?: false
-            val res = try { nativeDecodePng(data, sample, just) } catch (e: Throwable) { null } ?: return null
-            if (res.size < 2) return null
-            val w = res[0]; val h = res[1]
+            val bm = try { nativeDecodePng(data, sample, just, opts) } catch (e: Throwable) { null }
             if (opts != null) {
-                opts.outWidth = w; opts.outHeight = h
                 opts.outMimeType = "image/png"
                 opts.outConfig = opts.inPreferredConfig
                 opts.outColorSpace = ColorSpace.SRGB_CS
             }
-            if (just || w <= 0 || h <= 0) return null
-            val n = w * h
-            if (res.size < 2 + n) return null
-            val px = IntArray(n)
-            for (i in 0 until n) px[i] = res[2 + i]
-            return Bitmap(w, h, opts?.inPreferredConfig ?: Bitmap.Config.ARGB_8888, px)
+            return bm
         }
 
         @JvmStatic fun decodeByteArray(data: ByteArray?, offset: Int, length: Int, opts: Options?): Bitmap? {
