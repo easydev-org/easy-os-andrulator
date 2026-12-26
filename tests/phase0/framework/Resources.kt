@@ -93,6 +93,13 @@ open class Resources {
                     else -> android.graphics.drawable.Drawable()
                 }
             }
+            // Not a text/binary XML drawable: try to decode it as an image
+            // (PNG) via BitmapFactory.
+            val file = try { nativeGetFile(id) } catch (e: Throwable) { null }
+            if (file != null && file.size >= 8 && (file[0].toInt() and 0xff) == 0x89 && (file[1].toInt() and 0xff) == 0x50) {
+                val bm = try { android.graphics.BitmapFactory.decodeByteArray(file, 0, file.size) } catch (e: Throwable) { null }
+                if (bm != null) return android.graphics.drawable.BitmapDrawable(this, bm)
+            }
             return android.graphics.drawable.Drawable()
         }
         return null
