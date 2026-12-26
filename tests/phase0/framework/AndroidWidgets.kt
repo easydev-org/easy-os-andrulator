@@ -356,14 +356,35 @@ open class ImageView : View {
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
     open fun setImageDrawable(d: android.graphics.drawable.Drawable?) { drawableValue = d; invalidate() }
     open fun setImageResource(resid: Int) { drawableValue = context?.resources?.getDrawable(resid, context?.getTheme()); invalidate() }
-    open fun setImageBitmap(b: Any?) { }
+    open fun setImageBitmap(b: Any?) { if (b is android.graphics.Bitmap) setImageBitmap(b) }
     open fun setImageURI(uri: Any?) { }
     open fun setImageIcon(i: Any?) { }
     open fun getDrawable(): android.graphics.drawable.Drawable? = drawableValue
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val d = drawableValue ?: return
+        val dw = d.getIntrinsicWidth(); val dh = d.getIntrinsicHeight()
+        val vw = right - left; val vh = bottom - top
+        if (vw <= 0 || vh <= 0) return
+        if (dw <= 0 || dh <= 0) { d.setBounds(left, top, right, bottom) }
+        else {
+            when (scaleTypeValue) {
+                ScaleType.FIT_XY -> d.setBounds(left, top, right, bottom)
+                ScaleType.CENTER -> d.setBounds(left + (vw - dw) / 2, top + (vh - dh) / 2, left + (vw + dw) / 2, top + (vh + dh) / 2)
+                else -> {
+                    val sc = minOf(vw.toFloat() / dw, vh.toFloat() / dh)
+                    val w = (dw * sc).toInt(); val h = (dh * sc).toInt()
+                    val x = left + (vw - w) / 2; val y = top + (vh - h) / 2
+                    d.setBounds(x, y, x + w, y + h)
+                }
+            }
+        }
+        try { d.draw(canvas) } catch (e: Throwable) { }
+    }
     open fun setScaleType(t: ScaleType?) { if (t != null) scaleTypeValue = t }
     open fun getScaleType(): ScaleType = scaleTypeValue
     enum class ScaleType { MATRIX, FIT_XY, FIT_START, FIT_CENTER, FIT_END, CENTER, CENTER_CROP, CENTER_INSIDE }
-    open fun setImageBitmap(b: android.graphics.Bitmap?) { drawableValue = null; invalidate() }
+    open fun setImageBitmap(b: android.graphics.Bitmap?) { drawableValue = if (b != null) android.graphics.drawable.BitmapDrawable(b) else null; invalidate() }
     open fun setImageMatrix(m: android.graphics.Matrix?) { }
     open fun getImageMatrix(): android.graphics.Matrix = android.graphics.Matrix()
     open fun setColorFilter(c: android.graphics.ColorFilter?) { }

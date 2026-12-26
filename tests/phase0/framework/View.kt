@@ -552,6 +552,11 @@ open class View : ViewParent {
             p.setColor(mBackgroundColor)
             canvas.drawRect(left, top, right, bottom, p)
         }
+        val bg = backgroundValue
+        if (bg is android.graphics.drawable.BitmapDrawable) {
+            bg.setBounds(left, top, right, bottom)
+            try { bg.draw(canvas) } catch (e: Throwable) { }
+        }
         onDraw(canvas)
         dispatchDraw(canvas)
     }
