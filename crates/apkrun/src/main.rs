@@ -76,6 +76,49 @@ fn encode_layout(root: &andrulator_apk::AxmlElement) -> String {
     out
 }
 
+/// Flat framework string/color maps (android.R.string.*, android.R.color.*)
+/// built once from framework-res.apk so apps referencing framework resource
+/// ids directly (e.g. android.R.string.ok) resolve them.
+fn framework_maps() -> &'static (std::collections::BTreeMap<u32, String>, std::collections::BTreeMap<u32, u32>) {
+    use std::sync::OnceLock;
+    static FM: OnceLock<(std::collections::BTreeMap<u32, String>, std::collections::BTreeMap<u32, u32>)> = OnceLock::new();
+    FM.get_or_init(|| {
+        let mut strings = std::collections::BTreeMap::new();
+        let mut colors = std::collections::BTreeMap::new();
+        if let Some(ft) = framework_res() {
+            for p in ft.packages.iter() {
+                for (id, e) in p.full.iter() {
+                    if *id < 0x0100_0000 || *id >= 0x0200_0000 { continue; }
+                    match e.res_type {
+                        andrulator_apk::TYPE_STRING => {
+                            if let Some(s) = ft.get_string(*id) { strings.insert(*id, s); }
+                        }
+                        0x1c..=0x1f => { colors.insert(*id, e.data); }
+                        andrulator_apk::TYPE_REFERENCE => {
+                            if let Some(s) = ft.get_string(*id) {
+                                if s.starts_with('#') || s.starts_with("res/") || !s.is_empty() {
+                                    // Only treat non-file strings as strings; color XML paths are skipped.
+                                    if !s.starts_with("res/") { strings.insert(*id, s); }
+                                }
+                            }
+                            let mut cur = e.data;
+                            for _ in 0..8 {
+                                match ft.get_entry(cur) {
+                                    Some(fe) if fe.res_type == andrulator_apk::TYPE_REFERENCE && fe.data != cur => { cur = fe.data; }
+                                    Some(fe) if (0x1c..=0x1f).contains(&fe.res_type) => { colors.insert(*id, fe.data); break; }
+                                    _ => break,
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        (strings, colors)
+    })
+}
+
 fn parse_hex_color(s: &str) -> Option<u32> {
     let t = s.trim().strip_prefix('#')?;
     u32::from_str_radix(t, 16).ok().map(|v| match t.len() {
@@ -416,8 +459,8 @@ fn main() {
             match *t {
                 0x03 => { strings.insert(*id, s.clone()); }
                 0x1c..=0x1f => { colors.insert(*id, *d); }
-                // Framework color references left symbolic (builtin fallback
-                // colors, or framework-res entries): resolve into the flat map.
+                // Framework references left symbolic (builtin fallback colors,
+                // or framework-res entries): resolve into the flat maps.
                 0x01 => {
                     if let Some(c) = andrulator::java::framework_color(*d) {
                         colors.insert(*id, c);
@@ -430,6 +473,7 @@ fn main() {
                                 Some(fe) if fe.res_type == 0x03 => {
                                     if let Some(fs) = ft.strings.get(fe.data as usize) {
                                         if let Some(c) = parse_hex_color(fs) { colors.insert(*id, c); }
+                                        else { strings.insert(*id, fs.clone()); }
                                     }
                                     break;
                                 }
@@ -441,6 +485,9 @@ fn main() {
                 _ => {}
             }
         }
+        let (fstr, fcol) = framework_maps();
+        for (id, v) in fstr.iter() { strings.entry(*id).or_insert_with(|| v.clone()); }
+        for (id, v) in fcol.iter() { colors.entry(*id).or_insert(*v); }
         host.res = res;
     }
     let trace = args.iter().any(|a| a == "--trace");
@@ -698,6 +745,9 @@ fn run_one_app(boot_path: &str, apk: &Apk, pkg: &str, acts: &[String], registry:
     {
         let mut res = andrulator::android::ResData::new();
         fill_res_data(&mut res, apk, &arsc, &root);
+        let (fstr, fcol) = framework_maps();
+        for (id, v) in fstr.iter() { strings.entry(*id).or_insert_with(|| v.clone()); }
+        for (id, v) in fcol.iter() { colors.entry(*id).or_insert(*v); }
         host.res = res;
     }
     host.prefs = prefs.clone();
