@@ -6,9 +6,25 @@ open class AdaptiveIconDrawable {
     constructor(landroidgraphicsdrawabledrawable: android.graphics.drawable.Drawable, landroidgraphicsdrawabledrawable2: android.graphics.drawable.Drawable)
 }
 
-open class BitmapDrawable {
-    constructor(landroidcontentresresources: android.content.res.Resources, landroidgraphicsbitmap: android.graphics.Bitmap)
-    open fun getBitmap(): android.graphics.Bitmap = Stub.make("Landroid/graphics/Bitmap;", 2) as android.graphics.Bitmap
+open class BitmapDrawable(bitmap: android.graphics.Bitmap? = null) : Drawable() {
+    private var bitmapValue: android.graphics.Bitmap? = bitmap
+    private var bLeft: Int = 0
+    private var bTop: Int = 0
+    private var bRight: Int = 0
+    private var bBottom: Int = 0
+    constructor(res: android.content.res.Resources?, bitmap: android.graphics.Bitmap?) : this(bitmap)
+    open fun getBitmap(): android.graphics.Bitmap? = bitmapValue
+    override fun getBounds(): android.graphics.Rect = android.graphics.Rect(bLeft, bTop, bRight, bBottom)
+    override fun setBounds(l: Int, t: Int, r: Int, b: Int) { bLeft = l; bTop = t; bRight = r; bBottom = b }
+    override fun setBounds(rect: android.graphics.Rect) { bLeft = rect.left; bTop = rect.top; bRight = rect.right; bBottom = rect.bottom }
+    override fun getIntrinsicWidth(): Int = bitmapValue?.getWidth() ?: -1
+    override fun getIntrinsicHeight(): Int = bitmapValue?.getHeight() ?: -1
+    override fun draw(canvas: android.graphics.Canvas) {
+        val b = bitmapValue ?: return
+        if (bRight <= bLeft || bBottom <= bTop) return
+        canvas.drawBitmapScaled(b, bLeft.toFloat(), bTop.toFloat(), bRight.toFloat(), bBottom.toFloat())
+    }
+    override fun getConstantState(): Drawable.ConstantState = Stub.make("Landroid/graphics/drawable/Drawable\$ConstantState;", 2) as Drawable.ConstantState
 }
 
 open class Drawable {
