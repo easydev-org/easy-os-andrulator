@@ -1703,6 +1703,14 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/time/ZoneId;", "systemDefault", "()Ljava/time/ZoneId;", ACC_PUBLIC | ACC_STATIC, native_zoneid_system_default);
     vm.reg_method("Ljava/time/ZoneId;", "of", "(Ljava/lang/String;)Ljava/time/ZoneId;", ACC_PUBLIC | ACC_STATIC, native_zoneid_of);
     vm.reg_method("Ljava/time/ZoneId;", "getId", "()Ljava/lang/String;", ACC_PUBLIC, native_zoneid_get_id);
+    vm.reg_method("Ljava/time/ZoneId;", "getDisplayName", "(Ljava/time/format/TextStyle;Ljava/util/Locale;)Ljava/lang/String;", ACC_PUBLIC, native_zoneid_get_display_name);
+    vm.reg_method("Ljava/time/ZoneId;", "getRules", "()Ljava/time/zone/ZoneRules;", ACC_PUBLIC, native_null_ref);
+    vm.reg_method("Ljava/time/ZoneId;", "normalized", "()Ljava/time/ZoneId;", ACC_PUBLIC, native_identity_self);
+    vm.reg_method("Ljava/time/ZoneId;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_zoneid_equals);
+    vm.reg_method("Ljava/time/ZoneId;", "hashCode", "()I", ACC_PUBLIC, native_zoneid_hash);
+    vm.reg_method("Ljava/time/ZoneId;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_zoneid_get_id);
+    vm.reg_method("Ljava/time/ZoneId;", "ofOffset", "(Ljava/lang/String;Ljava/time/ZoneOffset;)Ljava/time/ZoneId;", ACC_PUBLIC | ACC_STATIC, native_zoneid_of);
+    vm.reg_method("Ljava/time/ZoneId;", "getAvailableZoneIds", "()Ljava/util/Set;", ACC_PUBLIC | ACC_STATIC, native_zoneid_available);
     vm.reg_class("Ljava/time/Instant;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;", "Ljava/lang/Comparable;"], ACC_PUBLIC | ACC_FINAL);
     vm.reg_inst_field("Ljava/time/Instant;", "millis", "J");
     vm.reg_method("Ljava/time/Instant;", "now", "()Ljava/time/Instant;", ACC_PUBLIC | ACC_STATIC, native_instant_now);
@@ -5503,6 +5511,30 @@ fn native_lt_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let g = |f: &str| match vm.get_instance_field(r, f) { Ok(Val::Int(v)) => v, _ => 0 };
     let out = alloc::format!("{:02}:{:02}:{:02}", g("hour"), g("minute"), g("second"));
     let sr = vm.alloc_string(&out); Ok(Val::Ref(sr))
+}
+fn native_zoneid_get_display_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    match vm.get_instance_field(args[0].as_ref(), "id") { Ok(Val::Ref(r)) if r != 0 => Ok(Val::Ref(r)), _ => { let s = vm.alloc_string("UTC"); Ok(Val::Ref(s)) } }
+}
+fn native_zoneid_equals(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = args[0].as_ref();
+    let b = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    if b == 0 { return Ok(Val::Int(0)); }
+    let ia = match vm.get_instance_field(a, "id") { Ok(Val::Ref(p)) if p != 0 => vm.str_of(p).map(String::from).unwrap_or_default(), _ => String::new() };
+    let ib = match vm.get_instance_field(b, "id") { Ok(Val::Ref(p)) if p != 0 => vm.str_of(p).map(String::from).unwrap_or_default(), _ => String::new() };
+    Ok(Val::Int(if ia == ib { 1 } else { 0 }))
+}
+fn native_zoneid_hash(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = match vm.get_instance_field(args[0].as_ref(), "id") { Ok(Val::Ref(p)) if p != 0 => vm.str_of(p).map(String::from).unwrap_or_default(), _ => String::new() };
+    Ok(Val::Int(s.bytes().fold(0i32, |h, b| h.wrapping_mul(31).wrapping_add(b as i32))))
+}
+fn native_zoneid_available(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let r = vm.alloc_obj("Ljava/util/HashSet;")?;
+    let _ = vm.invoke_virtual(r, "<init>()V", &[]);
+    for z in ["UTC", "GMT", "Etc/UTC"] {
+        let s = vm.alloc_string(z);
+        let _ = vm.invoke_virtual(r, "add(Ljava/lang/Object;)Z", &[Val::Ref(s)]);
+    }
+    Ok(Val::Ref(r))
 }
 fn native_instant_now(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let ms = vm.host.wall_ms();
