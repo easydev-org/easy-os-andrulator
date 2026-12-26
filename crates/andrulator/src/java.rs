@@ -389,6 +389,51 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Character;", "isSpaceChar", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_space_char_i);
     vm.reg_method("Ljava/lang/Character;", "isAlphabetic", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_alphabetic);
     vm.reg_method("Ljava/lang/Character;", "isDefined", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_true);
+    vm.reg_method("Ljava/lang/Character;", "charCount", "(I)I", ACC_PUBLIC | ACC_STATIC, |_vm, a| {
+        let cp = a.get(0).map(|v| v.as_int()).unwrap_or(0);
+        Ok(Val::Int(if cp >= 0x10000 { 2 } else { 1 }))
+    });
+    vm.reg_method("Ljava/lang/Character;", "isHighSurrogate", "(C)Z", ACC_PUBLIC | ACC_STATIC, |_vm, a| {
+        let c = a.get(0).map(|v| v.as_int()).unwrap_or(0) & 0xffff;
+        Ok(Val::Int(if (0xd800..=0xdbff).contains(&c) { 1 } else { 0 }))
+    });
+    vm.reg_method("Ljava/lang/Character;", "isLowSurrogate", "(C)Z", ACC_PUBLIC | ACC_STATIC, |_vm, a| {
+        let c = a.get(0).map(|v| v.as_int()).unwrap_or(0) & 0xffff;
+        Ok(Val::Int(if (0xdc00..=0xdfff).contains(&c) { 1 } else { 0 }))
+    });
+    vm.reg_method("Ljava/lang/Character;", "isSurrogate", "(C)Z", ACC_PUBLIC | ACC_STATIC, |_vm, a| {
+        let c = a.get(0).map(|v| v.as_int()).unwrap_or(0) & 0xffff;
+        Ok(Val::Int(if (0xd800..=0xdfff).contains(&c) { 1 } else { 0 }))
+    });
+    vm.reg_method("Ljava/lang/Character;", "toCodePoint", "(CC)I", ACC_PUBLIC | ACC_STATIC, |_vm, a| {
+        let h = (a.get(0).map(|v| v.as_int()).unwrap_or(0) & 0xffff) as u32;
+        let l = (a.get(1).map(|v| v.as_int()).unwrap_or(0) & 0xffff) as u32;
+        let cp = 0x10000 + ((h - 0xd800) << 10) + (l - 0xdc00);
+        Ok(Val::Int(cp as i32))
+    });
+    vm.reg_method("Ljava/lang/Character;", "highSurrogate", "(I)C", ACC_PUBLIC | ACC_STATIC, |_vm, a| {
+        let cp = a.get(0).map(|v| v.as_int()).unwrap_or(0) as u32;
+        Ok(Val::Int((((cp - 0x10000) >> 10) + 0xd800) as i32))
+    });
+    vm.reg_method("Ljava/lang/Character;", "lowSurrogate", "(I)C", ACC_PUBLIC | ACC_STATIC, |_vm, a| {
+        let cp = a.get(0).map(|v| v.as_int()).unwrap_or(0) as u32;
+        Ok(Val::Int((((cp - 0x10000) & 0x3ff) + 0xdc00) as i32))
+    });
+    vm.reg_method("Ljava/lang/Character;", "toChars", "(I)[C", ACC_PUBLIC | ACC_STATIC, |vm, a| {
+        let cp = a.get(0).map(|v| v.as_int()).unwrap_or(0) as u32;
+        if cp >= 0x10000 {
+            let arr = vm.alloc_array("[C", 2, Val::Int(0))?;
+            if let crate::vm::ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data {
+                v[0] = Val::Int((((cp - 0x10000) >> 10) + 0xd800) as i32);
+                v[1] = Val::Int((((cp - 0x10000) & 0x3ff) + 0xdc00) as i32);
+            }
+            Ok(Val::Ref(arr))
+        } else {
+            let arr = vm.alloc_array("[C", 1, Val::Int(0))?;
+            if let crate::vm::ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data { v[0] = Val::Int(cp as i32); }
+            Ok(Val::Ref(arr))
+        }
+    });
     vm.reg_method("Ljava/lang/Character;", "getType", "(I)I", ACC_PUBLIC | ACC_STATIC, native_char_get_type);
     vm.reg_method("Ljava/lang/Character;", "getType", "(C)I", ACC_PUBLIC | ACC_STATIC, native_char_get_type);
     vm.reg_method("Ljava/lang/Character;", "getNumericValue", "(C)I", ACC_PUBLIC | ACC_STATIC, native_char_digit_radix);
@@ -816,6 +861,20 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/String;", "split", "(Ljava/lang/String;I)[Ljava/lang/String;", ACC_PUBLIC, native_string_split_limit);
     vm.reg_method("Ljava/lang/String;", "intern", "()Ljava/lang/String;", ACC_PUBLIC, native_identity);
     vm.reg_method("Ljava/lang/String;", "format", "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_string_format);
+    vm.reg_class("Ljava/util/Formatter;", Some("Ljava/lang/Object;"), &["Ljava/io/Closeable;", "Ljava/io/Flushable;"], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_inst_field("Ljava/util/Formatter;", "out", "Ljava/lang/Object;");
+    vm.reg_inst_field("Ljava/util/Formatter;", "locale", "Ljava/util/Locale;");
+    vm.reg_inst_field("Ljava/util/Formatter;", "buf", "Ljava/lang/String;");
+    for sig in ["()V", "(Ljava/lang/Appendable;)V", "(Ljava/lang/Appendable;Ljava/util/Locale;)V", "(Ljava/lang/String;)V", "(Ljava/io/File;)V", "(Ljava/io/OutputStream;)V", "(Ljava/lang/String;Ljava/lang/String;)V", "(Ljava/util/Locale;)V"] {
+        vm.reg_method("Ljava/util/Formatter;", "<init>", sig, ACC_PUBLIC, native_formatter_init);
+    }
+    vm.reg_method("Ljava/util/Formatter;", "format", "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/util/Formatter;", ACC_PUBLIC, native_formatter_format);
+    vm.reg_method("Ljava/util/Formatter;", "format", "(Ljava/util/Locale;Ljava/lang/String;[Ljava/lang/Object;)Ljava/util/Formatter;", ACC_PUBLIC, native_formatter_format);
+    vm.reg_method("Ljava/util/Formatter;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_formatter_tostring);
+    vm.reg_method("Ljava/util/Formatter;", "out", "()Ljava/lang/Appendable;", ACC_PUBLIC, |vm, a| Ok(vm.get_instance_field(a[0].as_ref(), "out").unwrap_or(Val::Ref(0))));
+    vm.reg_method("Ljava/util/Formatter;", "locale", "()Ljava/util/Locale;", ACC_PUBLIC, |vm, a| Ok(vm.get_instance_field(a[0].as_ref(), "locale").unwrap_or(Val::Ref(0))));
+    vm.reg_method("Ljava/util/Formatter;", "flush", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/Formatter;", "close", "()V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/lang/String;", "format", "(Ljava/util/Locale;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_string_format);
     vm.reg_method("Ljava/lang/String;", "join", "(Ljava/lang/CharSequence;[Ljava/lang/CharSequence;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_string_join);
     vm.reg_method("Ljava/lang/String;", "valueOf", "(C)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_string_value_of_char);
@@ -2701,6 +2760,73 @@ fn native_string_format(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
             match vm.obj(a)?.data { crate::vm::ObjData::Array(ref arr) => arr.clone(), _ => Vec::new() }
         } else { args[fi + 1..].to_vec() }
     } else { Vec::new() };
+    let out = format_impl(vm, &fmt, &varargs)?;
+    let r = vm.alloc_string(&out); Ok(Val::Ref(r))
+}
+// ---- java.util.Formatter (backed by the printf formatter) ----
+fn native_formatter_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let mut appendable = Val::Ref(0);
+    let mut locale = Val::Ref(0);
+    for a in args.iter().skip(1) {
+        let ar = a.as_ref();
+        if ar == 0 { continue; }
+        let cls = vm.class_of(ar).map(String::from).unwrap_or_default();
+        if cls == "Ljava/util/Locale;" { locale = *a; }
+        else if cls == "Ljava/lang/String;" || cls == "Ljava/lang/StringBuilder;" || cls == "Ljava/lang/StringBuffer;" { appendable = *a; }
+        else if cls.starts_with("[C") { appendable = *a; }
+    }
+    vm.set_instance_field(r, "out", appendable)?;
+    vm.set_instance_field(r, "locale", locale)?;
+    Ok(Val::Int(0))
+}
+fn native_formatter_format(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let fmt = str_arg(vm, args, 1);
+    let va: Vec<Val> = if args.len() > 2 {
+        let a = args[2].as_ref();
+        if a != 0 && vm.class_of(a).map(|c| c.starts_with("[Ljava/lang/Object;")).unwrap_or(false) {
+            match vm.obj(a)?.data { crate::vm::ObjData::Array(ref arr) => arr.clone(), _ => Vec::new() }
+        } else { args[2..].to_vec() }
+    } else { Vec::new() };
+    let out = format_impl(vm, &fmt, &va)?;
+    let sb = vm.alloc_string(&out);
+    let appendable = match vm.get_instance_field(r, "out") { Ok(Val::Ref(a)) if a != 0 => a, _ => 0 };
+    if appendable == 0 {
+        // Formatter() with no Appendable accumulates in its own buffer
+        let cur = match vm.get_instance_field(r, "buf") { Ok(Val::Ref(b)) if b != 0 => vm.str_of(b).map(String::from).unwrap_or_default(), _ => String::new() };
+        let nb = vm.alloc_string(&alloc::format!("{}{}", cur, out));
+        vm.set_instance_field(r, "buf", Val::Ref(nb))?;
+    } else {
+        let cls = vm.class_of(appendable).map(String::from).unwrap_or_default();
+        if cls == "Ljava/lang/String;" {
+            let cur = vm.str_of(appendable).map(String::from).unwrap_or_default();
+            let nb = vm.alloc_string(&alloc::format!("{}{}", cur, out));
+            vm.set_instance_field(r, "out", Val::Ref(nb))?;
+        } else if cls.starts_with("[C") {
+            if let Ok(crate::vm::ObjData::Array(ref mut a)) = vm.obj_mut(appendable).map(|o| &mut o.data) {
+                for ch in out.chars() { a.push(Val::Int(ch as i32)); }
+            }
+        } else {
+            let _ = vm.invoke_virtual(appendable, "append(Ljava/lang/String;)Ljava/lang/StringBuilder;", &[Val::Ref(sb)]);
+            let _ = vm.invoke_virtual(appendable, "append(Ljava/lang/CharSequence;)Ljava/lang/Appendable;", &[Val::Ref(sb)]);
+        }
+    }
+    Ok(Val::Ref(r))
+}
+fn native_formatter_tostring(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let out = match vm.get_instance_field(r, "out") { Ok(Val::Ref(a)) if a != 0 => a, _ => 0 };
+    let s = if out != 0 {
+        if let Some(x) = vm.str_of(out) { String::from(x) }
+        else { vm.invoke_virtual(out, "toString()Ljava/lang/String;", &[]).ok().and_then(|v| vm.str_of(v.as_ref()).map(String::from)).unwrap_or_default() }
+    } else {
+        match vm.get_instance_field(r, "buf") { Ok(Val::Ref(b)) if b != 0 => vm.str_of(b).map(String::from).unwrap_or_default(), _ => String::new() }
+    };
+    let sr = vm.alloc_string(&s); Ok(Val::Ref(sr))
+}
+/// Core printf-style formatter shared by String.format and java.util.Formatter.
+fn format_impl(vm: &mut Vm, fmt: &str, varargs: &[Val]) -> Result<String, VmError> {
     let mut out = String::new();
     let chars: Vec<char> = fmt.chars().collect();
     let mut i = 0usize;
@@ -2821,7 +2947,7 @@ fn native_string_format(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
             _ => { out.push('%'); out.push(conv); }
         }
     }
-    let r = vm.alloc_string(&out); Ok(Val::Ref(r))
+    Ok(out)
 }
 fn normalize_exp(s: &str) -> String {
     // Rust formats exponent as "e3" or "e-3"; Java uses "e+03"/"e-03".
@@ -3281,11 +3407,9 @@ fn native_al_index_of(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let needle = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
     for i in 0..size {
         let v = if let crate::vm::ObjData::Array(ref a) = vm.obj(data)?.data { a[i as usize] } else { Val::Ref(0) };
-        let vr = v.as_ref();
-        if vr == needle { return Ok(Val::Int(i)); }
-        if vr != 0 && needle != 0 {
-            if vm.str_of(vr).is_some() && vm.str_of(vr) == vm.str_of(needle) { return Ok(Val::Int(i)); }
-        }
+        // Use element equals() (boxed primitives, app objects) not just
+        // string/identity equality: List.contains(Integer) relies on it.
+        if al_eq(vm, v, Val::Ref(needle)) { return Ok(Val::Int(i)); }
     }
     Ok(Val::Int(-1))
 }
@@ -7958,10 +8082,7 @@ fn native_coll_contains(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let vals: Vec<Val> = match vm.get_instance_field(r, "data") { Ok(Val::Ref(d)) if d != 0 => match vm.obj(d)?.data { crate::vm::ObjData::Array(ref a) => a.clone(), _ => Vec::new() }, _ => Vec::new() };
     let size = match vm.get_instance_field(r, "size") { Ok(Val::Int(n)) => n, _ => 0 } as usize;
     for i in 0..size.min(vals.len()) {
-        if vals[i].as_ref() == needle { return Ok(Val::Int(1)); }
-        if vals[i].as_ref() != 0 && needle != 0 {
-            if let (Some(x), Some(y)) = (vm.str_of(vals[i].as_ref()).map(String::from), vm.str_of(needle).map(String::from)) { if x == y { return Ok(Val::Int(1)); } }
-        }
+        if al_eq(vm, vals[i], Val::Ref(needle)) { return Ok(Val::Int(1)); }
     }
     Ok(Val::Int(0))
 }
@@ -8545,10 +8666,35 @@ fn unsafe_field_name(vm: &Vm, offset: i64) -> Option<String> {
     vm.unsafe_fields.get(idx).map(|(_, name)| name.clone())
 }
 fn unsafe_field_value(vm: &Vm, obj: u32, offset: i64) -> Val {
+    // Array element access: the desugared j$.util.concurrent classes use
+    // Unsafe.getObjectVolatile(array, baseOffset + index*scale) with
+    // arrayBaseOffset=0 and arrayIndexScale=1 in our stub, so the byte offset
+    // is the element index.
+    if obj != 0 {
+        if let Ok(o) = vm.obj(obj) {
+            if let crate::vm::ObjData::Array(a) = &o.data {
+                let idx = offset.max(0) as usize;
+                return if idx < a.len() { a[idx] } else { Val::Int(0) };
+            }
+        }
+    }
     if let Some(name) = unsafe_field_name(vm, offset) {
         if let Ok(v) = vm.get_instance_field(obj, &name) { return v; }
     }
     Val::Int(0)
+}
+/// Set an array element if `obj` is an array; returns true when handled.
+fn unsafe_array_set(vm: &mut Vm, obj: u32, offset: i64, val: Val) -> bool {
+    if obj == 0 { return false; }
+    let is_arr = matches!(vm.obj(obj), Ok(o) if matches!(o.data, crate::vm::ObjData::Array(_)));
+    if !is_arr { return false; }
+    let idx = offset.max(0) as usize;
+    if let Ok(o) = vm.obj_mut(obj) {
+        if let crate::vm::ObjData::Array(a) = &mut o.data {
+            if idx < a.len() { a[idx] = val; }
+        }
+    }
+    true
 }
 fn native_unsafe_field_offset(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let f = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
@@ -8571,6 +8717,7 @@ fn native_unsafe_put_obj(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let off = args.get(2).map(|v| v.as_long()).unwrap_or(0);
     let val = args.get(3).copied().unwrap_or(Val::Ref(0));
     let val = if matches!(val, Val::Int(0)) { Val::Ref(0) } else { val };
+    if unsafe_array_set(vm, obj, off, val) { return Ok(Val::Int(0)); }
     if let Some(name) = unsafe_field_name(vm, off) { let _ = vm.set_instance_field(obj, &name, val); }
     Ok(Val::Int(0))
 }
@@ -8583,6 +8730,7 @@ fn native_unsafe_put_int(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let obj = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
     let off = args.get(2).map(|v| v.as_long()).unwrap_or(0);
     let val = args.get(3).map(|v| v.as_int()).unwrap_or(0);
+    if unsafe_array_set(vm, obj, off, Val::Int(val)) { return Ok(Val::Int(0)); }
     if let Some(name) = unsafe_field_name(vm, off) { let _ = vm.set_instance_field(obj, &name, Val::Int(val)); }
     Ok(Val::Int(0))
 }
@@ -8596,6 +8744,7 @@ fn native_unsafe_put_long(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let obj = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
     let off = args.get(2).map(|v| v.as_long()).unwrap_or(0);
     let val = args.get(3).map(|v| v.as_long()).unwrap_or(0);
+    if unsafe_array_set(vm, obj, off, Val::Long(val)) { return Ok(Val::Int(0)); }
     if let Some(name) = unsafe_field_name(vm, off) {
         // preserve Double fields if the stored value was a Double constant
         let cur = vm.get_instance_field(obj, &name).unwrap_or(Val::Int(0));
@@ -8618,6 +8767,7 @@ fn native_unsafe_cas_obj(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let cur = unsafe_field_value(vm, obj, off);
     if unsafe_same(cur, expect) {
         let nv = if matches!(update, Val::Int(0)) { Val::Ref(0) } else { update };
+        if unsafe_array_set(vm, obj, off, nv) { return Ok(Val::Int(1)); }
         if let Some(name) = unsafe_field_name(vm, off) { let _ = vm.set_instance_field(obj, &name, nv); }
         Ok(Val::Int(1))
     } else { Ok(Val::Int(0)) }
@@ -8629,6 +8779,7 @@ fn native_unsafe_cas_int(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let update = args.get(4).map(|v| v.as_int()).unwrap_or(0);
     let cur = unsafe_field_value(vm, obj, off).as_int();
     if cur == expect {
+        if unsafe_array_set(vm, obj, off, Val::Int(update)) { return Ok(Val::Int(1)); }
         if let Some(name) = unsafe_field_name(vm, off) { let _ = vm.set_instance_field(obj, &name, Val::Int(update)); }
         Ok(Val::Int(1))
     } else { Ok(Val::Int(0)) }
@@ -8640,6 +8791,7 @@ fn native_unsafe_cas_long(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let update = args.get(4).map(|v| v.as_long()).unwrap_or(0);
     let cur = unsafe_field_value(vm, obj, off).as_long();
     if cur == expect {
+        if unsafe_array_set(vm, obj, off, Val::Long(update)) { return Ok(Val::Int(1)); }
         if let Some(name) = unsafe_field_name(vm, off) {
             let old = vm.get_instance_field(obj, &name).unwrap_or(Val::Int(0));
             let nv = match old { Val::Double(_) => Val::Double(f64::from_bits(update as u64)), _ => Val::Long(update) };
@@ -8654,7 +8806,9 @@ fn native_unsafe_get_set_obj(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> 
     let update = args.get(3).copied().unwrap_or(Val::Ref(0));
     let cur = unsafe_field_value(vm, obj, off);
     let nv = if matches!(update, Val::Int(0)) { Val::Ref(0) } else { update };
-    if let Some(name) = unsafe_field_name(vm, off) { let _ = vm.set_instance_field(obj, &name, nv); }
+    if !unsafe_array_set(vm, obj, off, nv) {
+        if let Some(name) = unsafe_field_name(vm, off) { let _ = vm.set_instance_field(obj, &name, nv); }
+    }
     let cur = if matches!(cur, Val::Int(0)) { Val::Ref(0) } else { cur };
     Ok(cur)
 }

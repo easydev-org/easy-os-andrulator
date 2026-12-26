@@ -588,6 +588,39 @@ interface ListAdapter : Adapter {
     fun areAllItemsEnabled(): Boolean = true
     fun isEnabled(position: Int): Boolean = true
 }
+interface ExpandableListAdapter {
+    fun getGroupCount(): Int
+    fun getChildrenCount(groupPosition: Int): Int
+    fun getGroup(groupPosition: Int): Any?
+    fun getChild(groupPosition: Int, childPosition: Int): Any?
+    fun getGroupId(groupPosition: Int): Long
+    fun getChildId(groupPosition: Int, childPosition: Int): Long
+    fun hasStableIds(): Boolean
+    fun getGroupView(groupPosition: Int, isExpanded: Boolean, convertView: View?, parent: ViewGroup?): View?
+    fun getChildView(groupPosition: Int, childPosition: Int, isLastChild: Boolean, convertView: View?, parent: ViewGroup?): View?
+    fun isChildSelectable(groupPosition: Int, childPosition: Int): Boolean
+    fun areAllChildrenSelectable(): Boolean = true
+    fun isEmpty(): Boolean = getGroupCount() == 0
+    fun onGroupCollapsed(groupPosition: Int) { }
+    fun onGroupExpanded(groupPosition: Int) { }
+    fun registerDataSetObserver(o: Any?) { }
+    fun unregisterDataSetObserver(o: Any?) { }
+}
+open class BaseExpandableListAdapter : ExpandableListAdapter {
+    constructor()
+    override fun getGroupCount(): Int = 0
+    override fun getChildrenCount(groupPosition: Int): Int = 0
+    override fun getGroup(groupPosition: Int): Any? = null
+    override fun getChild(groupPosition: Int, childPosition: Int): Any? = null
+    override fun getGroupId(groupPosition: Int): Long = groupPosition.toLong()
+    override fun getChildId(groupPosition: Int, childPosition: Int): Long = childPosition.toLong()
+    override fun hasStableIds(): Boolean = false
+    override fun getGroupView(groupPosition: Int, isExpanded: Boolean, convertView: View?, parent: ViewGroup?): View? = convertView
+    override fun getChildView(groupPosition: Int, childPosition: Int, isLastChild: Boolean, convertView: View?, parent: ViewGroup?): View? = convertView
+    override fun isChildSelectable(groupPosition: Int, childPosition: Int): Boolean = true
+    open fun notifyDataSetChanged() { }
+    open fun notifyDataSetInvalidated() { }
+}
 interface SpinnerAdapter : Adapter {
     fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup?): View? = getView(position, convertView, parent)
 }
@@ -747,6 +780,57 @@ open class ListView : ViewGroup {
         val h = MeasureSpec.getSize(heightMeasureSpec)
         setMeasuredDimension(if (fixedWidth > 0) fixedWidth else w, if (fixedHeight > 0) fixedHeight else h)
     }
+}
+
+open class TableLayout : android.widget.LinearLayout {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    open fun setColumnStretchable(column: Int, stretchable: Boolean) { }
+    open fun setColumnShrinkable(column: Int, shrinkable: Boolean) { }
+    open fun setColumnCollapsed(column: Int, collapsed: Boolean) { }
+    open fun setStretchAllColumns(stretchAll: Boolean) { }
+    open fun setShrinkAllColumns(shrinkAll: Boolean) { }
+    open fun setStripEnabled(stripEnabled: Boolean) { }
+}
+
+open class TableRow : android.widget.LinearLayout {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    open fun getVirtualChildAt(i: Int): View? = getChildAt(i)
+    open fun getVirtualChildCount(): Int = getChildCount()
+    override fun checkLayoutParams(p: ViewGroup.LayoutParams?): Boolean = p is android.view.LinearLayout.LayoutParams || p is ViewGroup.MarginLayoutParams
+}
+
+open class ExpandableListView : ListView {
+    private var expandableAdapter: ExpandableListAdapter? = null
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    open fun setAdapter(a: ExpandableListAdapter?) { expandableAdapter = a }
+    open fun getExpandableListAdapter(): ExpandableListAdapter? = expandableAdapter
+    open fun expandGroup(groupPos: Int): Boolean = true
+    open fun expandGroup(groupPos: Int, animate: Boolean): Boolean = true
+    open fun collapseGroup(groupPos: Int): Boolean = true
+    open fun collapseGroup(groupPos: Int, animate: Boolean): Boolean = true
+    open fun isGroupExpanded(groupPosition: Int): Boolean = false
+    open fun setOnGroupExpandListener(l: Any?) { }
+    open fun setOnGroupCollapseListener(l: Any?) { }
+    open fun setOnChildClickListener(l: Any?) { }
+    open fun setOnGroupClickListener(l: Any?) { }
+    open fun setIndicatorBounds(left: Int, right: Int) { }
+    open fun setChildIndicatorBounds(left: Int, right: Int) { }
+    open fun getExpandableListPosition(flatListPosition: Int): Long = 0L
+    open fun getFlatListPosition(packedPosition: Long): Int = 0
+    open fun getPackedPositionForGroup(groupPosition: Int): Long = 0L
+    open fun getPackedPositionForChild(groupPosition: Int, childPosition: Int): Long = 0L
+    open fun getPackedPositionType(packedPosition: Long): Int = 0
+    open fun getPackedPositionGroup(packedPosition: Long): Int = 0
+    open fun getPackedPositionChild(packedPosition: Long): Int = 0
 }
 
 open class GridView : ViewGroup {

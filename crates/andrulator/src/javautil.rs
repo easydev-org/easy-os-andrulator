@@ -2376,6 +2376,12 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/util/Arrays;", "toString", "([J)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_arrays_to_string_prim);
     vm.reg_method("Ljava/util/Arrays;", "toString", "([B)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_arrays_to_string_prim);
     vm.reg_method("Ljava/util/Arrays;", "toString", "([Z)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_arrays_to_string_prim);
+    for desc in ["[I", "[B", "[C", "[S", "[Z", "[J", "[F", "[D"] {
+        let hk = alloc::format!("({})I", desc);
+        vm.reg_method("Ljava/util/Arrays;", "hashCode", &hk, ACC_PUBLIC | ACC_STATIC, native_arrays_hashcode);
+        let ek = alloc::format!("({}{})Z", desc, desc);
+        vm.reg_method("Ljava/util/Arrays;", "equals", &ek, ACC_PUBLIC | ACC_STATIC, native_arrays_equals_prim);
+    }
     vm.reg_method("Ljava/util/Arrays;", "hashCode", "([I)I", ACC_PUBLIC | ACC_STATIC, native_arrays_hashcode);
     vm.reg_method("Ljava/util/Arrays;", "equals", "([I[I)Z", ACC_PUBLIC | ACC_STATIC, native_arrays_equals_prim);
     vm.reg_method("Ljava/util/Arrays;", "copyOf", "([Ljava/lang/Object;ILjava/lang/Class;)[Ljava/lang/Object;", ACC_PUBLIC | ACC_STATIC, native_arrays_copy_of2);
