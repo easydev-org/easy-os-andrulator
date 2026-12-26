@@ -78,7 +78,11 @@ open class Dialog : android.view.Window.Callback {
     open fun onStop(): Unit { }
     open fun requireViewById(i: Int): android.view.View? = contentView?.findViewById<android.view.View>(i)
     open fun findViewById(i: Int): android.view.View? = contentView?.findViewById<android.view.View>(i) ?: windowValue.findViewById(i)
-    open fun setContentView(i: Int) { }
+    open fun setContentView(i: Int) {
+        val ctx = contextValue ?: return
+        val v = try { android.view.LayoutInflater(ctx).inflate(i, null) } catch (e: Throwable) { null }
+        if (v != null) setContentView(v)
+    }
     open fun setContentView(view: android.view.View?) {
         contentView = view
         if (view != null) {
