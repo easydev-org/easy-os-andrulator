@@ -3233,20 +3233,30 @@ impl<'h> Vm<'h> {
             }
         }
         // 2. Drain the kotlinx DefaultExecutor event loop (delays / timeouts).
+        // Some APKs bundle a trimmed coroutines runtime where DefaultExecutor
+        // does not implement dequeue/enqueueDelayedTasks (they live on
+        // EventLoopImplBase or are absent). Only pump when the methods really
+        // resolve, so we never route these internal calls to the generic stub.
         let de = self.default_executor_obj();
         if let Some(d) = de {
-            self.gc_roots.push(d);
-            loop {
-                if ran >= max_tasks { break; }
-                let _ = self.invoke_virtual(d, "enqueueDelayedTasks()V", &[]);
-                let task = match self.invoke_virtual(d, "dequeue()Ljava/lang/Runnable;", &[]) {
-                    Ok(Val::Ref(t)) if t != 0 => t,
-                    _ => break,
-                };
-                self.gc_roots.push(task);
-                self.run_background_runnable(task);
+            let cls = match self.obj(d) { Ok(o) => o.class.clone(), Err(_) => String::new() };
+            let has_dequeue = self.find_method(&cls, "dequeue()Ljava/lang/Runnable;").is_some();
+            let has_delayed = self.find_method(&cls, "enqueueDelayedTasks()V").is_some();
+            if has_dequeue {
+                self.gc_roots.push(d);
+                loop {
+                    if ran >= max_tasks { break; }
+                    if has_delayed { let _ = self.invoke_virtual(d, "enqueueDelayedTasks()V", &[]); }
+                    let task = match self.invoke_virtual(d, "dequeue()Ljava/lang/Runnable;", &[]) {
+                        Ok(Val::Ref(t)) if t != 0 => t,
+                        _ => break,
+                    };
+                    self.gc_roots.push(task);
+                    self.run_background_runnable(task);
+                    self.gc_roots.pop();
+                    ran += 1;
+                }
                 self.gc_roots.pop();
-                ran += 1;
             }
         }
         ran
