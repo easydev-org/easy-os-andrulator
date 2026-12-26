@@ -230,7 +230,9 @@ open class ActivityInfo(className: String?, packageName: String?) {
     var taskAffinity: String? = null
     var configChanges: Int = 0
     var launchMode: Int = 0
-    var metaData: android.os.Bundle? = null
+    // Real Android returns a Bundle for GET_META_DATA (possibly empty); apps
+    // commonly call getActivityInfo(...).metaData.getInt/getString directly.
+    var metaData: android.os.Bundle? = android.os.Bundle()
     var applicationInfo: ApplicationInfo? = null
     fun loadLabel(pm: PackageManager): CharSequence = name ?: ""
 }
