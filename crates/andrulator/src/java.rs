@@ -183,6 +183,18 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/StringBuilder;", "append", "(Ljava/lang/CharSequence;)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_object);
     vm.reg_method("Ljava/lang/StringBuilder;", "append", "(I)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_int);
     vm.reg_method("Ljava/lang/StringBuilder;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_sb_to_string);
+    vm.reg_method("Ljava/lang/StringBuilder;", "getChars", "(II[CI)V", ACC_PUBLIC, native_sb_get_chars);
+    vm.reg_method("Ljava/lang/StringBuilder;", "getChars", "(II[Ljava/lang/CharSequence;I)V", ACC_PUBLIC, native_sb_get_chars);
+    vm.reg_method("Ljava/lang/StringBuilder;", "capacity", "()I", ACC_PUBLIC, native_sb_length);
+    vm.reg_method("Ljava/lang/StringBuilder;", "ensureCapacity", "(I)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/lang/StringBuilder;", "trimToSize", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/lang/StringBuilder;", "replace", "(IILjava/lang/String;)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_replace);
+    vm.reg_method("Ljava/lang/StringBuilder;", "appendCodePoint", "(I)Ljava/lang/StringBuilder;", ACC_PUBLIC, native_sb_append_codepoint);
+    vm.reg_method("Ljava/lang/StringBuilder;", "codePointCount", "(II)I", ACC_PUBLIC, native_sb_length);
+    vm.reg_method("Ljava/lang/StringBuilder;", "offsetByCodePoints", "(II)I", ACC_PUBLIC, native_sb_offset_by_cp);
+    vm.reg_method("Ljava/lang/StringBuilder;", "lastIndexOf", "(Ljava/lang/String;)I", ACC_PUBLIC, native_sb_last_index_of);
+    vm.reg_method("Ljava/lang/StringBuilder;", "indexOf", "(Ljava/lang/String;I)I", ACC_PUBLIC, native_sb_index_of_from);
+    vm.reg_method("Ljava/lang/StringBuilder;", "lastIndexOf", "(Ljava/lang/String;I)I", ACC_PUBLIC, native_sb_last_index_of);
 
     // java.lang.Number + boxed primitives
     vm.reg_class("Ljava/lang/Number;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;"], ACC_PUBLIC | ACC_ABSTRACT);
@@ -2025,6 +2037,67 @@ fn native_string_to_char_array(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError
         for (i, c) in chars.iter().enumerate() { a[i] = Val::Int(*c as i32); }
     }
     Ok(Val::Ref(arr))
+}
+fn native_sb_get_chars(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Ref(p)) if p != 0 => vm.str_of(p).map(String::from).unwrap_or_default(), _ => String::new() };
+    let begin = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let end = args.get(2).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let dst = args.get(3).map(|v| v.as_ref()).unwrap_or(0);
+    let dst_begin = args.get(4).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let units: Vec<u16> = s.encode_utf16().collect();
+    let end = end.min(units.len());
+    if begin <= end && dst != 0 {
+        if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(dst)?.data {
+            for (i, u) in units[begin..end].iter().enumerate() {
+                let w = dst_begin + i;
+                if w < a.len() { a[w] = Val::Int(*u as i32); }
+            }
+        }
+    }
+    Ok(Val::Int(0))
+}
+fn native_sb_replace(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let s = match vm.get_instance_field(r, "value") { Ok(Val::Ref(p)) if p != 0 => vm.str_of(p).map(String::from).unwrap_or_default(), _ => String::new() };
+    let start = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let end = args.get(2).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let rep = vm.str_of(args.get(3).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let chars: Vec<char> = s.chars().collect();
+    let a = start.min(chars.len());
+    let b = end.min(chars.len()).max(a);
+    let mut out: String = chars[..a].iter().collect();
+    out.push_str(&rep);
+    out.extend(chars[b..].iter());
+    let sr = vm.alloc_string(&out);
+    vm.set_instance_field(r, "value", Val::Ref(sr))?;
+    Ok(Val::Ref(r))
+}
+fn native_sb_append_codepoint(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let cp = args.get(1).map(|v| v.as_int()).unwrap_or(0) as u32;
+    let ch = char::from_u32(cp).unwrap_or('\u{fffd}');
+    let s = match vm.get_instance_field(r, "value") { Ok(Val::Ref(p)) if p != 0 => vm.str_of(p).map(String::from).unwrap_or_default(), _ => String::new() };
+    let mut out = s; out.push(ch);
+    let sr = vm.alloc_string(&out);
+    vm.set_instance_field(r, "value", Val::Ref(sr))?;
+    Ok(Val::Ref(r))
+}
+fn native_sb_offset_by_cp(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    Ok(Val::Int(args.get(1).map(|v| v.as_int()).unwrap_or(0) + args.get(2).map(|v| v.as_int()).unwrap_or(0)))
+}
+fn native_sb_last_index_of(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Ref(p)) if p != 0 => vm.str_of(p).map(String::from).unwrap_or_default(), _ => String::new() };
+    let sub = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    Ok(Val::Int(s.rfind(&sub).map(|i| i as i32).unwrap_or(-1)))
+}
+fn native_sb_index_of_from(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Ref(p)) if p != 0 => vm.str_of(p).map(String::from).unwrap_or_default(), _ => String::new() };
+    let sub = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let from = args.get(2).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let chars: Vec<char> = s.chars().collect();
+    if from > chars.len() { return Ok(Val::Int(-1)); }
+    let tail: String = chars[from..].iter().collect();
+    Ok(Val::Int(tail.find(&sub).map(|i| (i + from) as i32).unwrap_or(-1)))
 }
 fn native_string_get_chars(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let s = str_arg(vm, args, 0);
