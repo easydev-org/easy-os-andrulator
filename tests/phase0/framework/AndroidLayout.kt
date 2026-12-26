@@ -452,8 +452,16 @@ open class LayoutInflater(val context: Context?) {
     external fun nativeInflate(resId: Int): String?
     fun nativeParseLayout(parser: Any?): LayoutNode? = null
 
+    private val layoutTreeCache: HashMap<String, LayoutNode> = HashMap()
     /** Parse the host's line-based layout encoding into a LayoutNode tree. */
     fun parseLayoutTree(raw: String): LayoutNode? {
+        val cached = layoutTreeCache[raw]
+        if (cached != null) return cached
+        val parsed = parseLayoutTreeUncached(raw) ?: return null
+        if (layoutTreeCache.size < 512) layoutTreeCache[raw] = parsed
+        return parsed
+    }
+    private fun parseLayoutTreeUncached(raw: String): LayoutNode? {
         val lines = raw.split('\n')
         val root = LayoutNode("", HashMap(), ArrayList())
         val stack = ArrayList<LayoutNode>()

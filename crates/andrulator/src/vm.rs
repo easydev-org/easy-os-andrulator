@@ -2302,6 +2302,11 @@ impl<'h> Vm<'h> {
         let len = insns.len() as u32;
         loop {
             if fr.pc >= len { return Err(VmError::Fatal(String::from("pc out of bounds"))); }
+            // Interpreter step accounting: each executed DEX instruction counts
+            // as one step. Host-backed native builtins (String.charAt,
+            // HashMap.get, Integer.valueOf, TypedValue accessors, ...) run in
+            // native Rust and therefore cost zero interpreter steps; the step
+            // budget bounds interpreted work only.
             self.steps += 1;
             if self.steps > self.step_limit {
                 let mut ctx = String::new();

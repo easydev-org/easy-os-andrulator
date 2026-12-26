@@ -1073,7 +1073,6 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Thread;", "getName", "()Ljava/lang/String;", ACC_PUBLIC, native_thread_get_name);
     vm.reg_method("Ljava/lang/Thread;", "setName", "(Ljava/lang/String;)V", ACC_PUBLIC, native_thread_set_name);
     vm.reg_method("Ljava/lang/Thread;", "getId", "()J", ACC_PUBLIC, native_thread_get_id);
-    vm.reg_method("Ljava/lang/Thread;", "sleep", "(J)V", ACC_PUBLIC | ACC_STATIC, native_noop);
     vm.reg_method("Ljava/lang/Thread;", "yield", "()V", ACC_PUBLIC | ACC_STATIC, native_noop);
     vm.reg_method("Ljava/lang/Thread;", "setDaemon", "(Z)V", ACC_PUBLIC, native_thread_set_daemon);
     vm.reg_method("Ljava/lang/Thread;", "isDaemon", "()Z", ACC_PUBLIC, native_thread_is_daemon);

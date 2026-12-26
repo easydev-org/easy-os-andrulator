@@ -527,7 +527,6 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Character;", "toUpperCase", "(I)I", ACC_PUBLIC | ACC_STATIC, native_char_to_upper_i);
     vm.reg_method("Ljava/lang/Character;", "toLowerCase", "(I)I", ACC_PUBLIC | ACC_STATIC, native_char_to_lower_i);
     vm.reg_method("Ljava/lang/Character;", "getDirectionality", "(C)B", ACC_PUBLIC | ACC_STATIC, native_zero);
-    vm.reg_method("Ljava/lang/Character;", "getType", "(I)I", ACC_PUBLIC | ACC_STATIC, native_zero);
     vm.reg_method("Ljava/lang/Character;", "isDefined", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_true3);
     vm.reg_method("Ljava/lang/Character;", "isISOControl", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_iso_control);
     vm.reg_method("Ljava/lang/Character;", "isMirrored", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_zero);

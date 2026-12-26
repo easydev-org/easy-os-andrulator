@@ -408,12 +408,15 @@ open class Resources {
         private val attrs: HashMap<Int, TypedValue> = HashMap()
         private val styles = ArrayList<Int>()
         var appliedStyle: Int = 0
+        private val resolvedCache: HashMap<Int, TypedValue?> = HashMap()
+        private fun invalidateCache() { resolvedCache.clear() }
         constructor() : this(Resources())
 
         fun setTo(other: Theme) {
             attrs.clear(); attrs.putAll(other.attrs)
             styles.clear(); styles.addAll(other.styles)
             appliedStyle = other.appliedStyle
+            invalidateCache()
         }
         fun applyStyle(style: Int, force: Boolean) { applyStyle(style) }
         fun applyStyle(style: Int) {
@@ -421,11 +424,13 @@ open class Resources {
             styles.add(style)
             appliedStyle = style
             mergeStyle(style, true, 0)
+            invalidateCache()
         }
         /** Fill attributes not already present from a fallback/inherited style. */
         fun applyStyleIfMissing(style: Int) {
             if (style == 0) return
             mergeStyle(style, false, 0)
+            invalidateCache()
         }
         private fun mergeStyle(style: Int, top: Boolean, depth: Int) {
             if (style == 0 || depth > 80) return
@@ -514,11 +519,28 @@ open class Resources {
             return out
         }
         fun resolveAttrValue(attr: Int): TypedValue? {
+            if (resolvedCache.containsKey(attr)) {
+                val c = resolvedCache[attr] ?: return null
+                val ret = TypedValue()
+                ret.type = c.type; ret.data = c.data; ret.resourceId = c.resourceId; ret.string = c.string
+                return ret
+            }
             val tv = attrs.get(attr)
-            if (tv == null) return frameworkAttrDefault(attr)
-            val out = TypedValue()
-            resolveValue(tv, out, true, 0)
-            return out
+            val res: TypedValue? = if (tv == null) frameworkAttrDefault(attr) else {
+                val out = TypedValue()
+                resolveValue(tv, out, true, 0)
+                out
+            }
+            if (res != null) {
+                val copy = TypedValue()
+                copy.type = res.type; copy.data = res.data; copy.resourceId = res.resourceId; copy.string = res.string
+                resolvedCache[attr] = copy
+                val ret = TypedValue()
+                ret.type = res.type; ret.data = res.data; ret.resourceId = res.resourceId; ret.string = res.string
+                return ret
+            }
+            resolvedCache[attr] = null
+            return null
         }
         /**
          * Defaults for Android framework theme attributes (android.R.attr.*)
