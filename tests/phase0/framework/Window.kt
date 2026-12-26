@@ -111,6 +111,15 @@ open class FrameLayout : ViewGroup {
                 val cw = if (wUnspec) MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED) else MeasureSpec.makeMeasureSpec(w, MeasureSpec.AT_MOST)
                 val ch = if (hUnspec) MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED) else MeasureSpec.makeMeasureSpec(h, MeasureSpec.AT_MOST)
                 c.measure(cw, ch)
+            } else if (isAppCompatActionBarLayout()) {
+                // AppCompat ActionBarContainer/ContentFrameLayout rely on
+                // Android FrameLayout.measureChildWithMargins semantics: a
+                // wrap_content child (e.g. Toolbar) must not be stretched to
+                // fill the parent (which would push the content area to 0).
+                val lp = c.getLayoutParams()
+                val cw = getChildMeasureSpec(widthMeasureSpec, mPaddingLeft + mPaddingRight, lp?.width ?: ViewGroup.LayoutParams.WRAP_CONTENT)
+                val ch = getChildMeasureSpec(heightMeasureSpec, mPaddingTop + mPaddingBottom, lp?.height ?: ViewGroup.LayoutParams.WRAP_CONTENT)
+                c.measure(cw, ch)
             } else if (c.measuredWidth > 0) {
                 c.measure(MeasureSpec.makeMeasureSpec(c.measuredWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(c.measuredHeight, MeasureSpec.EXACTLY))
             } else {
@@ -119,6 +128,10 @@ open class FrameLayout : ViewGroup {
             maxW = maxOf(maxW, c.measuredWidth); maxH = maxOf(maxH, c.measuredHeight)
         }
         setMeasuredDimension(if (wUnspec) maxW else if (maxW > 0) maxW else w, if (hUnspec) maxH else if (maxH > 0) maxH else h)
+    }
+    private fun isAppCompatActionBarLayout(): Boolean {
+        val n = this.javaClass.name
+        return n.contains("ActionBarContainer") || n.contains("ContentFrameLayout") || n.contains("ActionBarOverlayLayout")
     }
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         for (i in 0 until getChildCount()) {
