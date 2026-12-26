@@ -1851,8 +1851,187 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
 
     // ---- kotlin.ranges.IntRange helpers used by loops (defined by stdlib) ----
     vm.reg_class("Ljava/util/Comparator;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
-    vm.reg_method("Ljava/util/Comparator;", "compare", "(Ljava/lang/Object;Ljava/lang/Object;)I", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
+    vm.reg_inst_field("Ljava/util/Comparator;", "kind", "I");
+    vm.reg_inst_field("Ljava/util/Comparator;", "extractor", "Ljava/lang/Object;");
+    vm.reg_inst_field("Ljava/util/Comparator;", "delegate", "Ljava/lang/Object;");
+    vm.reg_inst_field("Ljava/util/Comparator;", "other", "Ljava/lang/Object;");
+    vm.reg_method("Ljava/util/Comparator;", "compare", "(Ljava/lang/Object;Ljava/lang/Object;)I", ACC_PUBLIC, native_comparator_compare);
+    vm.reg_method("Ljava/util/Comparator;", "reversed", "()Ljava/util/Comparator;", ACC_PUBLIC, native_comparator_reversed);
+    vm.reg_method("Ljava/util/Comparator;", "thenComparing", "(Ljava/util/Comparator;)Ljava/util/Comparator;", ACC_PUBLIC, native_comparator_then_cmp);
+    vm.reg_method("Ljava/util/Comparator;", "thenComparing", "(Ljava/util/function/Function;)Ljava/util/Comparator;", ACC_PUBLIC, native_comparator_then_fn);
+    vm.reg_method("Ljava/util/Comparator;", "thenComparing", "(Ljava/util/function/Function;Ljava/util/Comparator;)Ljava/util/Comparator;", ACC_PUBLIC, native_comparator_then_fn2);
+    vm.reg_method("Ljava/util/Comparator;", "thenComparingInt", "(Ljava/util/function/ToIntFunction;)Ljava/util/Comparator;", ACC_PUBLIC, native_comparator_then_int);
+    vm.reg_method("Ljava/util/Comparator;", "thenComparingLong", "(Ljava/util/function/ToLongFunction;)Ljava/util/Comparator;", ACC_PUBLIC, native_comparator_then_long);
+    vm.reg_method("Ljava/util/Comparator;", "thenComparingDouble", "(Ljava/util/function/ToDoubleFunction;)Ljava/util/Comparator;", ACC_PUBLIC, native_comparator_then_double);
+    vm.reg_method("Ljava/util/Comparator;", "naturalOrder", "()Ljava/util/Comparator;", ACC_PUBLIC | ACC_STATIC, native_comparator_natural);
+    vm.reg_method("Ljava/util/Comparator;", "reverseOrder", "()Ljava/util/Comparator;", ACC_PUBLIC | ACC_STATIC, native_comparator_reverse_order);
+    vm.reg_method("Ljava/util/Comparator;", "reverseOrder", "(Ljava/util/Comparator;)Ljava/util/Comparator;", ACC_PUBLIC | ACC_STATIC, native_comparator_reverse_order_of);
+    vm.reg_method("Ljava/util/Comparator;", "comparing", "(Ljava/util/function/Function;)Ljava/util/Comparator;", ACC_PUBLIC | ACC_STATIC, native_comparator_comparing);
+    vm.reg_method("Ljava/util/Comparator;", "comparing", "(Ljava/util/function/Function;Ljava/util/Comparator;)Ljava/util/Comparator;", ACC_PUBLIC | ACC_STATIC, native_comparator_comparing2);
+    vm.reg_method("Ljava/util/Comparator;", "comparingInt", "(Ljava/util/function/ToIntFunction;)Ljava/util/Comparator;", ACC_PUBLIC | ACC_STATIC, native_comparator_comparing_int);
+    vm.reg_method("Ljava/util/Comparator;", "comparingLong", "(Ljava/util/function/ToLongFunction;)Ljava/util/Comparator;", ACC_PUBLIC | ACC_STATIC, native_comparator_comparing_long);
+    vm.reg_method("Ljava/util/Comparator;", "comparingDouble", "(Ljava/util/function/ToDoubleFunction;)Ljava/util/Comparator;", ACC_PUBLIC | ACC_STATIC, native_comparator_comparing_double);
+    vm.reg_method("Ljava/util/Comparator;", "nullsFirst", "(Ljava/util/Comparator;)Ljava/util/Comparator;", ACC_PUBLIC | ACC_STATIC, native_comparator_nulls_first);
+    vm.reg_method("Ljava/util/Comparator;", "nullsLast", "(Ljava/util/Comparator;)Ljava/util/Comparator;", ACC_PUBLIC | ACC_STATIC, native_comparator_nulls_last);
     // Collections.reverse etc. not needed yet
+}
+
+fn cmp_obj_new(vm: &mut Vm, kind: i32, extractor: Val, delegate: Val, other: Val) -> Result<Val, VmError> {
+    let o = vm.alloc_obj("Ljava/util/Comparator;")?;
+    let _ = vm.set_instance_field(o, "kind", Val::Int(kind));
+    let _ = vm.set_instance_field(o, "extractor", extractor);
+    let _ = vm.set_instance_field(o, "delegate", delegate);
+    let _ = vm.set_instance_field(o, "other", other);
+    Ok(Val::Ref(o))
+}
+fn cmp_field(vm: &Vm, r: u32, name: &str) -> Val {
+    match vm.get_instance_field(r, name) { Ok(v) => v, Err(_) => Val::Ref(0) }
+}
+fn cmp_vals(vm: &mut Vm, a: Val, b: Val) -> i32 {
+    let ar = a.as_ref(); let br = b.as_ref();
+    if ar == br { return 0; }
+    if ar == 0 { return -1; }
+    if br == 0 { return 1; }
+    if let Ok(v) = vm.invoke_virtual(ar, "compareTo(Ljava/lang/Object;)I", &[b]) { return v.as_int(); }
+    match (a, b) {
+        (Val::Int(x), Val::Int(y)) => if x < y { -1 } else if x > y { 1 } else { 0 },
+        (Val::Long(x), Val::Long(y)) => if x < y { -1 } else if x > y { 1 } else { 0 },
+        (Val::Float(x), Val::Float(y)) => if x < y { -1 } else if x > y { 1 } else { 0 },
+        (Val::Double(x), Val::Double(y)) => if x < y { -1 } else if x > y { 1 } else { 0 },
+        _ => 0,
+    }
+}
+fn cmp_invoke(vm: &mut Vm, cmp: u32, a: Val, b: Val) -> i32 {
+    if cmp == 0 { return cmp_vals(vm, a, b); }
+    vm.invoke_virtual(cmp, "compare(Ljava/lang/Object;Ljava/lang/Object;)I", &[a, b]).map(|v| v.as_int()).unwrap_or(0)
+}
+fn native_comparator_compare(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let a = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let b = args.get(2).copied().unwrap_or(Val::Ref(0));
+    let kind = match vm.get_instance_field(r, "kind") { Ok(Val::Int(k)) => k, _ => 0 };
+    let ex = cmp_field(vm, r, "extractor");
+    let del = cmp_field(vm, r, "delegate").as_ref();
+    let oth = cmp_field(vm, r, "other").as_ref();
+    let res = match kind {
+        0 => cmp_vals(vm, a, b),
+        1 => {
+            let ea = vm.invoke_virtual(ex.as_ref(), "apply(Ljava/lang/Object;)Ljava/lang/Object;", &[a]).unwrap_or(Val::Ref(0));
+            let eb = vm.invoke_virtual(ex.as_ref(), "apply(Ljava/lang/Object;)Ljava/lang/Object;", &[b]).unwrap_or(Val::Ref(0));
+            if del != 0 { cmp_invoke(vm, del, ea, eb) } else { cmp_vals(vm, ea, eb) }
+        }
+        2 => {
+            let ea = vm.invoke_virtual(ex.as_ref(), "applyAsInt(Ljava/lang/Object;)I", &[a]).map(|v| v.as_int()).unwrap_or(0);
+            let eb = vm.invoke_virtual(ex.as_ref(), "applyAsInt(Ljava/lang/Object;)I", &[b]).map(|v| v.as_int()).unwrap_or(0);
+            if ea < eb { -1 } else if ea > eb { 1 } else { 0 }
+        }
+        3 => {
+            let ea = vm.invoke_virtual(ex.as_ref(), "applyAsLong(Ljava/lang/Object;)J", &[a]).map(|v| v.as_long()).unwrap_or(0);
+            let eb = vm.invoke_virtual(ex.as_ref(), "applyAsLong(Ljava/lang/Object;)J", &[b]).map(|v| v.as_long()).unwrap_or(0);
+            if ea < eb { -1 } else if ea > eb { 1 } else { 0 }
+        }
+        4 => {
+            let ea = vm.invoke_virtual(ex.as_ref(), "applyAsDouble(Ljava/lang/Object;)D", &[a]).map(|v| v.as_double()).unwrap_or(0.0);
+            let eb = vm.invoke_virtual(ex.as_ref(), "applyAsDouble(Ljava/lang/Object;)D", &[b]).map(|v| v.as_double()).unwrap_or(0.0);
+            if ea < eb { -1 } else if ea > eb { 1 } else { 0 }
+        }
+        5 => -cmp_invoke(vm, del, a, b),
+        6 => {
+            let c = cmp_invoke(vm, del, a, b);
+            if c != 0 { c } else { cmp_invoke(vm, oth, a, b) }
+        }
+        7 => {
+            if a.as_ref() == 0 { if b.as_ref() == 0 { 0 } else { -1 } }
+            else if b.as_ref() == 0 { 1 }
+            else { cmp_invoke(vm, del, a, b) }
+        }
+        8 => {
+            if a.as_ref() == 0 { if b.as_ref() == 0 { 0 } else { 1 } }
+            else if b.as_ref() == 0 { -1 }
+            else { cmp_invoke(vm, del, a, b) }
+        }
+        _ => 0,
+    };
+    Ok(Val::Int(res))
+}
+fn native_comparator_reversed(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    cmp_obj_new(vm, 5, Val::Ref(0), Val::Ref(r), Val::Ref(0))
+}
+fn native_comparator_then_cmp(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let o = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    cmp_obj_new(vm, 6, Val::Ref(0), Val::Ref(r), Val::Ref(o))
+}
+fn native_comparator_then_fn(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let f = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let sub = cmp_obj_new(vm, 1, f, Val::Ref(0), Val::Ref(0))?;
+    cmp_obj_new(vm, 6, Val::Ref(0), Val::Ref(r), sub)
+}
+fn native_comparator_then_fn2(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let f = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let c = args.get(2).map(|v| v.as_ref()).unwrap_or(0);
+    let sub = cmp_obj_new(vm, 1, f, Val::Ref(c), Val::Ref(0))?;
+    cmp_obj_new(vm, 6, Val::Ref(0), Val::Ref(r), sub)
+}
+fn native_comparator_then_int(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let f = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let sub = cmp_obj_new(vm, 2, f, Val::Ref(0), Val::Ref(0))?;
+    cmp_obj_new(vm, 6, Val::Ref(0), Val::Ref(r), sub)
+}
+fn native_comparator_then_long(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let f = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let sub = cmp_obj_new(vm, 3, f, Val::Ref(0), Val::Ref(0))?;
+    cmp_obj_new(vm, 6, Val::Ref(0), Val::Ref(r), sub)
+}
+fn native_comparator_then_double(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let f = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let sub = cmp_obj_new(vm, 4, f, Val::Ref(0), Val::Ref(0))?;
+    cmp_obj_new(vm, 6, Val::Ref(0), Val::Ref(r), sub)
+}
+fn native_comparator_natural(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    cmp_obj_new(vm, 0, Val::Ref(0), Val::Ref(0), Val::Ref(0))
+}
+fn native_comparator_reverse_order(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    cmp_obj_new(vm, 5, Val::Ref(0), Val::Ref(0), Val::Ref(0))
+}
+fn native_comparator_reverse_order_of(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let c = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
+    cmp_obj_new(vm, 5, Val::Ref(0), Val::Ref(c), Val::Ref(0))
+}
+fn native_comparator_comparing(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let f = args.get(0).copied().unwrap_or(Val::Ref(0));
+    cmp_obj_new(vm, 1, f, Val::Ref(0), Val::Ref(0))
+}
+fn native_comparator_comparing2(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let f = args.get(0).copied().unwrap_or(Val::Ref(0));
+    let c = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    cmp_obj_new(vm, 1, f, Val::Ref(c), Val::Ref(0))
+}
+fn native_comparator_comparing_int(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let f = args.get(0).copied().unwrap_or(Val::Ref(0));
+    cmp_obj_new(vm, 2, f, Val::Ref(0), Val::Ref(0))
+}
+fn native_comparator_comparing_long(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let f = args.get(0).copied().unwrap_or(Val::Ref(0));
+    cmp_obj_new(vm, 3, f, Val::Ref(0), Val::Ref(0))
+}
+fn native_comparator_comparing_double(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let f = args.get(0).copied().unwrap_or(Val::Ref(0));
+    cmp_obj_new(vm, 4, f, Val::Ref(0), Val::Ref(0))
+}
+fn native_comparator_nulls_first(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let c = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
+    cmp_obj_new(vm, 7, Val::Ref(0), Val::Ref(c), Val::Ref(0))
+}
+fn native_comparator_nulls_last(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let c = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
+    cmp_obj_new(vm, 8, Val::Ref(0), Val::Ref(c), Val::Ref(0))
 }
 
 fn native_collator_instance(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
