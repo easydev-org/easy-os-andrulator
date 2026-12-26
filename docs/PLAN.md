@@ -258,3 +258,10 @@ Remaining for real apps: androidx widget behaviour (Phase 20), cooperative
 threading/executors (Phase 17), java.io/nio/regex/net/security (Phase 18),
 SQLite/Room + per-app files (Phase 19), graphics/performance (Phase 21),
 F-Droid end-to-end (Phase 22).
+
+## Phase 20 — androidx behaviour layer / real-APK compatibility (2026-12-26)
+
+40-APK FOSS corpus renders 40/40 with rc=0; static ABI gaps 0/0/0 and runtime
+gaps 0/0. Implemented real RecyclerView layout viewport, style/defStyle
+resolution, ContentProvider/ContentResolver, FutureTask/Handler/Message/Looper
+delivery, SQLiteQueryBuilder, animation classes, ProgressBar drawables.

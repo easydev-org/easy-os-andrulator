@@ -1504,3 +1504,41 @@ host regressions (`phase7`..`phase17`) green.
   `"Clock"`, `"Alarm"`, `"Stopwatch"`, `"Timer"`.
 - F-Droid Discover: unchanged `fb_hash=7cc94dddbc968f98`, `AppMetadata=25`,
   real cards/categories.
+
+## FIXED: RecyclerView viewport 0x0, style/defStyle resolution, ContentProvider/Resolver, Loader/Message/SQLiteQueryBuilder (2026-12-26)
+
+- `View.getWidth()/getHeight()` returned legacy fixed dimensions only, so
+  `androidx.recyclerview.widget.LinearLayoutManager` saw a 0x0 viewport and
+  laid out no children (black screens in cardboardmuseum/muzei). `View` now
+  keeps `fixedWidth/fixedHeight` for onMeasure/render and records
+  `laidWidth/laidHeight`; only `androidx.recyclerview.*` views report laid-out
+  dimensions (global change regresses Compose/AppCompat baselines).
+- `Context.obtainStyledAttributes(set, attrs, defStyleAttr, defStyleRes)`
+  ignored defStyleAttr/defStyleRes; now merges `android:style`, defStyleAttr
+  (resolved through the theme) and defStyleRes (style+parent chains) before
+  theme fallback, resolving raw style values. Fixes `SeekBarPreference`
+  widget layout (`s1m_savertuner`).
+- `ColorStateList(states, colors)` + real state matching/withAlpha.
+- `generic_android_stub` returns empty arrays for array return types;
+  `Stub.make` returns real empty ArrayList/HashSet/HashMap for collection
+  interfaces.
+- Real `UriMatcher` matching, `ContentProvider` instance registry and
+  `ContentResolver` routing query/insert/update/delete/getType to installed
+  providers (fixes `ukweather`).
+- Real `FutureTask` (Callable/Runnable, get/cancel/done dispatch);
+  `BaseAdapter` DataSetObservable notify + `ListView` dataset observer rebuild.
+- Real `android.os.Message` wired into `Handler.obtainMessage` and the Looper
+  queue (Loader completion callback delivery).
+- Real `SQLiteQueryBuilder` (projection map, appendWhere, query ->
+  SQLiteCursorImpl with eager column names); fixes `ukweather` list.
+- Real animation classes: `Animator`, `ValueAnimator`, `ObjectAnimator`,
+  `AnimatorSet`+Builder, `AnimatorInflater`, `Property`/`FloatProperty`,
+  `Keyframe`, `PropertyValuesHolder`, evaluators and interpolators; closes the
+  7 remaining runtime API gaps (runtime gap methods=0, classes=0).
+- Real `ProgressBar` drawable accessors (get/setProgressDrawable,
+  indeterminate/secondary) fixing `forcestophelper` ClassCastException.
+
+### Verified results
+- 40-APK corpus: 40/40 rendered=true, 40/40 rc=0 (`/tmp/corpus40_r50.txt`).
+- 11-APK baseline unchanged (`SAME11`).
+- Static gaps 0/0/0; runtime gaps 0/0.
