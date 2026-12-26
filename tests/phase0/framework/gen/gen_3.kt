@@ -60,14 +60,14 @@ open class AppOpsManager {
     }
 }
 
-open class Dialog {
+open class Dialog : android.view.Window.Callback {
     private var contextValue: android.content.Context? = null
     private var windowValue: android.view.Window = android.view.Window()
     private var contentView: android.view.View? = null
     private var showing: Boolean = false
-    constructor()
-    constructor(context: android.content.Context?, themeResId: Int) { contextValue = context }
-    constructor(context: android.content.Context?) { contextValue = context }
+    constructor() { windowValue.setCallback(this) }
+    constructor(context: android.content.Context?, themeResId: Int) { contextValue = context; windowValue.setCallback(this) }
+    constructor(context: android.content.Context?) { contextValue = context; windowValue.setCallback(this) }
     open fun addContentView(view: android.view.View?, params: android.view.ViewGroup.LayoutParams?) { }
     open fun getWindow(): android.view.Window = windowValue
     open fun getContext(): android.content.Context? = contextValue
