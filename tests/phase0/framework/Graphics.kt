@@ -160,8 +160,9 @@ open class Paint {
     open fun getTextBounds(text: CharArray, index: Int, count: Int, bounds: Rect) {
         getTextBounds(String(text, index, count), 0, count, bounds)
     }
-    open fun getFontMetricsInt(m: FontMetricsInt): Int {
+    open fun getFontMetricsInt(m: FontMetricsInt?): Int {
         refreshMetrics()
+        if (m == null) return 0
         m.ascent = mAscent.toInt(); m.descent = mDescent.toInt()
         m.top = mAscent.toInt(); m.bottom = mDescent.toInt(); m.leading = 0
         return 0
@@ -169,8 +170,9 @@ open class Paint {
     open fun getFontMetricsInt(): FontMetricsInt {
         val m = FontMetricsInt(); getFontMetricsInt(m); return m
     }
-    open fun getFontMetrics(m: FontMetrics): Float {
+    open fun getFontMetrics(m: FontMetrics?): Float {
         refreshMetrics()
+        if (m == null) return 0f
         m.ascent = mAscent; m.descent = mDescent; m.top = mAscent; m.bottom = mDescent; m.leading = 0f
         return 0f
     }
