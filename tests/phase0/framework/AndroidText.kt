@@ -400,4 +400,38 @@ object TextUtils {
         return if (lang in setOf("ar", "he", "fa", "ur")) 1 else 0
     }
     enum class TruncateAt { START, MIDDLE, END, MARQUEE }
+
+    /** android.text.TextUtils.SimpleStringSplitter: splits a string on one char. */
+    class SimpleStringSplitter(private val delimiter: Char) : Iterable<String> {
+        private var text: String = ""
+        private var pos: Int = 0
+        private var nextPos: Int = -1
+        fun setString(string: String?) { text = string ?: ""; pos = 0; nextPos = -1 }
+        override fun iterator(): MutableIterator<String> = object : MutableIterator<String> {
+            override fun hasNext(): Boolean {
+                if (nextPos >= 0) return true
+                if (pos > text.length) return false
+                if (pos == text.length) { nextPos = -2; return true }
+                val i = text.indexOf(delimiter, pos)
+                if (i < 0) { nextPos = text.length; return true }
+                nextPos = i
+                return true
+            }
+            override fun next(): String {
+                if (!hasNext()) throw NoSuchElementException()
+                if (nextPos == -2) { pos = text.length + 1; nextPos = -1; return "" }
+                val start = pos
+                val end = nextPos
+                pos = end + 1
+                nextPos = -1
+                return text.substring(start, end)
+            }
+            override fun remove() { }
+        }
+    }
+
+    /** android.text.TextUtils.StringSplitter (legacy interface). */
+    interface StringSplitter : Iterable<String> {
+        fun setString(string: String?)
+    }
 }
