@@ -240,6 +240,34 @@ open class View : ViewParent {
     open fun setLayoutParams(p: ViewGroup.LayoutParams?) { mLayoutParams = p }
     open fun getLayoutParams(): ViewGroup.LayoutParams? = mLayoutParams
     open fun getLocationInWindow(outLocation: IntArray) { outLocation[0] = x; outLocation[1] = y }
+    open fun transformMatrixToGlobal(matrix: android.graphics.Matrix?) {
+        if (matrix == null) return
+        // Map this view's local coordinates to window coordinates: apply the
+        // accumulated translation of this view and its ancestors.
+        var ox = 0f; var oy = 0f
+        var v: View? = this
+        while (v != null) {
+            ox += v.left + v.translationXValue
+            oy += v.top + v.translationYValue
+            v = v.parentRef as? View
+        }
+        matrix.postTranslate(ox, oy)
+    }
+    open fun transformMatrixToLocal(matrix: android.graphics.Matrix?) {
+        if (matrix == null) return
+        var ox = 0f; var oy = 0f
+        var v: View? = this
+        while (v != null) {
+            ox += v.left + v.translationXValue
+            oy += v.top + v.translationYValue
+            v = v.parentRef as? View
+        }
+        matrix.postTranslate(-ox, -oy)
+    }
+    internal var windowVisibilityValue: Int = 0
+    open fun getWindowVisibility(): Int = windowVisibilityValue
+    open fun setWindowVisibility(v: Int) { windowVisibilityValue = v }
+    open fun getWindowId(): Int = 0
     open fun getLocationOnScreen(outLocation: IntArray) { outLocation[0] = x; outLocation[1] = y }
     open fun getPaddingLeft(): Int = mPaddingLeft
     open fun getPaddingTop(): Int = mPaddingTop

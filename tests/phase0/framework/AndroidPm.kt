@@ -253,6 +253,7 @@ class PackageInfo(packageName: String?) {
     var packageName: String? = packageName
     var versionName: String? = "1.0"
     var versionCode: Long = 1
+    fun getLongVersionCode(): Long = versionCode
     var applicationInfo: ApplicationInfo? = null
     var activities: Array<ActivityInfo>? = null
     var permissions: Array<Any?>? = null
