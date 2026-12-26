@@ -48,6 +48,16 @@ open class ActivityThread {
         // cache per-configuration state there (e.g. current language). Set the
         // base context first so that a throwing override still leaves the
         // activity with a usable base (getBaseContext() != null).
+        // Per-activity manifest android:theme overrides the application theme.
+        // As on Android, the theme must already be on the base context before
+        // Activity.attachBaseContext() runs: AppCompat reads the base theme in
+        // attachBaseContext2() and copies it into its ContextThemeWrapper.
+        var actTheme = 0
+        try {
+            val info = android.content.pm.PackageManager(activity).getActivityInfo(activity.javaClass.name, 0)
+            if (info != null && info.theme != 0) actTheme = info.theme
+        } catch (e: Throwable) { }
+        if (actTheme != 0) activity.setThemeFromManifest(actTheme) else activity.setThemeFromManifest()
         val baseCtx = android.content.ActivityBaseContext(activity)
         try { activity.setBaseContext(baseCtx) } catch (e: Throwable) { }
         try { activity.attachBaseContext(baseCtx) } catch (e: Throwable) { }
@@ -56,12 +66,6 @@ open class ActivityThread {
         if (intent != null) startedBy.add(intent)
         // WindowManager attaches the decor view to the display before the
         // activity is created (like WindowManagerGlobal.addView in real Android).
-        // Per-activity manifest android:theme overrides the application theme.
-        try {
-            val info = android.content.pm.PackageManager(activity).getActivityInfo(activity.javaClass.name, 0)
-            if (info != null && info.theme != 0) activity.setThemeFromManifest(info.theme)
-        } catch (e: Throwable) { }
-        activity.setThemeFromManifest()
         activity.registerWithWindowManager()
         deliverCreate(activity)
         deliverStart(activity)
