@@ -394,6 +394,33 @@ fn main() {
         if is_launcher && launcher.is_none() { launcher = Some(full.clone()); }
         activities.push(full);
     }
+    // ContentProviders: "pkg/class|authority|key=T:val;..."
+    let mut providers: Vec<String> = Vec::new();
+    for prov in app.children_named("provider") {
+        let name = prov.attr("name").and_then(|a| match &a.value { AxmlValue::String(s) => Some(s.clone()), _ => None }).unwrap_or_default();
+        if name.is_empty() { continue; }
+        let full = if name.starts_with('.') { format!("{}{}", package, name) } else if name.contains('.') { name } else { format!("{}.{}", package, name) };
+        let auth = prov.attr("authorities").and_then(|a| match &a.value { AxmlValue::String(s) => Some(s.clone()), _ => None }).unwrap_or_default();
+        let mut metas: Vec<String> = Vec::new();
+        for md in prov.children_named("meta-data") {
+            let key = md.attr("name").and_then(|a| match &a.value { AxmlValue::String(s) => Some(s.clone()), _ => None }).unwrap_or_default();
+            if key.is_empty() { continue; }
+            let val = if let Some(a) = md.attr("value") {
+                match &a.value {
+                    AxmlValue::String(v) => format!("S:{}", v),
+                    AxmlValue::Int(v) => format!("I:{}", v),
+                    AxmlValue::Bool(v) => format!("Z:{}", if *v { 1 } else { 0 }),
+                    AxmlValue::Float(v) => format!("F:{}", v),
+                    AxmlValue::Ref(v) => format!("R:{}", v),
+                    _ => continue,
+                }
+            } else if let Some(a) = md.attr("resource") {
+                match &a.value { AxmlValue::Ref(v) => format!("R:{}", v), _ => continue }
+            } else { continue };
+            metas.push(format!("{}={}", key, val));
+        }
+        providers.push(format!("{}/{}|{}|{}", package, full, auth, metas.join(";")));
+    }
     // activity-alias entries with MAIN/LAUNCHER point at a target activity;
     // the target is the actual entry point (the alias is only a launcher shortcut).
     for alias in app.children_named("activity-alias") {
@@ -524,6 +551,7 @@ fn main() {
         vm.application_class = application_class.clone();
         vm.activities = activities.clone();
         vm.activity_meta = activity_meta.clone();
+        vm.providers = providers.clone();
         if std::env::var("ANDR_META_DEBUG").is_ok() { eprintln!("[meta] {:?}", activity_meta); }
         vm.trace = trace;
         if let Ok(m) = std::env::var("ANDR_TRACE_MATCH") { vm.trace_match = Some(m); }

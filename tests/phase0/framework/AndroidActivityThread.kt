@@ -329,11 +329,46 @@ open class ActivityThread {
         /** Host hook for cross-app intents: maps an Intent to a new Activity instance. */
         var crossAppResolver: ((Intent) -> Activity?)? = null
         @JvmStatic fun setResolver(r: ((Intent) -> Activity?)?) { crossAppResolver = r }
-        @JvmStatic fun reset() { current = null; applicationInstance = null }
+        @JvmStatic fun reset() { current = null; applicationInstance = null; providersInstalled = false }
         private var applicationInstance: Application? = null
         private var applicationBaseContext: Context? = null
+        private var providersInstalled: Boolean = false
         @JvmStatic fun setApplicationBaseContext(c: Context?) { applicationBaseContext = c }
         @JvmStatic external fun nativeGetApplicationClass(): String
+
+        /** Instantiate declared manifest <provider> classes and call attachInfo/onCreate. */
+        @JvmStatic fun installProviders(app: Application) {
+            if (providersInstalled) return
+            providersInstalled = true
+            val raw = try { android.content.pm.PackageManager(app).nativeGetProviders() } catch (e: Throwable) { return }
+            for (entry in raw) {
+                val parts = entry.split("|")
+                if (parts.size < 2) continue
+                // androidx.startup.InitializationProvider dispatches all declared
+                // initializers through its own metadata; our runtime only needs
+                // WorkManager's initializer (emoji/lifecycle/profile-installer
+                // initializers are no-ops here and their android.app startup
+                // side effects are not emulated). Skip providers with no
+                // supported initializer to avoid running heavy unrelated code.
+                if (parts[0].contains("androidx.startup.InitializationProvider")) {
+                    val meta = if (parts.size >= 3) parts[2] else ""
+                    if (!meta.contains("androidx.work.WorkManagerInitializer")) continue
+                }
+                val full = parts[0]
+                val slash = full.indexOf("/")
+                val clsName = if (slash >= 0) full.substring(slash + 1) else full
+                try {
+                    val cls = Class.forName(clsName)
+                    val obj = cls.newInstance()
+                    if (obj is android.content.ContentProvider) {
+                        val info = android.content.pm.PackageManager(app).getProviderInfo(
+                            android.content.ComponentName(app.packageName, clsName), 0)
+                        obj.attachInfo(app, info)
+                        obj.onCreate()
+                    }
+                } catch (e: Throwable) { }
+            }
+        }
         @JvmStatic fun currentApplication(): Application {
             var a = applicationInstance
             if (a != null) return a
@@ -354,6 +389,7 @@ open class ActivityThread {
             applicationInstance = a
             try { a.attachBaseContext(applicationBaseContext ?: a) } catch (e: Throwable) { }
             try { a.onCreate() } catch (e: Throwable) { }
+            try { installProviders(a) } catch (e: Throwable) { }
             return a
         }
         @JvmStatic external fun nativeStartActivity(component: String, intent: String): String?

@@ -81,9 +81,22 @@ open class ComponentName {
 }
 
 open class ContentProvider {
+    internal var contextValue: android.content.Context? = null
+    internal var infoValue: android.content.pm.ProviderInfo? = null
     constructor()
-    open fun attachInfo(landroidcontentcontext: android.content.Context, landroidcontentpmproviderinfo: android.content.pm.ProviderInfo): Unit { }
-    open fun getContext(): android.content.Context = Stub.make("Landroid/content/Context;", 2) as android.content.Context
+    open fun attachInfo(context: android.content.Context, providerInfo: android.content.pm.ProviderInfo) {
+        contextValue = context
+        infoValue = providerInfo
+    }
+    open fun getContext(): android.content.Context? = contextValue
+    open fun getCallingPackage(): String? = null
+    open fun onCreate(): Boolean = false
+    open fun shutdown() { }
+    open fun query(uri: android.net.Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): android.database.Cursor? = null
+    open fun getType(uri: android.net.Uri): String? = null
+    open fun insert(uri: android.net.Uri, values: android.content.ContentValues?): android.net.Uri? = null
+    open fun delete(uri: android.net.Uri, selection: String?, selectionArgs: Array<String>?): Int = 0
+    open fun update(uri: android.net.Uri, values: android.content.ContentValues?, selection: String?, selectionArgs: Array<String>?): Int = 0
 }
 
 open class ContentProviderClient {

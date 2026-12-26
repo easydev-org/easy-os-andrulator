@@ -17,8 +17,10 @@ open class ProviderInfo {
     @JvmField var authority: String = ""
     @JvmField var exported: Boolean = false
     @JvmField var grantUriPermissions: Boolean = false
-    @JvmField var metaData: android.os.Bundle = Stub.make("Landroid/os/Bundle;", 1) as android.os.Bundle
+    @JvmField var metaData: android.os.Bundle = android.os.Bundle()
     @JvmField var packageName: String = ""
+    @JvmField var name: String = ""
+    @JvmField var applicationInfo: ApplicationInfo? = null
     open fun loadXmlMetaData(landroidcontentpmpackagemanager: android.content.pm.PackageManager, ljavalangstring: String): android.content.res.XmlResourceParser = Stub.make("Landroid/content/res/XmlResourceParser;", 2) as android.content.res.XmlResourceParser
 }
 

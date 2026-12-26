@@ -24,6 +24,7 @@ class PackageManager(private val context: Context?) {
     external fun nativeGetActivities(): Array<String>
     external fun nativeGetInstalledApps(): Array<String>
     external fun nativeGetActivityMeta(className: String): Array<String>
+    external fun nativeGetProviders(): Array<String>
     fun getPackageName(): String {
         val c = context
         if (c != null) return c.packageName
@@ -108,6 +109,46 @@ class PackageManager(private val context: Context?) {
     private fun fillMeta(ai: ActivityInfo, cls: String): ActivityInfo {
         ai.metaData = metaDataFor(cls)
         return ai
+    }
+    private fun parseMetaEntries(raw: String): android.os.Bundle {
+        val b = android.os.Bundle()
+        if (raw.isEmpty()) return b
+        for (entry in raw.split(";")) {
+            val eq = entry.indexOf('=')
+            if (eq <= 0) continue
+            val key = entry.substring(0, eq)
+            val enc = entry.substring(eq + 1)
+            if (enc.length < 2) continue
+            val v = enc.substring(2)
+            when (enc[0]) {
+                'S' -> b.putString(key, v)
+                'I' -> b.putInt(key, v.toIntOrNull() ?: 0)
+                'Z' -> b.putBoolean(key, v == "1")
+                'F' -> b.putFloat(key, v.toFloatOrNull() ?: 0f)
+                'R' -> b.putInt(key, v.toIntOrNull() ?: 0)
+            }
+        }
+        return b
+    }
+    fun getProviderInfo(component: android.content.ComponentName, flags: Int): ProviderInfo {
+        val pkg = component.getPackageName()
+        val cls = component.getClassName()
+        val out = ProviderInfo()
+        out.name = cls
+        out.packageName = pkg
+        out.applicationInfo = getApplicationInfo(pkg, 0)
+        try {
+            for (p in nativeGetProviders()) {
+                val parts = p.split("|")
+                if (parts.size < 3) continue
+                if (parts[0] == pkg + "/" + cls || parts[0] == cls) {
+                    out.authority = parts[1]
+                    out.metaData = parseMetaEntries(parts[2])
+                    return out
+                }
+            }
+        } catch (e: Throwable) { }
+        return out
     }
     fun getActivityInfo(component: String, flags: Int): ActivityInfo? {
         if (component.contains('/')) {

@@ -528,6 +528,8 @@ pub struct Vm<'h> {
     pub installed_apps: Vec<String>,
     /// Manifest <activity>/<meta-data> entries: (full activity class, key, "T:value").
     pub activity_meta: Vec<(String, String, String)>,
+    /// Manifest <provider> entries: "pkg/class|authority|key=T:val;key2=T:val".
+    pub providers: Vec<String>,
     /// Runtime permissions granted to the current app (checked by checkSelfPermission).
     pub granted_permissions: Vec<String>,
     /// Activity started from another app (cross-app intent resolution).
@@ -736,6 +738,7 @@ impl<'h> Vm<'h> {
             driver_enabled: true,
             installed_apps: Vec::new(),
             activity_meta: Vec::new(),
+            providers: Vec::new(),
             granted_permissions: Vec::new(),
             pending_activity: None,
             theme_res_id: 0,

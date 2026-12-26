@@ -1141,6 +1141,27 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "shutdownNow", "()Ljava/util/List;", ACC_PUBLIC, native_empty_list);
     vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "shutdown", "()V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "isShutdown", "()Z", ACC_PUBLIC, native_zero);
+    vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "isTerminated", "()Z", ACC_PUBLIC, native_false2);
+    vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "isTerminating", "()Z", ACC_PUBLIC, native_false2);
+    vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "allowCoreThreadTimeOut", "(Z)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "allowsCoreThreadTimeOut", "()Z", ACC_PUBLIC, native_false2);
+    vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "prestartAllCoreThreads", "()I", ACC_PUBLIC, native_zero);
+    vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "prestartCoreThread", "()Z", ACC_PUBLIC, native_false2);
+    vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "getPoolSize", "()I", ACC_PUBLIC, native_zero);
+    vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "getActiveCount", "()I", ACC_PUBLIC, native_zero);
+    vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "getLargestPoolSize", "()I", ACC_PUBLIC, native_zero);
+    vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "getCompletedTaskCount", "()J", ACC_PUBLIC, native_zero_long);
+    vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "getTaskCount", "()J", ACC_PUBLIC, native_zero_long);
+    vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "getQueue", "()Ljava/util/concurrent/BlockingQueue;", ACC_PUBLIC, native_new_linked_blocking_queue);
+    vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "setCorePoolSize", "(I)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "setMaximumPoolSize", "(I)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "setKeepAliveTime", "(JLjava/util/concurrent/TimeUnit;)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "setRejectedExecutionHandler", "(Ljava/util/concurrent/RejectedExecutionHandler;)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "setThreadFactory", "(Ljava/util/concurrent/ThreadFactory;)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "getRejectedExecutionHandler", "()Ljava/util/concurrent/RejectedExecutionHandler;", ACC_PUBLIC, native_null_ref);
+    vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "getThreadFactory", "()Ljava/util/concurrent/ThreadFactory;", ACC_PUBLIC, native_null_ref);
+    vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "finalize", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/concurrent/ThreadPoolExecutor;", "awaitTermination", "(JLjava/util/concurrent/TimeUnit;)Z", ACC_PUBLIC, native_true);
     vm.reg_class("Ljava/util/concurrent/ConcurrentHashMap;", Some("Ljava/util/HashMap;"), &["Ljava/util/Map;"], ACC_PUBLIC);
     vm.reg_method("Ljava/util/concurrent/ConcurrentHashMap;", "<init>", "()V", ACC_PUBLIC, crate::javautil::native_map_init_pub);
     vm.reg_method("Ljava/util/concurrent/ConcurrentHashMap;", "<init>", "(I)V", ACC_PUBLIC, crate::javautil::native_map_init_pub);
@@ -3516,6 +3537,9 @@ fn native_timeunit_values(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Ref(arr))
 }
 fn native_true(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(1)) }
+fn native_false2(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
+fn native_zero_long(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Long(0)) }
+fn native_null_ref(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(0)) }
 fn native_zero(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
 fn jv_null_ref(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(0)) }
 fn jv_identity_arg1(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(args.get(1).map(|v| v.as_ref()).unwrap_or(0))) }
@@ -4904,6 +4928,7 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetActivities", "()[Ljava/lang/String;", native_pm_activities);
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetInstalledApps", "()[Ljava/lang/String;", native_pm_installed_apps);
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetActivityMeta", "(Ljava/lang/String;)[Ljava/lang/String;", native_pm_activity_meta);
+    vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetProviders", "()[Ljava/lang/String;", native_pm_providers);
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeCheckPermission", "(Ljava/lang/String;Ljava/lang/String;)I", native_check_permission);
     vm.register_native("Landroid/content/Context;", "nativeCheckPermission", "(Ljava/lang/String;Ljava/lang/String;)I", native_check_permission);
     vm.register_native("Landroid/os/Looper;", "nativeMainThread", "()Ljava/lang/Thread;", native_looper_main_thread);
@@ -5363,6 +5388,15 @@ fn fmt_desc_array(vm: &mut Vm, desc: &str, items: &[String]) -> Result<Val, VmEr
         if let crate::vm::ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data { v[i] = Val::Ref(sr); }
     }
     Ok(Val::Ref(arr))
+}
+fn native_new_linked_blocking_queue(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let r = vm.alloc_obj("Ljava/util/concurrent/LinkedBlockingQueue;")?;
+    let _ = vm.invoke_virtual(r, "<init>()V", &[]);
+    Ok(Val::Ref(r))
+}
+fn native_pm_providers(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let ps = vm.providers.clone();
+    fmt_desc_array(vm, "[Ljava/lang/String;", &ps)
 }
 fn native_pm_activity_meta(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     // Instance method: args[0] is the PackageManager receiver, the class name
