@@ -256,8 +256,24 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback {
     private var fragmentManagerValue: android.app.FragmentManager? = null
     fun getFragmentManager(): android.app.FragmentManager {
         var fm = fragmentManagerValue
-        if (fm == null) { fm = android.app.FragmentManager(); fragmentManagerValue = fm }
+        if (fm == null) { fm = android.app.FragmentManager(this); fragmentManagerValue = fm }
         return fm
+    }
+    private var fragmentContainer: android.view.FrameLayout? = null
+    /** Container used for fragments added without an explicit container id. */
+    internal fun ensureFragmentContainer(): android.view.FrameLayout {
+        var fc = fragmentContainer
+        if (fc == null) {
+            val c = android.view.FrameLayout()
+            c.setId(0x01020002) // android.R.id.content
+            c.setLayoutParams(android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+            setContentView(c)
+            fragmentContainer = c
+            fc = c
+        }
+        return fc
     }
     fun getSupportFragmentManager(): Any? = getFragmentManager()
     fun getOnBackInvokedDispatcher(): android.window.OnBackInvokedDispatcher = android.window.OnBackInvokedDispatcher()

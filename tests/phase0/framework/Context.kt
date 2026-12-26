@@ -11,6 +11,8 @@ open class Context {
             if (w == null) { w = android.view.WindowManager(); wmInstance = w }
             return w
         }
+        internal val serviceRegistry: ArrayList<android.app.Service> = ArrayList()
+        internal val serviceIdRegistry: ArrayList<String> = ArrayList()
         @JvmField val MODE_PRIVATE = 0
         @JvmField val MODE_APPEND = 32768
         @JvmField val ACCESSIBILITY_SERVICE = "accessibility"
@@ -192,8 +194,12 @@ open class Context {
     fun getSharedPreferences(name: String, mode: Int): SharedPreferences = SharedPreferences(packageName, name)
 
     // ---- services ---------------------------------------------------------
-    private val services: ArrayList<android.app.Service> = ArrayList()
-    private val serviceIds: ArrayList<String> = ArrayList()
+    // Android services live in the app process, not on a single Context
+    // instance: an Activity, an Application and a Service all share the same
+    // running-service table (otherwise a Service calling startService() would
+    // not see itself and would instantiate recursively).
+    private val services: ArrayList<android.app.Service> get() = serviceRegistry
+    private val serviceIds: ArrayList<String> get() = serviceIdRegistry
 
     /** Internal startService implementation (same-process lifecycle + host request). */
     open fun startServiceImpl(service: Intent): Any? {
@@ -255,13 +261,25 @@ open class Context {
         return null
     }
     private fun componentClass(comp: String): String? {
-        if (comp.contains('/')) {
-            val pkg = comp.substringBefore('/')
-            val rel = comp.substringAfter('/')
-            val full = if (rel.startsWith('.')) pkg + rel else rel
-            return full
+        // Manual scan: avoid kotlin.text StringsKt indexOf/contains paths
+        // (trimmed stdlib recursion) and keep this hot path in plain chars.
+        var slash = -1
+        var dot = -1
+        var i = 0
+        val n = comp.length
+        while (i < n) {
+            val c = comp.get(i)
+            if (c == '/' && slash < 0) slash = i
+            if (c == '.' && dot < 0) dot = i
+            i++
         }
-        if (comp.contains('.')) return comp
+        if (slash >= 0) {
+            val pkg = comp.substring(0, slash)
+            val rel = comp.substring(slash + 1)
+            if (rel.length > 0 && rel.get(0) == '.') return pkg + rel
+            return rel
+        }
+        if (dot >= 0) return comp
         return null
     }
     fun getObbDir(): Any? = null

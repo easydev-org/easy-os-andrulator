@@ -80,9 +80,28 @@ open class Dialog : android.view.Window.Callback {
     open fun setContentView(i: Int): Unit { }
     open fun setContentView(view: android.view.View?) { contentView = view }
     open fun setContentView(view: android.view.View?, params: android.view.ViewGroup.LayoutParams?) { contentView = view }
-    open fun show() { if (!showing) { showing = true; onCreate(null); onStart() } }
+    private var onDismissListener: Any? = null
+    private var onCancelListener: Any? = null
+    private var onShowListener: Any? = null
+    open fun show() {
+        if (!showing) {
+            showing = true; onCreate(null); onStart()
+            val l = onShowListener
+            if (l != null) { try { l.javaClass.getMethod("onShow", android.content.DialogInterface::class.java).invoke(l, this) } catch (e: Throwable) { } }
+        }
+    }
     open fun hide() { showing = false; onStop() }
-    open fun dismiss() { if (showing) { showing = false; onStop() } }
+    open fun dismiss() {
+        if (showing) {
+            showing = false; onStop()
+            val l = onDismissListener
+            if (l != null) { try { l.javaClass.getMethod("onDismiss", android.content.DialogInterface::class.java).invoke(l, this) } catch (e: Throwable) { } }
+        }
+    }
+    open fun cancel() { val l = onCancelListener; if (l != null) { try { l.javaClass.getMethod("onCancel", android.content.DialogInterface::class.java).invoke(l, this) } catch (e: Throwable) { } }; dismiss() }
+    open fun setOnDismissListener(l: Any?) { onDismissListener = l }
+    open fun setOnCancelListener(l: Any?) { onCancelListener = l }
+    open fun setOnShowListener(l: Any?) { onShowListener = l }
     open fun isShowing(): Boolean = showing
     open fun getOnBackInvokedDispatcher(): android.window.OnBackInvokedDispatcher = android.window.OnBackInvokedDispatcher()
     open fun setCancelable(b: Boolean) { }
@@ -96,26 +115,182 @@ open class DownloadManager {
 }
 
 open class Fragment {
+    internal var activityValue: android.app.Activity? = null
+    internal var viewValue: android.view.View? = null
+    internal var tagValue: String? = null
+    internal var managerValue: android.app.FragmentManager? = null
+    internal var visibleValue: Boolean = false
+    internal var created: Boolean = false
+    internal var started: Boolean = false
+    internal var resumed: Boolean = false
+    internal var containerId: Int = 0
     constructor()
-    open fun onActivityCreated(landroidosbundle: android.os.Bundle): Unit { }
-    open fun onDestroy(): Unit { }
-    open fun onPause(): Unit { }
-    open fun onResume(): Unit { }
-    open fun onStart(): Unit { }
-    open fun onStop(): Unit { }
+    open fun onAttach(activity: android.app.Activity?) { activityValue = activity }
+    open fun onDetach() { }
+    open fun onCreate(savedInstanceState: android.os.Bundle?) { }
+    open fun onCreateView(inflater: android.view.LayoutInflater, container: android.view.ViewGroup?, savedInstanceState: android.os.Bundle?): android.view.View? = null
+    open fun onViewCreated(view: android.view.View, savedInstanceState: android.os.Bundle?) { }
+    open fun onActivityCreated(savedInstanceState: android.os.Bundle?) { }
+    open fun onStart() { }
+    open fun onResume() { }
+    open fun onPause() { }
+    open fun onStop() { }
+    open fun onDestroyView() { }
+    open fun onDestroy() { }
+    open fun onSaveInstanceState(outState: android.os.Bundle) { }
+    open fun getActivity(): android.app.Activity? = activityValue
+    open fun getView(): android.view.View? = viewValue
+    open fun getTag(): String? = tagValue
+    open fun getFragmentManager(): android.app.FragmentManager? = managerValue
+    open fun isVisible(): Boolean = visibleValue
+    open fun isAdded(): Boolean = activityValue != null
+    open fun getResources(): android.content.res.Resources = activityValue!!.resources
+    open fun getString(resId: Int): String = activityValue?.resources?.getString(resId) ?: ""
+    open fun getString(resId: Int, vararg args: Any?): String = activityValue?.resources?.getString(resId, *args) ?: ""
+    open fun getText(resId: Int): CharSequence = activityValue?.resources?.getText(resId) ?: ""
+    open fun startActivity(intent: android.content.Intent) { activityValue?.startActivity(intent) }
+    open fun startActivityForResult(intent: android.content.Intent, requestCode: Int) { activityValue?.startActivity(intent) }
+    open fun requireActivity(): android.app.Activity = activityValue!!
+    open fun requireView(): android.view.View = viewValue!!
+    open fun requireContext(): android.content.Context = activityValue!!
 }
 
 open class FragmentManager {
+    internal var activityValue: android.app.Activity? = null
+    internal val fragments: ArrayList<android.app.Fragment> = ArrayList()
+    internal val tags: HashMap<String, android.app.Fragment> = HashMap()
+    internal val byId: HashMap<Int, android.app.Fragment> = HashMap()
     constructor()
-    open fun beginTransaction(): android.app.FragmentTransaction = Stub.make("Landroid/app/FragmentTransaction;", 2) as android.app.FragmentTransaction
-    open fun executePendingTransactions(): Boolean = false
-    open fun findFragmentByTag(ljavalangstring: String): android.app.Fragment = Stub.make("Landroid/app/Fragment;", 2) as android.app.Fragment
+    constructor(activity: android.app.Activity?) { activityValue = activity }
+    open fun beginTransaction(): android.app.FragmentTransaction = android.app.FragmentTransaction(this)
+    open fun executePendingTransactions(): Boolean = true
+    open fun findFragmentByTag(tag: String?): android.app.Fragment? = tags.get(tag)
+    open fun findFragmentById(id: Int): android.app.Fragment? = byId.get(id) ?: fragments.firstOrNull { it.viewValue?.getId() == id }
+    open fun getFragments(): MutableList<android.app.Fragment> = fragments
+    open fun getFragmentCount(): Int = fragments.size
+    open fun addOnBackStackChangedListener(l: Any?) { }
+    open fun removeOnBackStackChangedListener(l: Any?) { }
+    open fun popBackStack(): Boolean = false
+    open fun popBackStackImmediate(): Boolean = false
+    open fun getBackStackEntryCount(): Int = 0
+    open fun isStateSaved(): Boolean = false
+    open fun putFragment(b: android.os.Bundle, key: String, fragment: android.app.Fragment) { }
+    open fun getFragment(b: android.os.Bundle, key: String): android.app.Fragment? = null
+    internal fun add(f: android.app.Fragment, tag: String?, containerId: Int) {
+        f.managerValue = this
+        f.activityValue = activityValue
+        f.tagValue = tag
+        f.containerId = containerId
+        if (tag != null) tags.put(tag, f)
+        byId.put(containerId, f)
+        if (!fragments.contains(f)) fragments.add(f)
+    }
+    internal fun remove(f: android.app.Fragment) {
+        if (f.resumed) { f.resumed = false; f.onPause() }
+        if (f.started) { f.started = false; f.onStop() }
+        val v = f.viewValue
+        if (v != null) {
+            val p = v.getParent()
+            if (p is android.view.ViewGroup) p.removeView(v)
+            f.viewValue = null
+            f.onDestroyView()
+        }
+        if (f.created) { f.created = false; f.onDestroy() }
+        f.onDetach()
+        fragments.remove(f)
+        if (f.tagValue != null) tags.remove(f.tagValue)
+    }
 }
 
 open class FragmentTransaction {
-    constructor()
-    open fun add(landroidappfragment: android.app.Fragment, ljavalangstring: String): android.app.FragmentTransaction = Stub.make("Landroid/app/FragmentTransaction;", 2) as android.app.FragmentTransaction
-    open fun commit(): Int = 0
+    internal val manager: android.app.FragmentManager
+    internal val ops: ArrayList<() -> Unit> = ArrayList()
+    constructor(manager: android.app.FragmentManager) { this.manager = manager }
+    constructor() : this(android.app.FragmentManager())
+    open fun add(fragment: android.app.Fragment?, tag: String?): android.app.FragmentTransaction {
+        if (fragment != null) ops.add { attachFragment(fragment, tag, 0) }
+        return this
+    }
+    open fun add(containerId: Int, fragment: android.app.Fragment?, tag: String?): android.app.FragmentTransaction {
+        if (fragment != null) ops.add { attachFragment(fragment, tag, containerId) }
+        return this
+    }
+    open fun replace(containerId: Int, fragment: android.app.Fragment?, tag: String?): android.app.FragmentTransaction {
+        if (fragment != null) ops.add {
+            manager.byId.get(containerId)?.let { manager.remove(it) }
+            attachFragment(fragment, tag, containerId)
+        }
+        return this
+    }
+    open fun replace(containerId: Int, fragment: android.app.Fragment?): android.app.FragmentTransaction = replace(containerId, fragment, null)
+    open fun remove(fragment: android.app.Fragment?): android.app.FragmentTransaction {
+        if (fragment != null) ops.add { manager.remove(fragment) }
+        return this
+    }
+    open fun hide(fragment: android.app.Fragment?): android.app.FragmentTransaction {
+        if (fragment != null) ops.add { fragment.visibleValue = false; fragment.viewValue?.setVisibility(8) }
+        return this
+    }
+    open fun show(fragment: android.app.Fragment?): android.app.FragmentTransaction {
+        if (fragment != null) ops.add { fragment.visibleValue = true; fragment.viewValue?.setVisibility(0) }
+        return this
+    }
+    open fun detach(fragment: android.app.Fragment?): android.app.FragmentTransaction = remove(fragment)
+    open fun attach(fragment: android.app.Fragment?): android.app.FragmentTransaction {
+        if (fragment != null) ops.add { attachFragment(fragment, fragment.tagValue, fragment.containerId) }
+        return this
+    }
+    open fun addToBackStack(name: String?): android.app.FragmentTransaction = this
+    open fun setCustomAnimations(a: Int, b: Int): android.app.FragmentTransaction = this
+    open fun setTransition(t: Int): android.app.FragmentTransaction = this
+    open fun setReorderingAllowed(b: Boolean): android.app.FragmentTransaction = this
+    open fun commit(): Int { for (op in ops) op(); ops.clear(); return 0 }
+    open fun commitAllowingStateLoss(): Int = commit()
+    open fun commitNow() { commit() }
+    open fun commitNowAllowingStateLoss() { commit() }
+    open fun isEmpty(): Boolean = ops.isEmpty()
+
+    private fun attachFragment(fragment: android.app.Fragment, tag: String?, containerId: Int) {
+        val activity = manager.activityValue
+        val ctx = activity as? android.content.Context
+        val container = resolveContainer(activity, containerId)
+        manager.add(fragment, tag, containerId)
+        if (!fragment.created) {
+            fragment.created = true
+            fragment.onAttach(activity)
+            fragment.onCreate(null)
+        }
+        var v = fragment.viewValue
+        if (v == null && container != null && ctx != null) {
+            val inflater = android.view.LayoutInflater(ctx)
+            v = fragment.onCreateView(inflater, container, null)
+            if (v != null) {
+                fragment.viewValue = v
+                if (v.getParent() != null) (v.getParent() as android.view.ViewGroup).removeView(v)
+                container.addView(v)
+                fragment.onViewCreated(v, null)
+            }
+        }
+        if (!fragment.started) {
+            fragment.onActivityCreated(null)
+            fragment.started = true
+            fragment.onStart()
+        }
+        if (!fragment.resumed) {
+            fragment.resumed = true
+            fragment.onResume()
+        }
+        fragment.visibleValue = true
+    }
+
+    private fun resolveContainer(activity: android.app.Activity?, containerId: Int): android.view.ViewGroup? {
+        if (activity == null) return null
+        if (containerId != 0) {
+            val v = try { activity.findViewById<android.view.View>(containerId) } catch (e: Throwable) { null }
+            if (v is android.view.ViewGroup) return v
+        }
+        return try { activity.ensureFragmentContainer() } catch (e: Throwable) { null }
+    }
 }
 
 open class GrammaticalInflectionManager {
