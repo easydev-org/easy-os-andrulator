@@ -507,3 +507,134 @@ open class SQLiteOpenHelper {
     open fun getReadableDatabase(): SQLiteDatabase = getDatabaseLocked(false)
     open fun close() { db?.close(); db = null }
 }
+
+/** Real android.database.sqlite.SQLiteQueryBuilder: builds SELECT SQL with a projection map. */
+open class SQLiteQueryBuilder {
+    private var tablesValue: String = ""
+    private var projectionMapValue: HashMap<String, String>? = null
+    private var whereValue: StringBuilder? = null
+    private var distinctValue: Boolean = false
+    private var strictValue: Boolean = false
+    private var projectionInValue: Boolean = false
+    private var projectionAggregationValue: Boolean = false
+    private var groupByValue: String? = null
+    private var havingValue: String? = null
+    private var sortOrderValue: String? = null
+    private var limitValue: String? = null
+    private var appendWhereValue: Boolean = false
+
+    constructor()
+
+    open fun setTables(tables: String?) { tablesValue = tables ?: "" }
+    open fun setProjectionMap(map: Map<String, String>?) {
+        projectionMapValue = if (map == null) null else HashMap(map)
+    }
+    open fun setDistinct(distinct: Boolean) { distinctValue = distinct }
+    open fun setStrict(strict: Boolean) { strictValue = strict }
+    open fun setStrictColumns(columns: Array<String>?) { }
+    open fun setStrictGrammar(grammar: String?) { }
+    open fun setProjectionAggregationAllowed(allowed: Boolean) { projectionAggregationValue = allowed }
+    open fun setCursorFactory(factory: SQLiteDatabase.CursorFactory?) { }
+    open fun appendWhere(where: CharSequence?) {
+        if (where == null || where.length == 0) return
+        if (whereValue == null) whereValue = StringBuilder()
+        if (whereValue!!.length > 0) whereValue!!.append(" AND ")
+        whereValue!!.append("(").append(where).append(")")
+    }
+    open fun appendWhereEscapeString(where: String?) { appendWhere(where) }
+    open fun appendWhereStandalone(where: CharSequence?) { appendWhere(where) }
+    private fun buildQueryString(
+        projectionIn: Array<String>?, tables: String?, selection: String?, groupBy: String?,
+        having: String?, sortOrder: String?, limit: String?, distinct: Boolean
+    ): String {
+        val sb = StringBuilder(1024)
+        sb.append("SELECT ")
+        if (distinct) sb.append("DISTINCT ")
+        if (projectionIn == null || projectionIn.isEmpty()) {
+            sb.append("*")
+        } else {
+            val map = projectionMapValue
+            for (i in projectionIn.indices) {
+                if (i > 0) sb.append(", ")
+                val col = projectionIn[i]
+                if (map != null && map.containsKey(col)) sb.append(map[col])
+                else sb.append(col)
+            }
+        }
+        sb.append(" FROM ")
+        sb.append(tables ?: tablesValue)
+        val w1 = whereValue?.toString()
+        val hasW1 = !w1.isNullOrEmpty()
+        val hasSel = !selection.isNullOrEmpty()
+        if (hasW1 || hasSel) {
+            sb.append(" WHERE ")
+            if (hasW1) sb.append(w1)
+            if (hasSel) {
+                if (hasW1) sb.append(" AND ")
+                sb.append("(").append(selection).append(")")
+            }
+        }
+        if (!groupBy.isNullOrEmpty()) { sb.append(" GROUP BY "); sb.append(groupBy) }
+        if (!having.isNullOrEmpty()) { sb.append(" HAVING "); sb.append(having) }
+        if (!sortOrder.isNullOrEmpty()) { sb.append(" ORDER BY "); sb.append(sortOrder) }
+        if (!limit.isNullOrEmpty()) { sb.append(" LIMIT "); sb.append(limit) }
+        return sb.toString()
+    }
+    open fun buildQueryString(
+        projectionIn: Array<String>?, tables: String?, selection: String?, groupBy: String?,
+        having: String?, sortOrder: String?, limit: String?
+    ): String = buildQueryString(projectionIn, tables, selection, groupBy, having, sortOrder, limit, distinctValue)
+    open fun buildUnionQuery(subQueries: Array<String>?, sortOrder: String?, limit: String?): String {
+        val sb = StringBuilder()
+        if (subQueries != null) for (i in subQueries.indices) { if (i > 0) sb.append(" UNION "); sb.append(subQueries[i]) }
+        if (!sortOrder.isNullOrEmpty()) { sb.append(" ORDER BY "); sb.append(sortOrder) }
+        if (!limit.isNullOrEmpty()) { sb.append(" LIMIT "); sb.append(limit) }
+        return sb.toString()
+    }
+    open fun query(
+        db: SQLiteDatabase, projectionIn: Array<String>?, selection: String?, selectionArgs: Array<String>?,
+        groupBy: String?, having: String?, sortOrder: String?, limit: String?
+    ): Cursor {
+        val sql = buildQueryString(projectionIn, tablesValue, selection, groupBy, having, sortOrder, limit, distinctValue)
+        val args: Array<Any?> = if (selectionArgs != null) Array(selectionArgs.size) { i -> selectionArgs[i] as Any? } else emptyArray()
+        return SQLiteCursorImpl(db, sql, args)
+    }
+    open fun query(
+        db: SQLiteDatabase, projectionIn: Array<String>?, selection: String?, selectionArgs: Array<String>?,
+        groupBy: String?, having: String?, sortOrder: String?, limit: String?, cancellationSignal: Any?
+    ): Cursor = query(db, projectionIn, selection, selectionArgs, groupBy, having, sortOrder, limit)
+    open fun query(
+        db: SQLiteDatabase, projectionIn: Array<String>?, selection: String?, selectionArgs: Array<String>?,
+        groupBy: String?, having: String?, sortOrder: String?
+    ): Cursor = query(db, projectionIn, selection, selectionArgs, groupBy, having, sortOrder, null)
+    open fun query(
+        db: SQLiteDatabase, projectionIn: Array<String>?, selection: String?, selectionArgs: Array<String>?,
+        groupBy: String?, having: String?, sortOrder: String?, limit: String?, cancellationSignal: Any?, queryArgs: Any?
+    ): Cursor = query(db, projectionIn, selection, selectionArgs, groupBy, having, sortOrder, limit)
+    companion object {
+        @JvmStatic fun buildQueryString(distinct: Boolean, tables: String?, columns: Array<String>?, where: String?, groupBy: String?, having: String?, orderBy: String?, limit: String?): String {
+            val qb = SQLiteQueryBuilder(); qb.setDistinct(distinct)
+            return qb.buildQueryString(columns, tables, where, groupBy, having, orderBy, limit)
+        }
+        @JvmStatic fun buildUnionSubQuery(
+            typeUnspecified: String?, columnSet: Array<String>?, unionColumnsCount: Int, columnsPresentInTable: Array<String>?,
+            computedColumnsMap: Map<String, String>?, tables: String?, selection: String?, groupBy: String?, having: String?
+        ): String {
+            val cols = if (columnSet == null) null else if (columnSet.size <= unionColumnsCount) columnSet else Array(unionColumnsCount) { columnSet[it] }
+            return buildQueryString(false, tables, cols, selection, groupBy, having, null, null)
+        }
+        @JvmStatic fun buildQueryString(
+            distinct: Boolean, tables: String?, columns: Array<String>?, where: String?, groupBy: String?,
+            having: String?, orderBy: String?, limit: String?, cancellationSignal: Any?
+        ): String = buildQueryString(distinct, tables, columns, where, groupBy, having, orderBy, limit)
+    }
+}
+
+/** Cursor backed by a raw SQL query on SQLiteDatabase; loads column names eagerly. */
+open class SQLiteCursorImpl(db: SQLiteDatabase, sql: String, args: Array<Any?>) : SQLiteCursor(null, sql) {
+    init {
+        database = db; sqlText = sql; bindArgs = args
+        // Ensure column names are available before callers inspect the cursor.
+        getCount()
+    }
+}
