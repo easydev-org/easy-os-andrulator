@@ -1043,6 +1043,11 @@ impl<'h> Vm<'h> {
                     };
                     self.classes.insert(String::from(desc), class);
                     if self.stub_classes.len() < 20000 { self.stub_classes.push(String::from(desc)); }
+                    if self.stub_trace {
+                        let mut ctx = String::new();
+                        for f in self.call_names.iter().rev().take(6) { ctx.push_str(" <- "); ctx.push_str(f); }
+                        self.log_lines.push(alloc::format!("[stubclass] {} {}", desc, ctx));
+                    }
                     return Ok(());
                 }
                 return Err(VmError::Fatal(format!("class not found: {}", desc)));

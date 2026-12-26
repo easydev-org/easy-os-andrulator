@@ -1699,20 +1699,17 @@ fn class_for_name_impl(vm: &mut Vm, n: String) -> Result<Val, VmError> {
     // probes (e.g. OkHttp's ConscryptSocketAdapter, kotlin-reflect's
     // ReflectionFactoryImpl) take their no-dependency branch. A synthesized
     // auto-stub is NOT present on the classpath, so treat it as missing too.
-    let mut explicit = vm.class_info(&desc).map(|c| !c.auto_stub).unwrap_or(false);
-    if !explicit {
-        explicit = vm.class_info(&desc).is_some();
-    }
-    if !explicit {
-        if let Err(e) = vm.ensure_hierarchy(&desc) {
-            let mut msg = String::new();
-            if let VmError::Fatal(s) = &e { msg.push_str(s); }
-            return Err(vm.make_exception("Ljava/lang/ClassNotFoundException;", if msg.is_empty() { &n } else { &msg }));
+    let known = match vm.class_info(&desc) {
+        Some(c) => !c.auto_stub,
+        None => {
+            if vm.dex_defines(&desc) {
+                vm.ensure_class(&desc).is_ok()
+                    && vm.class_info(&desc).map(|c| !c.auto_stub).unwrap_or(false)
+            } else { false }
         }
-        let present = vm.class_info(&desc).map(|c| !c.auto_stub).unwrap_or(false);
-        if !present {
-            return Err(vm.make_exception("Ljava/lang/ClassNotFoundException;", &n));
-        }
+    };
+    if !known {
+        return Err(vm.make_exception("Ljava/lang/ClassNotFoundException;", &n));
     }
     let r = vm.alloc_class_obj(&desc)?;
     Ok(Val::Ref(r))

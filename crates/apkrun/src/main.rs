@@ -403,7 +403,7 @@ fn main() {
         if let Err(andrulator::vm::VmError::Throw(ex)) = &r { exc_msg = vm.exc_message(*ex); }
         let mut lines = vm.log_lines.clone();
         if std::env::var("ANDR_STUB_TRACE").is_ok() {
-            for l in lines.iter() { if l.starts_with("[stub]") { eprintln!("{}", l); } }
+            for l in lines.iter() { if l.starts_with("[stub") { eprintln!("{}", l); } }
         }
         if show_errors || show_logs {
             for l in lines.iter() { if l.starts_with("[") { eprintln!("{}", l); } }
