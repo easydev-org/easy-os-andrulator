@@ -285,9 +285,19 @@ open class ContextThemeWrapper : android.content.ContextWrapper {
     constructor(context: android.content.Context?, themeResId: Int) : super(context) { if (themeResId != 0) setTheme(themeResId) }
 }
 class Surface {
-    fun lockCanvas(frame: android.graphics.Rect?): android.graphics.Canvas = android.graphics.Canvas()
-    fun lockHardwareCanvas(): android.graphics.Canvas = android.graphics.Canvas()
+    // Bind the Surface's software canvas to the host framebuffer handle so
+    // apps that draw from a SurfaceView render thread (Canvas lockCanvas /
+    // unlockCanvasAndPost) show up on screen.
+    fun lockCanvas(frame: android.graphics.Rect?): android.graphics.Canvas {
+        val c = android.graphics.Canvas()
+        c.handle = 1L
+        c.canvasWidth = android.util.DisplayInfo.width()
+        c.canvasHeight = android.util.DisplayInfo.height()
+        return c
+    }
+    fun lockHardwareCanvas(): android.graphics.Canvas = lockCanvas(null)
     fun unlockCanvasAndPost(canvas: android.graphics.Canvas?) { }
+    fun isValid(): Boolean = true
 }
 interface SurfaceHolder {
     fun getSurface(): Surface
