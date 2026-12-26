@@ -87,13 +87,13 @@ open class TextView : View {
     open fun setText(t: CharSequence?, type: BufferType?) { setText(t) }
     open fun setText(t: CharSequence?, type: BufferType?, notify: Boolean) { setText(t) }
     open fun getBufferType(): BufferType = BufferType.NORMAL
-    open fun setText(t: CharSequence?) { textValue = t ?: ""; invalidate() }
+    open fun setText(t: CharSequence?) { textValue = t ?: ""; layoutValue = null; invalidate() }
     open fun setText(resid: Int) { try { textValue = context!!.resources.getString(resid) } catch (e: Throwable) { } }
     open fun setText(resid: Int, type: BufferType?) { setText(resid) }
     open fun getText(): CharSequence = textValue
     open fun setHint(h: CharSequence?) { hintValue = h ?: "" }
     open fun getHint(): CharSequence = hintValue
-    open fun setTextSize(size: Float) { textSizeValue = size; invalidate() }
+    open fun setTextSize(size: Float) { textSizeValue = size; layoutValue = null; invalidate() }
     open fun setTextSize(unit: Int, size: Float) { textSizeValue = size; invalidate() }
     open fun getTextSize(): Float = textSizeValue
     open fun setTextColor(color: Int) { textColorValue = color; invalidate() }
@@ -132,6 +132,17 @@ open class TextView : View {
     open fun getTypeface(): android.graphics.Typeface? = typefaceValue
     open fun getLineCount(): Int { if (lineCountValue < 0) lineCountValue = textValue.toString().count { it == '\n' } + 1; return lineCountValue }
     open fun getPaintFlags(): Int = 0
+    private var layoutValue: android.text.Layout? = null
+    open fun getLayout(): android.text.Layout? {
+        if (layoutValue == null) {
+            val tp = android.text.TextPaint()
+            tp.setTextSize(if (textSizeValue > 0f) textSizeValue else 14f)
+            tp.setColor(textColorValue)
+            layoutValue = android.text.Layout(textValue, tp, if (measuredWidth > 0) measuredWidth else width)
+        }
+        return layoutValue
+    }
+    internal fun invalidateLayout() { layoutValue = null }
     open fun setTextAppearance(style: Int) { }
     open fun setLineSpacing(add: Float, mult: Float) { }
     open fun setEllipsize(e: Any?) { }

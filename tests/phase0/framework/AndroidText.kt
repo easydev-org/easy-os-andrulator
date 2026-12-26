@@ -72,10 +72,10 @@ class Annotation(private val keyValue: String, private val valueValue: String) {
     fun getValue(): String = valueValue
 }
 
-open class Layout(textValue: CharSequence, paintValue: TextPaint, widthValue: Int) {
+open class Layout(textValue: CharSequence, paintValue: TextPaint?, widthValue: Int) {
     var heightValue: Int = 10
     var textValue: CharSequence = textValue
-    var paintValue: TextPaint = paintValue
+    var paintValue: TextPaint = paintValue ?: TextPaint()
     var widthValue: Int = widthValue
     // Line layout computed lazily from real font advances (wraps at width and
     // at explicit newlines; hard-breaks over-long words).
@@ -94,7 +94,8 @@ open class Layout(textValue: CharSequence, paintValue: TextPaint, widthValue: In
     private fun ensureLayout() {
         if (laidOut) return
         laidOut = true
-        val m = paintValue.getFontMetricsInt()
+        val p = paintValue
+        val m = p.getFontMetricsInt()
         metricsAscent = m.ascent
         metricsDescent = m.descent
         val lh = ((m.descent - m.ascent) * lineSpacingMult + lineSpacingAdd).toInt().coerceAtLeast(1)

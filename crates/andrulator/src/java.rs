@@ -331,6 +331,21 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Character;", "isLowerCase", "(C)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_lower);
     vm.reg_method("Ljava/lang/Character;", "toUpperCase", "(C)C", ACC_PUBLIC | ACC_STATIC, native_char_to_upper);
     vm.reg_method("Ljava/lang/Character;", "toLowerCase", "(C)C", ACC_PUBLIC | ACC_STATIC, native_char_to_lower);
+    vm.reg_method("Ljava/lang/Character;", "toTitleCase", "(C)C", ACC_PUBLIC | ACC_STATIC, native_char_to_title);
+    vm.reg_method("Ljava/lang/Character;", "toUpperCase", "(I)I", ACC_PUBLIC | ACC_STATIC, native_char_to_upper_i);
+    vm.reg_method("Ljava/lang/Character;", "toLowerCase", "(I)I", ACC_PUBLIC | ACC_STATIC, native_char_to_lower_i);
+    vm.reg_method("Ljava/lang/Character;", "isWhitespace", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_whitespace_int);
+    vm.reg_method("Ljava/lang/Character;", "isLetter", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_letter_i);
+    vm.reg_method("Ljava/lang/Character;", "isDigit", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_digit_i);
+    vm.reg_method("Ljava/lang/Character;", "isLetterOrDigit", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_letter_or_digit_i);
+    vm.reg_method("Ljava/lang/Character;", "isUpperCase", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_upper_i);
+    vm.reg_method("Ljava/lang/Character;", "isLowerCase", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_lower_i);
+    vm.reg_method("Ljava/lang/Character;", "isSpaceChar", "(C)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_space_char);
+    vm.reg_method("Ljava/lang/Character;", "isSpaceChar", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_space_char_i);
+    vm.reg_method("Ljava/lang/Character;", "isAlphabetic", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_alphabetic);
+    vm.reg_method("Ljava/lang/Character;", "isDefined", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_true);
+    vm.reg_method("Ljava/lang/Character;", "getType", "(I)I", ACC_PUBLIC | ACC_STATIC, native_char_get_type);
+    vm.reg_method("Ljava/lang/Character;", "getType", "(C)I", ACC_PUBLIC | ACC_STATIC, native_char_get_type);
     vm.reg_method("Ljava/lang/Character;", "getNumericValue", "(C)I", ACC_PUBLIC | ACC_STATIC, native_char_digit_radix);
     vm.reg_method("Ljava/lang/Character;", "forDigit", "(II)C", ACC_PUBLIC | ACC_STATIC, native_char_for_digit);
     vm.reg_method("Ljava/lang/Character;", "toString", "(C)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_char_to_string);
@@ -339,7 +354,6 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Character;", "isSpaceChar", "(C)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_space_char);
     vm.reg_method("Ljava/lang/Character;", "isWhitespace", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_whitespace_int);
     vm.reg_method("Ljava/lang/Character;", "isAlphabetic", "(I)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_alphabetic);
-    vm.reg_method("Ljava/lang/Character;", "charCount", "(I)I", ACC_PUBLIC | ACC_STATIC, native_char_count);
     vm.reg_method("Ljava/lang/Character;", "toChars", "(I)[C", ACC_PUBLIC | ACC_STATIC, native_char_to_chars);
     vm.reg_method("Ljava/lang/Character;", "isHighSurrogate", "(C)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_high_surrogate);
     vm.reg_method("Ljava/lang/Character;", "isLowSurrogate", "(C)Z", ACC_PUBLIC | ACC_STATIC, native_char_is_low_surrogate);
@@ -4596,6 +4610,19 @@ fn native_char_to_lower(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = if c >= 'A' as i32 && c <= 'Z' as i32 { c + 32 } else if c >= 0x00c0 && c <= 0x00de && c != 0x00d7 { c + 32 } else { c };
     Ok(Val::Int(r))
 }
+fn native_char_to_title(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let c = args[0].as_int();
+    let r = if c >= 'a' as i32 && c <= 'z' as i32 { c - 32 } else { c };
+    Ok(Val::Int(r))
+}
+fn native_char_is_space_char(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(if char::from_u32(a[0].as_int() as u32).map(|c| c == ' ' || c == '\u{00a0}' || c == '\u{2007}' || c == '\u{202f}').unwrap_or(false) { 1 } else { 0 })) }
+fn native_char_is_space_char_i(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { native_char_is_space_char(vm, a) }
+fn native_char_get_type(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let v = a[0].as_int();
+    let ch = match char::from_u32(v as u32) { Some(c) => c, None => return Ok(Val::Int(0)) };
+    let t = if ch.is_uppercase() { 1 } else if ch.is_lowercase() { 2 } else if ch.is_alphabetic() { 3 } else if ch.is_numeric() { 9 } else if ch.is_whitespace() { 12 } else if ch.is_control() { 15 } else { 0 };
+    Ok(Val::Int(t))
+}
 fn native_char_for_digit(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let d = args[0].as_int(); let radix = args[1].as_int();
     if radix < 2 || radix > 36 || d < 0 || d >= radix { return Ok(Val::Int(0)); }
@@ -4603,8 +4630,6 @@ fn native_char_for_digit(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Int(c))
 }
 fn native_true3(_vm: &mut Vm, _a: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(1)) }
-fn native_char_is_space_char(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let c = a[0].as_int() as u32; Ok(Val::Int(if char::from_u32(c).map(|ch| ch.is_whitespace() || ch == '\u{a0}').unwrap_or(false) { 1 } else { 0 })) }
-fn native_char_count(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let cp = a[0].as_int() as u32; Ok(Val::Int(if cp >= 0x10000 { 2 } else { 1 })) }
 fn native_char_to_chars(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
     let cp = a[0].as_int() as u32;
     let arr = vm.alloc_array("[C", if cp >= 0x10000 { 2 } else { 1 }, Val::Int(0))?;

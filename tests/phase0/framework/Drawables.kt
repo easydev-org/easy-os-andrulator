@@ -22,19 +22,28 @@ open class ColorDrawable(color: Int = 0) : Drawable() {
     fun setColor(color: Int) { colorValue = color }
 }
 
-open class LayerDrawable(vararg layers: Drawable) : Drawable() {
-    private val layers: ArrayList<Drawable> = ArrayList()
+open class LayerDrawable(vararg layers: Drawable?) : Drawable() {
+    private val layers: ArrayList<Drawable?> = ArrayList()
     private val layerIds: ArrayList<Int> = ArrayList()
     init { for (l in layers) { this.layers.add(l); this.layerIds.add(0) } }
     fun getNumberOfLayers(): Int = layers.size
     fun getDrawable(index: Int): Drawable? = if (index in 0 until layers.size) layers[index] else null
-    fun addLayer(d: Drawable, id: Int) { layers.add(d); layerIds.add(id) }
+    fun addLayer(d: Drawable?, id: Int) { layers.add(d); layerIds.add(id) }
     fun findDrawableByLayerId(id: Int): Drawable? {
         for (i in 0 until layerIds.size) if (layerIds[i] == id) return layers[i]
         return null
     }
     fun setId(index: Int, id: Int) { if (index in 0 until layerIds.size) layerIds[index] = id }
-    fun setDrawable(index: Int, d: Drawable) { if (index in 0 until layers.size) layers[index] = d }
+    fun setDrawable(index: Int, d: Drawable?) { if (index in 0 until layers.size) layers[index] = d }
+    override fun draw(canvas: android.graphics.Canvas) { for (l in layers) l?.draw(canvas) }
+    override fun setState(state: IntArray): Boolean { var ch = false; for (l in layers) if (l?.setState(state) == true) ch = true; return ch }
+    override fun isStateful(): Boolean = layers.any { it?.isStateful() == true }
+    override fun setAlpha(a: Int) { for (l in layers) l?.setAlpha(a) }
+    override fun invalidateSelf() { for (l in layers) l?.invalidateSelf() }
+    override fun getIntrinsicWidth(): Int = layers.maxOfOrNull { it?.getIntrinsicWidth() ?: -1 } ?: -1
+    override fun getIntrinsicHeight(): Int = layers.maxOfOrNull { it?.getIntrinsicHeight() ?: -1 } ?: -1
+    override fun getConstantState(): Drawable.ConstantState = Stub.make("Landroid/graphics/drawable/Drawable\$ConstantState;", 2) as Drawable.ConstantState
+    override fun mutate(): Drawable { for (l in layers) l?.mutate(); return this }
 }
 
 open class GradientDrawable : Drawable() {
@@ -53,10 +62,15 @@ open class GradientDrawable : Drawable() {
     fun getColor(): Any? = null
 }
 
-open class RippleDrawable : Drawable() {
+open class RippleDrawable : LayerDrawable {
     var baseColor: Int = 0
+    constructor() : super()
+    constructor(color: Int) : super()
+    constructor(color: android.content.res.ColorStateList?) : super()
+    constructor(color: android.content.res.ColorStateList?, content: Drawable?, mask: Drawable?) : super(content)
     fun setColor(color: Int) { baseColor = color }
     fun setRadius(r: Float) { }
+    fun setMaxRadius(r: Int) { }
 }
 
 open class StateListDrawable : Drawable() {
@@ -66,8 +80,13 @@ open class StateListDrawable : Drawable() {
     fun getStateDrawable(index: Int): Drawable? = if (index in 0 until states.size) states[index] else null
 }
 
-open class InsetDrawable : Drawable() {
+open class InsetDrawable : DrawableWrapper {
     var inset: Int = 0
+    constructor() : super(null)
+    constructor(drawable: Drawable?, inset: Int) : super(drawable) { this.inset = inset }
+    constructor(drawable: Drawable?, insetLeft: Int, insetTop: Int, insetRight: Int, insetBottom: Int) : super(drawable) { this.inset = insetLeft }
+    override fun getIntrinsicWidth(): Int = (getDrawable()?.getIntrinsicWidth() ?: -1).let { if (it > 0) it + inset * 2 else it }
+    override fun getIntrinsicHeight(): Int = (getDrawable()?.getIntrinsicHeight() ?: -1).let { if (it > 0) it + inset * 2 else it }
 }
 
 open class ScaleDrawable : Drawable() { }
