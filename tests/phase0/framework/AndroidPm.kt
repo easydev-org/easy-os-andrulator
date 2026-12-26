@@ -231,11 +231,16 @@ class PackageManager(private val context: Context?) {
         return out
     }
     fun getPackageInfo(packageName: String, flags: Int): PackageInfo? {
-        val r = recordFor(packageName) ?: return null
-        val pi = PackageInfo(r.pkg)
-        pi.versionName = r.version
-        pi.requestedPermissions = r.perms.toTypedArray() as Array<String>?
-        pi.applicationInfo = getApplicationInfo(r.pkg, 0)
+        val r = recordFor(packageName)
+        // Apps query sibling packages (e.g. free vs. paid builds) to compare
+        // install times; if not in our small registry, return a well-formed
+        // PackageInfo instead of null (avoids NPE on firstInstallTime).
+        val pi = PackageInfo(r?.pkg ?: packageName)
+        if (r != null) {
+            pi.versionName = r.version
+            pi.requestedPermissions = r.perms.toTypedArray() as Array<String>?
+        }
+        pi.applicationInfo = getApplicationInfo(packageName, 0)
         return pi
     }
     fun getPackageInfo(packageName: String, flags: Int, userId: Int): PackageInfo? = getPackageInfo(packageName, flags)
@@ -371,6 +376,11 @@ class PackageInfo(packageName: String?) {
     var activities: Array<ActivityInfo>? = null
     var permissions: Array<Any?>? = null
     var requestedPermissions: Array<String>? = null
+    @JvmField var firstInstallTime: Long = 0L
+    @JvmField var lastUpdateTime: Long = 0L
+    @JvmField var installTime: Long = 0L
+    @JvmField var sharedUserId: String? = null
+    @JvmField var packageNameField: String? = packageName
 }
 
 

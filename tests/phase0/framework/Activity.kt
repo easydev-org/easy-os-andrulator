@@ -158,6 +158,16 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
     internal fun setDestroyed(v: Boolean) { destroyed = v }
     fun getLifecycleStarted(): Boolean = started
     fun getLifecycleResumed(): Boolean = resumed
+    internal var createdDone: Boolean = false
+    internal val pendingFragmentStarts: ArrayList<() -> Unit> = ArrayList()
+    /** Like Android's FragmentController.dispatchActivityCreated(), runs after
+     *  Activity.onCreate returns so lifecycle observers (ReportFragment) see
+     *  the INITIALIZED state during onCreate (SavedStateRegistry restore). */
+    internal fun flushPendingFragments() {
+        val l = ArrayList(pendingFragmentStarts)
+        pendingFragmentStarts.clear()
+        for (f in l) { try { f() } catch (e: Throwable) { } }
+    }
     internal fun markLifecycle(event: String) {
         when (event) {
             "create" -> { }

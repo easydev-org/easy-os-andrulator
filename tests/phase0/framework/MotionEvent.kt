@@ -328,6 +328,7 @@ class Display {
     fun getRealSize(size: android.graphics.Point) { size.x = android.util.DisplayInfo.width(); size.y = android.util.DisplayInfo.height() }
     fun getRealMetrics2(outMetrics: android.util.DisplayMetrics) { fill(outMetrics) }
     fun getDisplayId(): Int = 0
+    fun getSupportedModes(): Array<Mode> = arrayOf(getMode())
     fun getState(): Int = 2
     fun isValid(): Boolean = true
     fun getRealMetrics(outMetrics: android.util.DisplayMetrics) { fill(outMetrics) }

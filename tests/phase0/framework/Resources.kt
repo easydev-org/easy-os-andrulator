@@ -435,6 +435,12 @@ open class Resources {
                 }
                 break
             }
+            // A style-bag string item stores the raw string-pool index in
+            // `data`; expose the actual string so TypedArray.getString works
+            // (e.g. android:viewInflaterClass -> MaterialComponentsViewInflater).
+            if (type == 3 && str == null) {
+                str = try { res.nativeRawString(data) } catch (e: Throwable) { null }
+            }
             out.type = type; out.data = data; out.resourceId = resid
             out.string = str
         }

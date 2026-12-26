@@ -113,6 +113,8 @@ open class ActivityThread {
         val app = ActivityThread.currentActivityThread().application()
         app?.dispatchActivityPreCreated(a, null)
         a.onCreate(null)
+        a.createdDone = true
+        a.flushPendingFragments()
         app?.dispatchActivityCreated(a, null)
         app?.dispatchActivityPostCreated(a, null)
     }

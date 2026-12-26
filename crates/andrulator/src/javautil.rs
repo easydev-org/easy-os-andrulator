@@ -1438,6 +1438,9 @@ fn native_arrays_to_string_prim(vm: &mut Vm, args: &[Val]) -> Result<Val, VmErro
 }
 fn native_arrays_equals_prim(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let a = args[0].as_ref(); let b = args[1].as_ref();
+    // Like Java Arrays.equals: both null -> true, exactly one null -> false.
+    if a == b { return Ok(Val::Int(1)); }
+    if a == 0 || b == 0 { return Ok(Val::Int(0)); }
     let (va, vb) = {
         let x = match vm.obj(a)?.data { ObjData::Array(ref v) => v.clone(), _ => return Ok(Val::Int(0)) };
         let y = match vm.obj(b)?.data { ObjData::Array(ref v) => v.clone(), _ => return Ok(Val::Int(0)) };
@@ -3973,6 +3976,8 @@ fn native_set_iterator(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 // ---- Arrays extras ----
 fn native_arrays_equals(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let a = args[0].as_ref(); let b = args[1].as_ref();
+    if a == b { return Ok(Val::Int(1)); }
+    if a == 0 || b == 0 { return Ok(Val::Int(0)); }
     let (la, lb) = {
         let ia = match vm.obj(a)?.data { ObjData::Array(ref x) => x.clone(), _ => return Err(VmError::Fatal(String::from("Arrays.equals non-array"))) };
         let ib = match vm.obj(b)?.data { ObjData::Array(ref x) => x.clone(), _ => return Err(VmError::Fatal(String::from("Arrays.equals non-array"))) };

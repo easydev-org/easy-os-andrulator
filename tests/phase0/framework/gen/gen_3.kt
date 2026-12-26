@@ -282,6 +282,21 @@ open class FragmentTransaction {
                 fragment.onViewCreated(v, null)
             }
         }
+        if (activity != null && !activity.createdDone) {
+            activity.pendingFragmentStarts.add {
+                if (!fragment.started) {
+                    fragment.onActivityCreated(null)
+                    fragment.started = true
+                    fragment.onStart()
+                }
+                if (!fragment.resumed) {
+                    fragment.resumed = true
+                    fragment.onResume()
+                }
+                fragment.visibleValue = true
+            }
+            return
+        }
         if (!fragment.started) {
             fragment.onActivityCreated(null)
             fragment.started = true
