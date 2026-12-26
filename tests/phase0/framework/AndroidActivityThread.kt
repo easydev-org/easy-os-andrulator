@@ -44,6 +44,9 @@ open class ActivityThread {
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         else intent
         activity.setIntent(launchIntent)
+        // Real Android calls Activity.attachBaseContext() before onCreate; apps
+        // cache per-configuration state there (e.g. current language).
+        try { activity.attachBaseContext(activity) } catch (e: Throwable) { }
         activities.add(activity)
         taskStack.add(activity.javaClass.name)
         if (intent != null) startedBy.add(intent)
@@ -77,6 +80,7 @@ open class ActivityThread {
             target.setThemeFromManifest()
             target.registerWithWindowManager()
             target.setIntent(intent)
+            try { target.attachBaseContext(target) } catch (e: Throwable) { }
             activities.add(target)
             taskStack.add(target.javaClass.name)
             startedBy.add(intent)

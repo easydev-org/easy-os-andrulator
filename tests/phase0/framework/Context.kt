@@ -284,6 +284,8 @@ open class Context {
     }
     fun getObbDir(): Any? = null
     fun createDeviceProtectedStorageContext(): Context = this
+    fun createConfigurationContext(overrideConfiguration: android.content.res.Configuration): Context = this
+    fun createDisplayContext(display: android.view.Display): Context = this
     fun isDeviceProtectedStorage(): Boolean = false
     private var themeValue: android.content.res.Resources.Theme? = null
     private var themeResId: Int = 0
@@ -325,6 +327,7 @@ open class ContextWrapper(base: Context?) : Context(base) {
     private var baseValue: Context? = base
     open fun getBaseContext(): Context? = baseValue
     fun setBaseContext(base: Context?) { baseValue = base; if (base != null) { packageName = base.packageName; applicationContext = base.applicationContext } }
+    open fun attachBaseContext(base: Context?) { setBaseContext(base) }
     override fun getTheme(): android.content.res.Resources.Theme {
         val b = baseValue
         if (b != null && b !== this) return b.getTheme()
