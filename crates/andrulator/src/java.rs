@@ -1615,7 +1615,16 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/Collections;", "reverse", "(Ljava/util/List;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
     vm.reg_method("Ljava/util/Collections;", "shuffle", "(Ljava/util/List;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
     vm.reg_method("Ljava/util/Collections;", "shuffle", "(Ljava/util/List;Ljava/util/Random;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
-    vm.reg_method("Ljava/util/Collections;", "addAll", "(Ljava/util/Collection;[Ljava/lang/Object;)Z", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/util/Collections;", "addAll", "(Ljava/util/Collection;[Ljava/lang/Object;)Z", ACC_PUBLIC | ACC_STATIC, |vm, a| {
+        let col = a[0].as_ref();
+        let arr = a.get(1).map(|v| v.as_ref()).unwrap_or(0);
+        let mut added = false;
+        if col != 0 && arr != 0 {
+            let items: Vec<Val> = match vm.obj(arr)?.data { crate::vm::ObjData::Array(ref v) => v.clone(), _ => Vec::new() };
+            for it in items { let r = vm.invoke_virtual(col, "add(Ljava/lang/Object;)Z", &[it])?.as_int(); if r != 0 { added = true; } }
+        }
+        Ok(Val::Int(if added { 1 } else { 0 }))
+    });
     vm.reg_method("Ljava/util/Collections;", "reverseOrder", "()Ljava/util/Comparator;", ACC_PUBLIC | ACC_STATIC, native_noop);
     vm.reg_method("Ljava/util/Collections;", "reverseOrder", "(Ljava/util/Comparator;)Ljava/util/Comparator;", ACC_PUBLIC | ACC_STATIC, native_noop);
     vm.reg_method("Ljava/util/Collections;", "frequency", "(Ljava/util/Collection;Ljava/lang/Object;)I", ACC_PUBLIC | ACC_STATIC, native_zero);
