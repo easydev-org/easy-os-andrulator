@@ -388,6 +388,16 @@ open class LayoutInflater(val context: Context?) {
             }
             return parent
         }
+        if (name == "view" || name == "View" && node.named.containsKey("class")) {
+            // <view class="..."/> / <View class="..."/>: inflate the named class.
+            val clsName = node.named["class"]
+            if (clsName != null && clsName.isNotEmpty()) {
+                val clone = LayoutNode(clsName, node.attrs, node.children)
+                clone.named.putAll(node.named); clone.named.remove("class")
+                clone.attrTypes.putAll(node.attrTypes); clone.namedTypes.putAll(node.namedTypes)
+                return createViewFromNode(clone, parent)
+            }
+        }
         if (name == "include") {
             // <include layout="@layout/..."/>: inflate the referenced layout in place.
             val lv = node.named["layout"] ?: return null
