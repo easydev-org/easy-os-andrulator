@@ -88,6 +88,28 @@ open class ContentProvider {
         contextValue = context
         infoValue = providerInfo
     }
+    companion object {
+        /** Installed provider instances keyed by authority (registered at app startup). */
+        internal val registry: ArrayList<ContentProvider> = ArrayList()
+        internal val authorityList: ArrayList<String> = ArrayList()
+        @JvmStatic internal fun register(authority: String, p: ContentProvider) {
+            val as_ = authority.split(';')
+            for (a in as_) {
+                if (a.isEmpty()) continue
+                for (i in authorityList.indices) if (authorityList[i] == a) { registry[i] = p; return }
+                authorityList.add(a); registry.add(p)
+            }
+        }
+        @JvmStatic internal fun lookup(uri: android.net.Uri?): ContentProvider? {
+            val auth = uri?.getAuthority() ?: return null
+            for (i in authorityList.indices) {
+                val a = authorityList[i]
+                if (auth == a || auth.startsWith(a + ".")) return registry[i]
+            }
+            return null
+        }
+        @JvmStatic internal fun clearRegistry() { registry.clear(); authorityList.clear() }
+    }
     open fun getContext(): android.content.Context? = contextValue
     open fun getCallingPackage(): String? = null
     open fun onCreate(): Boolean = false
@@ -182,7 +204,37 @@ open class ServiceConnection {
     open fun onNullBinding(name: String?) { }
 }
 
-open class UriMatcher {
-    constructor()
-    open fun match(landroidneturi: android.net.Uri): Int = 0
+open class UriMatcher(var rootCode: Int = -1) {
+    private val authorities: ArrayList<String> = ArrayList()
+    private val paths: ArrayList<String> = ArrayList()
+    private val codes: ArrayList<Int> = ArrayList()
+    constructor() : this(-1)
+    fun addURI(authority: String?, path: String?, code: Int) {
+        if (authority == null || path == null) return
+        authorities.add(authority); paths.add(path); codes.add(code)
+    }
+    open fun match(uri: android.net.Uri?): Int {
+        if (uri == null) return -1
+        val auth = uri.getAuthority() ?: return -1
+        val segs = uri.getPathSegments()
+        for (i in authorities.indices) {
+            if (authorities[i] != auth) continue
+            val p = paths[i]
+            if (p == null || p.isEmpty()) { if (segs.isEmpty()) return codes[i]; continue }
+            val parts = p.split('/')
+            if (parts.size != segs.size) continue
+            var ok = true
+            for (j in parts.indices) {
+                val pat = parts[j]
+                if (pat == "*") continue
+                if (pat == "#") { if (segs[j].toLongOrNull() == null) { ok = false; break }; continue }
+                if (pat != segs[j]) { ok = false; break }
+            }
+            if (ok) return codes[i]
+        }
+        return -1
+    }
+    companion object {
+        const val NO_MATCH: Int = -1
+    }
 }

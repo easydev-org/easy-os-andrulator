@@ -345,10 +345,28 @@ open class ContentResolver {
     private var settingsValues: HashMap<String, Any?>? = null
     fun registerContentObserver(uri: android.net.Uri?, notifyForDescendants: Boolean, observer: android.database.ContentObserver?) { if (observer != null && !observers.contains(observer)) observers.add(observer) }
     fun unregisterContentObserver(observer: android.database.ContentObserver?) { observers.remove(observer) }
-    fun getType(uri: android.net.Uri?): String? = null
-    fun query(uri: android.net.Uri?, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): android.database.Cursor = android.database.Cursor()
+    fun getType(uri: android.net.Uri?): String? {
+        val p = android.content.ContentProvider.lookup(uri) ?: return null
+        return try { p.getType(uri!!) } catch (e: Throwable) { null }
+    }
+    fun query(uri: android.net.Uri?, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): android.database.Cursor {
+        val p = android.content.ContentProvider.lookup(uri) ?: return android.database.Cursor()
+        return try { p.query(uri!!, projection, selection, selectionArgs, sortOrder) ?: android.database.Cursor() } catch (e: Throwable) { android.database.Cursor() }
+    }
     fun query(uri: android.net.Uri?, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?, cancellationSignal: android.os.CancellationSignal?): android.database.Cursor = query(uri, projection, selection, selectionArgs, sortOrder)
-    fun query(uri: android.net.Uri?, projection: Array<String>?, queryArgs: android.os.Bundle?, cancellationSignal: android.os.CancellationSignal?): android.database.Cursor = android.database.Cursor()
+    fun query(uri: android.net.Uri?, projection: Array<String>?, queryArgs: android.os.Bundle?, cancellationSignal: android.os.CancellationSignal?): android.database.Cursor = query(uri, projection, null, null, null)
+    fun insert(uri: android.net.Uri?, values: android.content.ContentValues?): android.net.Uri? {
+        val p = android.content.ContentProvider.lookup(uri) ?: return null
+        return try { p.insert(uri!!, values) } catch (e: Throwable) { null }
+    }
+    fun update(uri: android.net.Uri?, values: android.content.ContentValues?, where: String?, selectionArgs: Array<String>?): Int {
+        val p = android.content.ContentProvider.lookup(uri) ?: return 0
+        return try { p.update(uri!!, values, where, selectionArgs) } catch (e: Throwable) { 0 }
+    }
+    fun delete(uri: android.net.Uri?, where: String?, selectionArgs: Array<String>?): Int {
+        val p = android.content.ContentProvider.lookup(uri) ?: return 0
+        return try { p.delete(uri!!, where, selectionArgs) } catch (e: Throwable) { 0 }
+    }
     fun call(uri: android.net.Uri?, method: String?, arg: String?, extras: android.os.Bundle?): android.os.Bundle? = null
     fun call(authority: String?, method: String?, arg: String?, extras: android.os.Bundle?): android.os.Bundle? = null
 }

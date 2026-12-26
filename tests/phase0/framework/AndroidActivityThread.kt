@@ -329,7 +329,7 @@ open class ActivityThread {
         /** Host hook for cross-app intents: maps an Intent to a new Activity instance. */
         var crossAppResolver: ((Intent) -> Activity?)? = null
         @JvmStatic fun setResolver(r: ((Intent) -> Activity?)?) { crossAppResolver = r }
-        @JvmStatic fun reset() { current = null; applicationInstance = null; providersInstalled = false }
+        @JvmStatic fun reset() { current = null; applicationInstance = null; providersInstalled = false; android.content.ContentProvider.clearRegistry() }
         private var applicationInstance: Application? = null
         private var applicationBaseContext: Context? = null
         private var providersInstalled: Boolean = false
@@ -364,6 +364,8 @@ open class ActivityThread {
                         val info = android.content.pm.PackageManager(app).getProviderInfo(
                             android.content.ComponentName(app.packageName, clsName), 0)
                         obj.attachInfo(app, info)
+                        val authorities = if (parts.size >= 2) parts[1] else info.authority
+                        if (authorities.isNotEmpty()) android.content.ContentProvider.register(authorities, obj)
                         obj.onCreate()
                     }
                 } catch (e: Throwable) { }
