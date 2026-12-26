@@ -73,6 +73,9 @@ open class Context {
             simple.endsWith("AutofillManager") -> AUTOFILL_SERVICE
             simple.endsWith("UserManager") -> USER_SERVICE
             simple.endsWith("JobScheduler") -> "jobscheduler"
+            simple.endsWith("PowerManager") -> POWER_SERVICE
+            simple.endsWith("SensorManager") -> SENSOR_SERVICE
+            simple.endsWith("CameraManager") -> "camera"
             else -> null
         }
         if (mapped != null) return getSystemService(mapped)
@@ -95,6 +98,9 @@ open class Context {
         ACTIVITY_SERVICE -> android.app.ActivityManager(this)
         NOTIFICATION_SERVICE -> android.app.NotificationManager(this)
         "audio" -> ensureService("Landroid/media/AudioManager;")
+        POWER_SERVICE -> ensureService("Landroid/os/PowerManager;")
+        SENSOR_SERVICE -> ensureService("Landroid/hardware/SensorManager;")
+        "camera" -> ensureService("Landroid/hardware/camera2/CameraManager;")
         USER_SERVICE -> ensureService("Landroid/os/UserManager;")
         "jobscheduler" -> ensureService("Landroid/app/job/JobScheduler;")
         "connectivity" -> ensureService("Landroid/net/ConnectivityManager;")
