@@ -422,6 +422,9 @@ open class ProgressBar : View {
     private var progress: Int = 0
     private var maxValue: Int = 100
     private var indeterminate: Boolean = false
+    private var progressDrawableValue: android.graphics.drawable.Drawable? = null
+    private var indeterminateDrawableValue: android.graphics.drawable.Drawable? = null
+    private var secondaryProgressDrawableValue: android.graphics.drawable.Drawable? = null
     constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
@@ -433,9 +436,14 @@ open class ProgressBar : View {
     open fun setIndeterminate(b: Boolean) { indeterminate = b }
     open fun isIndeterminate(): Boolean = indeterminate
     open fun setSecondaryProgress(p: Int) { }
-    open fun setProgressDrawable(d: Any?) { }
-    open fun setIndeterminateDrawable(d: Any?) { }
+    open fun setProgressDrawable(d: android.graphics.drawable.Drawable?) { progressDrawableValue = d }
+    open fun getProgressDrawable(): android.graphics.drawable.Drawable? = progressDrawableValue
+    open fun setIndeterminateDrawable(d: android.graphics.drawable.Drawable?) { indeterminateDrawableValue = d }
+    open fun getIndeterminateDrawable(): android.graphics.drawable.Drawable? = indeterminateDrawableValue
+    open fun setSecondaryProgressDrawable(d: android.graphics.drawable.Drawable?) { secondaryProgressDrawableValue = d }
+    open fun getSecondaryProgressDrawable(): android.graphics.drawable.Drawable? = secondaryProgressDrawableValue
     open fun setProgressTintList(l: android.content.res.ColorStateList?) { }
+    open fun setIndeterminateTintList(l: android.content.res.ColorStateList?) { }
     open fun incrementProgressBy(d: Int) { progress += d }
 }
 
