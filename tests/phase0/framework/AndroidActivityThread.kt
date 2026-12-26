@@ -45,13 +45,21 @@ open class ActivityThread {
         else intent
         activity.setIntent(launchIntent)
         // Real Android calls Activity.attachBaseContext() before onCreate; apps
-        // cache per-configuration state there (e.g. current language).
+        // cache per-configuration state there (e.g. current language). Set the
+        // base context first so that a throwing override still leaves the
+        // activity with a usable base (getBaseContext() != null).
+        try { activity.setBaseContext(activity) } catch (e: Throwable) { }
         try { activity.attachBaseContext(activity) } catch (e: Throwable) { }
         activities.add(activity)
         taskStack.add(activity.javaClass.name)
         if (intent != null) startedBy.add(intent)
         // WindowManager attaches the decor view to the display before the
         // activity is created (like WindowManagerGlobal.addView in real Android).
+        // Per-activity manifest android:theme overrides the application theme.
+        try {
+            val info = android.content.pm.PackageManager(activity).getActivityInfo(activity.javaClass.name, 0)
+            if (info != null && info.theme != 0) activity.setThemeFromManifest(info.theme)
+        } catch (e: Throwable) { }
         activity.setThemeFromManifest()
         activity.registerWithWindowManager()
         deliverCreate(activity)
@@ -194,12 +202,17 @@ open class ActivityThread {
         frameCount++
         var worked = false
         val nowMs = Looper.nativeNowMillis()
-        val delivered = Looper.drainMain(nowMs, 64)
-        if (delivered > 0) worked = true
+        // Like Android's Choreographer sync barrier, a scheduled traversal
+        // (posted as a frame callback at attach) runs before ordinary messages
+        // posted to the main Looper during onCreate; app code that reads
+        // state resolved during the first measure (e.g. CoordinatorLayout
+        // resolving child Behaviors) must see it.
         if (Choreographer.hasCallbacks()) {
             Choreographer.doFrame(frameTimeNanos)
             worked = true
         }
+        val delivered = Looper.drainMain(nowMs, 64)
+        if (delivered > 0) worked = true
         // Run queued kotlinx.coroutines background tasks (Dispatchers.Default / IO):
         // the VM is single-threaded, so the daemon worker threads never run on their own.
         if (nativePumpBackgroundTasks(8) > 0) worked = true

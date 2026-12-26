@@ -363,6 +363,11 @@ open class Resources {
             appliedStyle = style
             mergeStyle(style, true, 0)
         }
+        /** Fill attributes not already present from a fallback/inherited style. */
+        fun applyStyleIfMissing(style: Int) {
+            if (style == 0) return
+            mergeStyle(style, false, 0)
+        }
         private fun mergeStyle(style: Int, top: Boolean, depth: Int) {
             if (style == 0 || depth > 80) return
             val parent = res.nativeBagParent(style)
@@ -570,7 +575,7 @@ class Configuration {
     var fontScale: Float = 1.0f
     var fontWeightAdjustment: Int = 0
     var orientation: Int = 1
-    var uiMode: Int = 0
+    var uiMode: Int = 0x11 // UI_MODE_TYPE_NORMAL | UI_MODE_NIGHT_NO
     var screenLayout: Int = 0
     var keyboardHidden: Int = 0
     var hardKeyboardHidden: Int = 0

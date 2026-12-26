@@ -238,15 +238,18 @@ fn fill_res_data(res: &mut andrulator::android::ResData, apk: &Apk, arsc: &andru
             } else {
                 let (t, d, s) = resolve(*id);
                 res.values.insert(*id, (t, d, s.clone()));
-                if e.res_type == andrulator_apk::TYPE_STRING && s.starts_with("res/") {
+                if t == andrulator_apk::TYPE_STRING && s.starts_with("res/") {
                     if let Ok(bytes) = apk.read(&s) {
                         // Parse every Android binary XML (layouts, menus, xml,
                         // vector/animated drawables, ...) through the same
                         // structure so LayoutInflater and XmlResourceParser can
-                        // both read it.
+                        // both read it. Also register under resource aliases
+                        // (e.g. @color/foo -> @color/bar xml) so getXml works.
                         if bytes.len() >= 8 && bytes[0] == 3 && bytes[1] == 0 {
                             if let Ok(lroot) = andrulator_apk::parse_axml(&bytes) {
-                                res.layouts.insert(*id, encode_layout(&lroot));
+                                let enc = encode_layout(&lroot);
+                                res.layouts.insert(*id, enc.clone());
+                                if d != 0 && d != *id { res.layouts.insert(d, enc); }
                             }
                         }
                         res.files.insert(*id, bytes);
@@ -390,6 +393,7 @@ fn main() {
     let mut activities: Vec<String> = Vec::new();
     let mut launcher: Option<String> = None;
     let mut activity_meta: Vec<(String, String, String)> = Vec::new();
+    let mut activity_themes: Vec<(String, u32)> = Vec::new();
     for act in app.children_named("activity") {
         let name = act.attr("name").and_then(|a| match &a.value { AxmlValue::String(s) => Some(s.clone()), _ => None }).unwrap_or_default();
         let full = if name.starts_with('.') { format!("{}{}", package, name) } else if name.contains('.') { name } else { format!("{}.{}", package, name) };
@@ -409,6 +413,11 @@ fn main() {
                 match &a.value { AxmlValue::Ref(v) => format!("R:{}", v), _ => continue }
             } else { continue };
             activity_meta.push((full.clone(), key, val));
+        }
+        for a in act.attrs.iter() {
+            if a.res_id == 0x01010000 || a.name == "theme" {
+                if let AxmlValue::Ref(id) = a.value { activity_themes.push((full.clone(), id)); }
+            }
         }
         let mut is_launcher = false;
         for f in act.children_named("intent-filter") {
@@ -445,7 +454,10 @@ fn main() {
             } else { continue };
             metas.push(format!("{}={}", key, val));
         }
-        providers.push(format!("{}/{}|{}|{}", package, full, auth, metas.join(";")));
+        let grant = prov.attr("grantUriPermissions").map(|a| match &a.value { AxmlValue::Bool(b) => *b, _ => false }).unwrap_or(false);
+        let exported = prov.attr("exported").map(|a| match &a.value { AxmlValue::Bool(b) => *b, _ => false }).unwrap_or(false);
+        let flags = format!("{}{}", if grant { "g" } else { "" }, if exported { "e" } else { "" });
+        providers.push(format!("{}/{}|{}|{}|{}", package, full, auth, metas.join(";"), flags));
     }
     // activity-alias entries with MAIN/LAUNCHER point at a target activity;
     // the target is the actual entry point (the alias is only a launcher shortcut).
@@ -582,6 +594,7 @@ fn main() {
         vm.application_class = application_class.clone();
         vm.activities = activities.clone();
         vm.activity_meta = activity_meta.clone();
+        vm.activity_themes = activity_themes.clone();
         vm.providers = providers.clone();
         if std::env::var("ANDR_DUMP_TREE").is_ok() { vm.sys_props.insert("andr.dump.tree".into(), "1".into()); }
         if std::env::var("ANDR_META_DEBUG").is_ok() { eprintln!("[meta] {:?}", activity_meta); }

@@ -207,6 +207,8 @@ open class View : ViewParent {
 
     fun bind(r: Renderer) { content = r }
 
+    open fun onViewAdded(child: View) { }
+    open fun onViewRemoved(child: View) { }
     open fun addView(v: View) {
         // Guard against self-add / ancestor cycles (e.g. <merge> inflation
         // returning the parent which the caller then adds to itself): a cycle
@@ -219,6 +221,7 @@ open class View : ViewParent {
         }
         children.add(v)
         v.parentRef = this
+        try { onViewAdded(v) } catch (e: Throwable) { }
         if (attached) v.setAttachedRecursive(true)
     }
     open fun addView(v: View, params: ViewGroup.LayoutParams?) {
@@ -246,7 +249,7 @@ open class View : ViewParent {
     }
     open fun removeView(v: View) {
         val idx = children.indexOf(v)
-        if (idx >= 0) { children.removeAt(idx); v.parentRef = null; v.setAttachedRecursive(false) }
+        if (idx >= 0) { children.removeAt(idx); v.parentRef = null; try { onViewRemoved(v) } catch (e: Throwable) { }; v.setAttachedRecursive(false) }
     }
     open fun getChildCount(): Int = children.size
     open fun getChildAt(i: Int): View? = if (i >= 0 && i < children.size) children.get(i) else null
@@ -380,7 +383,13 @@ open class View : ViewParent {
     // references are assigned (e.g. RecyclerViewFastScroller.b()).
     private var pendingPosts: ArrayList<Runnable>? = null
     open fun post(action: Runnable): Boolean {
-        if (attached) { action.run(); return true }
+        // Like Android, posted Runnables run on the main Looper (next message),
+        // not synchronously: widgets post work that assumes the view has been
+        // attached and laid out (e.g. CoordinatorLayout resolves child Behavior
+        // from LayoutParams during the first measure).
+        if (attached) {
+            try { return android.os.Handler(android.os.Looper.getMainLooper()).post(action) } catch (e: Throwable) { action.run(); return true }
+        }
         var l = pendingPosts
         if (l == null) { l = ArrayList(); pendingPosts = l }
         l.add(action)
@@ -540,7 +549,9 @@ open class View : ViewParent {
         val posts = pendingPosts
         if (posts != null && posts.isNotEmpty()) {
             pendingPosts = null
-            for (p in posts) p.run()
+            for (p in posts) {
+                try { android.os.Handler(android.os.Looper.getMainLooper()).post(p) } catch (e: Throwable) { p.run() }
+            }
         }
         for (l in attachListeners) l.onViewAttachedToWindow(this)
     }
@@ -800,8 +811,10 @@ open class ViewGroup : View {
 
     override fun addView(v: View) {
         ensureLayoutParams(v)
-        super.addView(v)
-        v.parentRef = this
+        // Like Android, addView(View) dispatches through the virtual
+        // addView(View, int) -> addView(View, int, LayoutParams) chain so
+        // subclasses (e.g. MaterialButtonToggleGroup) can track children.
+        addView(v, -1)
     }
     private fun ensureLayoutParams(v: View) {
         var lp = v.getLayoutParams()
@@ -934,8 +947,7 @@ open class ViewGroup : View {
     }
     open fun addView(v: View, index: Int) {
         ensureLayoutParams(v)
-        v.parentRef = this
-        if (index < 0 || index >= children.size) children.add(v) else children.add(index, v)
+        addView(v, index, v.getLayoutParams())
     }
     // Android's ViewGroup.addView(child, index, params) inserts directly
     // (addViewInner) instead of dispatching through the virtual addView(View,int),
@@ -948,6 +960,7 @@ open class ViewGroup : View {
         v.setLayoutParams(lp)
         v.parentRef = this
         if (index < 0 || index >= children.size) children.add(v) else children.add(index, v)
+        try { onViewAdded(v) } catch (e: Throwable) { }
     }
     // Android ViewGroup internal child management used by RecyclerView/ListView.
     override fun addViewInLayout(v: View, index: Int, params: ViewGroup.LayoutParams?): Boolean {
@@ -960,6 +973,7 @@ open class ViewGroup : View {
         v.setLayoutParams(lp)
         v.parentRef = this
         if (index < 0 || index >= children.size) children.add(v) else children.add(index, v)
+        try { onViewAdded(v) } catch (e: Throwable) { }
         if (attached) v.setAttachedRecursive(true)
         return true
     }
@@ -981,12 +995,13 @@ open class ViewGroup : View {
     }
     open fun detachAllViewsFromParent() { children.clear() }
     open fun removeDetachedView(v: View, animate: Boolean) { removeView(v) }
-    open fun onViewAdded(child: View) { }
-    open fun onViewRemoved(child: View) { }
+    override fun onViewAdded(child: View) { }
+    override fun onViewRemoved(child: View) { }
     open fun removeViewAt(index: Int) {
         if (index >= 0 && index < children.size) {
             val v = children.removeAt(index)
             v.parentRef = null
+            try { onViewRemoved(v) } catch (e: Throwable) { }
         }
     }
     open fun removeViewInLayout(v: View) { removeView(v) }

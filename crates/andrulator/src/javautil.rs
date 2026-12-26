@@ -1524,6 +1524,12 @@ fn native_arrays_bsearch_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let vals: Vec<i32> = match vm.obj(arr)?.data { ObjData::Array(ref a) => a.iter().map(|v| v.as_int()).collect(), _ => Vec::new() };
     match vals.binary_search(&key) { Ok(i) => Ok(Val::Int(i as i32)), Err(i) => Ok(Val::Int(-(i as i32) - 1)) }
 }
+fn native_arrays_bsearch_i_range(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let arr = args[0].as_ref(); let from = args[1].as_int().max(0) as usize; let to = args[2].as_int().max(0) as usize; let key = args[3].as_int();
+    let vals: Vec<i32> = match vm.obj(arr)?.data { ObjData::Array(ref a) => a.iter().map(|v| v.as_int()).collect(), _ => Vec::new() };
+    let to = to.min(vals.len()); let from = from.min(to);
+    match vals[from..to].binary_search(&key) { Ok(i) => Ok(Val::Int((from + i) as i32)), Err(i) => Ok(Val::Int(-((from + i) as i32) - 1)) }
+}
 fn native_arrays_copy_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let arr = args[0].as_ref(); let n = args[1].as_int().max(0) as usize;
     let out = vm.alloc_array("[I", n, Val::Int(0))?;
@@ -2408,6 +2414,7 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/util/Arrays;", "sort", "([J)V", ACC_PUBLIC | ACC_STATIC, native_arrays_sort_l);
     vm.reg_method("Ljava/util/Arrays;", "sort", "([Ljava/lang/Object;)V", ACC_PUBLIC | ACC_STATIC, native_arrays_sort_o);
     vm.reg_method("Ljava/util/Arrays;", "binarySearch", "([II)I", ACC_PUBLIC | ACC_STATIC, native_arrays_bsearch_i);
+    vm.reg_method("Ljava/util/Arrays;", "binarySearch", "([IIII)I", ACC_PUBLIC | ACC_STATIC, native_arrays_bsearch_i_range);
     vm.reg_method("Ljava/util/Arrays;", "copyOf", "([II)[I", ACC_PUBLIC | ACC_STATIC, native_arrays_copy_i);
     vm.reg_method("Ljava/util/Arrays;", "copyOfRange", "([III)[I", ACC_PUBLIC | ACC_STATIC, native_arrays_copy_range_i);
     for (desc, ret) in [("[B", "[B"), ("[C", "[C"), ("[J", "[J"), ("[S", "[S"), ("[Z", "[Z"), ("[F", "[F"), ("[D", "[D")] {
@@ -2982,6 +2989,8 @@ fn native_reader_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let inner = args.get(1).copied().unwrap_or(Val::Ref(0));
     vm.set_instance_field(r, "in", inner)?;
+    // No pushed-back char yet (0 would be treated as a pending NUL char).
+    vm.set_instance_field(r, "pushback", Val::Int(-1))?;
     Ok(Val::Int(0))
 }
 fn native_isr_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -2991,6 +3000,7 @@ fn native_isr_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let empty = vm.alloc_string("");
     vm.set_instance_field(r, "pending", Val::Ref(empty))?;
     vm.set_instance_field(r, "ppos", Val::Int(0))?;
+    vm.set_instance_field(r, "pushback", Val::Int(-1))?;
     Ok(Val::Int(0))
 }
 fn native_isr_encoding(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {

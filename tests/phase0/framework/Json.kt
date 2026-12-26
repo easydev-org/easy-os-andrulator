@@ -10,7 +10,7 @@ class JSONException : Exception {
 
 private class JsonParser(private val s: String) {
     private var i = 0
-    private fun ws() { while (i < s.length && (s[i] == ' ' || s[i] == '\n' || s[i] == '\r' || s[i] == '\t')) i++ }
+    private fun ws() { while (i < s.length && (s[i] == ' ' || s[i] == '\n' || s[i] == '\r' || s[i] == '\t' || s[i] == '\uFEFF')) i++ }
     fun parse(): Any? {
         ws()
         val v = value()

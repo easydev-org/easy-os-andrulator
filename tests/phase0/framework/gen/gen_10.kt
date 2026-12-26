@@ -21,7 +21,7 @@ open class ProviderInfo {
     @JvmField var packageName: String = ""
     @JvmField var name: String = ""
     @JvmField var applicationInfo: ApplicationInfo? = null
-    open fun loadXmlMetaData(landroidcontentpmpackagemanager: android.content.pm.PackageManager, ljavalangstring: String): android.content.res.XmlResourceParser = Stub.make("Landroid/content/res/XmlResourceParser;", 2) as android.content.res.XmlResourceParser
+    open fun loadXmlMetaData(pm: android.content.pm.PackageManager, name: String): android.content.res.XmlResourceParser? = pm.openMetaDataResource(this, name)
 }
 
 open class ShortcutInfo {

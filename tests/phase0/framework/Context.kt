@@ -300,6 +300,7 @@ open class Context {
     fun isDeviceProtectedStorage(): Boolean = false
     private var themeValue: android.content.res.Resources.Theme? = null
     private var themeResId: Int = 0
+    private var manifestThemeId: Int = 0
     open fun getString(id: Int): String = resources.getString(id)
     open fun getString(id: Int, vararg args: Any?): String = resources.getString(id, *args)
     open fun getText(id: Int): CharSequence = resources.getString(id)
@@ -327,9 +328,11 @@ open class Context {
         } else {
             resources.newTheme()
         }
-        val cur = if (themeResId != 0) themeResId else try { resources.nativeGetThemeResId() } catch (e: Throwable) { 0 }
-        if (themeResId == 0 && cur != 0 && cur != resid) t.applyStyle(cur)
+        val cur = if (manifestThemeId != 0) manifestThemeId else try { resources.nativeGetThemeResId() } catch (e: Throwable) { 0 }
+        // The explicitly requested style wins; the manifest/inherited theme
+        // only fills attributes the requested style doesn't define.
         if (resid != 0) t.applyStyle(resid)
+        if (cur != 0 && cur != resid) t.applyStyleIfMissing(cur)
         themeValue = t
         if (resid != 0) themeResId = resid
     }
@@ -340,7 +343,14 @@ open class Context {
     fun obtainStyledAttributes(attrs: IntArray, defStyleAttr: Int, defStyleRes: Int): android.content.res.TypedArray = getTheme().obtainStyledAttributes(null, attrs, defStyleAttr, defStyleRes)
     fun obtainStyledAttributes(style: Int, attrs: IntArray): android.content.res.TypedArray = getTheme().obtainStyledAttributes(style, attrs)
     fun applyTheme(resid: Int) { if (resid != 0) getTheme().applyStyle(resid) }
-    fun setThemeFromManifest() { if (themeValue == null) getTheme() }
+    fun setThemeFromManifest() { manifestThemeId = try { resources.nativeGetThemeResId() } catch (e: Throwable) { 0 }; if (themeValue == null) getTheme() }
+    fun setThemeFromManifest(id: Int) {
+        if (id != 0) manifestThemeId = id
+        val t = resources.newTheme()
+        if (id != 0) t.applyStyle(id)
+        themeValue = t
+        themeResId = id
+    }
 }
 
 interface ComponentCallbacks {

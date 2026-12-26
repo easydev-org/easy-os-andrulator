@@ -73,6 +73,13 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
         }
         return root!!
     }
+    override fun setTheme(resid: Int) {
+        super.setTheme(resid)
+        // Keep the decor window background in sync when the activity switches
+        // theme after the window was created (splash screen -> postSplashScreenTheme).
+        try { if (windowValueCreated()) applyThemeWindowBackground(windowValue.getDecorView()) } catch (e: Throwable) { }
+    }
+    private fun windowValueCreated(): Boolean = true
     private fun applyThemeWindowBackground(decor: android.view.View) {
         try {
             val theme = getTheme()
@@ -90,13 +97,18 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
     }
     private fun colorFromTyped(tv: android.util.TypedValue): Int {
         if (tv.type in 0x1c..0x1f) return tv.data
-        if (tv.type == 0x1c || tv.type == 0x1d || tv.type == 0x1e || tv.type == 0x1f) return tv.data
-        val id = if (tv.resourceId != 0) tv.resourceId else if (tv.type == 1) tv.data else 0
-        if (id != 0) {
-            val t = try { resources.nativeResolveType(id) } catch (e: Throwable) { 0 }
-            if (t in 0x1c..0x1f) return try { resources.nativeResolveData(id) } catch (e: Throwable) { 0 }
-            val d = try { resources.nativeResolveData(id) } catch (e: Throwable) { 0 }
-            if (t == 1 && d != 0) return try { resources.getColor(d, getTheme()) } catch (e: Throwable) { 0 }
+        if (tv.type == 2) {
+            val inner = try { getTheme().resolveAttrValue(tv.data) } catch (e: Throwable) { null }
+            if (inner != null && inner.type != 2) return colorFromTyped(inner)
+        }
+        if (tv.type == 1) {
+            val id = if (tv.resourceId != 0) tv.resourceId else tv.data
+            if (id != 0) {
+                val c = try { resources.resolveColor(id, getTheme()) } catch (e: Throwable) { 0 }
+                if (c != 0) return c
+                val t = try { resources.nativeResolveType(id) } catch (e: Throwable) { 0 }
+                if (t in 0x1c..0x1f) return try { resources.nativeResolveData(id) } catch (e: Throwable) { 0 }
+            }
         }
         return 0
     }

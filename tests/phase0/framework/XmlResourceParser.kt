@@ -19,7 +19,22 @@ open class XmlResourceParserImpl : XmlResourceParser {
     class Event(val type: Int, val name: String, val depth: Int, val node: LayoutNode?)
 
     fun open(res: Resources, resId: Int) {
-        val raw = try { res.nativeInflateXml(resId) } catch (e: Throwable) { null } ?: ""
+        // Like Android, follow resource references (e.g. @color/alias -> xml)
+        // when opening an XML resource (getXml/getLayout on an alias).
+        var id = resId
+        var raw: String? = null
+        var depth = 0
+        while (depth < 24) {
+            raw = try { res.nativeInflateXml(id) } catch (e: Throwable) { null }
+            if (raw != null && raw.isNotEmpty()) break
+            val t = try { res.nativeResolveType(id) } catch (e: Throwable) { 0 }
+            if (t != 1) break
+            val d = try { res.nativeResolveData(id) } catch (e: Throwable) { 0 }
+            if (d == 0 || d == id) break
+            id = d
+            depth++
+        }
+        raw = raw ?: ""
         val tree = try { LayoutInflater(null).parseLayoutTree(raw) } catch (e: Throwable) { null }
         events.clear()
         events.add(Event(org.xmlpull.v1.XmlPullParser.START_DOCUMENT, "", 0, null))

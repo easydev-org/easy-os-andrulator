@@ -1276,6 +1276,22 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/net/CookieManager;", "put", "(Ljava/net/URI;Ljava/util/Map;)V", ACC_PUBLIC, noop);
     vm.reg_method("Ljava/net/CookieManager;", "setCookiePolicy", "(Ljava/net/CookiePolicy;)V", ACC_PUBLIC, noop);
     vm.reg_method("Ljava/net/CookieManager;", "getCookieStore", "()Ljava/net/CookieStore;", ACC_PUBLIC, null_v);
+    vm.reg_static_field("Ljava/net/CookieHandler;", "defaultHandler", "Ljava/net/CookieHandler;");
+    vm.reg_method("Ljava/net/CookieHandler;", "getDefault", "()Ljava/net/CookieHandler;", ACC_PUBLIC | ACC_STATIC, |vm, _a| {
+        let cur = vm.get_static_field("Ljava/net/CookieHandler;", "defaultHandler").unwrap_or(Val::Ref(0));
+        if cur.as_ref() != 0 { return Ok(cur); }
+        Ok(Val::Ref(0))
+    });
+    vm.reg_method("Ljava/net/CookieHandler;", "setDefault", "(Ljava/net/CookieHandler;)V", ACC_PUBLIC | ACC_STATIC, |vm, a| {
+        let v = a.get(1).copied().unwrap_or(Val::Ref(0));
+        let _ = vm.set_static_field("Ljava/net/CookieHandler;", "defaultHandler", v);
+        Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/net/CookieHandler;", "get", "(Ljava/net/URI;)Ljava/util/Map;", ACC_PUBLIC, |vm, _a| { let r = vm.alloc_obj("Ljava/util/HashMap;")?; let _ = vm.invoke_virtual(r, "<init>()V", &[]); Ok(Val::Ref(r)) });
+    vm.reg_method("Ljava/net/CookieHandler;", "put", "(Ljava/net/URI;Ljava/util/Map;)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/net/CookieManager;", "setCookiePolicy", "(Ljava/net/CookiePolicy;)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/net/CookieManager;", "setCookies", "(Ljava/net/URI;[Ljava/net/HttpCookie;)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/net/CookieManager;", "getCookieStore", "()Ljava/net/CookieStore;", ACC_PUBLIC, null_v);
     vm.reg_method("Ljava/net/ProxySelector;", "getDefault", "()Ljava/net/ProxySelector;", ACC_PUBLIC | ACC_STATIC, null_v);
     vm.reg_method("Ljava/net/ProxySelector;", "setDefault", "(Ljava/net/ProxySelector;)V", ACC_PUBLIC | ACC_STATIC, noop);
     vm.reg_method("Ljava/net/Authenticator;", "setDefault", "(Ljava/net/Authenticator;)V", ACC_PUBLIC | ACC_STATIC, noop);

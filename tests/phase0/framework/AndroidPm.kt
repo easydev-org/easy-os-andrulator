@@ -22,6 +22,7 @@ class PackageManager(private val context: Context?) {
     }
     external fun nativeGetPackageName(): String
     external fun nativeGetActivities(): Array<String>
+    external fun nativeGetActivityThemes(): Array<String>
     external fun nativeGetInstalledApps(): Array<String>
     external fun nativeGetActivityMeta(className: String): Array<String>
     external fun nativeGetProviders(): Array<String>
@@ -130,6 +131,31 @@ class PackageManager(private val context: Context?) {
         }
         return b
     }
+    fun resolveContentProvider(authority: String, flags: Int): ProviderInfo? {
+        try {
+            for (p in nativeGetProviders()) {
+                val parts = p.split("|")
+                if (parts.size < 2) continue
+                val auths = parts[1].split(";")
+                if (auths.contains(authority)) {
+                    val full = parts[0]
+                    val slash = full.indexOf("/")
+                    val pkg = if (slash >= 0) full.substring(0, slash) else getPackageName()
+                    val cls = if (slash >= 0) full.substring(slash + 1) else full
+                    return getProviderInfo(android.content.ComponentName(pkg, cls), flags)
+                }
+            }
+        } catch (e: Throwable) { }
+        return null
+    }
+    /** Resolve a provider meta-data resource id (e.g. FILE_PROVIDER_PATHS) to an XML parser. */
+    fun openMetaDataResource(info: ProviderInfo, key: String): android.content.res.XmlResourceParser? {
+        val c = context ?: return null
+        val md = info.metaData ?: return null
+        val resId = md.getInt(key, 0)
+        if (resId == 0) return null
+        return try { c.resources.getXml(resId) } catch (e: Throwable) { null }
+    }
     fun getProviderInfo(component: android.content.ComponentName, flags: Int): ProviderInfo {
         val pkg = component.getPackageName()
         val cls = component.getClassName()
@@ -144,23 +170,41 @@ class PackageManager(private val context: Context?) {
                 if (parts[0] == pkg + "/" + cls || parts[0] == cls) {
                     out.authority = parts[1]
                     out.metaData = parseMetaEntries(parts[2])
+                    if (parts.size >= 4) {
+                        out.grantUriPermissions = parts[3].contains("g")
+                        out.exported = parts[3].contains("e")
+                    }
                     return out
                 }
             }
         } catch (e: Throwable) { }
         return out
     }
+    private fun activityThemeFor(cls: String): Int {
+        try {
+            for (e in nativeGetActivityThemes()) {
+                val i = e.lastIndexOf('|')
+                if (i > 0 && e.substring(0, i) == cls) return e.substring(i + 1).toIntOrNull() ?: 0
+            }
+        } catch (e: Throwable) { }
+        return 0
+    }
     fun getActivityInfo(component: String, flags: Int): ActivityInfo? {
         if (component.contains('/')) {
             val pkg = component.substringBefore('/')
             val cls = component.substringAfter('/')
             val r = recordFor(pkg)
-            if (r != null && r.activities.contains(cls)) return fillMeta(ActivityInfo(cls, pkg), cls)
+            if (r != null && r.activities.contains(cls)) {
+                val ai = fillMeta(ActivityInfo(cls, pkg), cls)
+                ai.theme = activityThemeFor(cls)
+                return ai
+            }
             return null
         }
         val r = recordFor(getPackageName())
-        if (r != null && r.activities.contains(component)) return fillMeta(ActivityInfo(component, getPackageName()), component)
-        return fillMeta(ActivityInfo(component, getPackageName()), component)
+        val ai = if (r != null && r.activities.contains(component)) fillMeta(ActivityInfo(component, getPackageName()), component) else fillMeta(ActivityInfo(component, getPackageName()), component)
+        ai.theme = activityThemeFor(component)
+        return ai
     }
     fun getLaunchIntentForPackage(packageName: String): Intent? {
         val r = recordFor(packageName) ?: return null

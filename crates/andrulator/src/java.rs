@@ -5618,6 +5618,7 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/app/ActivityThread;", "nativeGetApplicationClass", "()Ljava/lang/String;", native_get_application_class);
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetPackageName", "()Ljava/lang/String;", native_pm_package_name);
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetActivities", "()[Ljava/lang/String;", native_pm_activities);
+    vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetActivityThemes", "()[Ljava/lang/String;", native_pm_activity_themes);
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetInstalledApps", "()[Ljava/lang/String;", native_pm_installed_apps);
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetActivityMeta", "(Ljava/lang/String;)[Ljava/lang/String;", native_pm_activity_meta);
     vm.register_native("Landroid/content/pm/PackageManager;", "nativeGetProviders", "()[Ljava/lang/String;", native_pm_providers);
@@ -6246,6 +6247,10 @@ fn native_stop_service(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
         Some(s) => { let r = vm.alloc_string(&s); Ok(Val::Ref(r)) }
         None => Ok(Val::Ref(0)),
     }
+}
+fn native_pm_activity_themes(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let ts: Vec<String> = vm.activity_themes.iter().map(|(c, t)| alloc::format!("{}|{}", c, t)).collect();
+    fmt_desc_array(vm, "[Ljava/lang/String;", &ts)
 }
 fn native_pm_activities(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let acts = vm.activities.clone();
