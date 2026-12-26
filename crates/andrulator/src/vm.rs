@@ -561,6 +561,9 @@ pub struct Vm<'h> {
     /// Scheduled synthetic input taps: (frame number, x, y) consumed by
     /// ActivityThread.doFrame via nativeTakeTap (ANDR_TAPS="frame:x,y;...").
     pub pending_taps: Vec<(u32, f32, f32)>,
+    /// Pending java.util.Timer tasks: (due_ms, period_ms, TimerTask object).
+    /// Drained cooperatively by pump_background_tasks on each frame.
+    pub timers: Vec<(i64, i64, Ref)>,
     /// Monotonic counter for UUID.randomUUID uniqueness (never touches `steps`).
     pub uuid_counter: u64,
     /// Open ZIP/JAR archives (java.util.zip.ZipFile / java.util.jar.JarFile).
@@ -746,6 +749,7 @@ impl<'h> Vm<'h> {
             gc_threshold: 200_000,
             gc_requested: false,
             pending_taps: Vec::new(),
+            timers: Vec::new(),
             uuid_counter: 1,
             zip_table: crate::jar::ZipTable::new(),
             md_table: Vec::new(),
@@ -2069,6 +2073,7 @@ impl<'h> Vm<'h> {
             if let Val::Ref(r) = fr.result { if r != NULL { roots.push(r); } }
         }
         for r in self.gc_roots.iter() { roots.push(*r); }
+        for (_, _, r) in self.timers.iter() { if *r != NULL { roots.push(*r); } }
         // Dynamic stub fields keep their values alive (the key object is held
         // by the field itself; entries of swept objects are dropped below).
         for ((oref, _), v) in self.stub_inst_fields.iter() {
@@ -3222,13 +3227,40 @@ impl<'h> Vm<'h> {
     /// dedicated worker Thread identity so `Thread.currentThread()` checks see
     /// an off-main-thread caller.
     pub fn pump_background_tasks(&mut self, max_tasks: usize) -> usize {
-        if !self.classes.contains_key("Lkotlinx/coroutines/scheduling/CoroutineScheduler;")
-            && !self.classes.contains_key("Lkotlinx/coroutines/DefaultExecutor;") {
-            return 0;
-        }
         let root_mark = self.gc_roots.len();
-        let ran = self.pump_background_tasks_inner(max_tasks);
+        let mut ran = self.pump_timers(max_tasks);
+        if self.classes.contains_key("Lkotlinx/coroutines/scheduling/CoroutineScheduler;")
+            || self.classes.contains_key("Lkotlinx/coroutines/DefaultExecutor;") {
+            if ran < max_tasks { ran += self.pump_background_tasks_inner(max_tasks - ran); }
+        }
         self.gc_roots.truncate(root_mark);
+        ran
+    }
+
+    /// Run due java.util.TimerTask tasks (cooperative single-threaded timer).
+    fn pump_timers(&mut self, max_tasks: usize) -> usize {
+        if self.timers.is_empty() { return 0; }
+        let now = self.host.now_ms();
+        let mut ran = 0usize;
+        // Snapshot due entries; keep the rest.
+        let mut remaining: Vec<(i64, i64, Ref)> = Vec::new();
+        let mut due: Vec<(i64, i64, Ref)> = Vec::new();
+        for (at, period, task) in self.timers.drain(..) {
+            if at <= now { due.push((at, period, task)); } else { remaining.push((at, period, task)); }
+        }
+        for (at, period, task) in due {
+            if ran >= max_tasks { remaining.push((at, period, task)); continue; }
+            self.gc_roots.push(task);
+            let _ = self.invoke_virtual(task, "run()V", &[]);
+            self.gc_roots.pop();
+            ran += 1;
+            // One-shot tasks are removed; periodic ones reschedule unless cancelled.
+            let cancelled = self.get_instance_field(task, "cancelled").map(|v| v.as_int() != 0).unwrap_or(false);
+            if period > 0 && !cancelled {
+                remaining.push((now + period, period, task));
+            }
+        }
+        self.timers = remaining;
         ran
     }
 

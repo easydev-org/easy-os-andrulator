@@ -230,6 +230,28 @@ pub fn register(vm: &mut Vm) {
         vm.reg_method(d, mf, k, ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
     }
 
+    // ---- java.util.Timer / TimerTask ----
+    vm.reg_class("Ljava/util/TimerTask;", Some("Ljava/lang/Object;"), &["Ljava/lang/Runnable;"], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_inst_field("Ljava/util/TimerTask;", "cancelled", "I");
+    vm.reg_inst_field("Ljava/util/TimerTask;", "when", "J");
+    vm.reg_method("Ljava/util/TimerTask;", "<init>", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/TimerTask;", "cancel", "()Z", ACC_PUBLIC, native_timertask_cancel);
+    vm.reg_method("Ljava/util/TimerTask;", "scheduledExecutionTime", "()J", ACC_PUBLIC, native_timertask_when);
+    vm.reg_class("Ljava/util/Timer;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/util/Timer;", "<init>", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/Timer;", "<init>", "(Z)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/Timer;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/Timer;", "<init>", "(Ljava/lang/String;Z)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/Timer;", "schedule", "(Ljava/util/TimerTask;J)V", ACC_PUBLIC, native_timer_schedule);
+    vm.reg_method("Ljava/util/Timer;", "schedule", "(Ljava/util/TimerTask;JLjava/util/Date;)V", ACC_PUBLIC, native_timer_schedule_date);
+    vm.reg_method("Ljava/util/Timer;", "schedule", "(Ljava/util/TimerTask;J)Ljava/util/TimerTask;", ACC_PUBLIC, native_timer_schedule_ret);
+    vm.reg_method("Ljava/util/Timer;", "schedule", "(Ljava/util/TimerTask;Ljava/util/Date;)V", ACC_PUBLIC, native_timer_schedule_at);
+    vm.reg_method("Ljava/util/Timer;", "schedule", "(Ljava/util/TimerTask;Ljava/util/Date;J)V", ACC_PUBLIC, native_timer_schedule_at_period);
+    vm.reg_method("Ljava/util/Timer;", "scheduleAtFixedRate", "(Ljava/util/TimerTask;JJ)V", ACC_PUBLIC, native_timer_schedule_fixed);
+    vm.reg_method("Ljava/util/Timer;", "scheduleAtFixedRate", "(Ljava/util/TimerTask;Ljava/util/Date;J)V", ACC_PUBLIC, native_timer_schedule_fixed_date);
+    vm.reg_method("Ljava/util/Timer;", "cancel", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/Timer;", "purge", "()I", ACC_PUBLIC, native_zero2);
+
     // ---- java.util.StringTokenizer ----
     vm.reg_class("Ljava/util/StringTokenizer;", Some("Ljava/lang/Object;"), &["Ljava/util/Enumeration;"], ACC_PUBLIC);
     vm.reg_inst_field("Ljava/util/StringTokenizer;", "str", "Ljava/lang/String;");
@@ -2379,6 +2401,70 @@ fn native_empty_annotations(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> 
 }
 fn native_null_ref(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(0)) }
 fn native_false2(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
+fn native_timertask_cancel(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let _ = vm.set_instance_field(r, "cancelled", Val::Int(1));
+    Ok(Val::Int(1))
+}
+fn native_timertask_when(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    Ok(Val::Long(match vm.get_instance_field(args[0].as_ref(), "when") { Ok(Val::Long(v)) => v, _ => 0 }))
+}
+fn timer_schedule_impl(vm: &mut Vm, task: u32, delay: i64, period: i64) -> Result<Val, VmError> {
+    if task == 0 { return Ok(Val::Int(0)); }
+    let now = vm.host.now_ms();
+    let due = now + delay.max(0);
+    let _ = vm.set_instance_field(task, "when", Val::Long(due));
+    vm.timers.push((due, period, task));
+    Ok(Val::Int(0))
+}
+fn native_timer_schedule(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let task = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let delay = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    timer_schedule_impl(vm, task, delay, 0)
+}
+fn native_timer_schedule_ret(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let task = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let delay = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    timer_schedule_impl(vm, task, delay, 0)?;
+    Ok(Val::Ref(task))
+}
+fn native_timer_schedule_date(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // (TimerTask, long delay, Date) — period variant with Date ignored
+    let task = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let delay = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    let period = args.get(3).map(|v| v.as_long()).unwrap_or(0);
+    timer_schedule_impl(vm, task, delay, period)
+}
+fn timer_date_delay(vm: &mut Vm, date: Val) -> i64 {
+    let d = date.as_ref();
+    if d == 0 { return 0; }
+    let ms = vm.invoke_virtual(d, "getTime()J", &[]).map(|v| v.as_long()).unwrap_or(0);
+    (ms - vm.host.wall_ms()).max(0)
+}
+fn native_timer_schedule_at(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let task = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let delay = timer_date_delay(vm, args.get(2).copied().unwrap_or(Val::Ref(0)));
+    timer_schedule_impl(vm, task, delay, 0)
+}
+fn native_timer_schedule_at_period(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let task = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let delay = timer_date_delay(vm, args.get(2).copied().unwrap_or(Val::Ref(0)));
+    let period = args.get(3).map(|v| v.as_long()).unwrap_or(0);
+    timer_schedule_impl(vm, task, delay, period)
+}
+fn native_timer_schedule_fixed(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let task = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let delay = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    let period = args.get(4).map(|v| v.as_long()).unwrap_or(0);
+    timer_schedule_impl(vm, task, delay, period)
+}
+fn native_timer_schedule_fixed_date(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let task = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let delay = timer_date_delay(vm, args.get(2).copied().unwrap_or(Val::Ref(0)));
+    let period = args.get(3).map(|v| v.as_long()).unwrap_or(0);
+    timer_schedule_impl(vm, task, delay, period)
+}
+
 fn native_zero_long(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Long(0)) }
 fn native_empty_str(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { let r = vm.alloc_string(""); Ok(Val::Ref(r)) }
 fn native_st_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
