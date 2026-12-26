@@ -306,6 +306,25 @@ impl Host for FramebufferHost {
             }
         }
     }
+    fn draw_bitmap(&mut self, _handle: i64, pixels: &[u32], w: i32, h: i32, x: i32, y: i32, dw: i32, dh: i32) {
+        if w <= 0 || h <= 0 || pixels.len() < (w as usize) * (h as usize) { return; }
+        let dw = if dw <= 0 { w } else { dw };
+        let dh = if dh <= 0 { h } else { dh };
+        for dy in 0..dh {
+            let sy = (dy as i64 * h as i64 / dh as i64) as usize;
+            let py = y + dy;
+            if py < 0 || py >= self.h as i32 { continue; }
+            for dx in 0..dw {
+                let sx = (dx as i64 * w as i64 / dw as i64) as usize;
+                let px = x + dx;
+                if px < 0 || px >= self.w as i32 { continue; }
+                let src = pixels[sy * w as usize + sx];
+                if (src >> 24) == 0 { continue; }
+                let i = (py as usize) * self.w + px as usize;
+                self.pixels[i] = blend_over(self.pixels[i], src);
+            }
+        }
+    }
     fn clear_color(&mut self, _handle: i64, color: u32) {
         for p in self.pixels.iter_mut() { *p = color; }
     }

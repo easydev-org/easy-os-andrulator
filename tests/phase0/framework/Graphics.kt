@@ -752,6 +752,7 @@ open class Canvas {
     external fun nativeDrawRect(handle: Long, l: Int, t: Int, r: Int, b: Int)
     external fun nativeDrawRectColor(handle: Long, l: Int, t: Int, r: Int, b: Int, color: Int)
     external fun nativeDrawCircleColor(handle: Long, cx: Int, cy: Int, radius: Int, color: Int)
+    external fun nativeDrawBitmapPixels(handle: Long, pixels: IntArray, w: Int, h: Int, x: Int, y: Int, dw: Int, dh: Int)
     external fun nativeClearColor(handle: Long, color: Int)
     external fun nativeDrawText(handle: Long, x: Int, y: Int, color: Int, text: String)
     external fun nativeDrawTextSized(handle: Long, x: Int, y: Int, color: Int, text: String, size: Float)
@@ -848,20 +849,12 @@ open class Canvas {
         }
         val w = bitmap.widthValue; val h = bitmap.heightValue
         if (w > 0 && h > 0) {
-            // blit bitmap pixels as horizontal runs (mapped through the canvas matrix)
+            // Native blit (avoids per-pixel DEX loops for large bitmaps);
+            // map the top-left through the canvas matrix and scale by its determinant.
             val sx = scaleDet()
-            for (y in 0 until h) {
-                var x = 0
-                while (x < w) {
-                    val c = bitmap.pixels[y * w + x]
-                    var x2 = x + 1
-                    while (x2 < w && bitmap.pixels[y * w + x2] == c) x2++
-                    if ((c ushr 24) != 0) {
-                        drawLocalRect(left + x * sx, top + y * sx, left + x2 * sx, top + (y + 1) * sx, c)
-                    }
-                    x = x2
-                }
-            }
+            val dx = mapX(left, top); val dy = mapY(left, top)
+            val dw = (w * sx).toInt(); val dh = (h * sx).toInt()
+            nativeDrawBitmapPixels(handle, bitmap.pixels, w, h, dx.toInt(), dy.toInt(), if (dw > 0) dw else w, if (dh > 0) dh else h)
         }
     }
     fun drawBitmap(bitmap: Bitmap, src: Rect?, dst: RectF, paint: Paint?) { drawBitmap(bitmap, dst.left, dst.top, paint) }

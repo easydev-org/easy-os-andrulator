@@ -4953,6 +4953,7 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/graphics/Canvas;", "nativeDrawRect", "(JIIII)V", native_draw_rect);
     vm.register_native("Landroid/graphics/Canvas;", "nativeDrawRectColor", "(JIIIII)V", native_draw_rect_color);
     vm.register_native("Landroid/graphics/Canvas;", "nativeDrawCircleColor", "(JIIII)V", native_draw_circle_color);
+    vm.register_native("Landroid/graphics/Canvas;", "nativeDrawBitmapPixels", "(J[IIIIIII)V", native_draw_bitmap_pixels);
     vm.register_native("Landroid/graphics/Canvas;", "nativeClearColor", "(JI)V", native_clear_color);
     vm.register_native("Landroid/graphics/Canvas;", "nativeDrawText", "(JIIILjava/lang/String;)V", native_draw_text);
     vm.register_native("Landroid/graphics/Canvas;", "nativeDrawTextSized", "(JIIILjava/lang/String;F)V", native_draw_text_sized);
@@ -5081,6 +5082,22 @@ fn native_draw_rect_color(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let b = args.get(5).map(|v| v.as_int()).unwrap_or(0);
     let c = args.get(6).map(|v| v.as_int()).unwrap_or(0) as u32;
     vm.host.draw_rect_color(h, l, t, r, b, c);
+    Ok(Val::Int(0))
+}
+fn native_draw_bitmap_pixels(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let h = args.get(1).map(|v| v.as_long()).unwrap_or(0);
+    let arr = args.get(2).map(|v| v.as_ref()).unwrap_or(0);
+    let w = args.get(3).map(|v| v.as_int()).unwrap_or(0);
+    let hh = args.get(4).map(|v| v.as_int()).unwrap_or(0);
+    let x = args.get(5).map(|v| v.as_int()).unwrap_or(0);
+    let y = args.get(6).map(|v| v.as_int()).unwrap_or(0);
+    let dw = args.get(7).map(|v| v.as_int()).unwrap_or(0);
+    let dh = args.get(8).map(|v| v.as_int()).unwrap_or(0);
+    let pixels: Vec<u32> = match vm.obj(arr) {
+        Ok(o) => match &o.data { crate::vm::ObjData::Array(a) => a.iter().map(|v| v.as_int() as u32).collect(), _ => Vec::new() },
+        Err(_) => Vec::new(),
+    };
+    vm.host.draw_bitmap(h, &pixels, w, hh, x, y, dw, dh);
     Ok(Val::Int(0))
 }
 fn native_draw_circle_color(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {

@@ -169,6 +169,8 @@ pub trait Host {
     }
     /// Draw a filled circle with an ARGB colour.
     fn draw_circle_color(&mut self, _handle: i64, _cx: i32, _cy: i32, _radius: i32, _color: u32) {}
+    /// Blit an ARGB bitmap (width*height pixels) at (x, y), optional scaling to (dw, dh).
+    fn draw_bitmap(&mut self, _handle: i64, _pixels: &[u32], _w: i32, _h: i32, _x: i32, _y: i32, _dw: i32, _dh: i32) {}
     /// Fill the whole target with an ARGB colour.
     fn clear_color(&mut self, _handle: i64, _color: u32) {}
     /// Move/resize a view's framebuffer rectangle.
@@ -377,6 +379,7 @@ impl<'a> Host for ResHost<'a> {
     fn service_providers(&mut self, interface: &str) -> Vec<String> { self.inner.service_providers(interface) }
     fn draw_rect_color(&mut self, h: i64, l: i32, t: i32, r: i32, b: i32, color: u32) { self.inner.draw_rect_color(h, l, t, r, b, color) }
     fn draw_circle_color(&mut self, h: i64, cx: i32, cy: i32, rad: i32, color: u32) { self.inner.draw_circle_color(h, cx, cy, rad, color) }
+    fn draw_bitmap(&mut self, h: i64, pixels: &[u32], w: i32, hh: i32, x: i32, y: i32, dw: i32, dh: i32) { self.inner.draw_bitmap(h, pixels, w, hh, x, y, dw, dh) }
     fn clear_color(&mut self, h: i64, color: u32) { self.inner.clear_color(h, color) }
     fn set_frame(&mut self, h: i64, l: i32, t: i32, r: i32, b: i32) { self.inner.set_frame(h, l, t, r, b) }
     fn set_color(&mut self, h: i64, color: u32) { self.inner.set_color(h, color) }
