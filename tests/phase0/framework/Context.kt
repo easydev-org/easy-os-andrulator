@@ -49,7 +49,7 @@ open class Context {
         return a
     }
     var packageName: String = "app.hello"
-    var applicationContext: Context = this
+    open var applicationContext: Context = this
     private val serviceCache: MutableMap<String, Any?> = java.util.HashMap()
     private var layoutInflaterValue: android.view.LayoutInflater? = null
 

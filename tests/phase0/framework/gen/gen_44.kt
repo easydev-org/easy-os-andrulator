@@ -19,6 +19,13 @@ open class OsConstants {
     }
 }
 
+open class StructTimespec {
+    constructor()
+    constructor(sec: Long, nsec: Long) { tv_sec = sec; tv_nsec = nsec }
+    @JvmField var tv_sec: Long = 0L
+    @JvmField var tv_nsec: Long = 0L
+}
+
 open class StructStat {
     constructor()
     @JvmField var st_mode: Int = 0
@@ -34,4 +41,7 @@ open class StructStat {
     @JvmField var st_ctime: Long = 0L
     @JvmField var st_blksize: Long = 4096L
     @JvmField var st_blocks: Long = 0L
+    @JvmField var st_atim: StructTimespec = StructTimespec()
+    @JvmField var st_mtim: StructTimespec = StructTimespec()
+    @JvmField var st_ctim: StructTimespec = StructTimespec()
 }

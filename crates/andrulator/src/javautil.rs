@@ -914,6 +914,8 @@ pub fn register(vm: &mut Vm) {
     vm.reg_class("Ljava/text/DecimalFormat;", Some("Ljava/text/NumberFormat;"), &[], ACC_PUBLIC);
     vm.reg_inst_field("Ljava/text/DecimalFormat;", "pattern", "Ljava/lang/String;");
     vm.reg_method("Ljava/text/DecimalFormat;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_df_init);
+    vm.reg_method("Ljava/text/DecimalFormat;", "<init>", "(Ljava/lang/String;Ljava/text/DecimalFormatSymbols;)V", ACC_PUBLIC, native_df_init);
+    vm.reg_method("Ljava/text/DecimalFormat;", "<init>", "()V", ACC_PUBLIC, native_df_init);
     vm.reg_class("Ljava/text/DecimalFormatSymbols;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;", "Ljava/lang/Cloneable;"], ACC_PUBLIC);
     vm.reg_inst_field("Ljava/text/DecimalFormatSymbols;", "zeroDigit", "C");
     vm.reg_inst_field("Ljava/text/DecimalFormatSymbols;", "decimalSeparator", "C");
@@ -941,6 +943,18 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/text/DecimalFormatSymbols;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_object_equals);
     vm.reg_method("Ljava/text/DecimalFormatSymbols;", "hashCode", "()I", ACC_PUBLIC, |_vm, a| Ok(Val::Int(a[0].as_ref() as i32)));
     // java.text.Collator (F-Droid sorts categories/app lists with it)
+    vm.reg_class("Ljava/text/MessageFormat;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_inst_field("Ljava/text/MessageFormat;", "pattern", "Ljava/lang/String;");
+    vm.reg_method("Ljava/text/MessageFormat;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_df_init);
+    vm.reg_method("Ljava/text/MessageFormat;", "<init>", "(Ljava/lang/String;Ljava/util/Locale;)V", ACC_PUBLIC, native_df_init);
+    vm.reg_method("Ljava/text/MessageFormat;", "format", "(Ljava/lang/Object;)Ljava/lang/String;", ACC_PUBLIC, native_message_format_one);
+    vm.reg_method("Ljava/text/MessageFormat;", "format", "([Ljava/lang/Object;)Ljava/lang/String;", ACC_PUBLIC, native_message_format_arr);
+    vm.reg_method("Ljava/text/MessageFormat;", "format", "(Ljava/lang/Object;Ljava/lang/StringBuffer;Ljava/text/FieldPosition;)Ljava/lang/StringBuffer;", ACC_PUBLIC, native_message_format_fp);
+    vm.reg_method("Ljava/text/MessageFormat;", "parse", "(Ljava/lang/String;)Ljava/lang/Object;", ACC_PUBLIC, native_message_parse);
+    vm.reg_method("Ljava/text/MessageFormat;", "parse", "(Ljava/lang/String;Ljava/text/ParsePosition;)Ljava/lang/Object;", ACC_PUBLIC, native_message_parse_pos);
+    vm.reg_method("Ljava/text/MessageFormat;", "setLocale", "(Ljava/util/Locale;)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/text/MessageFormat;", "getLocale", "()Ljava/util/Locale;", ACC_PUBLIC, |vm, _a| vm.invoke_static("Ljava/util/Locale;", "getDefault()Ljava/util/Locale;", &[]));
+    vm.reg_method("Ljava/text/MessageFormat;", "format", "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_message_format_static);
     vm.reg_class("Ljava/text/Collator;", Some("Ljava/lang/Object;"), &["Ljava/util/Comparator;", "Ljava/lang/Cloneable;"], ACC_PUBLIC | ACC_ABSTRACT);
     vm.reg_static_field("Ljava/text/Collator;", "PRIMARY", "I");
     vm.reg_static_field("Ljava/text/Collator;", "SECONDARY", "I");
@@ -982,9 +996,31 @@ pub fn register(vm: &mut Vm) {
     vm.reg_class("Ljava/lang/Byte;", Some("Ljava/lang/Number;"), &["Ljava/lang/Comparable;"], ACC_PUBLIC | ACC_FINAL);
     vm.reg_inst_field("Ljava/lang/Byte;", "value", "B");
     vm.reg_method("Ljava/lang/Byte;", "valueOf", "(B)Ljava/lang/Byte;", ACC_PUBLIC | ACC_STATIC, native_byte_value_of);
+    vm.reg_method("Ljava/lang/Byte;", "valueOf", "(Ljava/lang/String;)Ljava/lang/Byte;", ACC_PUBLIC | ACC_STATIC, native_byte_value_of_str);
+    vm.reg_method("Ljava/lang/Byte;", "valueOf", "(Ljava/lang/String;I)Ljava/lang/Byte;", ACC_PUBLIC | ACC_STATIC, native_byte_value_of_str_radix);
+    vm.reg_method("Ljava/lang/Byte;", "parseByte", "(Ljava/lang/String;)B", ACC_PUBLIC | ACC_STATIC, native_byte_parse);
+    vm.reg_method("Ljava/lang/Byte;", "parseByte", "(Ljava/lang/String;I)B", ACC_PUBLIC | ACC_STATIC, native_byte_parse_radix);
+    vm.reg_method("Ljava/lang/Byte;", "decode", "(Ljava/lang/String;)Ljava/lang/Byte;", ACC_PUBLIC | ACC_STATIC, native_byte_decode);
     vm.reg_method("Ljava/lang/Byte;", "byteValue", "()B", ACC_PUBLIC, native_number_int);
     vm.reg_method("Ljava/lang/Byte;", "intValue", "()I", ACC_PUBLIC, native_number_int);
+    vm.reg_method("Ljava/lang/Byte;", "compare", "(BB)I", ACC_PUBLIC | ACC_STATIC, |_vm, a| { let x = a[0].as_int(); let y = a[1].as_int(); Ok(Val::Int(if x < y { -1 } else if x > y { 1 } else { 0 })) });
+    vm.reg_method("Ljava/lang/Byte;", "compareTo", "(Ljava/lang/Byte;)I", ACC_PUBLIC, |vm, a| { let x = match vm.get_instance_field(a[0].as_ref(), "value") { Ok(Val::Int(v)) => v, _ => 0 }; let y = match a.get(1).map(|v| v.as_ref()).unwrap_or(0) { 0 => 0, r => match vm.get_instance_field(r, "value") { Ok(Val::Int(v)) => v, _ => 0 } }; Ok(Val::Int(if x < y { -1 } else if x > y { 1 } else { 0 })) });
+    vm.reg_method("Ljava/lang/Byte;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, |vm, a| { let x = match vm.get_instance_field(a[0].as_ref(), "value") { Ok(Val::Int(v)) => v, _ => 0 }; let r = a.get(1).map(|v| v.as_ref()).unwrap_or(0); if r == 0 { return Ok(Val::Int(0)); } let y = match vm.get_instance_field(r, "value") { Ok(Val::Int(v)) => v, _ => return Ok(Val::Int(0)) }; Ok(Val::Int(if x == y { 1 } else { 0 })) });
+    vm.reg_method("Ljava/lang/Byte;", "hashCode", "()I", ACC_PUBLIC, native_number_int);
+    vm.reg_method("Ljava/lang/Byte;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, crate::java::native_integer_to_string_inst);
+    vm.reg_method("Ljava/lang/Byte;", "toString", "(B)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, crate::java::native_integer_to_string_inst);
+    vm.reg_method("Ljava/lang/Byte;", "<init>", "(B)V", ACC_PUBLIC, native_byte_init);
+    vm.reg_method("Ljava/lang/Byte;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_byte_init_str);
     vm.reg_method("Ljava/lang/Short;", "valueOf", "(S)Ljava/lang/Short;", ACC_PUBLIC | ACC_STATIC, native_byte_value_of);
+    vm.reg_method("Ljava/lang/Short;", "valueOf", "(Ljava/lang/String;)Ljava/lang/Short;", ACC_PUBLIC | ACC_STATIC, native_short_value_of_str);
+    vm.reg_method("Ljava/lang/Short;", "valueOf", "(Ljava/lang/String;I)Ljava/lang/Short;", ACC_PUBLIC | ACC_STATIC, native_short_value_of_str_radix);
+    vm.reg_method("Ljava/lang/Short;", "parseShort", "(Ljava/lang/String;)S", ACC_PUBLIC | ACC_STATIC, native_short_parse);
+    vm.reg_method("Ljava/lang/Short;", "parseShort", "(Ljava/lang/String;I)S", ACC_PUBLIC | ACC_STATIC, native_short_parse_radix);
+    vm.reg_method("Ljava/lang/Short;", "decode", "(Ljava/lang/String;)Ljava/lang/Short;", ACC_PUBLIC | ACC_STATIC, native_short_decode);
+    vm.reg_method("Ljava/lang/Short;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, crate::java::native_integer_to_string_inst);
+    vm.reg_method("Ljava/lang/Short;", "hashCode", "()I", ACC_PUBLIC, native_number_int);
+    vm.reg_method("Ljava/lang/Short;", "<init>", "(S)V", ACC_PUBLIC, native_short_init);
+    vm.reg_method("Ljava/lang/Short;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_short_init_str);
 
     vm.reg_class("Ljava/lang/Short;", Some("Ljava/lang/Number;"), &["Ljava/lang/Comparable;"], ACC_PUBLIC | ACC_FINAL);
     vm.reg_inst_field("Ljava/lang/Short;", "value", "S");
@@ -2395,7 +2431,7 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/util/Arrays;", "sort", "([III)V", ACC_PUBLIC | ACC_STATIC, native_arrays_sort_i_range);
     vm.reg_method("Ljava/util/Arrays;", "sort", "([JII)V", ACC_PUBLIC | ACC_STATIC, native_arrays_sort_l_range);
     vm.reg_method("Ljava/util/Arrays;", "sort", "([Ljava/lang/Object;II)V", ACC_PUBLIC | ACC_STATIC, native_arrays_sort_o_range);
-    vm.reg_method("Ljava/util/Arrays;", "stream", "([Ljava/lang/Object;)Ljava/util/stream/Stream;", ACC_PUBLIC | ACC_STATIC, native_null_ref);
+    vm.reg_method("Ljava/util/Arrays;", "stream", "([Ljava/lang/Object;)Ljava/util/stream/Stream;", ACC_PUBLIC | ACC_STATIC, crate::stream::native_array_stream);
     vm.reg_method("Ljava/util/Arrays;", "asList", "([Ljava/lang/Object;)Ljava/util/List;", ACC_PUBLIC | ACC_STATIC, native_arrays_as_list2);
     vm.reg_method("Ljava/util/Arrays;", "deepEquals", "([Ljava/lang/Object;[Ljava/lang/Object;)Z", ACC_PUBLIC | ACC_STATIC, native_arrays_equals);
     vm.reg_method("Ljava/util/Arrays;", "deepHashCode", "([Ljava/lang/Object;)I", ACC_PUBLIC | ACC_STATIC, native_arrays_hashcode);
@@ -3374,6 +3410,77 @@ fn native_byte_value_of(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = vm.alloc_obj("Ljava/lang/Byte;")?;
     vm.set_instance_field(r, "value", Val::Int(args[0].as_int()))?;
     Ok(Val::Ref(r))
+}
+fn native_byte_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    vm.set_instance_field(args[0].as_ref(), "value", Val::Int(args.get(1).map(|v| v.as_int()).unwrap_or(0)))?; Ok(Val::Int(0))
+}
+fn native_byte_init_str(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let v: i32 = s.trim().parse().unwrap_or(0);
+    vm.set_instance_field(args[0].as_ref(), "value", Val::Int(v))?; Ok(Val::Int(0))
+}
+fn native_byte_value_of_str(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let v: i32 = s.trim().parse().unwrap_or(0);
+    native_byte_value_of(vm, &[Val::Int(v)])
+}
+fn native_byte_value_of_str_radix(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let radix = args.get(1).map(|v| v.as_int()).unwrap_or(10);
+    let v = crate::java::parse_radix_i64(s.trim(), radix) as i32;
+    native_byte_value_of(vm, &[Val::Int(v)])
+}
+fn native_byte_parse(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    Ok(Val::Int(s.trim().parse::<i32>().unwrap_or(0)))
+}
+fn native_byte_parse_radix(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let radix = args.get(1).map(|v| v.as_int()).unwrap_or(10);
+    Ok(Val::Int(crate::java::parse_radix_i64(s.trim(), radix) as i32))
+}
+fn native_byte_decode(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let t = s.trim();
+    let (neg, rest) = if let Some(r) = t.strip_prefix('-') { (true, r) } else if let Some(r) = t.strip_prefix('+') { (false, r) } else { (false, t) };
+    let (radix, digits) = if let Some(r) = rest.strip_prefix("0x").or_else(|| rest.strip_prefix("0X")) { (16, r) } else if rest.len() > 1 && rest.starts_with('0') { (8, &rest[1..]) } else { (10, rest) };
+    let v = crate::java::parse_radix_i64(digits, radix) as i32;
+    native_byte_value_of(vm, &[Val::Int(if neg { -v } else { v })])
+}
+fn native_short_value_of_str(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let v: i32 = s.trim().parse().unwrap_or(0);
+    let r = vm.alloc_obj("Ljava/lang/Short;")?; vm.set_instance_field(r, "value", Val::Int(v))?; Ok(Val::Ref(r))
+}
+fn native_short_value_of_str_radix(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let radix = args.get(1).map(|v| v.as_int()).unwrap_or(10);
+    let v = crate::java::parse_radix_i64(s.trim(), radix) as i32;
+    let r = vm.alloc_obj("Ljava/lang/Short;")?; vm.set_instance_field(r, "value", Val::Int(v))?; Ok(Val::Ref(r))
+}
+fn native_short_parse(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    Ok(Val::Int(s.trim().parse::<i32>().unwrap_or(0)))
+}
+fn native_short_parse_radix(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let radix = args.get(1).map(|v| v.as_int()).unwrap_or(10);
+    Ok(Val::Int(crate::java::parse_radix_i64(s.trim(), radix) as i32))
+}
+fn native_short_decode(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let t = s.trim();
+    let (neg, rest) = if let Some(r) = t.strip_prefix('-') { (true, r) } else if let Some(r) = t.strip_prefix('+') { (false, r) } else { (false, t) };
+    let (radix, digits) = if let Some(r) = rest.strip_prefix("0x").or_else(|| rest.strip_prefix("0X")) { (16, r) } else if rest.len() > 1 && rest.starts_with('0') { (8, &rest[1..]) } else { (10, rest) };
+    let v = crate::java::parse_radix_i64(digits, radix) as i32;
+    let r = vm.alloc_obj("Ljava/lang/Short;")?; vm.set_instance_field(r, "value", Val::Int(if neg { -v } else { v }))?; Ok(Val::Ref(r))
+}
+fn native_short_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    vm.set_instance_field(args[0].as_ref(), "value", Val::Int(args.get(1).map(|v| v.as_int()).unwrap_or(0)))?; Ok(Val::Int(0))
+}
+fn native_short_init_str(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    vm.set_instance_field(args[0].as_ref(), "value", Val::Int(s.trim().parse::<i32>().unwrap_or(0)))?; Ok(Val::Int(0))
 }
 fn native_number_int(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     match vm.get_instance_field(args[0].as_ref(), "value")? { Val::Int(v) => Ok(Val::Int(v)), _ => Ok(Val::Int(0)) }
@@ -4380,6 +4487,12 @@ pub fn native_map_init_map_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
 pub fn native_map_size_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { native_map_size(vm, a) }
 pub fn native_map_is_empty_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { native_map_is_empty(vm, a) }
 pub fn native_map_put_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { native_map_put(vm, a) }
+pub fn native_map_put_if_absent_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref();
+    let k = a.get(1).copied().unwrap_or(Val::Int(0));
+    if map_find(vm, r, k).is_some() { return native_map_get(vm, a); }
+    native_map_put(vm, a)
+}
 pub fn native_map_get_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { native_map_get(vm, a) }
 pub fn native_map_contains_key_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { native_map_contains_key(vm, a) }
 pub fn native_map_remove_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { native_map_remove(vm, a) }
@@ -7190,4 +7303,92 @@ fn native_bw_write(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     }
     let _ = vm.invoke_virtual(out, "write(Ljava/lang/String;)V", &[Val::Ref(empty)]);
     Ok(Val::Int(0))
+}
+
+fn mf_format(vm: &mut Vm, pat: &str, args: &[Val]) -> Result<String, VmError> {
+    let chars: Vec<char> = pat.chars().collect();
+    let mut out = String::new();
+    let mut i = 0usize;
+    let mut auto = 0usize;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\'' {
+            if i + 1 < chars.len() && chars[i+1] == '\'' { out.push('\''); i += 2; continue; }
+            let mut j = i + 1;
+            while j < chars.len() && chars[j] != '\'' { out.push(chars[j]); j += 1; }
+            i = if j < chars.len() { j + 1 } else { j };
+            continue;
+        }
+        if c == '{' {
+            // scan to matching }
+            let mut j = i + 1;
+            let mut depth = 1;
+            while j < chars.len() && depth > 0 { if chars[j] == '{' { depth += 1; } else if chars[j] == '}' { depth -= 1; if depth == 0 { break; } } j += 1; }
+            let inner: String = chars[i+1..j].iter().collect();
+            let mut parts = inner.splitn(3, ',');
+            let idx_s = parts.next().unwrap_or("").trim();
+            let kind = parts.next().unwrap_or("").trim();
+            let _style = parts.next().unwrap_or("");
+            let idx: usize = idx_s.parse().unwrap_or_else(|_| { let v = auto; auto += 1; v });
+            let v = args.get(idx).copied().unwrap_or(Val::Ref(0));
+            let sval = if v.as_ref() == 0 { String::from("null") }
+                else if let Some(st) = vm.str_of(v.as_ref()) { String::from(st) }
+                else if let Ok(Val::Ref(r)) = vm.get_instance_field(v.as_ref(), "value") {
+                    if let Some(st) = vm.str_of(r) { String::from(st) } else { alloc::format!("{}", r) }
+                } else { alloc::format!("{}", v.as_int()) };
+            if kind == "number" && !sval.is_empty() {
+                if let Ok(n) = sval.parse::<f64>() { out.push_str(&alloc::format!("{:.0}", n)); } else { out.push_str(&sval); }
+            } else { out.push_str(&sval); }
+            i = if j < chars.len() { j + 1 } else { j };
+            continue;
+        }
+        out.push(c); i += 1;
+    }
+    Ok(out)
+}
+fn mf_pat(vm: &Vm, r: u32) -> String {
+    match vm.get_instance_field(r, "pattern") { Ok(Val::Ref(p)) if p != 0 => vm.str_of(p).map(String::from).unwrap_or_default(), _ => String::new() }
+}
+fn native_message_format_one(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let pat = mf_pat(vm, args[0].as_ref());
+    let out = mf_format(vm, &pat, &[args.get(1).copied().unwrap_or(Val::Ref(0))])?;
+    let r = vm.alloc_string(&out); Ok(Val::Ref(r))
+}
+fn native_message_format_arr(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let pat = mf_pat(vm, args[0].as_ref());
+    let arr = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let vals: Vec<Val> = if arr != 0 { match vm.obj(arr)?.data { ObjData::Array(ref a) => a.clone(), _ => Vec::new() } } else { Vec::new() };
+    let out = mf_format(vm, &pat, &vals)?;
+    let r = vm.alloc_string(&out); Ok(Val::Ref(r))
+}
+fn native_message_format_static(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let pat = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let arr = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let vals: Vec<Val> = if arr != 0 { match vm.obj(arr)?.data { ObjData::Array(ref a) => a.clone(), _ => Vec::new() } } else { Vec::new() };
+    let out = mf_format(vm, &pat, &vals)?;
+    let r = vm.alloc_string(&out); Ok(Val::Ref(r))
+}
+fn native_message_format_fp(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let pat = mf_pat(vm, args[0].as_ref());
+    let out = mf_format(vm, &pat, &[args.get(1).copied().unwrap_or(Val::Ref(0))])?;
+    let sb = args.get(2).map(|v| v.as_ref()).unwrap_or(0);
+    if sb != 0 {
+        let sr = vm.alloc_string(&out);
+        let _ = vm.invoke_virtual(sb, "append(Ljava/lang/String;)Ljava/lang/StringBuffer;", &[Val::Ref(sr)]);
+        return Ok(Val::Ref(sb));
+    }
+    let r = vm.alloc_string(&out); Ok(Val::Ref(r))
+}
+fn native_message_parse(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let arr = vm.alloc_array("[Ljava/lang/Object;", 1, Val::Ref(0))?;
+    if let ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data { a[0] = args.get(1).copied().unwrap_or(Val::Ref(0)); }
+    Ok(Val::Ref(arr))
+}
+fn native_message_parse_pos(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let pos = args.get(2).map(|v| v.as_ref()).unwrap_or(0);
+    if pos != 0 {
+        let s = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+        let _ = vm.set_instance_field(pos, "index", Val::Int(s.chars().count() as i32));
+    }
+    native_message_parse(vm, args)
 }

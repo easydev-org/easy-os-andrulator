@@ -69,6 +69,98 @@ open class XmlResourceParserImpl : XmlResourceParser {
     }
     override fun close() { closed = true }
 
+    /** Parse a plain-text XML document from an InputStream (XmlPullParser.setInput). */
+    override fun setInput(input: java.io.InputStream?, encoding: String?) {
+        events.clear()
+        val raw = try {
+            val b = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(4096)
+            if (input != null) {
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    b.write(buf, 0, n)
+                }
+            }
+            String(b.toByteArray(), java.nio.charset.StandardCharsets.UTF_8)
+        } catch (e: Throwable) { "" }
+        events.add(Event(org.xmlpull.v1.XmlPullParser.START_DOCUMENT, "", 0, null))
+        val root = parseXmlText(raw)
+        if (root != null) walk(root, 1)
+        events.add(Event(org.xmlpull.v1.XmlPullParser.END_DOCUMENT, "", 0, null))
+        index = 0
+    }
+    private fun parseXmlText(raw: String): LayoutNode? {
+        val rootHolder = LayoutNode("", HashMap(), ArrayList())
+        val stack = ArrayList<LayoutNode>()
+        stack.add(rootHolder)
+        var i = 0
+        val n = raw.length
+        while (i < n) {
+            val lt = raw.indexOf('<', i)
+            if (lt < 0) break
+            if (raw.startsWith("<!--", lt)) { val e = raw.indexOf("-->", lt + 4); i = if (e < 0) n else e + 3; continue }
+            if (raw.startsWith("<![CDATA[", lt)) { val e = raw.indexOf("]]>", lt + 9); i = if (e < 0) n else e + 3; continue }
+            if (raw.startsWith("<?", lt)) { val e = raw.indexOf("?>", lt + 2); i = if (e < 0) n else e + 2; continue }
+            if (raw.startsWith("<!", lt)) { val e = raw.indexOf('>', lt + 2); i = if (e < 0) n else e + 1; continue }
+            val gt = raw.indexOf('>', lt + 1)
+            if (gt < 0) break
+            var body = raw.substring(lt + 1, gt).trim()
+            i = gt + 1
+            if (body.startsWith("/")) {
+                if (stack.size > 1) stack.removeAt(stack.size - 1)
+                continue
+            }
+            var selfClosing = false
+            if (body.endsWith("/")) { selfClosing = true; body = body.substring(0, body.length - 1).trim() }
+            // tag name
+            var sp = 0
+            while (sp < body.length && !body[sp].isWhitespace()) sp++
+            val name = body.substring(0, sp)
+            if (name.isEmpty()) continue
+            val attrs = HashMap<Int, String>()
+            val named = HashMap<String, String>()
+            val attrTypes = HashMap<Int, Int>()
+            val namedTypes = HashMap<String, Int>()
+            var p = sp
+            while (p < body.length) {
+                while (p < body.length && body[p].isWhitespace()) p++
+                if (p >= body.length) break
+                val ks = p
+                while (p < body.length && !body[p].isWhitespace() && body[p] != '=') p++
+                val an = body.substring(ks, p)
+                while (p < body.length && body[p].isWhitespace()) p++
+                if (p >= body.length || body[p] != '=') { if (an.isNotEmpty()) { named[an] = "" }; continue }
+                p++
+                while (p < body.length && body[p].isWhitespace()) p++
+                if (p >= body.length) break
+                val q = body[p]
+                var av = ""
+                if (q == '"' || q == '\'') {
+                    p++
+                    val vs = p
+                    while (p < body.length && body[p] != q) p++
+                    av = body.substring(vs, p)
+                    if (p < body.length) p++
+                } else {
+                    val vs = p
+                    while (p < body.length && !body[p].isWhitespace()) p++
+                    av = body.substring(vs, p)
+                }
+                val local = if (an.contains(':')) an.substringAfter(':') else an
+                named[local] = av
+                namedTypes[local] = 0
+            }
+            val node = LayoutNode(name, attrs, ArrayList())
+            node.named.putAll(named)
+            node.attrTypes.putAll(attrTypes)
+            node.namedTypes.putAll(namedTypes)
+            stack.get(stack.size - 1).children.add(node)
+            if (!selfClosing) stack.add(node)
+        }
+        return if (rootHolder.children.size > 0) rootHolder.children[0] else null
+    }
+
     // ---- AttributeSet ----
     override fun getAttributeCount(): Int = currentNode()?.attrs?.size ?: 0
     private fun attrList(): ArrayList<Pair<Int, String>> {

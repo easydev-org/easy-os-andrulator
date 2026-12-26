@@ -572,8 +572,10 @@ class Configuration {
         smallestScreenWidthDp = other.smallestScreenWidthDp; fontScale = other.fontScale
         fontWeightAdjustment = other.fontWeightAdjustment; orientation = other.orientation
         uiMode = other.uiMode; screenLayout = other.screenLayout; keyboardHidden = other.keyboardHidden
-        hardKeyboardHidden = other.hardKeyboardHidden; locales = other.locales
+        hardKeyboardHidden = other.hardKeyboardHidden; locales = other.locales; localeValue = other.localeValue
     }
+    private var localeValue: java.util.Locale? = java.util.Locale.getDefault()
+    fun getLocale(): java.util.Locale? = localeValue
     var densityDpi: Int = android.util.DisplayInfo.densityDpi()
     var screenWidthDp: Int = (android.util.DisplayInfo.width() * 160 / android.util.DisplayInfo.densityDpi().coerceAtLeast(1))
     var screenHeightDp: Int = (android.util.DisplayInfo.height() * 160 / android.util.DisplayInfo.densityDpi().coerceAtLeast(1))
@@ -592,11 +594,12 @@ class Configuration {
         smallestScreenWidthDp = other.smallestScreenWidthDp; fontScale = other.fontScale
         fontWeightAdjustment = other.fontWeightAdjustment; orientation = other.orientation
         uiMode = other.uiMode; screenLayout = other.screenLayout; keyboardHidden = other.keyboardHidden
-        hardKeyboardHidden = other.hardKeyboardHidden; locales = other.locales
+        hardKeyboardHidden = other.hardKeyboardHidden; locales = other.locales; localeValue = other.localeValue
     }
     fun updateFrom(other: Configuration): Int { setTo(other); return 0 }
     fun getLocales(): android.os.LocaleList = (locales as? android.os.LocaleList) ?: android.os.LocaleList.getDefault()
-    fun setLocales(l: android.os.LocaleList?) { locales = l }
+    fun setLocales(l: android.os.LocaleList?) { locales = l; if (l != null && l.size() > 0) localeValue = l.get(0) }
+    fun setLocale(l: java.util.Locale?) { localeValue = l }
     companion object {
         const val ORIENTATION_PORTRAIT: Int = 1
         const val ORIENTATION_LANDSCAPE: Int = 2

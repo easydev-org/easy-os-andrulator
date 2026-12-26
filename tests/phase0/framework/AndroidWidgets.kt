@@ -42,7 +42,17 @@ open class LinearLayout : android.view.LinearLayout {
         constructor(context: Context?, attrs: AttributeSet?) : super(-2, -2)
         override fun toString(): String = "LinearLayout.LayoutParams(w=$width,h=$height,weight=$weight)"
     }
-    override fun generateLayoutParams(attrs: AttributeSet?): ViewGroup.LayoutParams = LayoutParams(android.view.ViewGroup.LayoutParams.widthOf(attrs), android.view.ViewGroup.LayoutParams.heightOf(attrs))
+    override fun generateLayoutParams(attrs: AttributeSet?): ViewGroup.LayoutParams {
+        val lp = LayoutParams(android.view.ViewGroup.LayoutParams.widthOf(attrs), android.view.ViewGroup.LayoutParams.heightOf(attrs))
+        if (attrs != null) {
+            for (i in 0 until attrs.getAttributeCount()) {
+                val name = attrs.getAttributeName(i)
+                if (name == "layout_weight") lp.weight = attrs.getAttributeValue(i)?.toFloatOrNull() ?: 0f
+                else if (name == "layout_gravity") lp.gravity = attrs.getAttributeValue(i)?.toIntOrNull() ?: -1
+            }
+        }
+        return lp
+    }
     override fun checkLayoutParams(p: ViewGroup.LayoutParams?): Boolean = p is LayoutParams
     override fun generateLayoutParams(p: ViewGroup.LayoutParams?): ViewGroup.LayoutParams {
         if (p is LayoutParams) return LayoutParams(p)
@@ -1101,3 +1111,36 @@ open class TextSwitcher : ViewSwitcher {
 }
 
 open class CheckedTextView2 : CheckedTextView()
+
+/** Minimal GridLayout: grid container with row/column specs. */
+open class GridLayout : ViewGroup {
+    private var rowsValue: Int = 0
+    private var colsValue: Int = 0
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    class LayoutParams : ViewGroup.MarginLayoutParams {
+        var rowSpec: Any? = null
+        var columnSpec: Any? = null
+        constructor(w: Int, h: Int) : super(w, h)
+        constructor(source: ViewGroup.LayoutParams) : super(source.width, source.height)
+    }
+    class Spec {
+        companion object {
+            @JvmStatic fun row(start: Int): Spec = Spec()
+            @JvmStatic fun row(start: Int, size: Int): Spec = Spec()
+            @JvmStatic fun column(start: Int): Spec = Spec()
+            @JvmStatic fun column(start: Int, size: Int): Spec = Spec()
+            @JvmStatic fun spec(start: Int, size: Int): Spec = Spec()
+        }
+    }
+    fun setRowCount(n: Int) { rowsValue = n }
+    fun setColumnCount(n: Int) { colsValue = n }
+    fun getRowCount(): Int = rowsValue
+    fun getColumnCount(): Int = colsValue
+    override fun generateLayoutParams(attrs: AttributeSet?): ViewGroup.LayoutParams = LayoutParams(android.view.ViewGroup.LayoutParams.widthOf(attrs), android.view.ViewGroup.LayoutParams.heightOf(attrs))
+    override fun generateLayoutParams(p: ViewGroup.LayoutParams?): ViewGroup.LayoutParams = if (p != null) LayoutParams(p) else LayoutParams(-2, -2)
+    override fun generateDefaultLayoutParams(): ViewGroup.LayoutParams = LayoutParams(-2, -2)
+    override fun checkLayoutParams(p: ViewGroup.LayoutParams?): Boolean = p is LayoutParams
+}

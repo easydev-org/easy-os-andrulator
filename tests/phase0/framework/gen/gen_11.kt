@@ -14,6 +14,16 @@ open class AssetManager {
         }
         return java.io.ByteArrayInputStream(bytes)
     }
+    fun openFd(fileName: String): AssetFileDescriptor {
+        val bytes = nativeOpen(fileName)
+        if (bytes == null) throw java.io.FileNotFoundException("Asset not found: " + fileName)
+        val afd = AssetFileDescriptor()
+        afd.declaredLengthValue = bytes.size.toLong()
+        afd.startOffsetValue = 0L
+        afd.lengthValue = bytes.size.toLong()
+        return afd
+    }
+    fun openNonAssetFd(fileName: String): AssetFileDescriptor = openFd(fileName)
     fun list(path: String): Array<String> = nativeList(path) ?: emptyArray()
     fun close() { }
     fun getLocales(): Array<String> = arrayOf("en-US")
@@ -25,4 +35,18 @@ open class AssetManager {
         const val ACCESS_STREAMING = 2
         const val ACCESS_BUFFER = 3
     }
+}
+
+open class AssetFileDescriptor {
+    internal var declaredLengthValue: Long = -1L
+    internal var startOffsetValue: Long = 0L
+    internal var lengthValue: Long = -1L
+    var fd: java.io.FileDescriptor? = null
+    constructor()
+    fun getDeclaredLength(): Long = declaredLengthValue
+    fun getStartOffset(): Long = startOffsetValue
+    fun getLength(): Long = lengthValue
+    fun getFileDescriptor(): java.io.FileDescriptor? = fd
+    fun createInputStream(): java.io.InputStream = java.io.ByteArrayInputStream(ByteArray(0))
+    fun close() { }
 }

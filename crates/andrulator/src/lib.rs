@@ -24,5 +24,6 @@ pub mod regex;
 pub mod zip;
 pub mod png;
 pub mod jar;
+pub mod stream;
 
 pub use vm::{Host, Vm, VmError, Val, run_app};

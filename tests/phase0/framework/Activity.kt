@@ -344,6 +344,9 @@ open class AppCompatActivity : FragmentActivity()
 open class Application : android.content.ContextWrapper {
     constructor() : super(null)
     constructor(base: Context?) : super(base)
+    override var applicationContext: Context
+        get() = this
+        set(value) { }
     override fun checkPermission(perm: String?, pid: Int, uid: Int): Int = 0
     open fun checkCallingPermission(perm: String?): Int = if (perm == null) 0 else checkSelfPermission(perm)
     interface ActivityLifecycleCallbacks {

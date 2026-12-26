@@ -203,7 +203,22 @@ open class LinearLayout : ViewGroup {
             if (source is LayoutParams) { weight = source.weight; gravity = source.gravity }
         }
     }
-    override fun generateLayoutParams(attrs: android.util.AttributeSet?): ViewGroup.LayoutParams = LayoutParams(android.view.ViewGroup.LayoutParams.widthOf(attrs), android.view.ViewGroup.LayoutParams.heightOf(attrs))
+    override fun generateLayoutParams(attrs: android.util.AttributeSet?): ViewGroup.LayoutParams {
+        val lp = LayoutParams(android.view.ViewGroup.LayoutParams.widthOf(attrs), android.view.ViewGroup.LayoutParams.heightOf(attrs))
+        if (attrs != null) {
+            for (i in 0 until attrs.getAttributeCount()) {
+                val name = attrs.getAttributeName(i)
+                if (name == "layout_weight") {
+                    val raw = attrs.getAttributeValue(i)
+                    lp.weight = raw?.toFloatOrNull() ?: 0f
+                } else if (name == "layout_gravity") {
+                    val raw = attrs.getAttributeValue(i)
+                    lp.gravity = raw?.toIntOrNull() ?: -1
+                }
+            }
+        }
+        return lp
+    }
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)

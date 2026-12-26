@@ -52,3 +52,33 @@ open class RingtoneManager(private val context: Context?) {
         @JvmStatic fun getValidRingtoneUri(context: Context?): Uri? = null
     }
 }
+
+/** Minimal SoundPool: loads/plays are accepted but produce no audio. */
+open class SoundPool {
+    private var nextId: Int = 1
+    constructor()
+    constructor(maxStreams: Int, streamType: Int, srcQuality: Int)
+    fun load(path: String, priority: Int): Int { val id = nextId; nextId += 1; return id }
+    fun load(context: Context?, resId: Int, priority: Int): Int { val id = nextId; nextId += 1; return id }
+    fun load(afd: android.content.res.AssetFileDescriptor, priority: Int): Int { val id = nextId; nextId += 1; return id }
+    fun load(fd: java.io.FileDescriptor, offset: Long, length: Long, priority: Int): Int { val id = nextId; nextId += 1; return id }
+    fun play(soundID: Int, leftVolume: Float, rightVolume: Float, priority: Int, loop: Int, rate: Float): Int = 1
+    fun stop(streamID: Int) { }
+    fun pause(streamID: Int) { }
+    fun resume(streamID: Int) { }
+    fun release() { }
+    fun unload(soundID: Int): Boolean = true
+    fun setVolume(streamID: Int, leftVolume: Float, rightVolume: Float) { }
+    fun setLoop(streamID: Int, loop: Int) { }
+    fun setRate(streamID: Int, rate: Float) { }
+    fun setPriority(streamID: Int, priority: Int) { }
+    fun setOnLoadCompleteListener(l: OnLoadCompleteListener?) { }
+    interface OnLoadCompleteListener { fun onLoadComplete(soundPool: SoundPool?, sampleId: Int, status: Int) }
+    open class Builder {
+        private var maxStreams: Int = 1
+        constructor()
+        fun setMaxStreams(maxStreams: Int): Builder { this.maxStreams = maxStreams; return this }
+        fun setAudioAttributes(attributes: AudioAttributes?): Builder = this
+        fun build(): SoundPool = SoundPool(maxStreams, 3, 0)
+    }
+}

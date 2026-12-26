@@ -885,6 +885,38 @@ fn x509_get_public_key(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Ref(o))
 }
 
+fn cert_factory_get_instance(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let o = vm.alloc_obj("Ljava/security/cert/CertificateFactory;")?;
+    Ok(Val::Ref(o))
+}
+/// Read all bytes from an InputStream via read([BII)I until EOF.
+fn read_stream_bytes(vm: &mut Vm, stream: u32) -> Result<Vec<u8>, VmError> {
+    let mut out: Vec<u8> = Vec::new();
+    if stream == 0 { return Ok(out); }
+    let tmp = vm.alloc_array("[B", 4096, Val::Int(0))?;
+    loop {
+        let n = match vm.invoke_virtual(stream, "read([BII)I", &[Val::Ref(tmp), Val::Int(0), Val::Int(4096)]) {
+            Ok(v) => v.as_int(),
+            Err(_) => break,
+        };
+        if n <= 0 { break; }
+        if let ObjData::Array(ref a) = vm.obj(tmp)?.data {
+            for i in 0..(n as usize).min(a.len()) { out.push((a[i].as_int() & 0xff) as u8); }
+        }
+    }
+    Ok(out)
+}
+fn cert_factory_generate_certificate(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let stream = ref_arg(args, 1);
+    let der = read_stream_bytes(vm, stream)?;
+    let c = vm.alloc_obj("Ljava/security/cert/X509Certificate;")?;
+    let ba = alloc_byte_array(vm, &der)?;
+    vm.set_instance_field(c, "encoded", Val::Ref(ba))?;
+    let dn = vm.alloc_string("CN=unknown");
+    vm.set_instance_field(c, "subjectDN", Val::Ref(dn))?;
+    Ok(Val::Ref(c))
+}
+
 fn cert_get_type(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let s = vm.alloc_string("X.509"); Ok(Val::Ref(s))
 }
@@ -1588,6 +1620,9 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/security/cert/Certificate;", "getPublicKey", "()Ljava/security/PublicKey;", ACC_PUBLIC, cert_get_public_key);
     vm.reg_method("Ljava/security/cert/Certificate;", "getEncoded", "()[B", ACC_PUBLIC, cert_get_encoded);
     vm.reg_method("Ljava/security/cert/Certificate;", "verify", "(Ljava/security/PublicKey;)V", ACC_PUBLIC, noop);
+    vm.reg_class("Ljava/security/cert/CertificateFactory;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/security/cert/CertificateFactory;", "getInstance", "(Ljava/lang/String;)Ljava/security/cert/CertificateFactory;", ACC_PUBLIC | ACC_STATIC, cert_factory_get_instance);
+    vm.reg_method("Ljava/security/cert/CertificateFactory;", "generateCertificate", "(Ljava/io/InputStream;)Ljava/security/cert/Certificate;", ACC_PUBLIC, cert_factory_generate_certificate);
     vm.reg_class("Ljava/security/cert/X509Certificate;", Some("Ljava/security/cert/Certificate;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
     vm.reg_inst_field("Ljava/security/cert/X509Certificate;", "subjectDN", "Ljava/security/Principal;");
     vm.reg_inst_field("Ljava/security/cert/X509Certificate;", "hostName", "Ljava/lang/String;");
