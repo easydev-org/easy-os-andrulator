@@ -1679,6 +1679,83 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/time/Instant;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_instant_equals);
     vm.reg_method("Ljava/time/Instant;", "hashCode", "()I", ACC_PUBLIC, native_instant_hash);
     vm.reg_method("Ljava/time/Instant;", "compareTo", "(Ljava/time/Instant;)I", ACC_PUBLIC, native_instant_compare);
+    vm.reg_method("Ljava/time/Instant;", "atZone", "(Ljava/time/ZoneId;)Ljava/time/ZonedDateTime;", ACC_PUBLIC, native_instant_at_zone);
+    vm.reg_method("Ljava/time/Instant;", "atOffset", "(Ljava/time/ZoneOffset;)Ljava/time/OffsetDateTime;", ACC_PUBLIC, native_instant_at_zone);
+    vm.reg_method("Ljava/time/Instant;", "plusSeconds", "(J)Ljava/time/Instant;", ACC_PUBLIC, native_instant_plus_seconds);
+    vm.reg_method("Ljava/time/Instant;", "minusSeconds", "(J)Ljava/time/Instant;", ACC_PUBLIC, native_instant_minus_seconds);
+    vm.reg_method("Ljava/time/Instant;", "plusMillis", "(J)Ljava/time/Instant;", ACC_PUBLIC, native_instant_plus_millis);
+    vm.reg_method("Ljava/time/Instant;", "minusMillis", "(J)Ljava/time/Instant;", ACC_PUBLIC, native_instant_minus_millis);
+    vm.reg_method("Ljava/time/Instant;", "getNano", "()I", ACC_PUBLIC, native_zero2);
+    vm.reg_method("Ljava/time/Instant;", "isBefore", "(Ljava/time/Instant;)Z", ACC_PUBLIC, native_instant_is_before);
+    vm.reg_method("Ljava/time/Instant;", "isAfter", "(Ljava/time/Instant;)Z", ACC_PUBLIC, native_instant_is_after);
+    vm.reg_method("Ljava/time/Instant;", "parse", "(Ljava/lang/CharSequence;)Ljava/time/Instant;", ACC_PUBLIC | ACC_STATIC, native_instant_parse);
+    // ZonedDateTime: instant millis + zone id (UTC offsets treated as UTC)
+    vm.reg_class("Ljava/time/ZonedDateTime;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;", "Ljava/lang/Comparable;"], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_inst_field("Ljava/time/ZonedDateTime;", "millis", "J");
+    vm.reg_inst_field("Ljava/time/ZonedDateTime;", "zone", "Ljava/lang/String;");
+    vm.reg_method("Ljava/time/ZonedDateTime;", "now", "()Ljava/time/ZonedDateTime;", ACC_PUBLIC | ACC_STATIC, native_zoneddt_now);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "now", "(Ljava/time/ZoneId;)Ljava/time/ZonedDateTime;", ACC_PUBLIC | ACC_STATIC, native_zoneddt_now_zone);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "of", "(Ljava/time/LocalDate;Ljava/time/LocalTime;Ljava/time/ZoneId;)Ljava/time/ZonedDateTime;", ACC_PUBLIC | ACC_STATIC, native_zoneddt_of);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "of", "(Ljava/time/LocalDateTime;Ljava/time/ZoneId;)Ljava/time/ZonedDateTime;", ACC_PUBLIC | ACC_STATIC, native_zoneddt_of2);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "toInstant", "()Ljava/time/Instant;", ACC_PUBLIC, native_zoneddt_to_instant);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "toLocalDate", "()Ljava/time/LocalDate;", ACC_PUBLIC, native_zoneddt_to_localdate);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "toLocalTime", "()Ljava/time/LocalTime;", ACC_PUBLIC, native_zoneddt_to_localtime);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "toLocalDateTime", "()Ljava/time/LocalDateTime;", ACC_PUBLIC, native_zoneddt_to_localdatetime);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "toEpochSecond", "()J", ACC_PUBLIC, native_instant_epoch_second);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "getYear", "()I", ACC_PUBLIC, native_zoneddt_year);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "getMonthValue", "()I", ACC_PUBLIC, native_zoneddt_month);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "getDayOfMonth", "()I", ACC_PUBLIC, native_zoneddt_day);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "getHour", "()I", ACC_PUBLIC, native_zoneddt_hour);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "getMinute", "()I", ACC_PUBLIC, native_zoneddt_minute);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "getSecond", "()I", ACC_PUBLIC, native_zoneddt_second);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "getDayOfWeek", "()Ljava/time/DayOfWeek;", ACC_PUBLIC, native_zoneddt_day_of_week);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "getZone", "()Ljava/time/ZoneId;", ACC_PUBLIC, native_zoneddt_get_zone);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "plusDays", "(J)Ljava/time/ZonedDateTime;", ACC_PUBLIC, native_zoneddt_plus_days);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "minusDays", "(J)Ljava/time/ZonedDateTime;", ACC_PUBLIC, native_zoneddt_minus_days);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "plusHours", "(J)Ljava/time/ZonedDateTime;", ACC_PUBLIC, native_zoneddt_plus_hours);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "plusMinutes", "(J)Ljava/time/ZonedDateTime;", ACC_PUBLIC, native_zoneddt_plus_minutes);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "plusSeconds", "(J)Ljava/time/ZonedDateTime;", ACC_PUBLIC, native_zoneddt_plus_seconds);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "withZoneSameInstant", "(Ljava/time/ZoneId;)Ljava/time/ZonedDateTime;", ACC_PUBLIC, native_zoneddt_with_zone);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "compareTo", "(Ljava/time/ZonedDateTime;)I", ACC_PUBLIC, native_instant_compare);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_instant_equals);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "hashCode", "()I", ACC_PUBLIC, native_instant_hash);
+    vm.reg_method("Ljava/time/ZonedDateTime;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_zoneddt_to_string);
+    vm.reg_class("Ljava/time/ZoneOffset;", Some("Ljava/time/ZoneId;"), &["Ljava/io/Serializable;", "Ljava/lang/Comparable;"], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_method("Ljava/time/ZoneOffset;", "of", "(Ljava/lang/String;)Ljava/time/ZoneOffset;", ACC_PUBLIC | ACC_STATIC, native_zoneid_of);
+    vm.reg_method("Ljava/time/ZoneOffset;", "ofHours", "(I)Ljava/time/ZoneOffset;", ACC_PUBLIC | ACC_STATIC, native_zoneid_of);
+    vm.reg_method("Ljava/time/ZoneOffset;", "UTC", "()Ljava/time/ZoneOffset;", ACC_PUBLIC | ACC_STATIC, native_zoneid_system_default);
+    // LocalDateTime / LocalTime
+    vm.reg_class("Ljava/time/LocalDateTime;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;", "Ljava/lang/Comparable;"], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_inst_field("Ljava/time/LocalDateTime;", "year", "I");
+    vm.reg_inst_field("Ljava/time/LocalDateTime;", "month", "I");
+    vm.reg_inst_field("Ljava/time/LocalDateTime;", "day", "I");
+    vm.reg_inst_field("Ljava/time/LocalDateTime;", "hour", "I");
+    vm.reg_inst_field("Ljava/time/LocalDateTime;", "minute", "I");
+    vm.reg_inst_field("Ljava/time/LocalDateTime;", "second", "I");
+    vm.reg_method("Ljava/time/LocalDateTime;", "now", "()Ljava/time/LocalDateTime;", ACC_PUBLIC | ACC_STATIC, native_ldt_now);
+    vm.reg_method("Ljava/time/LocalDateTime;", "now", "(Ljava/time/ZoneId;)Ljava/time/LocalDateTime;", ACC_PUBLIC | ACC_STATIC, native_ldt_now);
+    vm.reg_method("Ljava/time/LocalDateTime;", "of", "(IIIIII)Ljava/time/LocalDateTime;", ACC_PUBLIC | ACC_STATIC, native_ldt_of);
+    vm.reg_method("Ljava/time/LocalDateTime;", "of", "(Ljava/time/LocalDate;Ljava/time/LocalTime;)Ljava/time/LocalDateTime;", ACC_PUBLIC | ACC_STATIC, native_ldt_of2);
+    vm.reg_method("Ljava/time/LocalDateTime;", "toLocalDate", "()Ljava/time/LocalDate;", ACC_PUBLIC, native_ldt_to_localdate);
+    vm.reg_method("Ljava/time/LocalDateTime;", "toLocalTime", "()Ljava/time/LocalTime;", ACC_PUBLIC, native_ldt_to_localtime);
+    vm.reg_method("Ljava/time/LocalDateTime;", "getYear", "()I", ACC_PUBLIC, native_ldt_year);
+    vm.reg_method("Ljava/time/LocalDateTime;", "getMonthValue", "()I", ACC_PUBLIC, native_ldt_month);
+    vm.reg_method("Ljava/time/LocalDateTime;", "getDayOfMonth", "()I", ACC_PUBLIC, native_ldt_day);
+    vm.reg_method("Ljava/time/LocalDateTime;", "getHour", "()I", ACC_PUBLIC, native_ldt_hour);
+    vm.reg_method("Ljava/time/LocalDateTime;", "getMinute", "()I", ACC_PUBLIC, native_ldt_minute);
+    vm.reg_method("Ljava/time/LocalDateTime;", "getSecond", "()I", ACC_PUBLIC, native_ldt_second);
+    vm.reg_method("Ljava/time/LocalDateTime;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_ldt_to_string);
+    vm.reg_class("Ljava/time/LocalTime;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;", "Ljava/lang/Comparable;"], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_inst_field("Ljava/time/LocalTime;", "hour", "I");
+    vm.reg_inst_field("Ljava/time/LocalTime;", "minute", "I");
+    vm.reg_inst_field("Ljava/time/LocalTime;", "second", "I");
+    vm.reg_method("Ljava/time/LocalTime;", "of", "(II)Ljava/time/LocalTime;", ACC_PUBLIC | ACC_STATIC, native_lt_of);
+    vm.reg_method("Ljava/time/LocalTime;", "of", "(III)Ljava/time/LocalTime;", ACC_PUBLIC | ACC_STATIC, native_lt_of);
+    vm.reg_method("Ljava/time/LocalTime;", "now", "()Ljava/time/LocalTime;", ACC_PUBLIC | ACC_STATIC, native_lt_now);
+    vm.reg_method("Ljava/time/LocalTime;", "getHour", "()I", ACC_PUBLIC, native_lt_hour);
+    vm.reg_method("Ljava/time/LocalTime;", "getMinute", "()I", ACC_PUBLIC, native_lt_minute);
+    vm.reg_method("Ljava/time/LocalTime;", "getSecond", "()I", ACC_PUBLIC, native_lt_second);
+    vm.reg_method("Ljava/time/LocalTime;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_lt_to_string);
     vm.reg_class("Ljava/time/Clock;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
     vm.reg_inst_field("Ljava/time/Clock;", "millis", "J");
     vm.reg_method("Ljava/time/Clock;", "systemDefaultZone", "()Ljava/time/Clock;", ACC_PUBLIC | ACC_STATIC, native_clock_system_default);
@@ -5010,6 +5087,261 @@ fn native_zoneid_of(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_zoneid_get_id(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     match vm.get_instance_field(args[0].as_ref(), "id") { Ok(v @ Val::Ref(r)) if r != 0 => Ok(v), _ => { let s = vm.alloc_string("UTC"); Ok(Val::Ref(s)) } }
+}
+fn native_instant_at_zone(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let ms = instant_millis(vm, args[0].as_ref());
+    let z = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let zid = if z != 0 {
+        vm.invoke_virtual(z, "getId()Ljava/lang/String;", &[]).ok()
+            .and_then(|v| if let Val::Ref(r) = v { vm.str_of(r).map(String::from) } else { None })
+            .unwrap_or_else(|| String::from("UTC"))
+    } else { String::from("UTC") };
+    zoneddt_make(vm, ms, &zid)
+}
+fn zoneddt_make(vm: &mut Vm, ms: i64, zid: &str) -> Result<Val, VmError> {
+    vm.ensure_hierarchy("Ljava/time/ZonedDateTime;")?;
+    let o = vm.alloc_obj("Ljava/time/ZonedDateTime;")?;
+    vm.set_instance_field(o, "millis", Val::Long(ms))?;
+    let s = vm.alloc_string(zid);
+    vm.set_instance_field(o, "zone", Val::Ref(s))?;
+    Ok(Val::Ref(o))
+}
+fn zdt_offset_ms(vm: &Vm, r: u32) -> i64 {
+    // Zone ids like "+02:00" / "-05:00" carry an offset; "UTC"/"Z" are zero.
+    let zid = match vm.get_instance_field(r, "zone") { Ok(Val::Ref(p)) if p != 0 => vm.str_of(p).map(String::from).unwrap_or_default(), _ => String::new() };
+    parse_zone_offset_ms(&zid)
+}
+fn parse_zone_offset_ms(zid: &str) -> i64 {
+    let b = zid.as_bytes();
+    if b.len() >= 3 && (b[0] == b'+' || b[0] == b'-') {
+        let sign = if b[0] == b'-' { -1 } else { 1 };
+        let rest = &zid[1..];
+        let (h, m) = if let Some((hh, mm)) = rest.split_once(':') {
+            (hh.parse::<i64>().unwrap_or(0), mm.parse::<i64>().unwrap_or(0))
+        } else if rest.len() == 4 {
+            (rest[..2].parse::<i64>().unwrap_or(0), rest[2..].parse::<i64>().unwrap_or(0))
+        } else { (rest.parse::<i64>().unwrap_or(0), 0) };
+        return sign * (h * 3600_000 + m * 60_000);
+    }
+    0
+}
+fn zdt_local_ms(vm: &Vm, r: u32) -> i64 { instant_millis(vm, r) + zdt_offset_ms(vm, r) }
+fn native_instant_plus_seconds(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    native_instant_make(vm, instant_millis(vm, args[0].as_ref()) + args.get(1).map(|v| v.as_long()).unwrap_or(0) * 1000)
+}
+fn native_instant_minus_seconds(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    native_instant_make(vm, instant_millis(vm, args[0].as_ref()) - args.get(1).map(|v| v.as_long()).unwrap_or(0) * 1000)
+}
+fn native_instant_plus_millis(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    native_instant_make(vm, instant_millis(vm, args[0].as_ref()) + args.get(1).map(|v| v.as_long()).unwrap_or(0))
+}
+fn native_instant_minus_millis(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    native_instant_make(vm, instant_millis(vm, args[0].as_ref()) - args.get(1).map(|v| v.as_long()).unwrap_or(0))
+}
+fn native_instant_is_before(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = instant_millis(vm, args[0].as_ref());
+    let b = instant_millis(vm, args.get(1).map(|v| v.as_ref()).unwrap_or(0));
+    Ok(Val::Int(if a < b { 1 } else { 0 }))
+}
+fn native_instant_is_after(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let a = instant_millis(vm, args[0].as_ref());
+    let b = instant_millis(vm, args.get(1).map(|v| v.as_ref()).unwrap_or(0));
+    Ok(Val::Int(if a > b { 1 } else { 0 }))
+}
+fn native_instant_parse(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let ms = parse_iso_instant_ms(&s);
+    native_instant_make(vm, ms)
+}
+fn parse_iso_instant_ms(s: &str) -> i64 {
+    // yyyy-MM-ddTHH:mm:ss[.SSS][Z|+hh:mm]
+    let t = s.trim();
+    let (date, rest) = match t.split_once('T') { Some(x) => x, None => (t, "") };
+    let dp: Vec<&str> = date.split('-').collect();
+    if dp.len() < 3 { return 0; }
+    let y: i32 = dp[0].parse().unwrap_or(1970);
+    let mo: i32 = dp[1].parse().unwrap_or(1);
+    let d: i32 = dp[2].parse().unwrap_or(1);
+    let mut h = 0i64; let mut mi = 0i64; let mut sec = 0i64; let mut ms = 0i64; let mut off = 0i64;
+    if !rest.is_empty() {
+        let (time, zone) = if let Some(i) = rest.find(|c| c == 'Z' || c == '+' || c == '-') { (&rest[..i], &rest[i..]) } else { (rest, "") };
+        let tp: Vec<&str> = time.split(':').collect();
+        if tp.len() >= 2 { h = tp[0].parse().unwrap_or(0); mi = tp[1].parse().unwrap_or(0); }
+        if tp.len() >= 3 {
+            if let Some((ss, frac)) = tp[2].split_once('.') {
+                sec = ss.parse().unwrap_or(0);
+                let f = format!("{:0<3}", &frac[..frac.len().min(3)]);
+                ms = f.parse().unwrap_or(0);
+            } else { sec = tp[2].parse().unwrap_or(0); }
+        }
+        if !zone.is_empty() && zone != "Z" { off = parse_zone_offset_ms(zone); }
+    }
+    let days = days_from_civil(y, mo, d);
+    days * 86_400_000 + h * 3_600_000 + mi * 60_000 + sec * 1000 + ms - off
+}
+fn native_zoneddt_now(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let ms = vm.host.wall_ms();
+    zoneddt_make(vm, ms, "UTC")
+}
+fn native_zoneddt_now_zone(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let z = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
+    let zid = if z != 0 { vm.invoke_virtual(z, "getId()Ljava/lang/String;", &[]).ok().and_then(|v| if let Val::Ref(r) = v { vm.str_of(r).map(String::from) } else { None }).unwrap_or_else(|| String::from("UTC")) } else { String::from("UTC") };
+    let ms = vm.host.wall_ms();
+    zoneddt_make(vm, ms, &zid)
+}
+fn zdt_of_parts(vm: &mut Vm, ld: u32, lt: u32, z: u32) -> Result<Val, VmError> {
+    let y = match vm.get_instance_field(ld, "year") { Ok(Val::Int(v)) => v, _ => 1970 };
+    let mo = match vm.get_instance_field(ld, "month") { Ok(Val::Int(v)) => v, _ => 1 };
+    let d = match vm.get_instance_field(ld, "day") { Ok(Val::Int(v)) => v, _ => 1 };
+    let h = match vm.get_instance_field(lt, "hour") { Ok(Val::Int(v)) => v, _ => 0 };
+    let mi = match vm.get_instance_field(lt, "minute") { Ok(Val::Int(v)) => v, _ => 0 };
+    let s = match vm.get_instance_field(lt, "second") { Ok(Val::Int(v)) => v, _ => 0 };
+    let zid = if z != 0 { vm.invoke_virtual(z, "getId()Ljava/lang/String;", &[]).ok().and_then(|v| if let Val::Ref(r) = v { vm.str_of(r).map(String::from) } else { None }).unwrap_or_else(|| String::from("UTC")) } else { String::from("UTC") };
+    let off = parse_zone_offset_ms(&zid);
+    let ms = days_from_civil(y, mo, d) * 86_400_000 + h as i64 * 3_600_000 + mi as i64 * 60_000 + s as i64 * 1000 - off;
+    zoneddt_make(vm, ms, &zid)
+}
+fn native_zoneddt_of(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    zdt_of_parts(vm, args.get(0).map(|v| v.as_ref()).unwrap_or(0), args.get(1).map(|v| v.as_ref()).unwrap_or(0), args.get(2).map(|v| v.as_ref()).unwrap_or(0))
+}
+fn native_zoneddt_of2(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let ldt = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
+    let ld = vm.invoke_virtual(ldt, "toLocalDate()Ljava/time/LocalDate;", &[])?.as_ref();
+    let lt = vm.invoke_virtual(ldt, "toLocalTime()Ljava/time/LocalTime;", &[])?.as_ref();
+    zdt_of_parts(vm, ld, lt, args.get(1).map(|v| v.as_ref()).unwrap_or(0))
+}
+fn native_zoneddt_to_instant(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { native_instant_make(vm, instant_millis(vm, args[0].as_ref())) }
+fn native_zoneddt_to_localdate(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (y, mo, d, _, _, _, _) = civil_from_ms(zdt_local_ms(vm, args[0].as_ref()));
+    localdate_make(vm, y, mo, d)
+}
+fn native_zoneddt_to_localtime(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (_, _, _, h, mi, s, _) = civil_from_ms(zdt_local_ms(vm, args[0].as_ref()));
+    localtime_make(vm, h, mi, s)
+}
+fn native_zoneddt_to_localdatetime(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (y, mo, d, h, mi, s, _) = civil_from_ms(zdt_local_ms(vm, args[0].as_ref()));
+    localdt_make(vm, y, mo, d, h, mi, s)
+}
+fn native_zoneddt_year(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(civil_from_ms(zdt_local_ms(vm, args[0].as_ref())).0)) }
+fn native_zoneddt_month(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(civil_from_ms(zdt_local_ms(vm, args[0].as_ref())).1)) }
+fn native_zoneddt_day(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(civil_from_ms(zdt_local_ms(vm, args[0].as_ref())).2)) }
+fn native_zoneddt_hour(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(civil_from_ms(zdt_local_ms(vm, args[0].as_ref())).3)) }
+fn native_zoneddt_minute(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(civil_from_ms(zdt_local_ms(vm, args[0].as_ref())).4)) }
+fn native_zoneddt_second(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(civil_from_ms(zdt_local_ms(vm, args[0].as_ref())).5)) }
+fn native_zoneddt_day_of_week(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let wd = civil_from_ms(zdt_local_ms(vm, args[0].as_ref())).6; // 0=Sunday
+    let iso = if wd == 0 { 7 } else { wd };
+    let o = vm.alloc_obj("Ljava/time/DayOfWeek;")?;
+    vm.set_instance_field(o, "value", Val::Int(iso))?;
+    Ok(Val::Ref(o))
+}
+fn native_zoneddt_get_zone(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let zid = match vm.get_instance_field(args[0].as_ref(), "zone") { Ok(Val::Ref(p)) if p != 0 => vm.str_of(p).map(String::from).unwrap_or_default(), _ => String::from("UTC") };
+    let zs = vm.alloc_string(&zid);
+    native_zoneid_of(vm, &[Val::Ref(zs)])
+}
+fn zdt_add(vm: &mut Vm, args: &[Val], delta_ms: i64) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let ms = instant_millis(vm, r) + delta_ms;
+    let zid = match vm.get_instance_field(r, "zone") { Ok(Val::Ref(p)) if p != 0 => vm.str_of(p).map(String::from).unwrap_or_default(), _ => String::from("UTC") };
+    zoneddt_make(vm, ms, &zid)
+}
+fn native_zoneddt_plus_days(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { zdt_add(vm, args, args.get(1).map(|v| v.as_long()).unwrap_or(0) * 86_400_000) }
+fn native_zoneddt_minus_days(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { zdt_add(vm, args, -args.get(1).map(|v| v.as_long()).unwrap_or(0) * 86_400_000) }
+fn native_zoneddt_plus_hours(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { zdt_add(vm, args, args.get(1).map(|v| v.as_long()).unwrap_or(0) * 3_600_000) }
+fn native_zoneddt_plus_minutes(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { zdt_add(vm, args, args.get(1).map(|v| v.as_long()).unwrap_or(0) * 60_000) }
+fn native_zoneddt_plus_seconds(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { zdt_add(vm, args, args.get(1).map(|v| v.as_long()).unwrap_or(0) * 1000) }
+fn native_zoneddt_with_zone(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let z = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let zid = if z != 0 { vm.invoke_virtual(z, "getId()Ljava/lang/String;", &[]).ok().and_then(|v| if let Val::Ref(r) = v { vm.str_of(r).map(String::from) } else { None }).unwrap_or_else(|| String::from("UTC")) } else { String::from("UTC") };
+    zoneddt_make(vm, instant_millis(vm, args[0].as_ref()), &zid)
+}
+fn native_zoneddt_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let (y, mo, d, h, mi, s, _) = civil_from_ms(zdt_local_ms(vm, r));
+    let zid = match vm.get_instance_field(r, "zone") { Ok(Val::Ref(p)) if p != 0 => vm.str_of(p).map(String::from).unwrap_or_default(), _ => String::from("UTC") };
+    let out = if zid == "UTC" || zid == "Z" { alloc::format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", y, mo, d, h, mi, s) } else { alloc::format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{}", y, mo, d, h, mi, s, zid) };
+    let sr = vm.alloc_string(&out); Ok(Val::Ref(sr))
+}
+fn localdt_make(vm: &mut Vm, y: i32, mo: i32, d: i32, h: i32, mi: i32, s: i32) -> Result<Val, VmError> {
+    vm.ensure_hierarchy("Ljava/time/LocalDateTime;")?;
+    let o = vm.alloc_obj("Ljava/time/LocalDateTime;")?;
+    vm.set_instance_field(o, "year", Val::Int(y))?;
+    vm.set_instance_field(o, "month", Val::Int(mo))?;
+    vm.set_instance_field(o, "day", Val::Int(d))?;
+    vm.set_instance_field(o, "hour", Val::Int(h))?;
+    vm.set_instance_field(o, "minute", Val::Int(mi))?;
+    vm.set_instance_field(o, "second", Val::Int(s))?;
+    Ok(Val::Ref(o))
+}
+fn native_ldt_now(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let (y, mo, d, h, mi, s, _) = civil_from_ms(vm.host.wall_ms());
+    localdt_make(vm, y, mo, d, h, mi, s)
+}
+fn native_ldt_of(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    localdt_make(vm, args.get(0).map(|v| v.as_int()).unwrap_or(1970), args.get(1).map(|v| v.as_int()).unwrap_or(1), args.get(2).map(|v| v.as_int()).unwrap_or(1), args.get(3).map(|v| v.as_int()).unwrap_or(0), args.get(4).map(|v| v.as_int()).unwrap_or(0), args.get(5).map(|v| v.as_int()).unwrap_or(0))
+}
+fn native_ldt_of2(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let ld = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
+    let lt = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let y = match vm.get_instance_field(ld, "year") { Ok(Val::Int(v)) => v, _ => 1970 };
+    let mo = match vm.get_instance_field(ld, "month") { Ok(Val::Int(v)) => v, _ => 1 };
+    let d = match vm.get_instance_field(ld, "day") { Ok(Val::Int(v)) => v, _ => 1 };
+    let h = match vm.get_instance_field(lt, "hour") { Ok(Val::Int(v)) => v, _ => 0 };
+    let mi = match vm.get_instance_field(lt, "minute") { Ok(Val::Int(v)) => v, _ => 0 };
+    let s = match vm.get_instance_field(lt, "second") { Ok(Val::Int(v)) => v, _ => 0 };
+    localdt_make(vm, y, mo, d, h, mi, s)
+}
+fn native_ldt_to_localdate(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let y = match vm.get_instance_field(r, "year") { Ok(Val::Int(v)) => v, _ => 1970 };
+    let mo = match vm.get_instance_field(r, "month") { Ok(Val::Int(v)) => v, _ => 1 };
+    let d = match vm.get_instance_field(r, "day") { Ok(Val::Int(v)) => v, _ => 1 };
+    localdate_make(vm, y, mo, d)
+}
+fn native_ldt_to_localtime(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let h = match vm.get_instance_field(r, "hour") { Ok(Val::Int(v)) => v, _ => 0 };
+    let mi = match vm.get_instance_field(r, "minute") { Ok(Val::Int(v)) => v, _ => 0 };
+    let s = match vm.get_instance_field(r, "second") { Ok(Val::Int(v)) => v, _ => 0 };
+    localtime_make(vm, h, mi, s)
+}
+fn native_ldt_year(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(match vm.get_instance_field(args[0].as_ref(), "year") { Ok(Val::Int(v)) => v, _ => 1970 })) }
+fn native_ldt_month(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(match vm.get_instance_field(args[0].as_ref(), "month") { Ok(Val::Int(v)) => v, _ => 1 })) }
+fn native_ldt_day(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(match vm.get_instance_field(args[0].as_ref(), "day") { Ok(Val::Int(v)) => v, _ => 1 })) }
+fn native_ldt_hour(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(match vm.get_instance_field(args[0].as_ref(), "hour") { Ok(Val::Int(v)) => v, _ => 0 })) }
+fn native_ldt_minute(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(match vm.get_instance_field(args[0].as_ref(), "minute") { Ok(Val::Int(v)) => v, _ => 0 })) }
+fn native_ldt_second(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(match vm.get_instance_field(args[0].as_ref(), "second") { Ok(Val::Int(v)) => v, _ => 0 })) }
+fn native_ldt_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let g = |f: &str, d: i32| match vm.get_instance_field(r, f) { Ok(Val::Int(v)) => v, _ => d };
+    let out = alloc::format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}", g("year", 1970), g("month", 1), g("day", 1), g("hour", 0), g("minute", 0), g("second", 0));
+    let sr = vm.alloc_string(&out); Ok(Val::Ref(sr))
+}
+fn localtime_make(vm: &mut Vm, h: i32, mi: i32, s: i32) -> Result<Val, VmError> {
+    vm.ensure_hierarchy("Ljava/time/LocalTime;")?;
+    let o = vm.alloc_obj("Ljava/time/LocalTime;")?;
+    vm.set_instance_field(o, "hour", Val::Int(h))?;
+    vm.set_instance_field(o, "minute", Val::Int(mi))?;
+    vm.set_instance_field(o, "second", Val::Int(s))?;
+    Ok(Val::Ref(o))
+}
+fn native_lt_of(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    localtime_make(vm, args.get(0).map(|v| v.as_int()).unwrap_or(0), args.get(1).map(|v| v.as_int()).unwrap_or(0), args.get(2).map(|v| v.as_int()).unwrap_or(0))
+}
+fn native_lt_now(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let (_, _, _, h, mi, s, _) = civil_from_ms(vm.host.wall_ms());
+    localtime_make(vm, h, mi, s)
+}
+fn native_lt_hour(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(match vm.get_instance_field(args[0].as_ref(), "hour") { Ok(Val::Int(v)) => v, _ => 0 })) }
+fn native_lt_minute(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(match vm.get_instance_field(args[0].as_ref(), "minute") { Ok(Val::Int(v)) => v, _ => 0 })) }
+fn native_lt_second(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(match vm.get_instance_field(args[0].as_ref(), "second") { Ok(Val::Int(v)) => v, _ => 0 })) }
+fn native_lt_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let g = |f: &str| match vm.get_instance_field(r, f) { Ok(Val::Int(v)) => v, _ => 0 };
+    let out = alloc::format!("{:02}:{:02}:{:02}", g("hour"), g("minute"), g("second"));
+    let sr = vm.alloc_string(&out); Ok(Val::Ref(sr))
 }
 fn native_instant_now(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let ms = vm.host.wall_ms();
