@@ -147,6 +147,16 @@ class LayoutAttrResolver(val context: Context?, val node: LayoutNode) {
             if (tn == "id") return id.toString()
             val t = try { r.nativeResolveType(id) } catch (e: Throwable) { 0 }
             val d = try { r.nativeResolveData(id) } catch (e: Throwable) { 0 }
+            // Framework resource ids (android.R.*, package 0x01) referenced
+            // directly from a layout: ids resolve to themselves; colors/strings
+            // resolve through the flat framework maps exposed by the host.
+            if (id >= 0x01000000 && id < 0x02000000) {
+                if (t == 3) return try { r.nativeResolveString(id) } catch (e: Throwable) { "" }
+                if (t in 0x1c..0x1f) return "#" + d.toUInt().toString(16).padStart(8, '0')
+                // android.R.id.* lives in type 0x02 (attr/id); treat unknown
+                // framework refs as id references.
+                return id.toString()
+            }
             if (t == 3) return try { r.nativeResolveString(id) } catch (e: Throwable) { "" }
             if (t in 0x1c..0x1f) return "#" + d.toUInt().toString(16).padStart(8, '0')
             // id resources are self-referential references (data 0) -> the id itself
