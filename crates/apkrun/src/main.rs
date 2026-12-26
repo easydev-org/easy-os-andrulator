@@ -76,6 +76,19 @@ fn encode_layout(root: &andrulator_apk::AxmlElement) -> String {
     out
 }
 
+fn parse_hex_color(s: &str) -> Option<u32> {
+    let t = s.trim().strip_prefix('#')?;
+    u32::from_str_radix(t, 16).ok().map(|v| match t.len() {
+        3 => {
+            let r = (v >> 8) & 0xf; let g = (v >> 4) & 0xf; let b = v & 0xf;
+            0xff00_0000 | (r << 20) | (r << 16) | (g << 12) | (g << 8) | (b << 4) | b
+        }
+        6 => 0xff00_0000 | v,
+        8 => v,
+        _ => v,
+    })
+}
+
 /// Parsed Android framework resources (framework-res.apk). Used to resolve
 /// references into package 0x01 (android.R.*) that apps inherit from the
 /// platform theme/layouts. Loaded lazily from ANDR_FRAMEWORK_RES or the
@@ -403,6 +416,28 @@ fn main() {
             match *t {
                 0x03 => { strings.insert(*id, s.clone()); }
                 0x1c..=0x1f => { colors.insert(*id, *d); }
+                // Framework color references left symbolic (builtin fallback
+                // colors, or framework-res entries): resolve into the flat map.
+                0x01 => {
+                    if let Some(c) = andrulator::java::framework_color(*d) {
+                        colors.insert(*id, c);
+                    } else if let Some(ft) = framework_res() {
+                        let mut fcur = *d;
+                        for _ in 0..8 {
+                            match ft.get_entry(fcur) {
+                                Some(fe) if fe.res_type == 0x01 && fe.data != fcur => { fcur = fe.data; }
+                                Some(fe) if (0x1c..=0x1f).contains(&fe.res_type) => { colors.insert(*id, fe.data); break; }
+                                Some(fe) if fe.res_type == 0x03 => {
+                                    if let Some(fs) = ft.strings.get(fe.data as usize) {
+                                        if let Some(c) = parse_hex_color(fs) { colors.insert(*id, c); }
+                                    }
+                                    break;
+                                }
+                                _ => break,
+                            }
+                        }
+                    }
+                }
                 _ => {}
             }
         }
