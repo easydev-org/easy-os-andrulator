@@ -857,6 +857,14 @@ open class Canvas {
             nativeDrawBitmapPixels(handle, bitmap.pixels, w, h, dx.toInt(), dy.toInt(), if (dw > 0) dw else w, if (dh > 0) dh else h)
         }
     }
+    fun drawBitmapScaled(bitmap: Bitmap, left: Float, top: Float, right: Float, bottom: Float) {
+        val w = bitmap.widthValue; val h = bitmap.heightValue
+        if (w <= 0 || h <= 0) return
+        val x0 = mapX(left, top); val y0 = mapY(left, top)
+        val x1 = mapX(right, bottom); val y1 = mapY(right, bottom)
+        val iw = (x1 - x0).toInt(); val ih = (y1 - y0).toInt()
+        nativeDrawBitmapPixels(handle, bitmap.pixels, w, h, x0.toInt(), y0.toInt(), if (iw > 0) iw else 1, if (ih > 0) ih else 1)
+    }
     fun drawBitmap(bitmap: Bitmap, src: Rect?, dst: RectF, paint: Paint?) { drawBitmap(bitmap, dst.left, dst.top, paint) }
     fun drawBitmap(bitmap: Bitmap, src: Rect?, dst: Rect, paint: Paint?) { drawBitmap(bitmap, dst.left.toFloat(), dst.top.toFloat(), paint) }
     fun drawColor(color: Int) { nativeClearColor(handle, color) }
