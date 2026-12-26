@@ -65,14 +65,9 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
     private fun ensureContentRoot(): android.view.FrameLayout {
         var root = contentRoot
         if (root == null) {
-            val along = android.view.FrameLayout()
-            along.setId(0x01020002) // android.R.id.content
-            along.setLayoutParams(android.view.ViewGroup.LayoutParams(
-                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                android.view.ViewGroup.LayoutParams.MATCH_PARENT))
-            val decor = windowValue.getDecorView() as android.view.ViewGroup
+            val decor = windowValue.getDecorView()
             applyThemeWindowBackground(decor)
-            decor.addView(along)
+            val along = windowValue.prepareContentRoot()
             contentRoot = along
             root = along
         }

@@ -479,7 +479,20 @@ open class ProgressBar : View {
     open fun incrementProgressBy(d: Int) { progress += d }
 }
 
-open class SeekBar : ProgressBar {
+open class AbsSeekBar : ProgressBar {
+    private var thumbOffsetValue: Int = 0
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    open fun setThumbOffset(o: Int) { thumbOffsetValue = o }
+    open fun getThumbOffset(): Int = thumbOffsetValue
+    open fun setThumb(d: android.graphics.drawable.Drawable?) { }
+    open fun setKeyProgressIncrement(i: Int) { }
+    open fun getKeyProgressIncrement(): Int = 1
+}
+
+open class SeekBar : AbsSeekBar {
     constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
@@ -889,14 +902,77 @@ open class Spinner : ViewGroup {
     }
 }
 
-open class ViewSwitcher : ViewGroup {
+open class ViewAnimator : ViewGroup {
+    private var displayedChild: Int = 0
+    private var inAnimationValue: Any? = null
+    private var outAnimationValue: Any? = null
+    private var animateFirstView: Boolean = true
     constructor() : super()
     constructor(context: Context?) : super(context)
-    open fun showNext() { }
-    open fun showPrevious() { }
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    open fun setDisplayedChild(which: Int) { displayedChild = which; invalidate() }
+    open fun getDisplayedChild(): Int = displayedChild
+    open fun showNext() { if (getChildCount() > 0) displayedChild = (displayedChild + 1) % getChildCount() }
+    open fun showPrevious() { if (getChildCount() > 0) displayedChild = if (displayedChild <= 0) getChildCount() - 1 else displayedChild - 1 }
+    open fun setInAnimation(a: Any?) { inAnimationValue = a }
+    open fun setOutAnimation(a: Any?) { outAnimationValue = a }
+    open fun getInAnimation(): Any? = inAnimationValue
+    open fun getOutAnimation(): Any? = outAnimationValue
+    open fun setAnimateFirstView(b: Boolean) { animateFirstView = b }
+    open fun getAnimateFirstView(): Boolean = animateFirstView
+    open fun setInAnimation(context: Context?, resId: Int) { }
+    open fun setOutAnimation(context: Context?, resId: Int) { }
+    override fun addView(v: View, index: Int, params: ViewGroup.LayoutParams?) { super.addView(v, index, params) }
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec))
+        var maxW = 0; var maxH = 0
+        for (i in 0 until getChildCount()) {
+            val c = getChildAt(i) ?: continue
+            c.measure(widthMeasureSpec, heightMeasureSpec)
+            if (c.measuredWidth > maxW) maxW = c.measuredWidth
+            if (c.measuredHeight > maxH) maxH = c.measuredHeight
+        }
+        val wMode = MeasureSpec.getMode(widthMeasureSpec); val hMode = MeasureSpec.getMode(heightMeasureSpec)
+        val w = if (wMode == MeasureSpec.EXACTLY) MeasureSpec.getSize(widthMeasureSpec) else maxW
+        val h = if (hMode == MeasureSpec.EXACTLY) MeasureSpec.getSize(heightMeasureSpec) else maxH
+        setMeasuredDimension(if (fixedWidth > 0) fixedWidth else w, if (fixedHeight > 0) fixedHeight else h)
     }
+}
+
+open class ViewSwitcher : ViewAnimator {
+    interface ViewFactory { fun makeView(): View }
+    private var factory: ViewFactory? = null
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    open fun setFactory(f: ViewFactory?) { factory = f }
+    open fun getFactory(): ViewFactory? = factory
+    override fun addView(v: View, index: Int, params: ViewGroup.LayoutParams?) { super.addView(v, index, params) }
+}
+
+open class ImageSwitcher : ViewSwitcher {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    open fun setImageResource(resId: Int) {
+        val iv = (if (getChildCount() > 0) getChildAt(0) else null) as? ImageView
+        if (iv != null) iv.setImageResource(resId)
+    }
+    open fun setImageDrawable(d: android.graphics.drawable.Drawable?) {
+        val iv = (if (getChildCount() > 0) getChildAt(0) else null) as? ImageView
+        if (iv != null) iv.setImageDrawable(d)
+    }
+    open fun setImageURI(u: android.net.Uri?) { }
+    open fun getDrawable(): android.graphics.drawable.Drawable? = ((if (getChildCount() > 0) getChildAt(0) else null) as? ImageView)?.getDrawable()
+}
+
+open class TextSwitcher : ViewSwitcher {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    open fun setText(t: CharSequence?) { }
+    open fun setCurrentText(t: CharSequence?) { }
+    open fun getCurrentText(): CharSequence = ""
 }
 
 open class CheckedTextView2 : CheckedTextView()

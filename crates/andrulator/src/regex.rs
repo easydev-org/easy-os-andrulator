@@ -88,6 +88,16 @@ impl Parser {
                 None | Some('|') | Some(')') => break,
                 _ => {}
             }
+            // \Q...\E literal quoting (Pattern.quote / Kotlin Regex.escape)
+            if self.peek() == Some('\\') && self.p.get(self.i + 1) == Some(&'Q') {
+                self.i += 2;
+                while self.i < self.p.len() {
+                    if self.p[self.i] == '\\' && self.p.get(self.i + 1) == Some(&'E') { self.i += 2; break; }
+                    seq.push(Node::Char(self.p[self.i]));
+                    self.i += 1;
+                }
+                continue;
+            }
             let atom = self.parse_atom()?;
             let node = self.parse_quant(atom)?;
             seq.push(node);
@@ -149,7 +159,7 @@ impl Parser {
                     // named group (?<name>...) — treat as capturing
                     self.i += 1;
                     while let Some(ch) = self.peek() { self.i += 1; if ch == '>' { break; } }
-                    let idx = self.ngroups; self.ngroups += 1;
+                    let idx = self.ngroups + 1; self.ngroups += 1;
                     let body = self.parse_alt()?; self.expect(')')?;
                     return Ok(Node::Group { idx: Some(idx), body: alloc::boxed::Box::new(body) });
                 }
@@ -157,7 +167,7 @@ impl Parser {
                     // (?P<name>...) named group
                     self.i += 1;
                     if self.peek() == Some('<') { self.i += 1; while let Some(ch) = self.peek() { self.i += 1; if ch == '>' { break; } } }
-                    let idx = self.ngroups; self.ngroups += 1;
+                    let idx = self.ngroups + 1; self.ngroups += 1;
                     let body = self.parse_alt()?; self.expect(')')?;
                     return Ok(Node::Group { idx: Some(idx), body: alloc::boxed::Box::new(body) });
                 }
@@ -190,7 +200,7 @@ impl Parser {
                 _ => return Err(String::from("unsupported group construct")),
             }
         }
-        let idx = self.ngroups; self.ngroups += 1;
+        let idx = self.ngroups + 1; self.ngroups += 1;
         let body = self.parse_alt()?;
         self.expect(')')?;
         Ok(Node::Group { idx: Some(idx), body: alloc::boxed::Box::new(body) })
@@ -483,16 +493,17 @@ impl Regex {
     }
 
     fn rep(&self, body: &Node, min: usize, max: Option<usize>, greedy: bool, s: &[char], pos: usize, flags: Flags, caps: &mut Caps, cont: &mut dyn FnMut(usize, &mut Caps) -> bool) -> bool {
-        // Collect possible positions after repeated matches (with captures snapshot per count),
-        // preferring greedy (longest first) or lazy (shortest first).
+        // levels[k] = all reachable positions/captures after exactly k
+        // repetitions (bounded). Continuation is tried from the largest
+        // level (greedy) or smallest (lazy) so backtracking to shorter
+        // repetitions works.
         struct State { pos: usize, caps: Caps }
-        let mut states: Vec<State> = vec![State { pos, caps: caps.clone() }];
-        let mut count = 0usize;
+        let mut levels: Vec<Vec<State>> = vec![vec![State { pos, caps: caps.clone() }]];
         let hard_max = max.unwrap_or(usize::MAX);
+        let mut count = 0usize;
         while count < hard_max {
             let mut next_states: Vec<State> = Vec::new();
-            for st in states.iter() {
-                // Match body once at st.pos, collecting all possible ends
+            for st in levels[count].iter() {
                 let mut ends: Vec<(usize, Caps)> = Vec::new();
                 {
                     let mut c = |p2: usize, caps2: &mut Caps| -> bool {
@@ -503,36 +514,32 @@ impl Regex {
                     let _ = self.m(body, s, st.pos, flags, &mut tmp, &mut c);
                 }
                 for (ep, ec) in ends {
-                    // guard against zero-width repetition loops
                     if ep == st.pos && count >= min { continue; }
                     next_states.push(State { pos: ep, caps: ec });
                 }
             }
             if next_states.is_empty() { break; }
             count += 1;
-            states = next_states;
-            if states.len() > 4096 { states.truncate(4096); }
-            // If this count satisfies min and greedy, try continuation before expanding further.
-            if count >= min {
-                if greedy {
-                    // try continuation at this deeper count first? We iterate counts downward after collecting;
-                    // simpler: keep collecting up to hard_max, then try from largest count.
+            let mut seen: Vec<usize> = Vec::new();
+            next_states.retain(|st| { if seen.contains(&st.pos) { false } else { seen.push(st.pos); true } });
+            if next_states.len() > 4096 { next_states.truncate(4096); }
+            levels.push(next_states);
+            if max.is_none() && count > s.len().saturating_add(2) { break; }
+        }
+        let last = levels.len() - 1;
+        if greedy {
+            for k in (min..=last).rev() {
+                for st in levels[k].iter() {
+                    let mut c2 = st.caps.clone();
+                    if cont(st.pos, &mut c2) { *caps = c2; return true; }
                 }
             }
-        }
-        // states[k] = positions after k+1 matches; index 0 is zero matches
-        let mut all: Vec<State> = Vec::with_capacity(states.len() + 1);
-        all.push(State { pos, caps: caps.clone() });
-        all.extend(states);
-        if greedy {
-            for k in (min..all.len()).rev() {
-                let mut c2 = all[k].caps.clone();
-                if cont(all[k].pos, &mut c2) { *caps = c2; return true; }
-            }
         } else {
-            for k in min..all.len() {
-                let mut c2 = all[k].caps.clone();
-                if cont(all[k].pos, &mut c2) { *caps = c2; return true; }
+            for k in min..=last {
+                for st in levels[k].iter() {
+                    let mut c2 = st.caps.clone();
+                    if cont(st.pos, &mut c2) { *caps = c2; return true; }
+                }
             }
         }
         false

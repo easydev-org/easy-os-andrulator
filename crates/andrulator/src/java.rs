@@ -3714,9 +3714,18 @@ fn native_coll_sort_null(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_al_hash(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(1)) }
 fn native_al_tostring(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
-    let r = svm_list_size(vm, args[0].as_ref());
-    let _ = r;
-    let s = String::from("[]");
+    let r = args[0].as_ref();
+    let (size, data) = al_state(vm, r);
+    let mut s = String::from("[");
+    for i in 0..size {
+        if i > 0 { s.push_str(", "); }
+        let v = if let crate::vm::ObjData::Array(ref a) = vm.obj(data)?.data { a[i as usize] } else { Val::Ref(0) };
+        let vr = v.as_ref();
+        if vr == 0 { s.push_str("null"); }
+        else if let Some(x) = vm.str_of(vr).map(String::from) { s.push_str(&x); }
+        else { let t = vm.invoke_virtual(vr, "toString()Ljava/lang/String;", &[])?; if let Some(x) = vm.str_of(t.as_ref()).map(String::from) { s.push_str(&x); } }
+    }
+    s.push(']');
     let x = vm.alloc_string(&s); Ok(Val::Ref(x))
 }
 fn svm_list_size(vm: &mut Vm, r: u32) -> i32 { let (s, _) = al_state(vm, r); s }

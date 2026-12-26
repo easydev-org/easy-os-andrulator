@@ -167,6 +167,15 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/StackTraceElement;", "getLineNumber", "()I", ACC_PUBLIC, native_false2);
     vm.reg_class("Ljava/lang/Error;", Some("Ljava/lang/Throwable;"), &[], ACC_PUBLIC);
     vm.reg_class("Ljava/lang/AssertionError;", Some("Ljava/lang/Error;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/lang/AssertionError;", "<init>", "(Ljava/lang/Object;)V", ACC_PUBLIC, |vm, a| {
+        let msg = if let Some(Val::Ref(r)) = a.get(1) {
+            if *r != 0 { vm.invoke_virtual(*r, "toString()Ljava/lang/String;", &[]).ok().and_then(|v| vm.str_of(v.as_ref()).map(String::from)).unwrap_or_default() } else { String::new() }
+        } else { String::new() };
+        let sr = vm.alloc_string(&msg); vm.set_instance_field(a[0].as_ref(), "detailMessage", Val::Ref(sr))?; Ok(Val::Int(0))
+    });
+    for sig in ["()V", "(Ljava/lang/String;)V", "(Ljava/lang/String;Ljava/lang/Throwable;)V", "(Z)V", "(ZI)V", "(ZLjava/lang/String;)V", "(ZLjava/lang/Object;)V"] {
+        vm.reg_method("Ljava/lang/AssertionError;", "<init>", sig, ACC_PUBLIC, native_noop);
+    }
     vm.reg_class("Ljava/lang/InternalError;", Some("Ljava/lang/Error;"), &[], ACC_PUBLIC);
     vm.reg_class("Ljava/lang/NoClassDefFoundError;", Some("Ljava/lang/LinkageError;"), &[], ACC_PUBLIC);
     vm.reg_class("Ljava/lang/NoSuchFieldError;", Some("Ljava/lang/IncompatibleClassChangeError;"), &[], ACC_PUBLIC);

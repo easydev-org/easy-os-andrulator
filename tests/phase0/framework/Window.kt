@@ -13,12 +13,40 @@ open class Window {
     private var statusBarColorValue: Int = 0
     private var navigationBarColorValue: Int = 0
 
+    /** PhoneWindow has a content root (android.R.id.content) inside the decor
+     *  from the start; AppCompat/FrameLayout subdecor code looks it up and
+     *  relocates it. Create/reuse one when needed. */
+    fun prepareContentRoot(): FrameLayout {
+        var r = findRootWithId(decorViewValue, 0x01020002)
+        if (r != null) return r
+        val f = FrameLayout()
+        f.setId(0x01020002)
+        f.context = contextValue
+        f.setLayoutParams(ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT))
+        decorViewValue.addView(f)
+        return f
+    }
+    private fun findRootWithId(v: View, id: Int): FrameLayout? {
+        if (v.getId() == id && v is FrameLayout) return v
+        if (v is ViewGroup) {
+            for (i in 0 until v.getChildCount()) {
+                val c = v.getChildAt(i) ?: continue
+                val f = findRootWithId(c, id)
+                if (f != null) return f
+            }
+        }
+        return null
+    }
     fun setContentView(view: View) {
         contentViewValue = view
-        decorViewValue.addView(view)
+        val root = prepareContentRoot()
+        if (view.getParent() != null) (view.getParent() as ViewGroup).removeView(view)
+        root.addView(view)
     }
     fun setContentView(view: View, params: ViewGroup.LayoutParams?) { setContentView(view) }
-    fun attachContext(c: Context) { decorViewValue.context = c; contextValue = c }
+    fun attachContext(c: Context?) { decorViewValue.context = c; contextValue = c }
     fun getDecorViewGroup(): ViewGroup = decorViewValue
     fun setDecorView(d: ViewGroup) { decorViewValue = d }
     fun getDecorView(): View = decorViewValue

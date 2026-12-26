@@ -255,6 +255,31 @@ fn fill_res_data(res: &mut andrulator::android::ResData, apk: &Apk, arsc: &andru
             }
         }
     }
+    // Framework style bags (android:style/* from framework-res.apk): app theme
+    // parent chains terminate at framework styles (e.g. Theme.Material.*), and
+    // AppCompat validates windowActionBar/windowNoTitle flags inherited through
+    // that chain. Only inline scalar items are merged (references/strings would
+    // dangle because framework resource values are not loaded into the table).
+    if let Some(ft) = fw {
+        for p in ft.packages.iter() {
+            for (id, e) in p.full.iter() {
+                if *id < 0x0100_0000 || *id >= 0x0200_0000 { continue; }
+                if res.bags.contains_key(id) { continue; }
+                if let Some(bag) = &e.bag {
+                    let items: Vec<(u32, u8, u32)> = bag.items.iter()
+                        .filter(|(_, v)| v.res_type != andrulator_apk::TYPE_REFERENCE && v.res_type != andrulator_apk::TYPE_STRING)
+                        .map(|(a, v)| (*a, v.res_type, v.data))
+                        .collect();
+                    if !items.is_empty() || bag.parent != 0 {
+                        res.bags.insert(*id, (bag.parent, items));
+                    }
+                    if !res.info.contains_key(id) {
+                        res.info.insert(*id, (String::from("style"), e.key.clone()));
+                    }
+                }
+            }
+        }
+    }
     // Theme: application android:theme (0x01010000) else first activity's theme.
     let mut theme = 0u32;
     if let Some(app) = manifest_root.child("application") {

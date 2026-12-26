@@ -65,9 +65,9 @@ open class Dialog : android.view.Window.Callback {
     internal var windowValue: android.view.Window = android.view.Window()
     internal var contentView: android.view.View? = null
     internal var showing: Boolean = false
-    constructor() { windowValue.setCallback(this) }
-    constructor(context: android.content.Context?, themeResId: Int) { contextValue = context; windowValue.setCallback(this) }
-    constructor(context: android.content.Context?) { contextValue = context; windowValue.setCallback(this) }
+    constructor() { windowValue.setCallback(this); windowValue.prepareContentRoot() }
+    constructor(context: android.content.Context?, themeResId: Int) { contextValue = context; windowValue.setCallback(this); windowValue.attachContext(context); windowValue.prepareContentRoot() }
+    constructor(context: android.content.Context?) { contextValue = context; windowValue.setCallback(this); windowValue.attachContext(context); windowValue.prepareContentRoot() }
     open fun addContentView(view: android.view.View?, params: android.view.ViewGroup.LayoutParams?) { }
     open fun getWindow(): android.view.Window = windowValue
     open fun getContext(): android.content.Context? = contextValue

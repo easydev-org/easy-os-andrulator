@@ -364,7 +364,7 @@ open class Resources {
             mergeStyle(style, true, 0)
         }
         private fun mergeStyle(style: Int, top: Boolean, depth: Int) {
-            if (style == 0 || depth > 24) return
+            if (style == 0 || depth > 80) return
             val parent = res.nativeBagParent(style)
             val items = res.nativeBagItems(style)
             // first apply this style's own items (top-level overrides parents)
@@ -375,6 +375,23 @@ open class Resources {
                     val tv = TypedValue(); tv.type = type; tv.data = data; tv.resourceId = 0
                     if (type == 1) tv.resourceId = data
                     attrs.put(attr, tv)
+                    // Framework style items (e.g. windowActionBar/windowNoTitle
+                    // from Theme.Material.*) also satisfy an app-defined attr of
+                    // the same name (AppCompat's compatibility attrs); AppCompat
+                    // checks its own attr id via hasValue.
+                    if (attr < 0x02000000) {
+                        val nm = try { res.nativeGetEntryName(attr) } catch (e: Throwable) { "" }
+                        if (nm.isNotEmpty()) {
+                            val appAttr = try { res.nativeFindIdentifier("attr", nm) } catch (e: Throwable) { 0 }
+                            // An "(attribute) appAttr" value is an alias from the
+                            // framework attr to the app attr; mapping the key would
+                            // create a self-reference that shadows the real app attr.
+                            val selfAlias = type == 2 && data == appAttr
+                            if (appAttr != 0 && appAttr != attr && !selfAlias) {
+                                if (top || !attrs.containsKey(appAttr)) attrs.put(appAttr, tv)
+                            }
+                        }
+                    }
                 }
                 i += 3
             }
@@ -392,7 +409,7 @@ open class Resources {
             var str = raw.string?.toString()
             var cur = raw
             var d = depth
-            while (resolveRefs && d < 24) {
+            while (resolveRefs && d < 40) {
                 if (type == 1 && data != 0) {
                     val id = data
                     val nt = res.nativeResolveType(id)
@@ -485,7 +502,7 @@ open class Resources {
             return m
         }
         private fun mergeStyleInto(target: HashMap<Int, TypedValue>, style: Int, depth: Int) {
-            if (style == 0 || depth > 24) return
+            if (style == 0 || depth > 80) return
             val parent = res.nativeBagParent(style)
             val items = res.nativeBagItems(style)
             var i = 0

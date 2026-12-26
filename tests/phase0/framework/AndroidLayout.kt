@@ -567,7 +567,11 @@ open class LayoutInflater(val context: Context?) {
         val ar = LayoutAttrResolver(ctx, node)
         val idRaw = ar.str(XmlAttrs.ID)
         val id = if (idRaw.startsWith("@")) idRaw.substring(1).toIntOrNull() ?: 0 else idRaw.toIntOrNull() ?: 0
-        if (id != 0) view.setId(id)
+        // A factory-created view may deliberately override the XML id (AppCompat's
+        // subdecor factory relocates the original content view and gives the new
+        // ContentFrameLayout android.R.id.content); do not overwrite a non-default
+        // id it already assigned.
+        if (id != 0 && (factoryView == null || view.getId() == -1)) view.setId(id)
         if (ar.has(XmlAttrs.VISIBILITY)) {
             val v = ar.str(XmlAttrs.VISIBILITY)
             view.setVisibility(if (v == "gone" || v == "8") 8 else if (v == "invisible" || v == "4") 4 else 0)

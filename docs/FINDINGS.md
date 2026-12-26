@@ -1569,3 +1569,34 @@ host regressions (`phase7`..`phase17`) green.
   DecimalFormatSymbols/NumberFormat/Locale/EnumSet/PriorityBlockingQueue.
 - Verified: Aisleron, CaptainsLog, activeTAN, Notally, Spoolmaker render
   rc=0; 11-APK baseline unchanged (fossifyclock text=16).
+
+## FIXED: regex backtracking/capture numbering, framework theme bags, AppCompat subdecor (2026-12-26)
+
+- Regex engine: `rep()` kept only the last repetition count, so a quantifier
+  followed by a literal (`a.*b`, `\{(.+?)\}`) never backtracked to shorter
+  repetitions. It now keeps all levels and tries the continuation from the
+  largest/smallest count (greedy/lazy). Added `\Q...\E` literal quoting
+  (`Pattern.quote`). Capture groups are numbered from 1 (group 0 is the
+  whole match); previously group(1) collided with slot 0 and returned null.
+  This fixed Navigation route pattern parsing (`net_daverix_urlforward`
+  renders rc=0; ruammij proceeds past route validation).
+- `ArrayList.toString()` now prints real elements (was always "[]").
+- Framework-res style bags (`android:style/*` from framework-res.apk, scalar
+  items only) are merged into the resource table under 0x01xxxxxx so app
+  theme parent chains ending at Theme.Material.* resolve
+  windowActionBar/windowNoTitle (AppCompat ThemeEnforcement). When merging,
+  framework attr items are aliased onto app-defined attrs of the same name,
+  skipping self-alias `(attribute) appAttr` values (which otherwise created a
+  self-reference shadowing the real app attr, e.g. colorControlHighlight).
+- `Context.setTheme(resid)` now merges the style onto the inherited theme
+  instead of replacing it (ThemeOverlay / postSplashScreenTheme semantics).
+- `Window.prepareContentRoot()` creates/reuses android.R.id.content inside
+  the decor; Dialog ctors call it; Activity uses it. Factory-created views
+  keep an explicitly assigned id (AppCompat subdecor relocates content to a
+  new ContentFrameLayout with android.R.id.content).
+- `ViewAnimator`/`ViewSwitcher`/`ImageSwitcher`/`TextSwitcher`/`AbsSeekBar`
+  real class hierarchy; `RadioGroup` real widget; `AssertionError(Object)`.
+- Verified: 14/15 corpus2 APKs render rc=0 (aisleron, captainslog, activeTAN,
+  notally, spoolmaker, flashdim, signalsense, domi home, privacyflip,
+  material files, tusky, fossify calendar/messages/notes); 11-APK baseline
+  improvements: wgautoconnect rc=0, urlforward rc=0, fdroid text=5.

@@ -316,7 +316,23 @@ open class Context {
         }
         return t
     }
-    open fun setTheme(resid: Int) { themeResId = resid; val t = resources.newTheme(); if (resid != 0) t.applyStyle(resid); themeValue = t }
+    open fun setTheme(resid: Int) {
+        // Android applies the style onto the current theme (which already
+        // carries the inherited manifest/context theme) rather than replacing
+        // it: app themes can be overlays (ThemeOverlay.*, postSplashScreenTheme)
+        // that rely on attributes inherited from the base theme.
+        val base = themeValue
+        val t = if (base != null) {
+            val nt = resources.newTheme(); nt.setTo(base); nt
+        } else {
+            resources.newTheme()
+        }
+        val cur = if (themeResId != 0) themeResId else try { resources.nativeGetThemeResId() } catch (e: Throwable) { 0 }
+        if (themeResId == 0 && cur != 0 && cur != resid) t.applyStyle(cur)
+        if (resid != 0) t.applyStyle(resid)
+        themeValue = t
+        if (resid != 0) themeResId = resid
+    }
     fun getThemeResId(): Int = if (themeResId != 0) themeResId else try { resources.nativeGetThemeResId() } catch (e: Throwable) { 0 }
     fun obtainStyledAttributes(attrs: IntArray): android.content.res.TypedArray = getTheme().obtainStyledAttributes(attrs)
     fun obtainStyledAttributes(set: android.util.AttributeSet?, attrs: IntArray): android.content.res.TypedArray = getTheme().obtainStyledAttributes(set, attrs)
