@@ -254,22 +254,79 @@ class LayoutAttrResolver(val context: Context?, val node: LayoutNode) {
 /** AttributeSet backed by a parsed layout node. */
 open class AttributeSetImpl(val node: LayoutNode) : AttributeSet {
     var ids: IntArray = IntArray(0)
-    override fun getAttributeCount(): Int = node.attrs.size
-    override fun getAttributeNameResource(index: Int): Int = 0
-    override fun getAttributeIntValue(namespace: String?, attribute: String?, defaultValue: Int): Int = defaultValue
-    override fun getAttributeIntValue(index: Int, defaultValue: Int): Int = defaultValue
-    override fun getAttributeBooleanValue(namespace: String?, attribute: String?, defaultValue: Boolean): Boolean = defaultValue
-    override fun getAttributeBooleanValue(index: Int, defaultValue: Boolean): Boolean = defaultValue
-    override fun getAttributeFloatValue(namespace: String?, attribute: String?, defaultValue: Float): Float = defaultValue
-    override fun getAttributeFloatValue(index: Int, defaultValue: Float): Float = defaultValue
-    override fun getAttributeValue(namespace: String?, attribute: String?): String? = null
-    override fun getAttributeValue(index: Int): String? = null
+    // Deterministic attribute ordering: named (android:*/app:*) attributes
+    // first (sorted by name), then numeric resource-id attributes.
+    internal val names: ArrayList<String> = ArrayList<String>()
+    internal val nameAt: ArrayList<String> = ArrayList<String>()
+    init {
+        for (k in node.named.keys) { nameAt.add(k); names.add(k) }
+        for (k in node.attrs.keys) { nameAt.add(k.toString()); names.add("") }
+    }
+    private fun resolveAttrInt(v: String): Int {
+        if (v.isEmpty()) return 0
+        if (v.startsWith("@")) {
+            val n = v.substring(1)
+            return n.toLongOrNull()?.toInt() ?: 0
+        }
+        if (v.startsWith("#")) return parseHexColor(v)
+        return v.toLongOrNull()?.toInt() ?: v.toDoubleOrNull()?.toInt() ?: 0
+    }
+    override fun getAttributeCount(): Int = nameAt.size
+    override fun getAttributeName(index: Int): String? = if (index in nameAt.indices) nameAt[index] else null
+    override fun getAttributeNamespace(index: Int): String? = "http://schemas.android.com/apk/res/android"
+    override fun getAttributeNameResource(index: Int): Int {
+        val n = getAttributeName(index) ?: return 0
+        return n.toIntOrNull() ?: 0
+    }
+    override fun getAttributeIntValue(namespace: String?, attribute: String?, defaultValue: Int): Int {
+        val a = attribute ?: return defaultValue
+        val v = node.named[a] ?: return defaultValue
+        return resolveAttrInt(v)
+    }
+    override fun getAttributeIntValue(index: Int, defaultValue: Int): Int {
+        val v = getAttributeValue(index) ?: return defaultValue
+        return resolveAttrInt(v)
+    }
+    override fun getAttributeBooleanValue(namespace: String?, attribute: String?, defaultValue: Boolean): Boolean {
+        val a = attribute ?: return defaultValue
+        val v = node.named[a] ?: return defaultValue
+        return v == "true" || v == "1"
+    }
+    override fun getAttributeBooleanValue(index: Int, defaultValue: Boolean): Boolean {
+        val v = getAttributeValue(index) ?: return defaultValue
+        return v == "true" || v == "1"
+    }
+    override fun getAttributeFloatValue(namespace: String?, attribute: String?, defaultValue: Float): Float {
+        val a = attribute ?: return defaultValue
+        val v = node.named[a] ?: return defaultValue
+        return v.toFloatOrNull() ?: defaultValue
+    }
+    override fun getAttributeFloatValue(index: Int, defaultValue: Float): Float {
+        val v = getAttributeValue(index) ?: return defaultValue
+        return v.toFloatOrNull() ?: defaultValue
+    }
+    override fun getAttributeValue(namespace: String?, attribute: String?): String? {
+        val a = attribute ?: return null
+        return node.named[a]
+    }
+    override fun getAttributeValue(index: Int): String? {
+        if (index !in nameAt.indices) return null
+        if (index < node.named.size) {
+            val k = nameAt[index]
+            return node.named[k]
+        }
+        val k = nameAt[index].toIntOrNull() ?: return null
+        return node.attrs[k]
+    }
     override fun getAttributeListValue(namespace: String?, attribute: String?, options: Array<String>?, defaultValue: Int): Int = defaultValue
     override fun getAttributeListValue(index: Int, options: Array<String>?, defaultValue: Int): Int = defaultValue
-    override fun getIdAttribute(): String? = null
-    override fun getIdAttributeResourceValue(defaultValue: Int): Int = defaultValue
+    override fun getIdAttribute(): String? = node.named["id"]
+    override fun getIdAttributeResourceValue(defaultValue: Int): Int {
+        val v = node.named["id"] ?: return defaultValue
+        return v.substring(1).toLongOrNull()?.toInt() ?: v.toLongOrNull()?.toInt() ?: defaultValue
+    }
     override fun getStyleAttribute(): Int = 0
-    override fun getClassAttribute(): String? = null
+    override fun getClassAttribute(): String? = node.named["class"]
     override fun getPositionDescription(): String? = null
     fun getAttr(attrId: Int): android.util.AttrValue? {
         val v = node.attrs[attrId] ?: return null
