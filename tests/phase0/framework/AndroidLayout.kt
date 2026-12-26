@@ -584,10 +584,21 @@ open class LayoutInflater(val context: Context?) {
             val v = ar.str(XmlAttrs.VISIBILITY)
             view.setVisibility(if (v == "gone" || v == "8") 8 else if (v == "invisible" || v == "4") 4 else 0)
         }
-        if (ar.has(XmlAttrs.BACKGROUND)) {
+        val hasBgAttr = ar.has(XmlAttrs.BACKGROUND) || node.attrs.containsKey(XmlAttrs.BACKGROUND) || node.named.containsKey("background")
+        if (hasBgAttr) {
             val bg = ar.str(XmlAttrs.BACKGROUND)
             val c = ar.parseColorString(bg)
-            if (c != null) view.setBackgroundColor(c)
+            if (c != null) {
+                view.setBackgroundColor(c)
+            } else {
+                // @drawable/... or ?attr/... resolving to a drawable resource:
+                // Android always installs a non-null Drawable background so
+                // app code can call getBackground().mutate()/setColorFilter().
+                val id = if (bg.startsWith("@") || bg.startsWith("?")) bg.substring(1).toIntOrNull() ?: 0 else bg.toIntOrNull() ?: 0
+                val r = try { ctx?.resources } catch (e: Throwable) { null }
+                val d = if (id != 0 && r != null) try { r.getDrawable(id, try { ctx?.getTheme() } catch (e: Throwable) { null }) } catch (e: Throwable) { null } else null
+                view.setBackground(d ?: android.graphics.drawable.RippleDrawable())
+            }
         }
         if (ar.has(XmlAttrs.PADDING)) { val p = ar.dimen(XmlAttrs.PADDING, 0f).toInt(); view.setPadding(p, p, p, p) }
         if (ar.has(XmlAttrs.PADDING_LEFT)) view.setPadding(ar.dimen(XmlAttrs.PADDING_LEFT, 0f).toInt(), view.getPaddingTop(), view.getPaddingRight(), view.getPaddingBottom())

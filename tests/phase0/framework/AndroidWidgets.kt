@@ -487,7 +487,7 @@ open class ProgressBar : View {
     private var progress: Int = 0
     private var maxValue: Int = 100
     private var indeterminate: Boolean = false
-    private var progressDrawableValue: android.graphics.drawable.Drawable? = null
+    private var progressDrawableValue: android.graphics.drawable.Drawable? = android.graphics.drawable.ColorDrawable(0)
     private var indeterminateDrawableValue: android.graphics.drawable.Drawable? = null
     private var secondaryProgressDrawableValue: android.graphics.drawable.Drawable? = null
     constructor() : super()
@@ -520,7 +520,9 @@ open class AbsSeekBar : ProgressBar {
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
     open fun setThumbOffset(o: Int) { thumbOffsetValue = o }
     open fun getThumbOffset(): Int = thumbOffsetValue
-    open fun setThumb(d: android.graphics.drawable.Drawable?) { }
+    private var thumbValue: android.graphics.drawable.Drawable? = android.graphics.drawable.ColorDrawable(0)
+    open fun setThumb(d: android.graphics.drawable.Drawable?) { thumbValue = d }
+    open fun getThumb(): android.graphics.drawable.Drawable? = thumbValue
     open fun setKeyProgressIncrement(i: Int) { }
     open fun getKeyProgressIncrement(): Int = 1
 }

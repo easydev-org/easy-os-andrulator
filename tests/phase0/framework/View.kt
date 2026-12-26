@@ -519,7 +519,7 @@ open class View : ViewParent {
     open fun setOverScrollMode(m: Int) { overScrollModeValue = m }
     open fun setLeftTopRightBottom(l: Int, t: Int, r: Int, b: Int) { }
     open fun getLeftOffset(): Int = left
-    open fun setBackgroundColor(color: Int) { mBackgroundColor = color; if (handle != 0L) nativeSetColor(handle, color) }
+    open fun setBackgroundColor(color: Int) { mBackgroundColor = color; backgroundValue = android.graphics.drawable.ColorDrawable(color); if (handle != 0L) nativeSetColor(handle, color) }
     open fun getBackgroundColor(): Int = mBackgroundColor
     open fun setClipChildren(b: Boolean) { }
     open fun setWillNotDraw(b: Boolean) { willNotDrawValue = b }
