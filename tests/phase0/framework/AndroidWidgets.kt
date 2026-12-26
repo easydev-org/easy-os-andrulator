@@ -461,13 +461,97 @@ interface Adapter {
     fun getItem(position: Int): Any?
     fun getItemId(position: Int): Long
     fun hasStableIds(): Boolean = false
+    fun isEmpty(): Boolean = getCount() == 0
+    fun getItemViewType(position: Int): Int = 0
+    fun getViewTypeCount(): Int = 1
+    fun registerDataSetObserver(o: Any?) { }
+    fun unregisterDataSetObserver(o: Any?) { }
 }
 interface ListAdapter : Adapter {
     fun areAllItemsEnabled(): Boolean = true
     fun isEnabled(position: Int): Boolean = true
 }
 interface SpinnerAdapter : Adapter {
-    fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup?): View?
+    fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup?): View? = getView(position, convertView, parent)
+}
+
+/** Base implementation of Adapter (real: subclasses override getCount/getView). */
+open class BaseAdapter : ListAdapter, SpinnerAdapter {
+    constructor()
+    override fun getCount(): Int = 0
+    override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View? = convertView
+    override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup?): View? = getView(position, convertView, parent)
+    override fun getItem(position: Int): Any? = null
+    override fun getItemId(position: Int): Long = position.toLong()
+    override fun hasStableIds(): Boolean = false
+    override fun areAllItemsEnabled(): Boolean = true
+    override fun isEnabled(position: Int): Boolean = true
+    open fun notifyDataSetChanged() { }
+    open fun notifyDataSetInvalidated() { }
+    override fun isEmpty(): Boolean = getCount() == 0
+    override fun getItemViewType(position: Int): Int = 0
+    override fun getViewTypeCount(): Int = 1
+}
+
+/** Real ArrayAdapter backed by an in-memory list of items. */
+open class ArrayAdapter<T> : BaseAdapter {
+    private val items: ArrayList<T?> = ArrayList()
+    private var contextValue: Context? = null
+    private var resourceValue: Int = 0
+    private var dropDownResource: Int = 0
+    private var fieldId: Int = 0
+    private var notifyOnChange: Boolean = true
+    constructor(context: Context?, resource: Int) { contextValue = context; resourceValue = resource; dropDownResource = resource }
+    constructor(context: Context?, resource: Int, textViewResourceId: Int) : this(context, resource) { fieldId = textViewResourceId }
+    constructor(context: Context?, resource: Int, objects: Array<T?>?) : this(context, resource) { if (objects != null) for (o in objects) items.add(o) }
+    constructor(context: Context?, resource: Int, textViewResourceId: Int, objects: Array<T?>?) : this(context, resource, textViewResourceId) { if (objects != null) for (o in objects) items.add(o) }
+    constructor(context: Context?, resource: Int, objects: MutableList<T?>?) : this(context, resource) { if (objects != null) items.addAll(objects) }
+    constructor(context: Context?, resource: Int, textViewResourceId: Int, objects: MutableList<T?>?) : this(context, resource, textViewResourceId) { if (objects != null) items.addAll(objects) }
+    override fun getCount(): Int = items.size
+    override fun getItem(position: Int): T? = if (position in items.indices) items[position] else null
+    override fun getItemId(position: Int): Long = position.toLong()
+    override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View? {
+        val tv: TextView = (convertView as? TextView) ?: TextView()
+        tv.context = contextValue
+        val v = getItem(position)
+        tv.setText(v?.toString() ?: "")
+        return tv
+    }
+    open fun add(item: T?) { items.add(item); if (notifyOnChange) notifyDataSetChanged() }
+    open fun addAll(collection: Collection<T?>?) { if (collection != null) items.addAll(collection); if (notifyOnChange) notifyDataSetChanged() }
+    open fun addAll(vararg items2: T?) { for (x in items2) items.add(x); if (notifyOnChange) notifyDataSetChanged() }
+    open fun insert(item: T?, index: Int) { if (index in 0..items.size) items.add(index, item) else items.add(item); if (notifyOnChange) notifyDataSetChanged() }
+    open fun remove(item: T?) { items.remove(item); if (notifyOnChange) notifyDataSetChanged() }
+    open fun clear() { items.clear(); if (notifyOnChange) notifyDataSetChanged() }
+    open fun setNotifyOnChange(b: Boolean) { notifyOnChange = b }
+    open fun setDropDownViewResource(resource: Int) { dropDownResource = resource }
+    open fun getPosition(item: T?): Int = items.indexOf(item)
+    open fun getContext(): Context? = contextValue
+    open fun sort(cmp: Comparator<T?>?) { items.sortWith(cmp as Comparator<T?>); if (notifyOnChange) notifyDataSetChanged() }
+}
+
+/** Real CursorAdapter base (subclasses override newView/bindView). */
+open class CursorAdapter : BaseAdapter {
+    private var cursorValue: android.database.Cursor? = null
+    private var contextValue: Context? = null
+    private var autoRequery: Boolean = true
+    private var flagsValue: Int = 0
+    constructor(context: Context?, c: android.database.Cursor?, autoRequery: Boolean) { contextValue = context; cursorValue = c; this.autoRequery = autoRequery }
+    constructor(context: Context?, c: android.database.Cursor?, flags: Int) { contextValue = context; cursorValue = c; flagsValue = flags }
+    open fun getCursor(): android.database.Cursor? = cursorValue
+    open fun changeCursor(cursor: android.database.Cursor?) { cursorValue = cursor; notifyDataSetChanged() }
+    open fun swapCursor(cursor: android.database.Cursor?): android.database.Cursor? { val old = cursorValue; cursorValue = cursor; notifyDataSetChanged(); return old }
+    override fun getCount(): Int = cursorValue?.getCount() ?: 0
+    override fun getItem(position: Int): Any? = cursorValue
+    override fun getItemId(position: Int): Long = position.toLong()
+    override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View? {
+        if (convertView == null) return newView(contextValue, cursorValue, parent)
+        bindView(convertView, contextValue, cursorValue)
+        return convertView
+    }
+    open fun newView(context: Context?, cursor: android.database.Cursor?, parent: ViewGroup?): View? = null
+    open fun bindView(view: View?, context: Context?, cursor: android.database.Cursor?) { }
+    open fun convertToString(cursor: android.database.Cursor?): CharSequence = cursor?.getString(0) ?: ""
 }
 
 open class ListView : ViewGroup {
