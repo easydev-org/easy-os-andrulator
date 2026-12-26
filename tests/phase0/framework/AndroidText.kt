@@ -99,7 +99,9 @@ open class Layout(textValue: CharSequence, paintValue: TextPaint, widthValue: In
         metricsDescent = m.descent
         val lh = ((m.descent - m.ascent) * lineSpacingMult + lineSpacingAdd).toInt().coerceAtLeast(1)
         metricsLineH = lh
-        val text = textValue.toString()
+        // textValue may be null when a DEX caller passes null (Java/Kotlin
+        // interop); treat it as empty instead of NPEing in Layout.
+        val text = (textValue as Any?)?.toString() ?: ""
         val n = text.length
         val starts = ArrayList<Int>()
         val ends = ArrayList<Int>()
@@ -153,8 +155,8 @@ open class Layout(textValue: CharSequence, paintValue: TextPaint, widthValue: In
     open fun getLineBaseline(line: Int): Int { ensureLayout(); return getLineTop(line) - metricsAscent }
     open fun getLineAscent(line: Int): Int { ensureLayout(); return metricsAscent }
     open fun getLineDescent(line: Int): Int { ensureLayout(); return metricsDescent }
-    open fun getLineStart(line: Int): Int { ensureLayout(); return if (line in 0 until linesStart.size) linesStart[line] else textValue.length }
-    open fun getLineEnd(line: Int): Int { ensureLayout(); return if (line in 0 until linesEnd.size) linesEnd[line] else textValue.length }
+    open fun getLineStart(line: Int): Int { ensureLayout(); return if (line in 0 until linesStart.size) linesStart[line] else ((textValue as Any?)?.toString()?.length ?: 0) }
+    open fun getLineEnd(line: Int): Int { ensureLayout(); return if (line in 0 until linesEnd.size) linesEnd[line] else ((textValue as Any?)?.toString()?.length ?: 0) }
     open fun getLineLeft(line: Int): Float = 0f
     open fun getLineRight(line: Int): Float { ensureLayout(); return if (line in 0 until linesWidth.size) linesWidth[line] else 0f }
     open fun getLineWidth(line: Int): Float { ensureLayout(); return if (line in 0 until linesWidth.size) linesWidth[line] else 0f }
@@ -202,7 +204,7 @@ open class Layout(textValue: CharSequence, paintValue: TextPaint, widthValue: In
     open fun getRangeForRect(rect: android.graphics.RectF?, strategy: Any?, out: Array<Any>?): Unit { }
     open fun draw(canvas: Canvas) {
         ensureLayout()
-        val text = textValue.toString()
+        val text = (textValue as Any?)?.toString() ?: ""
         for (line in linesStart.indices) {
             val s = linesStart[line]
             val e = linesEnd[line]
