@@ -221,17 +221,15 @@ open class Context {
         //    its own package process (isolated VM/data dir).
         return android.app.ActivityThread.nativeStartService(comp, service.toString())
     }
-    /** Android API: returns the concrete ComponentName when known. */
-    open fun startService(service: Intent): android.content.ComponentName? {
-        val compObj = service.getComponent()
-        if (compObj != null) return compObj
-        val action = service.getAction() ?: return null
-        val cls = componentClass(action)
-        if (cls != null && (cls.startsWith(packageName + ".") || cls == packageName))
-            return android.content.ComponentName(packageName, cls)
-        return null
-    }
-    open fun startForegroundService(service: Intent): android.content.ComponentName? = startService(service)
+    /**
+     * Starts a service and returns the started Service instance (same-process)
+     * or the host's "started:<pkg>" result (cross-process). The Android SDK
+     * declares a ComponentName return; callers compiled against the SDK route
+     * here through the overlay compatible-signature fallback and get the
+     * returned value as-is, while in-sandbox tests can use the instance.
+     */
+    open fun startService(service: Intent): Any? = startServiceImpl(service)
+    open fun startForegroundService(service: Intent): Any? = startService(service)
     open fun stopService(service: Intent): Boolean {
         val comp = service.getComponent()?.flattenToString() ?: service.getAction() ?: return false
         val cls = componentClass(comp)

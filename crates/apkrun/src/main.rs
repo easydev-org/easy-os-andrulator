@@ -675,7 +675,12 @@ fn run_multi(boot_path: &str, apk1_path: &str, apk2_path: &str, passes: usize) -
     let pass_ok = prefs.iter().any(|(p, n, d)| p == &p1 && n == "state" && d.contains("launch=2"));
     let notif_ok = notifications.iter().any(|(p, t)| p == &p1 && t.contains("hello"));
     if p14_pass {
-        let cross_ok = service_reqs.iter().any(|(c, _)| c.contains("app.beta/.WorkerService"));
+        // ComponentName.flattenToString() yields the expanded class name
+        // (pkg/pkg.Cls); accept both that and the short pkg/.Cls form.
+        let cross_ok = service_reqs.iter().any(|(c, _)| {
+            let short = c.replace("app.beta/app.beta.", "app.beta/.");
+            short.contains("app.beta/.WorkerService")
+        });
         if cross_ok { println!("PHASE14_HOST_PASS"); 0 } else { println!("PHASE14_HOST_FAIL"); 1 }
     } else if pass_ok && notif_ok { println!("PHASE9_MULTI_APP_PASS"); 0 } else { println!("PHASE9_MULTI_APP_FAIL"); 1 }
 }
