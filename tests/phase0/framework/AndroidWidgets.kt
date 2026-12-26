@@ -471,7 +471,9 @@ open class ScrollView : FrameLayout {
         var contentH = 0
         for (i in 0 until getChildCount()) {
             val c = getChildAt(i) ?: continue
-            c.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(h, MeasureSpec.AT_MOST))
+            // Android measures ScrollView children with an UNSPECIFIED height so
+            // tall content is laid out at its full measured height (scrollable).
+            c.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
             if (c.measuredHeight > contentH) contentH = c.measuredHeight
         }
         setMeasuredDimension(if (width > 0) width else w, if (height > 0) height else h)
