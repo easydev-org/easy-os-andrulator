@@ -117,6 +117,55 @@ class TypedValue {
             else -> value
         }
     }
+    /** Decode a complex dimension/fraction value (as encoded by aapt). */
+    private fun complexToFloat(data: Int): Float {
+        val mantissa = data and 0x00FFFFFF
+        val radix = (data shr 4) and 0x3
+        val unit = data and 0xf
+        var value = mantissa.toFloat() / (1 shl (23 - 4 * radix))
+        if ((data and 0x80000000.toInt()) != 0) value = -value
+        return when (unit) {
+            0 -> value
+            1 -> value * 160f
+            2 -> value * 160f
+            3 -> value * 160f * 72f / 160f
+            4 -> value * 160f * 72f
+            5 -> value * 160f * 72f / 25.4f
+            6 -> value * 160f * 72f / 2.54f
+            else -> value
+        }
+    }
+    fun getFloat(): Float = when (type) {
+        TYPE_FLOAT -> java.lang.Float.intBitsToFloat(data)
+        TYPE_DIMENSION, TYPE_FRACTION -> complexToFloat(data)
+        TYPE_INT_DEC, TYPE_INT_HEX -> data.toFloat()
+        else -> 0f
+    }
+    fun getFraction(): Float = if (type == TYPE_FRACTION) complexToFloat(data) / 100f else 0f
+    fun getInt(): Int = when (type) {
+        TYPE_INT_DEC, TYPE_INT_HEX -> data
+        TYPE_INT_BOOLEAN -> if (data != 0) 1 else 0
+        else -> 0
+    }
+    fun getDimension(metrics: DisplayMetrics): Float {
+        if (type == TYPE_DIMENSION) {
+            val unit = data and 0xf
+            val value = complexToFloat(data) / when (unit) {
+                0 -> 1f; 1, 2 -> 160f; 3 -> 72f; 4 -> 72f; 5 -> 72f / 25.4f; 6 -> 72f / 2.54f; else -> 1f
+            }
+            return applyDimension(unit, value, metrics)
+        }
+        return getFloat()
+    }
+    fun coerceToString(): CharSequence? = when (type) {
+        TYPE_NULL -> null
+        TYPE_STRING -> string
+        TYPE_FLOAT -> java.lang.Float.toString(java.lang.Float.intBitsToFloat(data))
+        TYPE_DIMENSION, TYPE_FRACTION -> getFloat().toString()
+        TYPE_INT_DEC, TYPE_INT_HEX -> data.toString()
+        TYPE_INT_BOOLEAN -> if (data != 0) "true" else "false"
+        else -> string ?: data.toString()
+    }
 }
 
 class Size(val width: Int, val height: Int)
