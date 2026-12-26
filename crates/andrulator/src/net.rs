@@ -1624,7 +1624,7 @@ pub fn register(vm: &mut Vm) {
     vm.reg_class("Ljava/security/SignatureException;", Some("Ljava/security/GeneralSecurityException;"), &[], ACC_PUBLIC);
     vm.reg_class("Ljava/security/InvalidKeyException;", Some("Ljava/security/GeneralSecurityException;"), &[], ACC_PUBLIC);
 
-    vm.reg_class("Ljava/security/SecureRandom;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/security/SecureRandom;", Some("Ljava/util/Random;"), &[], ACC_PUBLIC);
     vm.reg_method("Ljava/security/SecureRandom;", "<init>", "()V", ACC_PUBLIC, noop);
     vm.reg_method("Ljava/security/SecureRandom;", "nextBytes", "([B)V", ACC_PUBLIC, secure_random_next_bytes);
 

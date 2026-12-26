@@ -2412,11 +2412,28 @@ fn native_enum_value_of(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     // Look through the $VALUES array (works for enums whose constants are
     // stored in a plain array field rather than static enum fields).
     let mut cand: Vec<Val> = Vec::new();
-    if let Some(v) = vm.get_static_field(&cls, "$VALUES").ok() {
-        if let Val::Ref(a) = v {
+    let arr_typ = alloc::format!("[{}", cls);
+    // Collect static fields that hold arrays of the enum type or instances of
+    // it (R8-renamed enums may name the values array e.g. `i` and constants
+    // `f/g/h`; there is no `$VALUES` field then).
+    let mut arr_fields: Vec<String> = Vec::new();
+    let mut inst_fields: Vec<String> = Vec::new();
+    if let Some(c) = vm.class_info(&cls) {
+        for (n, t) in c.static_fields.iter() {
+            if *t == arr_typ { arr_fields.push(n.clone()); }
+            else if *t == cls { inst_fields.push(n.clone()); }
+        }
+    }
+    for f in arr_fields.iter() {
+        if let Ok(Val::Ref(a)) = vm.get_static_field(&cls, f) {
             if a != 0 {
                 if let Ok(o) = vm.obj(a) { if let crate::vm::ObjData::Array(ref arr) = o.data { cand.extend(arr.iter().cloned()); } }
             }
+        }
+    }
+    for f in inst_fields.iter() {
+        if let Ok(v) = vm.get_static_field(&cls, f) {
+            if v.as_ref() != 0 { cand.push(v); }
         }
     }
     for v in cand {
