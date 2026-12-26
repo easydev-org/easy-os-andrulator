@@ -2,8 +2,12 @@ package android.view.animation
 
 import andru.stub.Stub
 
-open class AccelerateInterpolator {
-    constructor()
+open class AccelerateInterpolator : Interpolator {
+    private var factor: Float = 1.0f
+    constructor() : super()
+    constructor(factor: Float) : super() { this.factor = factor }
+    constructor(context: android.content.Context?, attrs: android.util.AttributeSet?) : super()
+    override fun getInterpolation(input: Float): Float = (input * input * (if (factor == 1f) 1f else factor)).let { if (factor != 1f) it * factor + input * (1f - factor) else it }
 }
 
 open class AnimationUtils {
@@ -51,17 +55,53 @@ open class Transformation {
     open fun clear() { alpha = 1f }
 }
 
-open class DecelerateInterpolator {
+open class DecelerateInterpolator : Interpolator {
+    private var factor: Float = 1.0f
+    constructor() : super()
+    constructor(factor: Float) : super() { this.factor = factor }
+    constructor(context: android.content.Context?, attrs: android.util.AttributeSet?) : super()
+    override fun getInterpolation(input: Float): Float {
+        val f = factor
+        if (f == 1f) { val t = 1f - input; return 1f - t * t }
+        return input * (2f - f) + input * input * (f - 1f)
+    }
+}
+
+open class Interpolator : android.animation.TimeInterpolator {
+    constructor()
+    override fun getInterpolation(f: Float): Float = f
+}
+
+open class BaseInterpolator : Interpolator {
     constructor()
 }
 
-open class Interpolator {
-    constructor()
-    open fun getInterpolation(f: Float): Float = 0f
+open class LinearInterpolator : BaseInterpolator {
+    constructor() : super()
+    constructor(context: android.content.Context?, attrs: android.util.AttributeSet?) : super()
+    override fun getInterpolation(input: Float): Float = input
+}
+
+open class AccelerateDecelerateInterpolator : BaseInterpolator {
+    constructor() : super()
+    constructor(context: android.content.Context?, attrs: android.util.AttributeSet?) : super()
+    override fun getInterpolation(input: Float): Float = ((Math.cos((input + 1) * Math.PI) / 2.0).toFloat() + 0.5f)
+}
+
+open class OvershootInterpolator : BaseInterpolator {
+    private var tension: Float = 2.0f
+    constructor() : super()
+    constructor(tension: Float) : super() { this.tension = tension }
+    constructor(context: android.content.Context?, attrs: android.util.AttributeSet?) : super()
+    override fun getInterpolation(t: Float): Float {
+        val tt = t - 1f
+        return tt * tt * ((tension + 1f) * tt + tension) + 1f
+    }
 }
 
 open class PathInterpolator {
     constructor(f: Float, f2: Float)
     constructor(f: Float, f2: Float, f3: Float, f4: Float)
     constructor(landroidgraphicspath: android.graphics.Path)
+    fun getInterpolation(f: Float): Float = f
 }
