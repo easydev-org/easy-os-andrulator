@@ -90,7 +90,7 @@ open class FrameLayout : ViewGroup {
         constructor(w: Int, h: Int) : super(w, h)
         constructor(source: ViewGroup.LayoutParams) : super(source.width, source.height)
     }
-    override fun generateLayoutParams(attrs: android.util.AttributeSet?): ViewGroup.LayoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    override fun generateLayoutParams(attrs: android.util.AttributeSet?): ViewGroup.LayoutParams = LayoutParams(android.view.ViewGroup.LayoutParams.widthOf(attrs), android.view.ViewGroup.LayoutParams.heightOf(attrs))
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
@@ -148,7 +148,7 @@ open class LinearLayout : ViewGroup {
         constructor(w: Int, h: Int) : super(w, h)
         constructor(source: ViewGroup.LayoutParams) : super(source.width, source.height)
     }
-    override fun generateLayoutParams(attrs: android.util.AttributeSet?): ViewGroup.LayoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    override fun generateLayoutParams(attrs: android.util.AttributeSet?): ViewGroup.LayoutParams = LayoutParams(android.view.ViewGroup.LayoutParams.widthOf(attrs), android.view.ViewGroup.LayoutParams.heightOf(attrs))
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)

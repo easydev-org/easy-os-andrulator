@@ -21,7 +21,7 @@ open class FrameLayout : android.view.FrameLayout {
         constructor(source: android.view.ViewGroup.LayoutParams) : super(source.width, source.height)
         constructor(source: android.view.ViewGroup.MarginLayoutParams) : super(source)
     }
-    override fun generateLayoutParams(attrs: AttributeSet?): ViewGroup.LayoutParams = LayoutParams(-2, -2)
+    override fun generateLayoutParams(attrs: AttributeSet?): ViewGroup.LayoutParams = LayoutParams(android.view.ViewGroup.LayoutParams.widthOf(attrs), android.view.ViewGroup.LayoutParams.heightOf(attrs))
     override fun generateLayoutParams(p: ViewGroup.LayoutParams?): ViewGroup.LayoutParams = if (p != null) LayoutParams(p) else LayoutParams(-2, -2)
     override fun checkLayoutParams(p: ViewGroup.LayoutParams?): Boolean = p is LayoutParams
 }
@@ -42,7 +42,7 @@ open class LinearLayout : android.view.LinearLayout {
         constructor(context: Context?, attrs: AttributeSet?) : super(-2, -2)
         override fun toString(): String = "LinearLayout.LayoutParams(w=$width,h=$height,weight=$weight)"
     }
-    override fun generateLayoutParams(attrs: AttributeSet?): ViewGroup.LayoutParams = LayoutParams(-2, -2)
+    override fun generateLayoutParams(attrs: AttributeSet?): ViewGroup.LayoutParams = LayoutParams(android.view.ViewGroup.LayoutParams.widthOf(attrs), android.view.ViewGroup.LayoutParams.heightOf(attrs))
     override fun checkLayoutParams(p: ViewGroup.LayoutParams?): Boolean = p is LayoutParams
     override fun generateLayoutParams(p: ViewGroup.LayoutParams?): ViewGroup.LayoutParams {
         if (p is LayoutParams) return LayoutParams(p)
@@ -683,7 +683,7 @@ open class RelativeLayout : ViewGroup {
         fun addRule(verb: Int, subject: Int) { rules.put(verb, subject) }
         fun getRules(): IntArray = IntArray(0)
     }
-    override fun generateLayoutParams(attrs: AttributeSet?): ViewGroup.LayoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    override fun generateLayoutParams(attrs: AttributeSet?): ViewGroup.LayoutParams = LayoutParams(android.view.ViewGroup.LayoutParams.widthOf(attrs), android.view.ViewGroup.LayoutParams.heightOf(attrs))
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)

@@ -837,7 +837,7 @@ open class ViewGroup : View {
         return if (isFocused()) this else null
     }
     open fun checkLayoutParams(p: LayoutParams?): Boolean = p != null
-    open fun generateLayoutParams(attrs: android.util.AttributeSet?): LayoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+    open fun generateLayoutParams(attrs: android.util.AttributeSet?): LayoutParams = LayoutParams(LayoutParams.widthOf(attrs), LayoutParams.heightOf(attrs))
     open fun generateLayoutParams(p: LayoutParams?): LayoutParams = p ?: LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
     open fun generateDefaultLayoutParams(): LayoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
 
@@ -954,6 +954,16 @@ open class ViewGroup : View {
             const val MATCH_PARENT: Int = -1
             const val WRAP_CONTENT: Int = -2
             const val FILL_PARENT: Int = -1
+
+            /** Read android:layout_width / android:layout_height from an AttributeSet. */
+            @JvmStatic fun widthOf(attrs: android.util.AttributeSet?): Int {
+                if (attrs == null) return WRAP_CONTENT
+                return attrs.getAttributeIntValue("http://schemas.android.com/apk/res/android", "layout_width", WRAP_CONTENT)
+            }
+            @JvmStatic fun heightOf(attrs: android.util.AttributeSet?): Int {
+                if (attrs == null) return WRAP_CONTENT
+                return attrs.getAttributeIntValue("http://schemas.android.com/apk/res/android", "layout_height", WRAP_CONTENT)
+            }
         }
         constructor(source: LayoutParams) : this(source.width, source.height)
         constructor(context: Context?, attrs: android.util.AttributeSet?) : this(WRAP_CONTENT, WRAP_CONTENT) {
