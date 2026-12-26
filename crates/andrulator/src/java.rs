@@ -437,6 +437,11 @@ pub fn register_builtins(vm: &mut Vm) {
         vm.reg_method(cls, "cos", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_cos);
         vm.reg_method(cls, "tan", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_tan);
         vm.reg_method(cls, "atan2", "(DD)D", ACC_PUBLIC | ACC_STATIC, native_math_atan2);
+        vm.reg_method(cls, "atan", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_atan);
+        vm.reg_method(cls, "asin", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_asin);
+        vm.reg_method(cls, "acos", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_acos);
+        vm.reg_method(cls, "log1p", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_log1p);
+        vm.reg_method(cls, "IEEEremainder", "(DD)D", ACC_PUBLIC | ACC_STATIC, native_math_ieee_remainder);
         vm.reg_method(cls, "hypot", "(DD)D", ACC_PUBLIC | ACC_STATIC, native_math_hypot);
         vm.reg_method(cls, "exp", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_exp);
         vm.reg_method(cls, "log", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_log);
@@ -6706,6 +6711,10 @@ fn native_math_cbrt(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let x = a
 fn native_math_rint(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let x = a[0].as_double(); let f = crate::mathutil::floor(x); let d = x - f; Ok(Val::Double(if d > 0.5 { f + 1.0 } else if d < 0.5 { f } else if (f as i64) % 2 != 0 { f + 1.0 } else { f })) }
 fn native_math_cos(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { Ok(Val::Double(crate::mathutil::cos(a[0].as_double()))) }
 fn native_math_tan(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { Ok(Val::Double(crate::mathutil::tan(a[0].as_double()))) }
+fn native_math_atan(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Double(crate::mathutil::atan(args[0].as_double()))) }
+fn native_math_asin(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { let x = args[0].as_double(); Ok(Val::Double(crate::mathutil::atan2(x, crate::mathutil::sqrt(1.0 - x * x)))) }
+fn native_math_acos(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { let x = args[0].as_double(); Ok(Val::Double(core::f64::consts::FRAC_PI_2 - crate::mathutil::atan2(x, crate::mathutil::sqrt(1.0 - x * x)))) }
+fn native_math_ieee_remainder(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { let x = args[0].as_double(); let y = args[1].as_double(); let q = crate::mathutil::floor(x / y + 0.5) - if (x / y) - 0.5 == crate::mathutil::floor(x / y) && false { 1.0 } else { 0.0 }; Ok(Val::Double(x - q * y)) }
 fn native_math_atan2(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { Ok(Val::Double(crate::mathutil::atan2(a[0].as_double(), a[1].as_double()))) }
 fn native_math_hypot(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let (x, y) = (a[0].as_double(), a[1].as_double()); Ok(Val::Double(crate::mathutil::sqrt(x * x + y * y))) }
 fn native_math_exp(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { Ok(Val::Double(crate::mathutil::exp(a[0].as_double()))) }

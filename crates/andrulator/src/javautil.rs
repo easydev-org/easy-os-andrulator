@@ -808,6 +808,7 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/util/BitSet;", "<init>", "()V", ACC_PUBLIC, native_bitset_init);
     vm.reg_method("Ljava/util/BitSet;", "<init>", "(I)V", ACC_PUBLIC, native_bitset_init);
     vm.reg_method("Ljava/util/BitSet;", "set", "(I)V", ACC_PUBLIC, native_bitset_set);
+    vm.reg_method("Ljava/util/BitSet;", "set", "(IZ)V", ACC_PUBLIC, native_bitset_set_value);
     vm.reg_method("Ljava/util/BitSet;", "set", "(II)V", ACC_PUBLIC, native_bitset_set_range);
     vm.reg_method("Ljava/util/BitSet;", "set", "(IIZ)V", ACC_PUBLIC, native_bitset_set_range_value);
     vm.reg_method("Ljava/util/BitSet;", "clear", "(I)V", ACC_PUBLIC, native_bitset_clear);
@@ -5214,6 +5215,9 @@ fn bitset_pop(vm: &mut Vm, args: &[Val], bit: i32, on: bool) -> Result<Val, VmEr
     if on { word |= 1u64 << b; } else { word &= !(1u64 << b); }
     if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(data)?.data { a[w] = Val::Long(word as i64); }
     Ok(Val::Int(0))
+}
+fn native_bitset_set_value(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    if args.get(2).map(|v| v.as_int()).unwrap_or(0) != 0 { native_bitset_set(vm, args) } else { native_bitset_clear(vm, args) }
 }
 fn native_bitset_set(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { bitset_pop(vm, args, args.get(1).map(|v| v.as_int()).unwrap_or(0), true) }
 fn native_bitset_clear(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { bitset_pop(vm, args, args.get(1).map(|v| v.as_int()).unwrap_or(0), false) }
