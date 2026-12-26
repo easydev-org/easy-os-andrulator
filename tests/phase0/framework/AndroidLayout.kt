@@ -147,6 +147,17 @@ class LayoutAttrResolver(val context: Context?, val node: LayoutNode) {
             if (tn == "id") return id.toString()
             val t = try { r.nativeResolveType(id) } catch (e: Throwable) { 0 }
             val d = try { r.nativeResolveData(id) } catch (e: Throwable) { 0 }
+            // ?attr reference stored as a resource reference (vtype=2): resolve
+            // through the theme so ?attr/actionBarSize etc. yield a real value.
+            if (t == 2) {
+                val tv: android.util.TypedValue? = try { theme?.resolveAttrValue(id) } catch (e: Throwable) { null }
+                if (tv != null) {
+                    if (tv.type == 3) return (tv.string ?: "").toString()
+                    if (tv.type in 0x1c..0x1f) return "#" + tv.data.toUInt().toString(16).padStart(8, '0')
+                    return tv.data.toString()
+                }
+                return ""
+            }
             // Framework resource ids (android.R.*, package 0x01) referenced
             // directly from a layout: ids resolve to themselves; colors/strings
             // resolve through the flat framework maps exposed by the host.
@@ -252,7 +263,7 @@ class LayoutAttrResolver(val context: Context?, val node: LayoutNode) {
 }
 
 /** AttributeSet backed by a parsed layout node. */
-open class AttributeSetImpl(val node: LayoutNode) : AttributeSet {
+open class AttributeSetImpl(val node: LayoutNode, private val contextRef: Context? = null) : AttributeSet {
     var ids: IntArray = IntArray(0)
     // Deterministic attribute ordering: named (android:*/app:*) attributes
     // first (sorted by name), then numeric resource-id attributes.
@@ -262,11 +273,57 @@ open class AttributeSetImpl(val node: LayoutNode) : AttributeSet {
         for (k in node.named.keys) { nameAt.add(k); names.add(k) }
         for (k in node.attrs.keys) { nameAt.add(k.toString()); names.add("") }
     }
-    private fun resolveAttrInt(v: String): Int {
+    private fun resolveAttrInt(v: String, vt: Int = 0): Int {
         if (v.isEmpty()) return 0
+        // Typed values (dimension/float/boolean/color/int) must be converted
+        // according to their raw Res_value type: e.g. aapt encodes 0dp as a
+        // complex dimension (type 5) with data 0x1, which is NOT 1px.
+        if (vt == 5) {
+            val iv = v.toLongOrNull()?.toInt() ?: v.toIntOrNull() ?: 0
+            val ctx = contextRef
+            val r = try { ctx?.resources } catch (e: Throwable) { null }
+            return try { Math.round(r?.resolveComplexDimension(iv) ?: 0f) } catch (e: Throwable) { 0 }
+        }
+        if (vt == 4) return java.lang.Float.floatToRawIntBits(v.toFloatOrNull() ?: 0f)
+        if (vt == 0x12) return if (v == "true" || v == "1") 1 else 0
         if (v.startsWith("@")) {
             val n = v.substring(1)
-            return n.toLongOrNull()?.toInt() ?: 0
+            val id = n.toLongOrNull()?.toInt() ?: 0
+            if (id == 0) return 0
+            val ctx = contextRef
+            val r = try { ctx?.resources } catch (e: Throwable) { null } ?: return id
+            val tn = try { r.nativeGetTypeName(id) } catch (e: Throwable) { "" }
+            if (tn == "id") return id
+            val t = try { r.nativeResolveType(id) } catch (e: Throwable) { 0 }
+            val d = try { r.nativeResolveData(id) } catch (e: Throwable) { 0 }
+            if (t == 2) {
+                val tv = try { ctx?.getTheme()?.resolveAttrValue(id) } catch (e: Throwable) { null }
+                if (tv != null) {
+                    if (tv.type == 5) return try { Math.round(r.resolveDimension(if (tv.resourceId != 0) tv.resourceId else tv.data, ctx?.getTheme())) } catch (e2: Throwable) { tv.data }
+                    if (tv.type == 4) return java.lang.Float.floatToRawIntBits(java.lang.Float.intBitsToFloat(tv.data))
+                    return tv.data
+                }
+                return 0
+            }
+            if (t == 5) return try { Math.round(r.resolveDimension(id, null)) } catch (e: Throwable) { d }
+            if (t == 1) {
+                // alias: follow one level
+                if (d != 0 && d != id) return try { Math.round(r.resolveDimension(d, null)) } catch (e: Throwable) { d }
+                return id
+            }
+            if (t in 0x1c..0x1f) return d
+            return d
+        }
+        if (v.startsWith("?")) {
+            val id = v.substring(1).toLongOrNull()?.toInt() ?: 0
+            val ctx = contextRef ?: return 0
+            val r = try { ctx.resources } catch (e: Throwable) { null }
+            val tv = try { ctx.getTheme().resolveAttrValue(id) } catch (e: Throwable) { null }
+            if (tv != null && r != null) {
+                if (tv.type == 5) return try { Math.round(r.resolveDimension(if (tv.resourceId != 0) tv.resourceId else tv.data, ctx.getTheme())) } catch (e: Throwable) { tv.data }
+                return tv.data
+            }
+            return 0
         }
         if (v.startsWith("#")) return parseHexColor(v)
         return v.toLongOrNull()?.toInt() ?: v.toDoubleOrNull()?.toInt() ?: 0
@@ -281,11 +338,13 @@ open class AttributeSetImpl(val node: LayoutNode) : AttributeSet {
     override fun getAttributeIntValue(namespace: String?, attribute: String?, defaultValue: Int): Int {
         val a = attribute ?: return defaultValue
         val v = node.named[a] ?: return defaultValue
-        return resolveAttrInt(v)
+        return resolveAttrInt(v, node.namedTypes[a] ?: 0)
     }
     override fun getAttributeIntValue(index: Int, defaultValue: Int): Int {
         val v = getAttributeValue(index) ?: return defaultValue
-        return resolveAttrInt(v)
+        val vt = if (index < node.named.size) node.namedTypes[nameAt[index]] ?: 0
+                 else node.attrTypes[nameAt[index].toIntOrNull() ?: 0] ?: 0
+        return resolveAttrInt(v, vt)
     }
     override fun getAttributeBooleanValue(namespace: String?, attribute: String?, defaultValue: Boolean): Boolean {
         val a = attribute ?: return defaultValue
@@ -358,20 +417,27 @@ open class LayoutInflater(val context: Context?) {
     constructor() : this(null)
     private var factory: Factory? = null
     private var factory2: Factory2? = null
+    private var privateFactory: Factory2? = null
     fun setFactory(f: Factory?) { factory = f }
-    fun setFactory2(f: Factory2?) { factory2 = f }
+    fun setFactory2(f: Factory2?) { factory2 = f; factory = f }
+    fun setPrivateFactory(f: Factory2?) { privateFactory = f }
     fun getFactory(): Factory? = factory
     fun getFactory2(): Factory2? = factory2
-    interface Factory { fun onCreateView(parent: View?, name: String, context: Context, attrs: android.util.AttributeSet?): View? }
-    interface Factory2 : Factory { override fun onCreateView(parent: View?, name: String, context: Context, attrs: android.util.AttributeSet?): View? }
-    fun cloneInContext(newContext: Context?): LayoutInflater = LayoutInflater(newContext)
+    fun getPrivateFactory(): Factory2? = privateFactory
+    interface Factory { fun onCreateView(name: String, context: Context, attrs: android.util.AttributeSet?): View? }
+    interface Factory2 : Factory { fun onCreateView(parent: View?, name: String, context: Context, attrs: android.util.AttributeSet?): View? }
+    fun cloneInContext(newContext: Context?): LayoutInflater {
+        val l = LayoutInflater(newContext)
+        l.factory = factory; l.factory2 = factory2; l.privateFactory = privateFactory
+        return l
+    }
 
     open fun inflate(resource: Int, root: ViewGroup?): View? = inflate(resource, root, root != null)
     open fun inflate(resource: Int, root: ViewGroup?, attachToRoot: Boolean): View? {
         val raw = try { nativeInflate(resource) } catch (e: Throwable) { null } ?: return null
         val node = parseLayoutTree(raw) ?: return null
         val v = createViewFromNode(node, root)
-        if (v != null && attachToRoot && root != null) {
+        if (v != null && attachToRoot && root != null && v !== root) {
             if (v.getParent() != null) (v.getParent() as ViewGroup).removeView(v)
             root.addView(v)
         }
@@ -380,7 +446,7 @@ open class LayoutInflater(val context: Context?) {
     open fun inflate(parser: Any?, root: ViewGroup?, attachToRoot: Boolean): View? {
         val node = try { nativeParseLayout(parser) } catch (e: Throwable) { null } ?: return null
         val v = createViewFromNode(node, root)
-        if (v != null && attachToRoot && root != null) root.addView(v)
+        if (v != null && attachToRoot && root != null && v !== root) root.addView(v)
         return v
     }
     external fun nativeInflate(resId: Int): String?
@@ -477,8 +543,22 @@ open class LayoutInflater(val context: Context?) {
         }
         if (name == "requestFocus" || name == "tag") return null
         val ctx = context
-        val attrs = AttributeSetImpl(node)
-        val view: View = try {
+        val attrs = AttributeSetImpl(node, ctx)
+        // Ask any installed Factory2/Factory first (AppCompat/Material install
+        // one to substitute widgets, and FragmentActivity's fragment factory
+        // creates FragmentContainerView/Fragment views with android:name).
+        var factoryView: View? = null
+        val f2 = factory2
+        val f1 = factory
+        val pf = privateFactory
+        if (ctx != null) {
+            try {
+                factoryView = f2?.onCreateView(parent, name, ctx, attrs)
+                if (factoryView == null && f1 != null) factoryView = f1.onCreateView(name, ctx, attrs)
+                if (factoryView == null && pf != null) factoryView = pf.onCreateView(parent, name, ctx, attrs)
+            } catch (e: Throwable) { factoryView = null }
+        }
+        val view: View = factoryView ?: try {
             createView(name, ctx, attrs, node)
         } catch (e: Throwable) {
             null
@@ -512,6 +592,26 @@ open class LayoutInflater(val context: Context?) {
         if (ar.has(XmlAttrs.ALPHA)) view.setAlpha(ar.float(XmlAttrs.ALPHA, 1f))
         if (ar.has(XmlAttrs.TAG)) view.setTag(ar.str(XmlAttrs.TAG))
         if (ar.has(XmlAttrs.CONTENT_DESCRIPTION)) view.setContentDescription(ar.str(XmlAttrs.CONTENT_DESCRIPTION))
+        // TextView attributes on custom TextView subclasses (e.g. app-defined
+        // MyTextView inflated through its DEX constructor): the framework
+        // TextView base does not read XML attrs in its constructor, so apply
+        // the common android:text* attributes here.
+        if (view is android.widget.TextView) {
+            val tv = view
+            if (ar.has(XmlAttrs.TEXT)) tv.setText(ar.str(XmlAttrs.TEXT))
+            if (ar.has(XmlAttrs.TEXT_SIZE)) tv.setTextSize(ar.dimen(XmlAttrs.TEXT_SIZE, 14f))
+            if (ar.has(XmlAttrs.TEXT_COLOR)) tv.setTextColor(ar.color(XmlAttrs.TEXT_COLOR, 0xFF000000.toInt()))
+            if (ar.has(XmlAttrs.HINT)) tv.setHint(ar.str(XmlAttrs.HINT))
+            if (ar.has(XmlAttrs.MAX_LINES)) tv.setMaxLines(ar.int(XmlAttrs.MAX_LINES, 1))
+            if (ar.bool(XmlAttrs.SINGLE_LINE, false)) tv.setSingleLine(true)
+            if (ar.has(XmlAttrs.LINES)) tv.setLines(ar.int(XmlAttrs.LINES, 1))
+            if (ar.has(XmlAttrs.GRAVITY)) tv.setGravity(parseGravity(ar.str(XmlAttrs.GRAVITY)))
+            if (ar.bool(XmlAttrs.CHECKED, false)) tv.setChecked(true)
+            if (ar.has(XmlAttrs.TEXT_ON)) tv.setTextOn(ar.str(XmlAttrs.TEXT_ON))
+            if (ar.has(XmlAttrs.TEXT_OFF)) tv.setTextOff(ar.str(XmlAttrs.TEXT_OFF))
+            if (ar.bool(XmlAttrs.TEXT_IS_SELECTABLE, false)) tv.setTextIsSelectable(true)
+            if (ar.has(XmlAttrs.INPUT_TYPE)) tv.setInputType(ar.int(XmlAttrs.INPUT_TYPE, 0))
+        }
         // layout params: custom ViewGroups (e.g. CoordinatorLayout) create
         // their own subclass through generateLayoutParams(AttributeSet); framework
         // widgets use the standard layout-params mapping below.
@@ -521,7 +621,7 @@ open class LayoutInflater(val context: Context?) {
             val isFrameworkParent = pn.startsWith("android.widget.") || pn.startsWith("android.view.") || pn.startsWith("android.app.")
             if (!isFrameworkParent) {
                 try {
-                    val aset = AttributeSetImpl(node)
+                    val aset = AttributeSetImpl(node, ctx)
                     lp = parent.generateLayoutParams(aset)
                 } catch (e: Throwable) { lp = null }
             }
@@ -622,8 +722,33 @@ open class LayoutInflater(val context: Context?) {
         return if (g == 0) -1 else g
     }
 
+    /** Try to instantiate a real DEX-defined View subclass (e.g. AppCompat widget). */
+    private fun tryInstantiateView(name: String, context: Context?, attrs: AttributeSet?): View? {
+        try {
+            val cls = Class.forName(name)
+            var ctor = try { cls.getConstructor(Context::class.java, AttributeSet::class.java) } catch (e: Throwable) { null }
+            if (ctor == null) ctor = try { cls.getConstructor(Context::class.java) } catch (e: Throwable) { null }
+            if (ctor != null) {
+                val obj = if (ctor.getParameterTypes().size >= 2) ctor.newInstance(context, attrs) else ctor.newInstance(context)
+                if (obj is View) return obj
+            }
+        } catch (e: Throwable) { }
+        return null
+    }
     private fun createView(name: String, context: Context?, attrs: AttributeSet?, node: LayoutNode): View? {
         val ar = LayoutAttrResolver(context, node)
+        // Apps cast inflated ImageViews to AppCompatImageView (AppCompat
+        // normally substitutes its subclasses); instantiate the real DEX class
+        // when available so the cast and AppCompat-specific APIs work.
+        val appCompat = when (name) {
+            "ImageView", "android.widget.ImageView" -> "androidx.appcompat.widget.AppCompatImageView"
+            "ImageButton", "android.widget.ImageButton" -> "androidx.appcompat.widget.AppCompatImageButton"
+            else -> ""
+        }
+        if (appCompat.isNotEmpty()) {
+            val v = tryInstantiateView(appCompat, context, attrs)
+            if (v != null) return v
+        }
         // Fully-qualified names: try to load directly.
         if (name.contains('.')) {
             if (name.startsWith("android.widget.") || name.startsWith("android.view.") || name.startsWith("android.app.") ||
@@ -727,7 +852,7 @@ open class LayoutInflater(val context: Context?) {
             return pb
         }
         if (name == "android.widget.Space" || name == "android.view.Space") {
-            return View()
+            return android.widget.Space(context)
         }
         if (name == "android.view.View" || name == "android.widget.View") {
             return View()
@@ -751,7 +876,7 @@ open class LayoutInflater(val context: Context?) {
             try {
                 val cls = Class.forName(name)
                 var obj: Any? = null
-                val attrSet = AttributeSetImpl(ar.node)
+                val attrSet = AttributeSetImpl(ar.node, context)
                 val ctors = listOf(
                     arrayOf<Class<*>>(Context::class.java, AttributeSet::class.java),
                     arrayOf<Class<*>>(Context::class.java),
@@ -780,11 +905,12 @@ open class LayoutInflater(val context: Context?) {
             name.startsWith("com.google.android.") || name.startsWith("android.support.")) {
             val simple = name.substringAfterLast('.')
             val mapped = when {
+                simple.endsWith("FloatingActionButton") -> "android.widget.ImageView"
                 simple.endsWith("TextView") || simple.endsWith("Button") || simple.endsWith("EditText") ||
                     simple.endsWith("CheckBox") || simple.endsWith("Switch") || simple.endsWith("ToggleButton") ||
                     simple.endsWith("RadioButton") || simple.endsWith("Chip") || simple.endsWith("Tab") ||
                     simple.endsWith("AppCompatTextView") || simple.endsWith("MaterialButton") -> "android.widget.TextView"
-                simple.endsWith("ImageView") || simple.endsWith("ImageButton") || simple.endsWith("FloatingActionButton") -> "android.widget.ImageView"
+                simple.endsWith("ImageView") || simple.endsWith("ImageButton") -> "android.widget.ImageView"
                 simple.endsWith("LinearLayout") -> "android.widget.LinearLayout"
                 simple.endsWith("FrameLayout") -> "android.widget.FrameLayout"
                 simple.endsWith("RelativeLayout") -> "android.widget.RelativeLayout"
@@ -803,7 +929,11 @@ open class LayoutInflater(val context: Context?) {
         return null
     }
     companion object {
-        @JvmStatic fun from(context: Context?): LayoutInflater = LayoutInflater(context)
+        @JvmStatic fun from(context: Context?): LayoutInflater {
+            val svc = try { context?.getSystemService(android.content.Context.LAYOUT_INFLATER_SERVICE) } catch (e: Throwable) { null }
+            if (svc is LayoutInflater) return svc
+            return LayoutInflater(context)
+        }
     }
 }
 

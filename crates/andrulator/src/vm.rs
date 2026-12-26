@@ -145,6 +145,7 @@ pub trait Host {
     fn res_value(&mut self, _id: u32) -> Option<(u8, u32, String)> { None }
     /// Complex entry (style/theme/array): (parent_id, [(attr_id, type, data)]).
     fn res_bag(&mut self, _id: u32) -> Option<(u32, Vec<(u32, u8, u32)>)> { None }
+    fn res_raw_string(&mut self, _idx: u32) -> Option<alloc::string::String> { None }
     /// Resolve a plurals resource (`getQuantityString`) for the given quantity.
     fn res_plural(&mut self, _id: u32, _quantity: i32) -> Option<alloc::string::String> { None }
     /// (type_name, entry_name) of a resource id.
@@ -368,6 +369,7 @@ impl<'a> Host for ResHost<'a> {
     fn stop_service(&mut self, comp: &str) -> Option<String> { self.inner.stop_service(comp) }
     fn res_value(&mut self, id: u32) -> Option<(u8, u32, String)> { self.inner.res_value(id) }
     fn res_bag(&mut self, id: u32) -> Option<(u32, Vec<(u32, u8, u32)>)> { self.inner.res_bag(id) }
+    fn res_raw_string(&mut self, idx: u32) -> Option<String> { self.inner.res_raw_string(idx) }
     fn res_plural(&mut self, id: u32, quantity: i32) -> Option<String> { self.inner.res_plural(id, quantity) }
     fn res_info(&mut self, id: u32) -> Option<(String, String)> { self.inner.res_info(id) }
     fn res_find(&mut self, typ: &str, name: &str) -> Option<u32> { self.inner.res_find(typ, name) }
@@ -456,6 +458,10 @@ pub struct Class {
     /// files (e.g. an R8-rewritten class in the APK overriding the vendored
     /// stdlib's superclass chain). Method/field lookup falls back to these.
     pub alt_superclasses: Vec<String>,
+    /// Extra-definition field name -> primary-definition field name, when a
+    /// duplicate (R8-shrunk) class definition renames fields but keeps their
+    /// types (e.g. kotlin.text.Regex nativePattern vs h).
+    pub field_aliases: BTreeMap<String, String>,
 }
 
 pub struct MethodDef {
@@ -627,6 +633,10 @@ pub struct Vm<'h> {
     /// java.lang.reflect.Proxy runtime classes: generated proxy class
     /// descriptor -> implemented interface descriptors.
     pub proxy_classes: BTreeMap<String, Vec<String>>,
+    /// Interned java.lang.Class objects (descriptor -> Ref) so that
+    /// `const-class` / Class.forName / getClass() return the same object
+    /// (reference identity, as required by reflection code).
+    pub class_objs: BTreeMap<String, Ref>,
     /// Current DEX call depth (recursion guard).
     pub call_depth: u32,
 }
@@ -785,6 +795,7 @@ impl<'h> Vm<'h> {
             stub_static_fields: BTreeMap::new(),
             stub_inst_fields: BTreeMap::new(),
             proxy_classes: BTreeMap::new(),
+            class_objs: BTreeMap::new(),
             call_depth: 0,
         };
         crate::java::register_builtins(&mut vm);
@@ -1058,6 +1069,7 @@ impl<'h> Vm<'h> {
                         method_annotations: BTreeMap::new(),
                         field_annotations: BTreeMap::new(),
                         alt_superclasses: Vec::new(),
+                        field_aliases: BTreeMap::new(),
                     };
                     self.classes.insert(String::from(desc), class);
                     if self.stub_classes.len() < 20000 { self.stub_classes.push(String::from(desc)); }
@@ -1084,7 +1096,11 @@ impl<'h> Vm<'h> {
                     match vm.native_id(&mid.class, &mid.name, &key) {
                         Some(id) => MethodKind::Native(id),
                         None => {
-                            return Err(VmError::Fatal(format!("unresolved native method {}.{}", mid.class, key)));
+                            // APK-bundled classes with native methods (e.g.
+                            // org.conscrypt.NativeCrypto): synthesize a stub
+                            // that returns a default value instead of failing
+                            // the whole class load.
+                            MethodKind::Dex { dex_idx: d_idx, method_idx: em.method_idx, code: None }
                         }
                     }
                 } else {
@@ -1160,6 +1176,82 @@ impl<'h> Vm<'h> {
                 static_values.push(val);
             }
         }
+        // Field aliases across duplicate definitions: when an extra def
+        // declares a field that the primary def lacks, but the primary def has
+        // an otherwise-unmapped field of the same type, map the extra name to
+        // the primary name so merged methods read/write the same slot.
+        let mut field_aliases: BTreeMap<String, String> = BTreeMap::new();
+        {
+            // Primary-definition fields only (extra defs' fields were merged
+            // into inst_fields above and have no independent storage).
+            let mut prim_inst: Vec<(String, String)> = Vec::new();
+            for ef in cd.instance_fields.iter() {
+                if let Some(fid) = self.dexs[dex_idx].fields.get(ef.field_idx as usize) {
+                    prim_inst.push((fid.name.clone(), fid.typ.clone()));
+                }
+            }
+            let mut used: Vec<String> = Vec::new();
+            let mut extra_inst: Vec<(String, String)> = Vec::new();
+            for (d_idx, cdef) in extra_defs.iter() {
+                for ef in cdef.instance_fields.iter() {
+                    if let Some(fid) = self.dexs[*d_idx].fields.get(ef.field_idx as usize) {
+                        if !prim_inst.iter().any(|(n, _)| n == &fid.name) && !extra_inst.iter().any(|(n, _)| n == &fid.name) {
+                            extra_inst.push((fid.name.clone(), fid.typ.clone()));
+                        }
+                    }
+                }
+            }
+            // When the extra definition has the same number of instance
+            // fields with identical types in declaration order (a pure rename,
+            // e.g. Kotlin Pair first/second vs R8 h/i), map positionally.
+            let positional_inst = extra_inst.len() == prim_inst.len()
+                && extra_inst.iter().zip(prim_inst.iter()).all(|((_, et), (_, pt))| et == pt);
+            if positional_inst {
+                for ((en, _), (pn, _)) in extra_inst.iter().zip(prim_inst.iter()) {
+                    if en != pn { field_aliases.insert(en.clone(), pn.clone()); }
+                }
+            } else {
+                for (en, et) in extra_inst.iter() {
+                    let cands: Vec<String> = prim_inst.iter().filter(|(pn, pt)| pt == et && !used.contains(pn)).map(|(pn, _)| pn.clone()).collect();
+                    if cands.len() == 1 {
+                        field_aliases.insert(en.clone(), cands[0].clone());
+                        used.push(cands[0].clone());
+                    }
+                }
+            }
+            let mut prim_static: Vec<(String, String)> = Vec::new();
+            for ef in cd.static_fields.iter() {
+                if let Some(fid) = self.dexs[dex_idx].fields.get(ef.field_idx as usize) {
+                    prim_static.push((fid.name.clone(), fid.typ.clone()));
+                }
+            }
+            let mut used_s: Vec<String> = Vec::new();
+            let mut extra_s: Vec<(String, String)> = Vec::new();
+            for (d_idx, cdef) in extra_defs.iter() {
+                for ef in cdef.static_fields.iter() {
+                    if let Some(fid) = self.dexs[*d_idx].fields.get(ef.field_idx as usize) {
+                        if !prim_static.iter().any(|(n, _)| n == &fid.name) && !extra_s.iter().any(|(n, _)| n == &fid.name) {
+                            extra_s.push((fid.name.clone(), fid.typ.clone()));
+                        }
+                    }
+                }
+            }
+            let positional_static = extra_s.len() == prim_static.len()
+                && extra_s.iter().zip(prim_static.iter()).all(|((_, et), (_, pt))| et == pt);
+            if positional_static {
+                for ((en, _), (pn, _)) in extra_s.iter().zip(prim_static.iter()) {
+                    if en != pn { field_aliases.insert(en.clone(), pn.clone()); }
+                }
+            } else {
+                for (en, et) in extra_s.iter() {
+                    let cands: Vec<String> = prim_static.iter().filter(|(pn, pt)| pt == et && !used_s.contains(pn)).map(|(pn, _)| pn.clone()).collect();
+                    if cands.len() == 1 {
+                        field_aliases.insert(en.clone(), cands[0].clone());
+                        used_s.push(cands[0].clone());
+                    }
+                }
+            }
+        }
         // Merge native fallback methods registered for this class (via
         // reg_method before the DEX definition was loaded) that the DEX
         // definition itself does not provide.
@@ -1210,6 +1302,7 @@ impl<'h> Vm<'h> {
             interfaces,
             dex_idx: Some(dex_idx),
             alt_superclasses,
+            field_aliases,
             access: cd.access,
             inst_fields,
             static_fields,
@@ -1275,6 +1368,7 @@ impl<'h> Vm<'h> {
             method_annotations: BTreeMap::new(),
             field_annotations: BTreeMap::new(),
             alt_superclasses: Vec::new(),
+            field_aliases: BTreeMap::new(),
         };
         self.classes.insert(String::from(desc), class);
     }
@@ -1291,6 +1385,7 @@ impl<'h> Vm<'h> {
                 methods: BTreeMap::new(), initialized: true, auto_stub: false,
                 class_annotations: Vec::new(), method_annotations: BTreeMap::new(), field_annotations: BTreeMap::new(),
                 alt_superclasses: Vec::new(),
+                field_aliases: BTreeMap::new(),
             };
             self.classes.insert(String::from(class), c);
         }
@@ -1340,6 +1435,13 @@ impl<'h> Vm<'h> {
             depth += 1;
             if depth > 64 { return Err(VmError::Fatal(String::from("class hierarchy too deep"))); }
             let c = self.classes.get(&d).ok_or_else(|| VmError::Fatal(format!("class not found: {}", d)))?;
+            // Aliased names take precedence: the merged extra-definition field
+            // has no own storage and must map onto the primary field's slot.
+            if let Some(alias) = c.field_aliases.get(name) {
+                for (i, (n, _)) in c.inst_fields.iter().enumerate() {
+                    if n == alias { return Ok(base + i); }
+                }
+            }
             for (i, (n, _)) in c.inst_fields.iter().enumerate() {
                 if n == name { return Ok(base + i); }
             }
@@ -1362,6 +1464,11 @@ impl<'h> Vm<'h> {
             if depth > 64 { return Err(VmError::Fatal(String::from("class hierarchy too deep"))); }
             let c = self.classes.get(&d).ok_or_else(|| VmError::Fatal(format!("class not found: {}", d)))?;
             if d == declaring_class {
+                if let Some(alias) = c.field_aliases.get(name) {
+                    for (i, (n, _)) in c.inst_fields.iter().enumerate() {
+                        if n == alias { return Ok(base + i); }
+                    }
+                }
                 for (i, (n, _)) in c.inst_fields.iter().enumerate() {
                     if n == name { return Ok(base + i); }
                 }
@@ -1514,7 +1621,9 @@ impl<'h> Vm<'h> {
             if let Some(m) = c.methods.get(key) {
                 let usable = match &m.kind {
                     MethodKind::Native(_) => true,
-                    MethodKind::Dex { code, .. } => code.is_some(),
+                    // APK-bundled native methods (e.g. org.conscrypt.NativeCrypto)
+                    // have no DEX body: route them to generic_android_stub.
+                    MethodKind::Dex { code, .. } => code.is_some() || (m.access & ACC_NATIVE != 0),
                 };
                 if usable { return Some((d, m)); }
             }
@@ -1545,7 +1654,7 @@ impl<'h> Vm<'h> {
                 if let Some((o, m)) = self.find_method(&sup, key) {
                     let usable = match &m.kind {
                         MethodKind::Native(_) => true,
-                        MethodKind::Dex { code, .. } => code.is_some(),
+                        MethodKind::Dex { code, .. } => code.is_some() || (m.access & ACC_NATIVE != 0),
                     };
                     if usable { return Some((o, m)); }
                 }
@@ -1578,7 +1687,9 @@ impl<'h> Vm<'h> {
                     if let Some(m) = c.methods.get(key) {
                         let usable = match &m.kind {
                             MethodKind::Native(_) => true,
-                            MethodKind::Dex { code, .. } => code.is_some(),
+                            // APK-bundled native methods (e.g. org.conscrypt.NativeCrypto)
+                            // have no implementation: route them to generic_android_stub.
+                            MethodKind::Dex { code, .. } => code.is_some() || (m.access & ACC_NATIVE != 0),
                         };
                         if usable { return Some((i.clone(), m)); }
                     }
@@ -1636,7 +1747,7 @@ impl<'h> Vm<'h> {
                 if let Some(m) = c.methods.get(key) {
                     let usable = match &m.kind {
                         MethodKind::Native(_) => true,
-                        MethodKind::Dex { code, .. } => code.is_some(),
+                        MethodKind::Dex { code, .. } => code.is_some() || (m.access & ACC_NATIVE != 0),
                     };
                     if usable { return Some((i, m)); }
                 }
@@ -1900,11 +2011,15 @@ impl<'h> Vm<'h> {
     }
 
     pub fn call_def(&mut self, owner: &str, key: &str, args: &[Val]) -> Result<Val, VmError> {
+        let mut is_declared_native = false;
         let found = {
             let c = self.classes.get(owner).ok_or_else(|| VmError::Fatal(format!("class not found: {}", owner)))?;
-            c.methods.get(key).map(|m| match &m.kind {
-                MethodKind::Dex { dex_idx, method_idx, code } => (*dex_idx, *method_idx, code.clone(), false, 0u32),
-                MethodKind::Native(id) => (0usize, 0u32, None, true, *id),
+            c.methods.get(key).map(|m| {
+                is_declared_native = m.access & ACC_NATIVE != 0;
+                match &m.kind {
+                    MethodKind::Dex { dex_idx, method_idx, code } => (*dex_idx, *method_idx, code.clone(), false, 0u32),
+                    MethodKind::Native(id) => (0usize, 0u32, None, true, *id),
+                }
             })
         };
         let (dex_idx, method_idx, code, is_native, native_id) = match found {
@@ -1979,6 +2094,10 @@ impl<'h> Vm<'h> {
         }
         let code = match code {
             Some(c) => c,
+            None if is_declared_native => {
+                self.record_stub_call(owner, key);
+                return crate::java::generic_android_stub(self, owner, key, args);
+            }
             None => return Err(VmError::Fatal(format!("method {}.{} has no code (abstract?)", owner, key))),
         };
         let proto = match self.dexs[dex_idx].method(method_idx) {
@@ -2029,6 +2148,32 @@ impl<'h> Vm<'h> {
         let r = self.run_code(dex_idx, owner, code, proto, &mut fr);
         match r {
             Ok(()) => Ok(fr.result),
+            Err(VmError::Throw(ex)) => {
+                if self.throw_trace {
+                    let mut m = self.exc_message(ex);
+                    if let Ok(Val::Ref(s)) = self.get_instance_field(ex, "detailMessage") {
+                        if let Some(t) = self.str_of(s) { m.push_str(" :: "); m.push_str(t); }
+                    }
+                    if let Ok(Val::Ref(s)) = self.get_instance_field(ex, "message") {
+                        if s != 0 { if let Some(t) = self.str_of(s) { m.push_str(" :: "); m.push_str(t); } }
+                    }
+                    let mut stk = String::new();
+                    for f in self.call_names.iter().rev().take(24) { stk.push_str(" <- "); stk.push_str(f); }
+                    let line = format!("[throw-ex] {} at {} pc={:x}{}", m, owner, fr.pc, stk);
+                    self.log_lines.push(line.clone());
+                    unsafe { extern "C" { fn write(fd: i32, buf: *const u8, count: usize) -> isize; } let b = alloc::format!("{}\n", line); let _ = write(2, b.as_ptr(), b.len()); }
+                }
+                Err(VmError::Throw(ex))
+            }
+            Err(VmError::Fatal(ref msg)) => {
+                if self.throw_trace {
+                    let mut stk = String::new();
+                    for f in self.call_names.iter().rev().take(24) { stk.push_str(" <- "); stk.push_str(f); }
+                    let line = format!("[fatal] {} at {} pc={:x}{}", msg, owner, fr.pc, stk);
+                    unsafe { extern "C" { fn write(fd: i32, buf: *const u8, count: usize) -> isize; } let b = alloc::format!("{}\n", line); let _ = write(2, b.as_ptr(), b.len()); }
+                }
+                Err(VmError::Fatal(msg.clone()))
+            }
             Err(e) => Err(e),
         }
     }
@@ -2078,6 +2223,7 @@ impl<'h> Vm<'h> {
                 if let Val::Ref(r) = v { if *r != NULL { roots.push(*r); } }
             }
         }
+        for r in self.class_objs.values() { if *r != NULL { roots.push(*r); } }
         if let Some(r) = self.main_thread { roots.push(r); }
         // VM-held thread identities must stay alive: Thread.currentThread()
         // hands them out to app code and cached references would dangle.
@@ -2398,6 +2544,20 @@ impl<'h> Vm<'h> {
                 }
                 0x27 => { // throw vAA
                     let r = fr.regs[aa as usize].as_ref();
+                    if self.throw_trace {
+                        let mut m = self.exc_message(r);
+                        if let Ok(Val::Ref(s)) = self.get_instance_field(r, "detailMessage") {
+                            if let Some(t) = self.str_of(s) { m.push_str(" :: "); m.push_str(t); }
+                        }
+                        if let Ok(Val::Ref(s)) = self.get_instance_field(r, "message") {
+                            if s != 0 { if let Some(t) = self.str_of(s) { m.push_str(" :: "); m.push_str(t); } }
+                        }
+                        let mut stk = String::new();
+                        for f in self.call_names.iter().rev().take(24) { stk.push_str(" <- "); stk.push_str(f); }
+                        let line = format!("[throw-op] {} at {} pc={:x}{}", m, owner, pc, stk);
+                        self.log_lines.push(line.clone());
+                        unsafe { extern "C" { fn write(fd: i32, buf: *const u8, count: usize) -> isize; } let b = alloc::format!("{}\n", line); let _ = write(2, b.as_ptr(), b.len()); }
+                    }
                     return Err(VmError::Throw(r));
                 }
                 0x28 => { // goto +AA (signed 8)
@@ -2641,11 +2801,22 @@ impl<'h> Vm<'h> {
                                 return Err(self.throw_exception("Ljava/lang/NullPointerException;", &format!("virtual call {}.{} on null (in {} pc={:x})", mid_class, key, owner, pc)));
                             }
                             let cls = self.obj(recv)?.class.clone();
-                            let owner = match self.resolve_virtual(&cls, &key) {
-                                Some(o) => o,
-                                None => return Err(self.npe_or_err(mid_class, &key, &cls)),
-                            };
-                            self.call_def(&owner, &key, &args)
+                            match self.resolve_virtual(&cls, &key) {
+                                Some(o) => self.call_def(&o, &key, &args),
+                                None => {
+                                    // Signature mismatch only in return type / erasure
+                                    // (e.g. StringBuilder.append(char) returns
+                                    // StringBuilder while the call site expects
+                                    // Appendable): find a compatible method.
+                                    match self.find_compatible_method(&cls, &key) {
+                                        Some((o2, k2)) => {
+                                            let r = self.call_def(&o2, &k2, &args)?;
+                                            Ok(coerce_ret(r, key_ret(&key), key_ret(&k2)))
+                                        }
+                                        None => Err(self.npe_or_err(mid_class, &key, &cls)),
+                                    }
+                                }
+                            }
                         }
                         0x6f => { // invoke-super
                             let base = self.superclass_of(owner).unwrap_or_else(|| String::from("Ljava/lang/Object;"));
@@ -2707,7 +2878,13 @@ impl<'h> Vm<'h> {
                                     if let Some((dimpl, dkey)) = self.find_interface_default_impl(&cls, &key) {
                                         self.call_def(&dimpl, &dkey, &args)
                                     } else {
-                                        Err(VmError::Fatal(format!("interface method {}.{} not found on {}", mid_class, key, cls)))
+                                        match self.find_compatible_method(&cls, &key) {
+                                            Some((o2, k2)) => {
+                                                let r = self.call_def(&o2, &k2, &args)?;
+                                                Ok(coerce_ret(r, key_ret(&key), key_ret(&k2)))
+                                            }
+                                            None => Err(VmError::Fatal(format!("interface method {}.{} not found on {}", mid_class, key, cls))),
+                                        }
                                     }
                                 }
                             }
@@ -3010,6 +3187,17 @@ impl<'h> Vm<'h> {
                         None => true,
                     };
                     if m {
+                        if self.throw_trace {
+                            let mut msg = self.exc_message(ex);
+                            if let Ok(Val::Ref(s)) = self.get_instance_field(ex, "detailMessage") {
+                                if let Some(t) = self.str_of(s) { msg.push_str(" :: "); msg.push_str(t); }
+                            }
+                            let mut stk = String::new();
+                            for f in self.call_names.iter().rev().take(12) { stk.push_str(" <- "); stk.push_str(f); }
+                            let line = format!("[catch] {} at {} pc={:x} -> {:x}{}", msg, _owner, pc, addr, stk);
+                        self.log_lines.push(line.clone());
+                        unsafe { extern "C" { fn write(fd: i32, buf: *const u8, count: usize) -> isize; } let b = alloc::format!("{}\n", line); let _ = write(2, b.as_ptr(), b.len()); }
+                        }
                         fr.result = Val::Ref(ex);
                         fr.pc = *addr;
                         return Ok(true);
@@ -3467,9 +3655,11 @@ impl<'h> Vm<'h> {
     }
 
     pub fn alloc_class_obj(&mut self, desc: &str) -> Result<Ref, VmError> {
+        if let Some(r) = self.class_objs.get(desc) { return Ok(*r); }
         let sr = self.alloc_string(desc);
         let r = self.alloc_obj("Ljava/lang/Class;")?;
         self.set_instance_field(r, "name", Val::Ref(sr))?;
+        self.class_objs.insert(String::from(desc), r);
         Ok(r)
     }
 

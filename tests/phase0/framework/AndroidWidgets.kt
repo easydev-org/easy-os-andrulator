@@ -33,9 +33,7 @@ open class LinearLayout : android.view.LinearLayout {
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
-    class LayoutParams : android.view.ViewGroup.MarginLayoutParams {
-        var weight: Float = 0f
-        var gravity: Int = -1
+    class LayoutParams : android.view.LinearLayout.LayoutParams {
         constructor(w: Int, h: Int) : super(w, h)
         constructor(w: Int, h: Int, weight: Float) : super(w, h) { this.weight = weight }
         constructor(source: android.view.ViewGroup.LayoutParams) : super(source.width, source.height)
@@ -319,6 +317,40 @@ open class RadioButton : CompoundButton {
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+}
+
+open class RadioGroup : android.widget.LinearLayout {
+    private var checkedId: Int = -1
+    private var listener: Any? = null
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    class LayoutParams : android.view.LinearLayout.LayoutParams {
+        constructor(w: Int, h: Int) : super(w, h)
+        constructor(source: android.view.ViewGroup.LayoutParams) : super(source)
+    }
+    override fun checkLayoutParams(p: android.view.ViewGroup.LayoutParams?): Boolean = p is LayoutParams || p is android.view.LinearLayout.LayoutParams || p is android.view.ViewGroup.MarginLayoutParams
+    open fun check(id: Int) {
+        if (id == -1) { clearCheck(); return }
+        val v = findViewById<View>(id)
+        if (v is CompoundButton) { v.setChecked(true) }
+        checkedId = id
+    }
+    open fun clearCheck() {
+        if (checkedId != -1) {
+            val v = findViewById<View>(checkedId)
+            if (v is CompoundButton) v.setChecked(false)
+        }
+        checkedId = -1
+    }
+    open fun getCheckedRadioButtonId(): Int = checkedId
+    open fun setOnCheckedChangeListener(l: Any?) { listener = l }
+    open fun setOnCheckedStateChangeListener(l: Any?) { listener = l }
+    override fun addView(v: View) {
+        super.addView(v)
+        if (v is CompoundButton && v.isChecked()) { checkedId = v.getId() }
+    }
 }
 
 open class ToggleButton : CompoundButton {
@@ -738,9 +770,20 @@ open class RelativeLayout : ViewGroup {
         for (i in 0 until getChildCount()) {
             val c = getChildAt(i) ?: continue
             val lp = c.getLayoutParams()
-            val cw = if (lp != null && lp.width > 0) lp.width else w
-            val ch = if (lp != null && lp.height > 0) lp.height else h
-            c.measure(MeasureSpec.makeMeasureSpec(cw, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(ch, MeasureSpec.AT_MOST))
+            val lpW = lp?.width ?: ViewGroup.LayoutParams.WRAP_CONTENT
+            val lpH = lp?.height ?: ViewGroup.LayoutParams.WRAP_CONTENT
+            val cw = if (lpW > 0) lpW else w
+            val ch = if (lpH > 0) lpH else h
+            // MATCH_PARENT children of an EXACTLY-measured parent get an
+            // EXACTLY spec (Android getChildMeasureSpec semantics); other
+            // children keep the legacy AT_MOST behavior.
+            val wSpec = if (lpW == ViewGroup.LayoutParams.MATCH_PARENT && MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY)
+                MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
+            else MeasureSpec.makeMeasureSpec(cw, MeasureSpec.AT_MOST)
+            val hSpec = if (lpH == ViewGroup.LayoutParams.MATCH_PARENT && MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY)
+                MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+            else MeasureSpec.makeMeasureSpec(ch, MeasureSpec.AT_MOST)
+            c.measure(wSpec, hSpec)
         }
         setMeasuredDimension(if (fixedWidth > 0) fixedWidth else w, if (fixedHeight > 0) fixedHeight else h)
     }

@@ -311,7 +311,7 @@ open class AnimatorSet : Animator() {
 open class AnimatorInflater {
     constructor()
     companion object {
-        @JvmStatic fun loadAnimator(context: android.content.Context?, id: Int): Animator = ValueAnimator()
+        @JvmStatic fun loadAnimator(context: android.content.Context?, id: Int): Animator = ObjectAnimator()
         @JvmStatic fun loadStateListAnimator(context: android.content.Context?, id: Int): StateListAnimator = StateListAnimator()
     }
 }

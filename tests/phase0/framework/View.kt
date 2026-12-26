@@ -187,8 +187,14 @@ open class View : ViewParent {
     constructor(context: Context?) : this() {
         this.context = context
     }
-    constructor(context: Context?, attrs: android.util.AttributeSet?) : this(context)
+    constructor(context: Context?, attrs: android.util.AttributeSet?) : this(context) {
+        // Android reads android:id while constructing the View; widgets such as
+        // FragmentContainerView inspect getId() inside their own constructor.
+        val id = try { attrs?.getIdAttributeResourceValue(-1) ?: -1 } catch (e: Throwable) { -1 }
+        if (id != -1) mId = id
+    }
     constructor(context: Context?, attrs: android.util.AttributeSet?, defStyleAttr: Int) : this(context, attrs)
+    constructor(context: Context?, attrs: android.util.AttributeSet?, defStyleAttr: Int, defStyleRes: Int) : this(context, attrs, defStyleAttr)
 
     private fun initHandle(w: Int, h: Int) {
         handle = nativeCreateView(w, h)
@@ -202,6 +208,15 @@ open class View : ViewParent {
     fun bind(r: Renderer) { content = r }
 
     open fun addView(v: View) {
+        // Guard against self-add / ancestor cycles (e.g. <merge> inflation
+        // returning the parent which the caller then adds to itself): a cycle
+        // makes findViewById recurse until the VM call-depth limit.
+        if (v === this) return
+        var p: ViewParent? = this.parentRef
+        while (p != null) {
+            if (p === v) return
+            p = (p as? View)?.parentRef
+        }
         children.add(v)
         v.parentRef = this
         if (attached) v.setAttachedRecursive(true)
@@ -335,6 +350,12 @@ open class View : ViewParent {
         }
         return null
     }
+    @Suppress("UNCHECKED_CAST")
+    open fun <T : View> requireViewById(id: Int): T {
+        val v = findViewById<T>(id)
+        if (v == null) throw IllegalArgumentException("ID does not reference a View inside this View")
+        return v
+    }
     open fun findViewWithTag(tag: Any?): View? {
         if (mTag == tag) return this
         for (c in children) { val f = c.findViewWithTag(tag); if (f != null) return f }
@@ -354,9 +375,19 @@ open class View : ViewParent {
     open fun setTag(key: Int, tag: Any?) { mTags.put(key, tag) }
     open fun getParent(): ViewParent? = parentRef
     open fun getRootView(): View { var v: View = this; while (v.parentRef is View) v = v.parentRef as View; return v }
-    open fun post(action: Runnable): Boolean { action.run(); return true }
-    open fun postDelayed(action: Runnable, delayMillis: Long): Boolean { action.run(); return true }
-    open fun postOnAnimation(action: Runnable) { action.run() }
+    // Like Android: a Runnable posted to a detached view is queued until the
+    // view is attached; widgets often post after layout so their sibling/child
+    // references are assigned (e.g. RecyclerViewFastScroller.b()).
+    private var pendingPosts: ArrayList<Runnable>? = null
+    open fun post(action: Runnable): Boolean {
+        if (attached) { action.run(); return true }
+        var l = pendingPosts
+        if (l == null) { l = ArrayList(); pendingPosts = l }
+        l.add(action)
+        return true
+    }
+    open fun postDelayed(action: Runnable, delayMillis: Long): Boolean = post(action)
+    open fun postOnAnimation(action: Runnable) { post(action) }
     open fun removeCallbacks(action: Runnable): Boolean = true
     open fun requestApplyInsets() { }
     open fun getWindowVisibleDisplayFrame(outRect: android.graphics.Rect) { outRect.set(0, 0, android.util.DisplayInfo.width(), android.util.DisplayInfo.height()) }
@@ -506,6 +537,11 @@ open class View : ViewParent {
 
     open fun onAttachedToWindow() {
         attached = true
+        val posts = pendingPosts
+        if (posts != null && posts.isNotEmpty()) {
+            pendingPosts = null
+            for (p in posts) p.run()
+        }
         for (l in attachListeners) l.onViewAttachedToWindow(this)
     }
     open fun onDetachedFromWindow() {
@@ -699,6 +735,10 @@ open class View : ViewParent {
     companion object {
         internal var measureGen: Long = 0
         private var nextId = 1
+        @JvmStatic fun inflate(context: Context?, resource: Int, root: ViewGroup?): View? =
+            LayoutInflater(context).inflate(resource, root, true)
+        @JvmStatic fun inflate(context: Context?, resource: Int, root: ViewGroup?, attachToRoot: Boolean): View? =
+            LayoutInflater(context).inflate(resource, root, attachToRoot)
         @JvmStatic fun generateViewId(): Int { nextId += 1; return nextId }
         @JvmStatic fun combineMeasuredStates(curState: Int, newState: Int): Int = curState or newState
         @JvmStatic fun getDefaultSize(size: Int, measureSpec: Int): Int {
@@ -756,6 +796,7 @@ open class ViewGroup : View {
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: android.util.AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: android.util.AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    constructor(context: Context?, attrs: android.util.AttributeSet?, defStyleAttr: Int, defStyleRes: Int) : super(context, attrs, defStyleAttr, defStyleRes)
 
     override fun addView(v: View) {
         ensureLayoutParams(v)

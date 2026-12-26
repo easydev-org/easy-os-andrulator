@@ -53,6 +53,8 @@ open class Message {
         @JvmStatic fun obtain(what: Int, obj: Any?): Message = Message(what, obj)
         @JvmStatic fun obtain(h: Handler?, what: Int): Message = Message(what, null).also { it.targetField = h }
         @JvmStatic fun obtain(h: Handler?, what: Int, obj: Any?): Message = Message(what, obj).also { it.targetField = h }
+        @JvmStatic fun obtain(h: Handler?, r: Runnable?): Message = Message().also { it.targetField = h; it.callbackField = r }
+        @JvmStatic fun obtain(h: Handler?, what: Int, arg1: Int, arg2: Int): Message = Message(what, null).also { it.targetField = h; it.arg1 = arg1; it.arg2 = arg2 }
         @JvmStatic fun obtain(o: Message): Message = Message().also { it.copyFrom(o) }
     }
 }

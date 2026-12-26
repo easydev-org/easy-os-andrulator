@@ -296,10 +296,12 @@ open class FragmentTransaction {
 
     private fun resolveContainer(activity: android.app.Activity?, containerId: Int): android.view.ViewGroup? {
         if (activity == null) return null
-        if (containerId != 0) {
-            val v = try { activity.findViewById<android.view.View>(containerId) } catch (e: Throwable) { null }
-            if (v is android.view.ViewGroup) return v
-        }
+        // A fragment added without a container id hosts its view in a detached
+        // container (so onCreateView runs) without replacing the activity's
+        // content view; the app decides where the returned view goes.
+        if (containerId == 0) return try { activity.detachedFragmentContainer() } catch (e: Throwable) { null }
+        val v = try { activity.findViewById<android.view.View>(containerId) } catch (e: Throwable) { null }
+        if (v is android.view.ViewGroup) return v
         return try { activity.ensureFragmentContainer() } catch (e: Throwable) { null }
     }
 }

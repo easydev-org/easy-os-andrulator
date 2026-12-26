@@ -51,6 +51,7 @@ open class Context {
     var packageName: String = "app.hello"
     var applicationContext: Context = this
     private val serviceCache: MutableMap<String, Any?> = java.util.HashMap()
+    private var layoutInflaterValue: android.view.LayoutInflater? = null
 
     constructor() { }
     constructor(base: Context?) {
@@ -93,7 +94,11 @@ open class Context {
         AUTOFILL_SERVICE -> ensureService("Landroid/view/autofill/AutofillManager;")
         ACCESSIBILITY_SERVICE -> ensureService("Landroid/view/accessibility/AccessibilityManager;")
         WINDOW_SERVICE -> windowManagerInstance()
-        LAYOUT_INFLATER_SERVICE -> android.view.LayoutInflater(this)
+        LAYOUT_INFLATER_SERVICE -> {
+            var li = layoutInflaterValue
+            if (li == null) { li = android.view.LayoutInflater(this); layoutInflaterValue = li }
+            li
+        }
         INPUT_METHOD_SERVICE -> ensureService("Landroid/view/inputmethod/InputMethodManager;")
         DISPLAY_SERVICE -> ensureService("Landroid/hardware/display/DisplayManager;")
         CLIPBOARD_SERVICE -> ensureService("Landroid/content/ClipboardManager;")
@@ -106,6 +111,7 @@ open class Context {
         USER_SERVICE -> ensureService("Landroid/os/UserManager;")
         "jobscheduler" -> ensureService("Landroid/app/job/JobScheduler;")
         "connectivity" -> ensureService("Landroid/net/ConnectivityManager;")
+        "storage" -> ensureService("Landroid/os/storage/StorageManager;")
         else -> ensureService("Landroid/content/" + name + ";")
     }
 
@@ -123,7 +129,12 @@ open class Context {
     fun unregisterComponentCallbacks(cb: ComponentCallbacks) { }
     fun getContentResolver(): ContentResolver = ContentResolver()
     open fun getDisplay(): android.view.Display = android.view.Display()
-    fun getClassLoader(): ClassLoader? = null
+    private var classLoaderValue: ClassLoader? = null
+    fun getClassLoader(): ClassLoader? {
+        var c = classLoaderValue
+        if (c == null) { c = ClassLoader.getSystemClassLoader(); classLoaderValue = c }
+        return c
+    }
     external fun nativeCheckPermission(pkg: String, perm: String): Int
     external fun nativeRequestPermission(pkg: String, perm: String): Boolean
     open fun checkSelfPermission(p: String): Int = nativeCheckPermission(packageName, p)
@@ -306,6 +317,7 @@ open class Context {
         return t
     }
     open fun setTheme(resid: Int) { themeResId = resid; val t = resources.newTheme(); if (resid != 0) t.applyStyle(resid); themeValue = t }
+    fun getThemeResId(): Int = if (themeResId != 0) themeResId else try { resources.nativeGetThemeResId() } catch (e: Throwable) { 0 }
     fun obtainStyledAttributes(attrs: IntArray): android.content.res.TypedArray = getTheme().obtainStyledAttributes(attrs)
     fun obtainStyledAttributes(set: android.util.AttributeSet?, attrs: IntArray): android.content.res.TypedArray = getTheme().obtainStyledAttributes(set, attrs)
     fun obtainStyledAttributes(set: android.util.AttributeSet?, attrs: IntArray, defStyleAttr: Int, defStyleRes: Int): android.content.res.TypedArray = getTheme().obtainStyledAttributes(set, attrs, defStyleAttr, defStyleRes)

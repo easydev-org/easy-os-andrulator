@@ -85,6 +85,7 @@ open class FrameLayout : ViewGroup {
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: android.util.AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: android.util.AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    constructor(context: Context?, attrs: android.util.AttributeSet?, defStyleAttr: Int, defStyleRes: Int) : super(context, attrs, defStyleAttr, defStyleRes)
     class LayoutParams : ViewGroup.MarginLayoutParams {
         var gravity: Int = -1
         constructor(w: Int, h: Int) : super(w, h)
@@ -165,11 +166,14 @@ open class LinearLayout : ViewGroup {
     fun getGravity(): Int = gravityValue
     fun setWeightSum(w: Float) { weightSumValue = w }
     fun getWeightSum(): Float = weightSumValue
-    class LayoutParams : ViewGroup.MarginLayoutParams {
-        var weight: Float = 0f
+    open class LayoutParams : ViewGroup.MarginLayoutParams {
+        open var weight: Float = 0f
         var gravity: Int = -1
         constructor(w: Int, h: Int) : super(w, h)
         constructor(source: ViewGroup.LayoutParams) : super(source.width, source.height)
+        constructor(source: ViewGroup.MarginLayoutParams) : super(source.width, source.height) {
+            if (source is LayoutParams) { weight = source.weight; gravity = source.gravity }
+        }
     }
     override fun generateLayoutParams(attrs: android.util.AttributeSet?): ViewGroup.LayoutParams = LayoutParams(android.view.ViewGroup.LayoutParams.widthOf(attrs), android.view.ViewGroup.LayoutParams.heightOf(attrs))
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -178,10 +182,27 @@ open class LinearLayout : ViewGroup {
         var totalW = 0; var totalH = 0; var maxW = 0; var maxH = 0
         for (i in 0 until getChildCount()) {
             val c = getChildAt(i) ?: continue
-            val lp = c.getLayoutParams() as? LayoutParams
-            val cw = if (lp != null && lp.width > 0) lp.width else w
-            val ch = if (lp != null && lp.height > 0) lp.height else h
-            c.measure(MeasureSpec.makeMeasureSpec(cw, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(ch, MeasureSpec.AT_MOST))
+            val lpAny = c.getLayoutParams()
+            val lpW = lpAny?.width ?: ViewGroup.LayoutParams.WRAP_CONTENT
+            val lpH = lpAny?.height ?: ViewGroup.LayoutParams.WRAP_CONTENT
+            val cw = if (lpW > 0) lpW else w
+            val ch = if (lpH > 0) lpH else h
+            // Android LinearLayout weight semantics: a weighted child of an
+            // EXACTLY-measured parent gets an EXACTLY spec (so full-size
+            // children like DrawerLayout do not see AT_MOST). Other children
+            // keep the legacy AT_MOST behavior.
+            val lpWeight = (lpAny as? LayoutParams)?.weight ?: 0f
+            val wSpec = if (lpWeight > 0f && orientationValue == HORIZONTAL && MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY)
+                MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
+            else if (lpW == ViewGroup.LayoutParams.MATCH_PARENT && MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY)
+                MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
+            else MeasureSpec.makeMeasureSpec(cw, MeasureSpec.AT_MOST)
+            val hSpec = if (lpWeight > 0f && orientationValue == VERTICAL && MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY)
+                MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+            else if (lpH == ViewGroup.LayoutParams.MATCH_PARENT && MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY)
+                MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+            else MeasureSpec.makeMeasureSpec(ch, MeasureSpec.AT_MOST)
+            c.measure(wSpec, hSpec)
             totalW += c.measuredWidth; totalH += c.measuredHeight
             if (c.measuredWidth > maxW) maxW = c.measuredWidth
             if (c.measuredHeight > maxH) maxH = c.measuredHeight
@@ -281,6 +302,17 @@ open class ViewRootImpl {
         val vto = v.getViewTreeObserver()
         vto.dispatchOnGlobalLayout()
         vto.dispatchOnPreDraw()
+        if (System.getProperty("andr.dump.tree") != null && traversalCount <= 4) {
+            val sb = StringBuilder()
+            sb.append("TREE traversal=").append(traversalCount).append(" root=").append(v.javaClass.name).append("#").append(System.identityHashCode(v)).append("\n")
+            fun dump(x: View, depth: Int) {
+                if (depth > 14) return
+                sb.append("  ".repeat(depth)).append(x.javaClass.name).append(" [").append(x.left).append(",").append(x.top).append(",").append(x.right).append(",").append(x.bottom).append("] m=").append(x.measuredWidth).append("x").append(x.measuredHeight).append(" vis=").append(x.getVisibility()).append(" id=").append(x.getId()).append(" kids=").append(x.children.size).append("\n")
+                for (c in x.children) dump(c, depth + 1)
+            }
+            dump(v, 0)
+            android.util.Log.i("TREE", sb.toString())
+        }
         var ok = false
         if (v.handle != 0L) {
             val c = android.graphics.Canvas()

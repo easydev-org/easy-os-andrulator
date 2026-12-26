@@ -1106,6 +1106,11 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/io/File;", "delete", "()Z", ACC_PUBLIC, file_delete);
     vm.reg_method("Ljava/io/File;", "createNewFile", "()Z", ACC_PUBLIC, file_create_new);
     vm.reg_method("Ljava/io/File;", "listFiles", "()[Ljava/io/File;", ACC_PUBLIC, file_list_files);
+    vm.reg_method("Ljava/io/File;", "toPath", "()Ljava/nio/file/Path;", ACC_PUBLIC, file_to_path);
+    vm.reg_method("Ljava/io/File;", "toURI", "()Ljava/net/URI;", ACC_PUBLIC, file_to_uri);
+    vm.reg_method("Ljava/io/File;", "listFiles", "(Ljava/io/FilenameFilter;)[Ljava/io/File;", ACC_PUBLIC, file_list_files_filter);
+    vm.reg_method("Ljava/io/File;", "listFiles", "(Ljava/io/FileFilter;)[Ljava/io/File;", ACC_PUBLIC, file_list_files_ffilter);
+    vm.reg_method("Ljava/io/File;", "list", "(Ljava/io/FilenameFilter;)[Ljava/lang/String;", ACC_PUBLIC, file_list_filter);
     vm.reg_method("Ljava/io/File;", "list", "()[Ljava/lang/String;", ACC_PUBLIC, file_list);
     vm.reg_method("Ljava/io/File;", "getParentFile", "()Ljava/io/File;", ACC_PUBLIC, file_get_parent_file);
     vm.reg_method("Ljava/io/File;", "getAbsoluteFile", "()Ljava/io/File;", ACC_PUBLIC, file_get_absolute_file);
@@ -1212,6 +1217,9 @@ pub fn register(vm: &mut Vm) {
     let le = vm.alloc_obj("Ljava/nio/ByteOrder;").unwrap_or(0);
     let _ = vm.set_static_field("Ljava/nio/ByteOrder;", "BIG_ENDIAN", Val::Ref(be));
     let _ = vm.set_static_field("Ljava/nio/ByteOrder;", "LITTLE_ENDIAN", Val::Ref(le));
+    vm.reg_method("Ljava/nio/ByteOrder;", "nativeOrder", "()Ljava/nio/ByteOrder;", ACC_PUBLIC | ACC_STATIC, |vm, _a| {
+        vm.get_static_field("Ljava/nio/ByteOrder;", "LITTLE_ENDIAN")
+    });
 
     // ByteBuffer + MappedByteBuffer
     vm.reg_class("Ljava/nio/Buffer;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
@@ -1291,11 +1299,57 @@ pub fn register(vm: &mut Vm) {
         vm.reg_method(cls, "order", "(Ljava/nio/ByteOrder;)Ljava/nio/ByteBuffer;", ACC_PUBLIC, buf_order_set);
         vm.reg_method(cls, "duplicate", "()Ljava/nio/ByteBuffer;", ACC_PUBLIC, buf_duplicate);
         vm.reg_method(cls, "slice", "()Ljava/nio/ByteBuffer;", ACC_PUBLIC, buf_duplicate);
+        vm.reg_method(cls, "asIntBuffer", "()Ljava/nio/IntBuffer;", ACC_PUBLIC, buf_as_int);
+        vm.reg_method(cls, "asShortBuffer", "()Ljava/nio/ShortBuffer;", ACC_PUBLIC, buf_as_short);
+        vm.reg_method(cls, "asLongBuffer", "()Ljava/nio/LongBuffer;", ACC_PUBLIC, buf_as_long);
+        vm.reg_method(cls, "asFloatBuffer", "()Ljava/nio/FloatBuffer;", ACC_PUBLIC, buf_as_float);
+        vm.reg_method(cls, "asDoubleBuffer", "()Ljava/nio/DoubleBuffer;", ACC_PUBLIC, buf_as_double);
     }
     vm.reg_method("Ljava/nio/MappedByteBuffer;", "force", "()Ljava/nio/MappedByteBuffer;", ACC_PUBLIC, nullref);
     vm.reg_method("Ljava/nio/MappedByteBuffer;", "load", "()Ljava/nio/MappedByteBuffer;", ACC_PUBLIC, nullref);
     vm.reg_method("Ljava/nio/MappedByteBuffer;", "isLoaded", "()Z", ACC_PUBLIC, false2);
     vm.reg_method("Ljava/nio/MappedByteBuffer;", "force", "(I)Ljava/nio/MappedByteBuffer;", ACC_PUBLIC, nullref);
+
+    // Typed buffer views (share the ByteBuffer's backing byte array).
+    for (cls, esz) in [("Ljava/nio/IntBuffer;", 4i32), ("Ljava/nio/ShortBuffer;", 2), ("Ljava/nio/LongBuffer;", 8), ("Ljava/nio/FloatBuffer;", 4), ("Ljava/nio/DoubleBuffer;", 8)] {
+        vm.reg_class(cls, Some("Ljava/nio/Buffer;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+        vm.reg_inst_field(cls, "hb", "[B");
+        vm.reg_inst_field(cls, "off", "I");
+        vm.reg_inst_field(cls, "pos", "I");
+        vm.reg_inst_field(cls, "lim", "I");
+        vm.reg_inst_field(cls, "cap", "I");
+        vm.reg_inst_field(cls, "little", "I");
+        let ret = alloc::format!("(){}", cls);
+        vm.reg_method(cls, "position", "()I", ACC_PUBLIC, buf_position_get);
+        vm.reg_method(cls, "position", "(I)Ljava/nio/Buffer;", ACC_PUBLIC, buf_position_set);
+        vm.reg_method(cls, "limit", "()I", ACC_PUBLIC, buf_limit_get);
+        vm.reg_method(cls, "limit", "(I)Ljava/nio/Buffer;", ACC_PUBLIC, buf_limit_set);
+        vm.reg_method(cls, "capacity", "()I", ACC_PUBLIC, buf_capacity);
+        vm.reg_method(cls, "remaining", "()I", ACC_PUBLIC, buf_remaining);
+        vm.reg_method(cls, "hasRemaining", "()Z", ACC_PUBLIC, buf_has_remaining);
+        vm.reg_method(cls, "flip", "()Ljava/nio/Buffer;", ACC_PUBLIC, buf_flip);
+        vm.reg_method(cls, "clear", "()Ljava/nio/Buffer;", ACC_PUBLIC, buf_clear);
+        vm.reg_method(cls, "rewind", "()Ljava/nio/Buffer;", ACC_PUBLIC, buf_rewind);
+        vm.reg_method(cls, "rewind", &ret, ACC_PUBLIC, buf_rewind);
+        vm.reg_method(cls, "flip", &ret, ACC_PUBLIC, buf_flip);
+        vm.reg_method(cls, "clear", &ret, ACC_PUBLIC, buf_clear);
+        vm.reg_method(cls, "order", "()Ljava/nio/ByteOrder;", ACC_PUBLIC, buf_order_get);
+        vm.reg_method(cls, "order", "(Ljava/nio/ByteOrder;)Ljava/nio/Buffer;", ACC_PUBLIC, buf_order_set);
+        vm.reg_method(cls, "array", "()[B", ACC_PUBLIC, buf_array);
+        vm.reg_method(cls, "arrayOffset", "()I", ACC_PUBLIC, buf_array_offset);
+        vm.reg_method(cls, "hasArray", "()Z", ACC_PUBLIC, buf_has_array);
+        vm.reg_method(cls, "slice", &ret, ACC_PUBLIC, buf_typed_duplicate);
+        vm.reg_method(cls, "duplicate", &ret, ACC_PUBLIC, buf_typed_duplicate);
+        vm.reg_method(cls, "get", "()I", ACC_PUBLIC, buf_typed_get);
+        vm.reg_method(cls, "get", "(I)I", ACC_PUBLIC, buf_typed_get_at);
+        vm.reg_method(cls, "put", "(I)Ljava/nio/IntBuffer;", ACC_PUBLIC, buf_typed_put);
+        vm.reg_method(cls, "put", "(II)Ljava/nio/IntBuffer;", ACC_PUBLIC, buf_typed_put_at);
+        vm.reg_method(cls, "get", "([I)Ljava/nio/IntBuffer;", ACC_PUBLIC, buf_typed_get_arr);
+        vm.reg_method(cls, "get", "([III)Ljava/nio/IntBuffer;", ACC_PUBLIC, buf_typed_get_arr_range);
+        vm.reg_method(cls, "put", "([I)Ljava/nio/IntBuffer;", ACC_PUBLIC, buf_typed_put_arr);
+        vm.reg_method(cls, "put", "([III)Ljava/nio/IntBuffer;", ACC_PUBLIC, buf_typed_put_arr_range);
+        let _ = esz;
+    }
 
     // channels
     vm.reg_class("Ljava/nio/channels/Channel;", Some("Ljava/lang/Object;"), &["Ljava/io/Closeable;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
@@ -1828,6 +1882,189 @@ fn charset_is_supported(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Int(if ok { 1 } else { 0 }))
 }
 
+pub fn register_nio_file(vm: &mut Vm) {
+    vm.reg_class("Ljava/nio/file/Path;", Some("Ljava/lang/Object;"), &["Ljava/lang/Comparable;", "Ljava/lang/Iterable;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_inst_field("Ljava/nio/file/Path;", "path", "Ljava/lang/String;");
+    vm.reg_class("Ljava/nio/file/Paths;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_class("Ljava/nio/file/Files;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_class("Ljava/nio/file/CopyOption;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_class("Ljava/nio/file/StandardCopyOption;", Some("Ljava/lang/Object;"), &["Ljava/nio/file/CopyOption;"], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_class("Ljava/nio/file/attribute/FileAttribute;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+
+    vm.reg_method("Ljava/nio/file/Paths;", "get", "(Ljava/lang/String;[Ljava/lang/String;)Ljava/nio/file/Path;", ACC_PUBLIC | ACC_STATIC, nio_paths_get);
+    vm.reg_method("Ljava/nio/file/Files;", "createDirectory", "(Ljava/nio/file/Path;[Ljava/nio/file/attribute/FileAttribute;)Ljava/nio/file/Path;", ACC_PUBLIC | ACC_STATIC, nio_files_create_dir);
+    vm.reg_method("Ljava/nio/file/Files;", "createDirectories", "(Ljava/nio/file/Path;[Ljava/nio/file/attribute/FileAttribute;)Ljava/nio/file/Path;", ACC_PUBLIC | ACC_STATIC, nio_files_create_dirs);
+    vm.reg_method("Ljava/nio/file/Files;", "move", "(Ljava/nio/file/Path;Ljava/nio/file/Path;[Ljava/nio/file/CopyOption;)Ljava/nio/file/Path;", ACC_PUBLIC | ACC_STATIC, nio_files_move);
+    vm.reg_method("Ljava/nio/file/Files;", "delete", "(Ljava/nio/file/Path;)V", ACC_PUBLIC | ACC_STATIC, nio_files_delete);
+    vm.reg_method("Ljava/nio/file/Files;", "deleteIfExists", "(Ljava/nio/file/Path;)Z", ACC_PUBLIC | ACC_STATIC, nio_files_delete_if_exists);
+    vm.reg_method("Ljava/nio/file/Files;", "exists", "(Ljava/nio/file/Path;[Ljava/nio/file/LinkOption;)Z", ACC_PUBLIC | ACC_STATIC, nio_files_exists);
+    vm.reg_method("Ljava/nio/file/Files;", "isDirectory", "(Ljava/nio/file/Path;[Ljava/nio/file/LinkOption;)Z", ACC_PUBLIC | ACC_STATIC, nio_files_is_dir);
+    vm.reg_method("Ljava/nio/file/Files;", "isRegularFile", "(Ljava/nio/file/Path;[Ljava/nio/file/LinkOption;)Z", ACC_PUBLIC | ACC_STATIC, nio_files_is_file);
+    vm.reg_class("Ljava/nio/file/LinkOption;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_method("Ljava/nio/file/Files;", "readAllBytes", "(Ljava/nio/file/Path;)[B", ACC_PUBLIC | ACC_STATIC, nio_files_read_all);
+    vm.reg_method("Ljava/nio/file/Files;", "write", "(Ljava/nio/file/Path;[B[Ljava/nio/file/OpenOption;)Ljava/nio/file/Path;", ACC_PUBLIC | ACC_STATIC, nio_files_write_all);
+    vm.reg_class("Ljava/nio/file/OpenOption;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_method("Ljava/nio/file/Path;", "resolve", "(Ljava/lang/String;)Ljava/nio/file/Path;", ACC_PUBLIC, nio_path_resolve);
+    vm.reg_method("Ljava/nio/file/Path;", "resolveSibling", "(Ljava/lang/String;)Ljava/nio/file/Path;", ACC_PUBLIC, nio_path_resolve);
+    vm.reg_method("Ljava/nio/file/Path;", "resolve", "(Ljava/nio/file/Path;)Ljava/nio/file/Path;", ACC_PUBLIC, nio_path_resolve);
+    vm.reg_method("Ljava/nio/file/Path;", "resolveSibling", "(Ljava/nio/file/Path;)Ljava/nio/file/Path;", ACC_PUBLIC, nio_path_resolve);
+    vm.reg_method("Ljava/nio/file/Path;", "getFileName", "()Ljava/nio/file/Path;", ACC_PUBLIC, nio_path_get_file_name);
+    vm.reg_method("Ljava/nio/file/Path;", "getParent", "()Ljava/nio/file/Path;", ACC_PUBLIC, nio_path_get_parent);
+    vm.reg_method("Ljava/nio/file/Path;", "getRoot", "()Ljava/nio/file/Path;", ACC_PUBLIC, nio_path_get_root);
+    vm.reg_method("Ljava/nio/file/Path;", "toFile", "()Ljava/io/File;", ACC_PUBLIC, nio_path_to_file);
+    vm.reg_method("Ljava/nio/file/Path;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, nio_path_to_string);
+    vm.reg_method("Ljava/nio/file/Path;", "normalize", "()Ljava/nio/file/Path;", ACC_PUBLIC, nio_path_identity);
+    vm.reg_method("Ljava/nio/file/Path;", "toAbsolutePath", "()Ljava/nio/file/Path;", ACC_PUBLIC, nio_path_identity);
+    vm.reg_method("Ljava/nio/file/Path;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, nio_path_equals);
+    vm.reg_method("Ljava/nio/file/Path;", "hashCode", "()I", ACC_PUBLIC, nio_path_hash);
+    vm.reg_method("Ljava/nio/file/Path;", "startsWith", "(Ljava/nio/file/Path;)Z", ACC_PUBLIC, nio_path_starts_with);
+    vm.reg_method("Ljava/nio/file/Path;", "endsWith", "(Ljava/lang/String;)Z", ACC_PUBLIC, nio_path_ends_with);
+    // StandardCopyOption constants
+    vm.reg_static_field("Ljava/nio/file/StandardCopyOption;", "REPLACE_EXISTING", "Ljava/nio/file/StandardCopyOption;");
+    vm.reg_static_field("Ljava/nio/file/StandardCopyOption;", "ATOMIC_MOVE", "Ljava/nio/file/StandardCopyOption;");
+    vm.reg_static_field("Ljava/nio/file/StandardCopyOption;", "COPY_ATTRIBUTES", "Ljava/nio/file/StandardCopyOption;");
+    for f in ["REPLACE_EXISTING", "ATOMIC_MOVE", "COPY_ATTRIBUTES"] {
+        let o = vm.alloc_obj("Ljava/nio/file/StandardCopyOption;").unwrap_or(0);
+        if o != 0 { let _ = vm.set_static_field("Ljava/nio/file/StandardCopyOption;", f, Val::Ref(o)); }
+    }
+}
+
+fn nio_new_path(vm: &mut Vm, p: &str) -> Result<Val, VmError> {
+    let o = vm.alloc_obj("Ljava/nio/file/Path;")?;
+    let s = vm.alloc_string(p);
+    vm.set_instance_field(o, "path", Val::Ref(s))?;
+    Ok(Val::Ref(o))
+}
+fn nio_path_str(vm: &Vm, r: u32) -> String {
+    match vm.get_instance_field(r, "path") { Ok(Val::Ref(s)) if s != 0 => vm.str_of(s).map(String::from).unwrap_or_default(), _ => String::new() }
+}
+fn nio_arg_str(vm: &Vm, args: &[Val], i: usize) -> String {
+    let r = args.get(i).map(|v| v.as_ref()).unwrap_or(0);
+    if r == 0 { return String::new(); }
+    let cls = vm.class_of(r).map(String::from).unwrap_or_default();
+    if cls == "Ljava/nio/file/Path;" { nio_path_str(vm, r) } else { vm.str_of(r).map(String::from).unwrap_or_default() }
+}
+fn nio_path_new(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
+fn nio_paths_get(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let mut p = nio_arg_str(vm, args, 0);
+    let rest = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    if rest != 0 {
+        if let Ok(ObjData::Array(ref a)) = vm.obj(rest).map(|o| &o.data) {
+            for x in a {
+                let part = vm.str_of(x.as_ref()).map(String::from).unwrap_or_default();
+                if !p.ends_with('/') { p.push('/'); }
+                p.push_str(&part);
+            }
+        }
+    }
+    nio_new_path(vm, &p)
+}
+fn nio_path_resolve(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let base = nio_path_str(vm, args[0].as_ref());
+    let other = nio_arg_str(vm, args, 1);
+    let out = if other.starts_with('/') { other } else { let mut b = base.clone(); if !b.ends_with('/') { b.push('/'); } b.push_str(&other); b };
+    nio_new_path(vm, &out)
+}
+fn nio_path_get_file_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let p = nio_path_str(vm, args[0].as_ref());
+    let p = p.trim_end_matches('/');
+    if p.is_empty() { return Ok(Val::Ref(0)); }
+    let name = p.rsplit('/').next().unwrap_or(p);
+    nio_new_path(vm, name)
+}
+fn nio_path_get_parent(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let p = nio_path_str(vm, args[0].as_ref());
+    let p = p.trim_end_matches('/');
+    match p.rfind('/') { Some(0) => nio_new_path(vm, "/"), Some(i) => nio_new_path(vm, &p[..i]), None => Ok(Val::Ref(0)) }
+}
+fn nio_path_get_root(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let p = nio_path_str(vm, args[0].as_ref());
+    if p.starts_with('/') { nio_new_path(vm, "/") } else { Ok(Val::Ref(0)) }
+}
+fn nio_path_to_file(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let p = nio_path_str(vm, args[0].as_ref());
+    let f = vm.alloc_obj("Ljava/io/File;")?;
+    let s = vm.alloc_string(&p);
+    vm.set_instance_field(f, "path", Val::Ref(s))?;
+    Ok(Val::Ref(f))
+}
+fn nio_path_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let p = nio_path_str(vm, args[0].as_ref());
+    let s = vm.alloc_string(&p); Ok(Val::Ref(s))
+}
+fn nio_path_equals(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let o = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    if o == 0 { return Ok(Val::Int(0)); }
+    let cls = vm.class_of(o).map(String::from).unwrap_or_default();
+    if cls != "Ljava/nio/file/Path;" { return Ok(Val::Int(0)); }
+    Ok(Val::Int(if nio_path_str(vm, args[0].as_ref()) == nio_path_str(vm, o) { 1 } else { 0 }))
+}
+fn nio_path_hash(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let p = nio_path_str(vm, args[0].as_ref());
+    let mut h: i32 = 0; for c in p.chars() { h = h.wrapping_mul(31).wrapping_add(c as i32); }
+    Ok(Val::Int(h))
+}
+fn nio_path_starts_with(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let p = nio_path_str(vm, args[0].as_ref());
+    let q = nio_arg_str(vm, args, 1);
+    Ok(Val::Int(if p == q || (p.starts_with(&q) && p[q.len()..].starts_with('/')) { 1 } else { 0 }))
+}
+fn nio_path_ends_with(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let p = nio_path_str(vm, args[0].as_ref());
+    let q = nio_arg_str(vm, args, 1);
+    Ok(Val::Int(if p == q || p.ends_with(&q) { 1 } else { 0 }))
+}
+fn nio_files_create_dir(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let p = nio_arg_str(vm, args, 0);
+    if !vm.host.fs_mkdir(&p) { return Err(vm.make_exception("Ljava/io/IOException;", "cannot create directory")); }
+    nio_new_path(vm, &p)
+}
+fn nio_files_create_dirs(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let p = nio_arg_str(vm, args, 0);
+    let _ = vm.host.fs_mkdirs(&p);
+    nio_new_path(vm, &p)
+}
+fn nio_files_move(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let src = nio_arg_str(vm, args, 0);
+    let dst = nio_arg_str(vm, args, 1);
+    let _ = vm.host.fs_rename(&src, &dst);
+    nio_new_path(vm, &dst)
+}
+fn nio_files_delete(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let p = nio_arg_str(vm, args, 0);
+    if !vm.host.fs_delete(&p) { return Err(vm.make_exception("Ljava/io/IOException;", "cannot delete")); }
+    Ok(Val::Int(0))
+}
+fn nio_files_delete_if_exists(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let p = nio_arg_str(vm, args, 0);
+    Ok(Val::Int(if vm.host.fs_delete(&p) { 1 } else { 0 }))
+}
+fn nio_files_exists(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let p = nio_arg_str(vm, args, 0);
+    Ok(Val::Int(if vm.host.fs_exists(&p) { 1 } else { 0 }))
+}
+fn nio_files_is_dir(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let p = nio_arg_str(vm, args, 0);
+    Ok(Val::Int(if vm.host.fs_is_dir(&p) { 1 } else { 0 }))
+}
+fn nio_files_is_file(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let p = nio_arg_str(vm, args, 0);
+    Ok(Val::Int(if vm.host.fs_exists(&p) && !vm.host.fs_is_dir(&p) { 1 } else { 0 }))
+}
+fn nio_files_read_all(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let p = nio_arg_str(vm, args, 0);
+    let bytes = vm.host.fs_read(&p).unwrap_or_default();
+    let r = alloc_byte_array(vm, &bytes)?;
+    Ok(Val::Ref(r))
+}
+fn nio_files_write_all(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let p = nio_arg_str(vm, args, 0);
+    let arr = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let bytes = if arr != 0 { byte_array_data(vm, arr) } else { Vec::new() };
+    let _ = vm.host.fs_write(&p, false, &bytes);
+    nio_new_path(vm, &p)
+}
+
 pub fn register_charset(vm: &mut Vm) {
     // CharBuffer
     vm.reg_class("Ljava/nio/CharBuffer;", Some("Ljava/nio/Buffer;"), &["Ljava/lang/Comparable;", "Ljava/lang/CharSequence;", "Ljava/lang/Appendable;", "Ljava/lang/Readable;"], ACC_PUBLIC | ACC_ABSTRACT);
@@ -1933,3 +2170,245 @@ pub fn register_charset(vm: &mut Vm) {
     vm.reg_method("Ljava/nio/charset/Charset;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, charset_equals);
     vm.reg_method("Ljava/nio/charset/Charset;", "encode", "(Ljava/lang/String;)Ljava/nio/ByteBuffer;", ACC_PUBLIC, zero_i);
 }
+
+fn buf_elem_size(vm: &Vm, r: u32) -> usize {
+    match vm.class_of(r).map(String::from).unwrap_or_default().as_str() {
+        "Ljava/nio/ShortBuffer;" => 2,
+        "Ljava/nio/IntBuffer;" | "Ljava/nio/FloatBuffer;" => 4,
+        "Ljava/nio/LongBuffer;" | "Ljava/nio/DoubleBuffer;" => 8,
+        _ => 4,
+    }
+}
+fn make_typed_view(vm: &mut Vm, src: u32, target: &str) -> Result<Val, VmError> {
+    let esz = match target { "Ljava/nio/ShortBuffer;" => 2usize, "Ljava/nio/LongBuffer;" | "Ljava/nio/DoubleBuffer;" => 8, _ => 4 };
+    let hb = vm.get_instance_field(src, "hb").unwrap_or(Val::Ref(0));
+    let byte_pos = buf_pos(vm, src);
+    let byte_lim = buf_lim(vm, src);
+    let byte_cap = buf_cap(vm, src);
+    let little = if buf_little(vm, src) { 1 } else { 0 };
+    let o = vm.alloc_obj(target)?;
+    vm.set_instance_field(o, "hb", hb)?;
+    vm.set_instance_field(o, "off", Val::Int(byte_pos as i32))?;
+    vm.set_instance_field(o, "pos", Val::Int(0))?;
+    let rem = byte_lim.saturating_sub(byte_pos) / esz;
+    vm.set_instance_field(o, "lim", Val::Int(rem as i32))?;
+    vm.set_instance_field(o, "cap", Val::Int((byte_cap.saturating_sub(byte_pos) / esz) as i32))?;
+    vm.set_instance_field(o, "little", Val::Int(little))?;
+    Ok(Val::Ref(o))
+}
+fn buf_as_int(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { make_typed_view(vm, args[0].as_ref(), "Ljava/nio/IntBuffer;") }
+fn buf_as_short(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { make_typed_view(vm, args[0].as_ref(), "Ljava/nio/ShortBuffer;") }
+fn buf_as_long(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { make_typed_view(vm, args[0].as_ref(), "Ljava/nio/LongBuffer;") }
+fn buf_as_float(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { make_typed_view(vm, args[0].as_ref(), "Ljava/nio/FloatBuffer;") }
+fn buf_as_double(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { make_typed_view(vm, args[0].as_ref(), "Ljava/nio/DoubleBuffer;") }
+fn typed_byte_off(vm: &Vm, r: u32) -> usize { vm.get_instance_field(r, "off").map(|v| v.as_int().max(0) as usize).unwrap_or(0) }
+fn typed_elem(vm: &Vm, r: u32, idx: usize) -> Vec<u8> {
+    let esz = buf_elem_size(vm, r);
+    let off = typed_byte_off(vm, r) + idx * esz;
+    let data = buf_bytes(vm, r);
+    let mut out = vec![0u8; esz];
+    for i in 0..esz { out[i] = data.get(off + i).copied().unwrap_or(0); }
+    out
+}
+fn typed_put_elem(vm: &mut Vm, r: u32, idx: usize, val: &[u8]) -> Result<(), VmError> {
+    let esz = buf_elem_size(vm, r);
+    let off = typed_byte_off(vm, r) + idx * esz;
+    for (i, b) in val.iter().enumerate() { set_buf_byte(vm, r, off + i, *b)?; }
+    Ok(())
+}
+fn typed_decode(vm: &Vm, r: u32, bytes: &[u8]) -> Val {
+    let little = buf_little(vm, r);
+    match buf_elem_size(vm, r) {
+        2 => { let a = [bytes[0], bytes[1]]; Val::Int((if little { i16::from_le_bytes(a) } else { i16::from_be_bytes(a) }) as i32) }
+        4 => {
+            let cls = vm.class_of(r).map(String::from).unwrap_or_default();
+            let a = [bytes[0], bytes[1], bytes[2], bytes[3]];
+            let u = if little { u32::from_le_bytes(a) } else { u32::from_be_bytes(a) };
+            if cls == "Ljava/nio/FloatBuffer;" { Val::Float(f32::from_bits(u)) } else { Val::Int(u as i32) }
+        }
+        _ => {
+            let cls = vm.class_of(r).map(String::from).unwrap_or_default();
+            let a = [bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]];
+            let u = if little { u64::from_le_bytes(a) } else { u64::from_be_bytes(a) };
+            if cls == "Ljava/nio/DoubleBuffer;" { Val::Double(f64::from_bits(u)) } else { Val::Long(u as i64) }
+        }
+    }
+}
+fn typed_encode(vm: &Vm, r: u32, v: Val) -> Vec<u8> {
+    let little = buf_little(vm, r);
+    let cls = vm.class_of(r).map(String::from).unwrap_or_default();
+    match buf_elem_size(vm, r) {
+        2 => { let x = v.as_int() as u16; if little { x.to_le_bytes().to_vec() } else { x.to_be_bytes().to_vec() } }
+        4 => {
+            let x = if cls == "Ljava/nio/FloatBuffer;" { v.as_float().to_bits() } else { v.as_int() as u32 };
+            if little { x.to_le_bytes().to_vec() } else { x.to_be_bytes().to_vec() }
+        }
+        _ => {
+            let x = if cls == "Ljava/nio/DoubleBuffer;" { v.as_double().to_bits() } else { v.as_long() as u64 };
+            if little { x.to_le_bytes().to_vec() } else { x.to_be_bytes().to_vec() }
+        }
+    }
+}
+fn buf_typed_duplicate(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let src = a[0].as_ref();
+    let cls = vm.class_of(src).map(String::from).unwrap_or_default();
+    let o = vm.alloc_obj(&cls)?;
+    for f in ["hb", "off", "pos", "lim", "cap", "little"] {
+        if let Ok(v) = vm.get_instance_field(src, f) { let _ = vm.set_instance_field(o, f, v); }
+    }
+    Ok(Val::Ref(o))
+}
+fn buf_typed_get(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref();
+    let pos = buf_pos(vm, r);
+    if pos >= buf_lim(vm, r) { return Err(vm.make_exception("Ljava/nio/BufferUnderflowException;", "buffer underflow")); }
+    let bytes = typed_elem(vm, r, pos);
+    vm.set_instance_field(r, "pos", Val::Int((pos + 1) as i32))?;
+    Ok(typed_decode(vm, r, &bytes))
+}
+fn buf_typed_get_at(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref();
+    let idx = a[1].as_int().max(0) as usize;
+    let bytes = typed_elem(vm, r, idx);
+    Ok(typed_decode(vm, r, &bytes))
+}
+fn buf_typed_put(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref();
+    let pos = buf_pos(vm, r);
+    if pos >= buf_lim(vm, r) { return Err(vm.make_exception("Ljava/nio/BufferOverflowException;", "buffer overflow")); }
+    let bytes = typed_encode(vm, r, a.get(1).copied().unwrap_or(Val::Int(0)));
+    typed_put_elem(vm, r, pos, &bytes)?;
+    vm.set_instance_field(r, "pos", Val::Int((pos + 1) as i32))?;
+    Ok(Val::Ref(r))
+}
+fn buf_typed_put_at(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref();
+    let idx = a[1].as_int().max(0) as usize;
+    let bytes = typed_encode(vm, r, a.get(2).copied().unwrap_or(Val::Int(0)));
+    typed_put_elem(vm, r, idx, &bytes)?;
+    Ok(Val::Ref(r))
+}
+fn buf_typed_get_arr(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref(); let arr = a[1].as_ref();
+    let n = match vm.obj(arr)?.data { ObjData::Array(ref v) => v.len(), _ => 0 };
+    let pos = buf_pos(vm, r);
+    let cnt = n.min(buf_lim(vm, r).saturating_sub(pos));
+    for i in 0..cnt {
+        let bytes = typed_elem(vm, r, pos + i);
+        let v = typed_decode(vm, r, &bytes);
+        if let ObjData::Array(ref mut av) = vm.obj_mut(arr)?.data { av[i] = v; }
+    }
+    vm.set_instance_field(r, "pos", Val::Int((pos + cnt) as i32))?;
+    Ok(Val::Ref(r))
+}
+fn buf_typed_get_arr_range(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref(); let arr = a[1].as_ref();
+    let off = a[2].as_int().max(0) as usize; let len = a[3].as_int().max(0) as usize;
+    let pos = buf_pos(vm, r);
+    let cnt = len.min(buf_lim(vm, r).saturating_sub(pos));
+    for i in 0..cnt {
+        let bytes = typed_elem(vm, r, pos + i);
+        let v = typed_decode(vm, r, &bytes);
+        if let ObjData::Array(ref mut av) = vm.obj_mut(arr)?.data { if off + i < av.len() { av[off + i] = v; } }
+    }
+    vm.set_instance_field(r, "pos", Val::Int((pos + cnt) as i32))?;
+    Ok(Val::Ref(r))
+}
+fn buf_typed_put_arr(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref(); let arr = a[1].as_ref();
+    let vals: Vec<Val> = match vm.obj(arr)?.data { ObjData::Array(ref v) => v.clone(), _ => Vec::new() };
+    let pos = buf_pos(vm, r);
+    let cnt = vals.len().min(buf_lim(vm, r).saturating_sub(pos));
+    for i in 0..cnt {
+        let bytes = typed_encode(vm, r, vals[i]);
+        typed_put_elem(vm, r, pos + i, &bytes)?;
+    }
+    vm.set_instance_field(r, "pos", Val::Int((pos + cnt) as i32))?;
+    Ok(Val::Ref(r))
+}
+fn buf_typed_put_arr_range(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let r = a[0].as_ref(); let arr = a[1].as_ref();
+    let off = a[2].as_int().max(0) as usize; let len = a[3].as_int().max(0) as usize;
+    let vals: Vec<Val> = match vm.obj(arr)?.data { ObjData::Array(ref v) => v.clone(), _ => Vec::new() };
+    let pos = buf_pos(vm, r);
+    let cnt = len.min(buf_lim(vm, r).saturating_sub(pos)).min(vals.len().saturating_sub(off));
+    for i in 0..cnt {
+        let bytes = typed_encode(vm, r, vals[off + i]);
+        typed_put_elem(vm, r, pos + i, &bytes)?;
+    }
+    vm.set_instance_field(r, "pos", Val::Int((pos + cnt) as i32))?;
+    Ok(Val::Ref(r))
+}
+
+fn file_list_files_filter(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let p = file_path(vm, a[0].as_ref());
+    let filt = a.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let names = vm.host.fs_list(&p);
+    let mut out: Vec<Val> = Vec::new();
+    for n in names.iter() {
+        let f = vm.alloc_obj("Ljava/io/File;")?;
+        let child = if p.ends_with('/') { format!("{}{}", p, n) } else { format!("{}/{}", p, n) };
+        let s = vm.alloc_string(&child);
+        vm.set_instance_field(f, "path", Val::Ref(s))?;
+        if filt != 0 {
+            let ns = vm.alloc_string(n);
+            let ok = vm.invoke_virtual(filt, "accept(Ljava/io/File;Ljava/lang/String;)Z", &[Val::Ref(f), Val::Ref(ns)]).map(|v| v.as_int() != 0).unwrap_or(false);
+            if !ok { continue; }
+        }
+        out.push(Val::Ref(f));
+    }
+    let arr = vm.alloc_array("[Ljava/io/File;", out.len(), Val::Ref(0))?;
+    if let ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data { for (i, x) in out.iter().enumerate() { v[i] = *x; } }
+    Ok(Val::Ref(arr))
+}
+fn file_list_files_ffilter(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let p = file_path(vm, a[0].as_ref());
+    let filt = a.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let names = vm.host.fs_list(&p);
+    let mut out: Vec<Val> = Vec::new();
+    for n in names.iter() {
+        let f = vm.alloc_obj("Ljava/io/File;")?;
+        let child = if p.ends_with('/') { format!("{}{}", p, n) } else { format!("{}/{}", p, n) };
+        let s = vm.alloc_string(&child);
+        vm.set_instance_field(f, "path", Val::Ref(s))?;
+        if filt != 0 {
+            let ok = vm.invoke_virtual(filt, "accept(Ljava/io/File;)Z", &[Val::Ref(f)]).map(|v| v.as_int() != 0).unwrap_or(false);
+            if !ok { continue; }
+        }
+        out.push(Val::Ref(f));
+    }
+    let arr = vm.alloc_array("[Ljava/io/File;", out.len(), Val::Ref(0))?;
+    if let ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data { for (i, x) in out.iter().enumerate() { v[i] = *x; } }
+    Ok(Val::Ref(arr))
+}
+fn file_list_filter(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let p = file_path(vm, a[0].as_ref());
+    let filt = a.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let names = vm.host.fs_list(&p);
+    let mut out: Vec<Val> = Vec::new();
+    for n in names.iter() {
+        if filt != 0 {
+            let f = vm.alloc_obj("Ljava/io/File;")?;
+            let child = if p.ends_with('/') { format!("{}{}", p, n) } else { format!("{}/{}", p, n) };
+            let s = vm.alloc_string(&child);
+            vm.set_instance_field(f, "path", Val::Ref(s))?;
+            let ns = vm.alloc_string(n);
+            let ok = vm.invoke_virtual(filt, "accept(Ljava/io/File;Ljava/lang/String;)Z", &[Val::Ref(f), Val::Ref(ns)]).map(|v| v.as_int() != 0).unwrap_or(false);
+            if !ok { continue; }
+        }
+        let s = vm.alloc_string(n);
+        out.push(Val::Ref(s));
+    }
+    let arr = vm.alloc_array("[Ljava/lang/String;", out.len(), Val::Ref(0))?;
+    if let ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data { for (i, x) in out.iter().enumerate() { v[i] = *x; } }
+    Ok(Val::Ref(arr))
+}
+
+fn file_to_path(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let p = file_path(vm, a[0].as_ref());
+    let o = vm.alloc_obj("Ljava/nio/file/Path;")?;
+    let s = vm.alloc_string(&p);
+    vm.set_instance_field(o, "path", Val::Ref(s))?;
+    Ok(Val::Ref(o))
+}
+fn nio_path_identity(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { Ok(a[0]) }

@@ -14,6 +14,7 @@ pub mod dex;
 pub mod vm;
 pub mod java;
 pub mod javautil;
+pub mod mathbig;
 pub mod fileio;
 pub mod android;
 pub mod mathutil;

@@ -106,6 +106,10 @@ open class ActivityThread {
         app?.dispatchActivityPostCreated(a, null)
     }
     fun deliverStart(a: Activity) {
+        // An activity that is no longer on top (e.g. it started another
+        // activity from onCreate) must not proceed to onStart/onPostCreate:
+        // its content may never have been set and its UI is not visible.
+        if (a.isFinishing() || getTopActivity() !== a) return
         a.markLifecycle("start")
         val app = ActivityThread.currentActivityThread().application()
         app?.dispatchActivityPreStarted(a)
@@ -114,6 +118,7 @@ open class ActivityThread {
         app?.dispatchActivityPostStarted(a)
     }
     fun deliverResume(a: Activity) {
+        if (a.isFinishing() || getTopActivity() !== a) return
         a.markLifecycle("resume")
         val app = ActivityThread.currentActivityThread().application()
         app?.dispatchActivityPreResumed(a)

@@ -289,6 +289,7 @@ fn fill_res_data(res: &mut andrulator::android::ResData, apk: &Apk, arsc: &andru
         }
         (0, 0, String::new())
     };
+    for s in arsc.strings.iter() { res.raw_strings.push(s.clone()); }
     for p in arsc.packages.iter() {
         for (id, e) in p.full.iter() {
             let tid = ((*id >> 16) & 0xff) as usize;

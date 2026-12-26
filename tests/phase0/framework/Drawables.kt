@@ -110,3 +110,5 @@ open class DrawableWrapper(private var wrapped: Drawable?) : Drawable() {
 }
 open class RotateDrawable : Drawable() { }
 open class ClipDrawable : Drawable() { }
+
+open class NinePatchDrawable(bitmap: Any? = null) : Drawable()

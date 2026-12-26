@@ -157,6 +157,8 @@ pub struct ResData {
     pub services: alloc::collections::BTreeMap<String, Vec<String>>,
     /// APK assets (path relative to assets/ -> bytes).
     pub assets: alloc::collections::BTreeMap<String, Vec<u8>>,
+    /// Raw resources.arsc string pool (bag items with type 3 store a pool index).
+    pub raw_strings: Vec<String>,
 }
 
 impl ResData {
@@ -229,6 +231,7 @@ impl Host for FramebufferHost {
     }
     fn res_value(&mut self, id: u32) -> Option<(u8, u32, String)> { self.res.values.get(&id).cloned() }
     fn res_bag(&mut self, id: u32) -> Option<(u32, Vec<(u32, u8, u32)>)> { self.res.bags.get(&id).cloned() }
+    fn res_raw_string(&mut self, idx: u32) -> Option<alloc::string::String> { self.res.raw_strings.get(idx as usize).cloned() }
     fn res_plural(&mut self, id: u32, quantity: i32) -> Option<alloc::string::String> {
         let items = self.res.plurals.get(&id)?;
         let want = if quantity == 1 { 0x01000006u32 } else { 0x01000004u32 }; // one / other

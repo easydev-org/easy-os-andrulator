@@ -7,7 +7,7 @@ import android.view.View
 import android.view.ViewRootImpl
 import android.view.Window
 
-open class Activity : android.view.ContextThemeWrapper(), Window.Callback {
+open class Activity : android.view.ContextThemeWrapper(), Window.Callback, android.view.LayoutInflater.Factory2 {
     private var contentViewValue: View? = null
     private var windowValue: Window = Window()
     var rootView: ViewRootImpl? = null
@@ -123,7 +123,7 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback {
     fun getDecorView(): View = windowValue.getDecorView()
     fun getContentViewRoot(): android.view.View = windowValue.getDecorView()
     fun setContentView(resId: Int) {
-        val inflater = android.view.LayoutInflater(this)
+        val inflater = getLayoutInflater()
         val v = inflater.inflate(resId, null)
         if (v != null) setContentView(v)
     }
@@ -140,6 +140,13 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback {
         }
     }
     fun isFinishing(): Boolean = finished
+    // A launcher activity in a fresh task is always the task root; our
+    // single-activity sandbox has no back stack of prior tasks.
+    fun isTaskRoot(): Boolean = true
+    fun isChild(): Boolean = false
+    fun isVoiceInteraction(): Boolean = false
+    fun isVoiceInteractionRoot(): Boolean = false
+    fun isEmbedded(): Boolean = false
     fun isDestroyed(): Boolean = destroyed
     internal fun setDestroyed(v: Boolean) { destroyed = v }
     fun getLifecycleStarted(): Boolean = started
@@ -183,7 +190,13 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback {
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) r.run()
         else android.os.Handler(android.os.Looper.getMainLooper()).post(r)
     }
-    fun getLayoutInflater(): android.view.LayoutInflater = android.view.LayoutInflater(this)
+    fun getLayoutInflater(): android.view.LayoutInflater {
+        val li = getSystemService(LAYOUT_INFLATER_SERVICE) as android.view.LayoutInflater
+        if (li.getPrivateFactory() == null) li.setPrivateFactory(this)
+        return li
+    }
+    override fun onCreateView(name: String, context: Context, attrs: android.util.AttributeSet?): View? = null
+    override fun onCreateView(parent: View?, name: String, context: Context, attrs: android.util.AttributeSet?): View? = null
     var lastStartResult: String? = null
     override fun startActivity(intent: Intent) {
         val compObj = intent.getComponent()
@@ -215,7 +228,7 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback {
     open fun onWindowFocusChanged(hasFocus: Boolean) { contentViewValue?.onWindowFocusChanged(hasFocus) }
     override fun getSystemService(name: String): Any? = when (name) {
         "window" -> windowManagerInstance()
-        "layout_inflater" -> android.view.LayoutInflater(this)
+        "layout_inflater" -> super.getSystemService(name)
         else -> super.getSystemService(name)
     }
     @Suppress("UNCHECKED_CAST")
@@ -260,6 +273,17 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback {
         return fm
     }
     private var fragmentContainer: android.view.FrameLayout? = null
+    /** Detached container for fragments added without an explicit container id:
+     *  it hosts the fragment's view (so onCreateView runs) but is not attached to
+     *  the activity's content view (the app may setContentView() it itself). */
+    internal fun detachedFragmentContainer(): android.view.FrameLayout {
+        val c = android.view.FrameLayout()
+        c.context = this
+        c.setLayoutParams(android.view.ViewGroup.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+        return c
+    }
     /** Container used for fragments added without an explicit container id. */
     internal fun ensureFragmentContainer(): android.view.FrameLayout {
         var fc = fragmentContainer

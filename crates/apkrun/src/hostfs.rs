@@ -57,6 +57,7 @@ struct SqliteApi {
     changes: unsafe extern "C" fn(Sqlite3) -> c_int,
     last_insert_rowid: unsafe extern "C" fn(Sqlite3) -> i64,
     busy_timeout: unsafe extern "C" fn(Sqlite3, c_int) -> c_int,
+    create_collation_v2: unsafe extern "C" fn(Sqlite3, *const c_char, c_int, *const c_void, Option<unsafe extern "C" fn(*mut c_void, c_int, *const c_void, c_int, *const c_void) -> c_int>, Option<unsafe extern "C" fn(*mut c_void)>) -> c_int,
 }
 
 extern "C" {
@@ -100,10 +101,22 @@ fn load_sqlite() -> Option<SqliteApi> {
                 changes: sym!(b"sqlite3_changes\0", unsafe extern "C" fn(Sqlite3) -> c_int),
                 last_insert_rowid: sym!(b"sqlite3_last_insert_rowid\0", unsafe extern "C" fn(Sqlite3) -> i64),
                 busy_timeout: sym!(b"sqlite3_busy_timeout\0", unsafe extern "C" fn(Sqlite3, c_int) -> c_int),
+                create_collation_v2: sym!(b"sqlite3_create_collation_v2\0", unsafe extern "C" fn(Sqlite3, *const c_char, c_int, *const c_void, Option<unsafe extern "C" fn(*mut c_void, c_int, *const c_void, c_int, *const c_void) -> c_int>, Option<unsafe extern "C" fn(*mut c_void)>) -> c_int),
             });
         }
         None
     }
+}
+
+// Android's SQLite registers custom collations (Room uses UNICODE/LOCALIZED
+// for ORDER BY). Host libsqlite3 lacks them: register byte-wise / case-folded
+// ASCII comparators.
+unsafe extern "C" fn android_collation_cmp(_arg: *mut c_void, alen: c_int, a: *const c_void, blen: c_int, b: *const c_void) -> c_int {
+    let al = if alen < 0 { 0 } else { alen as usize };
+    let bl = if blen < 0 { 0 } else { blen as usize };
+    let sa: &[u8] = if a.is_null() || al == 0 { &[] } else { std::slice::from_raw_parts(a as *const u8, al) };
+    let sb: &[u8] = if b.is_null() || bl == 0 { &[] } else { std::slice::from_raw_parts(b as *const u8, bl) };
+    match sa.cmp(sb) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 }
 }
 
 // ---- host provider ---------------------------------------------------------
@@ -243,6 +256,9 @@ impl SqliteHost for HostFsSqlite {
                 return 0;
             }
             (api.busy_timeout)(db, 5000);
+            for name in [b"UNICODE\0".as_slice(), b"LOCALIZED\0".as_slice()] {
+                let _ = (api.create_collation_v2)(db, name.as_ptr() as *const c_char, 1, std::ptr::null(), Some(android_collation_cmp), None);
+            }
         }
         let h = self.next;
         self.next += 1;

@@ -64,3 +64,83 @@ class LocaleList {
         }
     }
 }
+
+/**
+ * Real android.os.AsyncTask: the VM is single-threaded, so background work is
+ * executed inline on the calling thread and the result is delivered to
+ * onPostExecute through the main Looper (like the platform's main-thread
+ * callback). This is enough for apps that use AsyncTask for decoding / IO.
+ */
+open class AsyncTask<Params : Any?, Progress : Any?, Result : Any?> {
+    enum class Status { PENDING, RUNNING, FINISHED }
+
+    private var statusValue: Status = Status.PENDING
+    private var cancelledValue: Boolean = false
+    private var resultValue: Any? = null
+    private var exceptionValue: Throwable? = null
+    private val handler: Handler = Handler(Looper.getMainLooper())
+
+    open fun onPreExecute() { }
+    @Suppress("UNCHECKED_CAST")
+    open fun doInBackground(vararg params: Params?): Result? = null as Result?
+    open fun onProgressUpdate(vararg values: Progress?) { }
+    open fun onPostExecute(result: Result?) { }
+    open fun onCancelled(result: Result?) { onCancelled() }
+    open fun onCancelled() { }
+    open fun onCancelled(result: Result?, cancelled: Boolean) { }
+
+    fun getStatus(): Status = statusValue
+    fun isCancelled(): Boolean = cancelledValue
+
+    fun cancel(mayInterruptIfRunning: Boolean): Boolean {
+        if (statusValue == Status.FINISHED) return false
+        cancelledValue = true
+        return true
+    }
+
+    @SafeVarargs
+    fun execute(vararg params: Params?): AsyncTask<Params, Progress, Result> =
+        executeOnExecutor(THREAD_POOL_EXECUTOR, *params)
+
+    @Suppress("UNCHECKED_CAST")
+    @SafeVarargs
+    fun executeOnExecutor(exec: java.util.concurrent.Executor?, vararg params: Params?): AsyncTask<Params, Progress, Result> {
+        if (statusValue != Status.PENDING) {
+            throw IllegalStateException("Cannot execute task: the task is already running.")
+        }
+        statusValue = Status.RUNNING
+        onPreExecute()
+        var out: Any? = null
+        var err: Throwable? = null
+        try {
+            out = doInBackground(*params)
+        } catch (t: Throwable) {
+            err = t
+        }
+        if (err == null) {
+            resultValue = out
+            statusValue = Status.FINISHED
+            handler.post(Runnable {
+                if (cancelledValue) onCancelled(out as Result?) else onPostExecute(out as Result?)
+            })
+        } else {
+            exceptionValue = err
+            statusValue = Status.FINISHED
+            // AsyncTask rethrows RuntimeException from doInBackground on the
+            // main thread; report the exception to the caller (delivered via
+            // the handler so it propagates like the platform).
+            handler.post(Runnable { throw RuntimeException(err) })
+        }
+        return this
+    }
+
+    fun publishProgress(vararg values: Progress?) {
+        if (cancelledValue) return
+        handler.post(Runnable { onProgressUpdate(*values) })
+    }
+
+    companion object {
+        @JvmField val SERIAL_EXECUTOR: java.util.concurrent.Executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        @JvmField val THREAD_POOL_EXECUTOR: java.util.concurrent.Executor = java.util.concurrent.Executors.newFixedThreadPool(4)
+    }
+}

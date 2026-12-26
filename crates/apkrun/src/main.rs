@@ -213,6 +213,7 @@ fn fill_res_data(res: &mut andrulator::android::ResData, apk: &Apk, arsc: &andru
         }
         (0, 0, String::new())
     };
+    for s in arsc.strings.iter() { res.raw_strings.push(s.clone()); }
     for p in arsc.packages.iter() {
         for (id, e) in p.full.iter() {
             let tid = ((*id >> 16) & 0xff) as usize;
@@ -557,6 +558,7 @@ fn main() {
         vm.activities = activities.clone();
         vm.activity_meta = activity_meta.clone();
         vm.providers = providers.clone();
+        if std::env::var("ANDR_DUMP_TREE").is_ok() { vm.sys_props.insert("andr.dump.tree".into(), "1".into()); }
         if std::env::var("ANDR_META_DEBUG").is_ok() { eprintln!("[meta] {:?}", activity_meta); }
         vm.trace = trace;
         if let Ok(m) = std::env::var("ANDR_TRACE_MATCH") { vm.trace_match = Some(m); }

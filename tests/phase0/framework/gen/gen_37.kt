@@ -2,11 +2,6 @@ package android.os
 
 import andru.stub.Stub
 
-open class AsyncTask {
-    constructor()
-    @JvmField var THREAD_POOL_EXECUTOR: java.util.concurrent.Executor = Stub.make("Ljava/util/concurrent/Executor;", 1) as java.util.concurrent.Executor
-}
-
 open class BatteryManager {
     constructor()
 }
