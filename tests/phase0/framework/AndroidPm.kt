@@ -191,6 +191,9 @@ class PackageManager(private val context: Context?) {
     fun getSystemAvailableFeatures(): Array<Any?> = emptyArray()
     fun getReceiverInfo(component: android.content.ComponentName?, flags: Int): android.content.pm.ActivityInfo? = null
     fun getServiceInfo(component: android.content.ComponentName?, flags: Int): android.content.pm.ServiceInfo? = null
+    fun getInstallSourceInfo(packageName: String): android.content.pm.InstallSourceInfo = android.content.pm.InstallSourceInfo(packageName)
+    fun getPackageInstaller(): android.content.pm.PackageInstaller = android.content.pm.PackageInstaller()
+    fun getSystemAvailableFeatures2(): Array<Any?> = emptyArray()
     fun getApplicationIcon(packageName: String): android.graphics.drawable.Drawable? = null
 }
 
@@ -254,4 +257,22 @@ class PackageInfo(packageName: String?) {
     var activities: Array<ActivityInfo>? = null
     var permissions: Array<Any?>? = null
     var requestedPermissions: Array<String>? = null
+}
+
+
+open class InstallSourceInfo(private val packageNameValue: String?) {
+    constructor() : this(null)
+    open fun getInitiatingPackageName(): String? = packageNameValue
+    open fun getInstallingPackageName(): String? = packageNameValue
+    open fun getUpdateOwnerPackageName(): String? = packageNameValue
+}
+
+open class PackageInstaller {
+    constructor()
+    open fun getMySessions(): MutableList<Any?> = ArrayList()
+    open fun getAllSessions(): MutableList<Any?> = ArrayList()
+    open fun createSession(params: Any?): Int = 0
+    open fun openSession(id: Int): Any? = null
+    open fun abandonSession(id: Int) { }
+    open fun uninstall(packageName: String?, statusReceiver: Any?) { }
 }

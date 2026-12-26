@@ -124,6 +124,13 @@ open class Context {
     // previous Activity.checkPermission default; checkSelfPermission remains the
     // API for runtime permission state).
     open fun checkPermission(perm: String?, pid: Int, uid: Int): Int = 0
+    open fun isUiContext(): Boolean = true
+    private val receivers = ArrayList<Any?>()
+    open fun registerReceiver(receiver: Any?, filter: Any?): android.content.Intent? { if (receiver != null) receivers.add(receiver); return null }
+    open fun registerReceiver(receiver: Any?, filter: Any?, flags: Int): android.content.Intent? = registerReceiver(receiver, filter)
+    open fun registerReceiver(receiver: Any?, filter: Any?, broadcastPermission: String?, scheduler: android.os.Handler?): android.content.Intent? = registerReceiver(receiver, filter)
+    open fun registerReceiver(receiver: Any?, filter: Any?, broadcastPermission: String?, scheduler: android.os.Handler?, flags: Int): android.content.Intent? = registerReceiver(receiver, filter)
+    open fun unregisterReceiver(receiver: Any?) { receivers.remove(receiver) }
     fun requestPermission(p: String): Boolean = nativeRequestPermission(packageName, p)
     fun getDataDirPath(): String = "/data/user/0/" + packageName
     fun getFilesDirPath(): String = getDataDirPath() + "/files"

@@ -468,6 +468,8 @@ open class View : ViewParent {
     private var windowFocusValue: Boolean = false
     open fun hasWindowFocus(): Boolean = windowFocusValue
     open fun setWindowFocus(hasFocus: Boolean) { windowFocusValue = hasFocus }
+    open fun isShown(): Boolean { var v: View? = this; while (v != null) { if (!v.visible) return false; v = v.parentRef as? View }; return true }
+    open fun setRequestedFrameRate(frameRate: Float) { }
     open fun onConfigurationChanged(newConfig: android.content.res.Configuration?) { }
     open fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) { }
 

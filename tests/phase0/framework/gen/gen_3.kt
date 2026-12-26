@@ -84,6 +84,7 @@ open class Dialog {
     open fun hide() { showing = false; onStop() }
     open fun dismiss() { if (showing) { showing = false; onStop() } }
     open fun isShowing(): Boolean = showing
+    open fun getOnBackInvokedDispatcher(): android.window.OnBackInvokedDispatcher = android.window.OnBackInvokedDispatcher()
     open fun setCancelable(b: Boolean) { }
     open fun setCanceledOnTouchOutside(b: Boolean) { }
     open fun setTitle(t: CharSequence?) { }

@@ -235,6 +235,24 @@ open class Resources {
     fun getQuantityString(id: Int, quantity: Int): String = nativeGetQuantityString(id, quantity)
     fun getQuantityString(id: Int, quantity: Int, vararg args: Any?): String = formatString(nativeGetQuantityString(id, quantity), args)
     fun getQuantityText(id: Int, quantity: Int): CharSequence = nativeGetQuantityString(id, quantity)
+    fun getStringArray(id: Int): Array<String> {
+        // Array resources: nativeResolve(id) -> [type, data, string]; for an
+        // array the bag id is in data and nativeBagItems returns [attr, type, data] triples.
+        val r = nativeResolve(id)
+        val ty = (r.getOrNull(0) as? Int) ?: 0
+        val data = (r.getOrNull(1) as? Int) ?: 0
+        if (data == 0) return emptyArray()
+        val items = nativeBagItems(data)
+        val out = ArrayList<String>()
+        var k = 0
+        while (k + 2 < items.size) {
+            val t = items[k + 1]; val d = items[k + 2]
+            if (t == 3) out.add(nativeResolveString(d))
+            k += 3
+        }
+        return out.toTypedArray()
+    }
+    fun getTextArray(id: Int): Array<CharSequence> = getStringArray(id).map { it as CharSequence }.toTypedArray()
     fun getIdentifier(name: String, defType: String?, defPackage: String?): Int = nativeFindIdentifier(defType ?: "", name)
     fun getResourceName(resid: Int): String {
         val t = nativeGetTypeName(resid); val e = nativeGetEntryName(resid)
@@ -637,7 +655,6 @@ class TypedArray {
     fun getLayoutDimension(i: Int, name: String?): Int = if (hasValue(i)) dimToFloat(datas[i]).toInt() else -2
     fun getLayoutDimension(i: Int, defValue: Int): Int = if (hasValue(i)) dimToFloat(datas[i]).toInt() else defValue
     fun getTextArray(i: Int): Array<CharSequence>? = null
-    fun getStringArray(i: Int): Array<String>? = null
     fun peekValue(i: Int): android.util.TypedValue? = if (hasValue(i)) values[i] else null
     fun recycle() { }
     fun close() { }

@@ -157,6 +157,29 @@ open class SQLiteDatabase : SQLiteClosable() {
         cur.database = this; cur.sqlText = sql; cur.bindArgs = bindArgs ?: emptyArray()
         return cur
     }
+    fun query(distinct: Boolean, table: String?, columns: Array<String>?, selection: String?, selectionArgs: Array<String>?, groupBy: String?, having: String?, orderBy: String?, limit: String?): Cursor {
+        val b = StringBuilder("SELECT ")
+        if (distinct) b.append("DISTINCT ")
+        if (columns == null || columns.isEmpty()) b.append("*") else b.append(columns.joinToString(", "))
+        b.append(" FROM "); b.append(table ?: "")
+        if (!selection.isNullOrEmpty()) { b.append(" WHERE "); b.append(selection) }
+        if (!groupBy.isNullOrEmpty()) { b.append(" GROUP BY "); b.append(groupBy) }
+        if (!having.isNullOrEmpty()) { b.append(" HAVING "); b.append(having) }
+        if (!orderBy.isNullOrEmpty()) { b.append(" ORDER BY "); b.append(orderBy) }
+        if (!limit.isNullOrEmpty()) { b.append(" LIMIT "); b.append(limit) }
+        val cur = SQLiteCursor(null, b.toString())
+        cur.database = this; cur.sqlText = b.toString()
+        cur.bindArgs = if (selectionArgs != null) Array(selectionArgs.size) { i -> selectionArgs[i] as Any? } else emptyArray()
+        return cur
+    }
+    fun query(table: String?, columns: Array<String>?, selection: String?, selectionArgs: Array<String>?, groupBy: String?, having: String?, orderBy: String?): Cursor =
+        query(false, table, columns, selection, selectionArgs, groupBy, having, orderBy, null)
+    fun query(table: String?, columns: Array<String>?, selection: String?, selectionArgs: Array<String>?, groupBy: String?, having: String?, orderBy: String?, limit: String?): Cursor =
+        query(false, table, columns, selection, selectionArgs, groupBy, having, orderBy, limit)
+    fun query(table: String?, columns: Array<String>?, selection: String?, selectionArgs: Array<String>?, groupBy: String?, having: String?, orderBy: String?, limit: String?, cancellationSignal: Any?): Cursor =
+        query(false, table, columns, selection, selectionArgs, groupBy, having, orderBy, limit)
+    fun query(distinct: Boolean, table: String?, columns: Array<String>?, selection: String?, selectionArgs: Array<String>?, groupBy: String?, having: String?, orderBy: String?, limit: String?, cancellationSignal: Any?): Cursor =
+        query(distinct, table, columns, selection, selectionArgs, groupBy, having, orderBy, limit)
 
     fun insertWithOnConflict(table: String, nullColumnHack: String?, values: ContentValues?, conflictAlgorithm: Int): Long {
         if (values == null || values.size() == 0) {
