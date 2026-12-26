@@ -6369,6 +6369,24 @@ pub fn generic_android_stub(vm: &mut Vm, _owner: &str, key: &str, _args: &[Val])
         "F" => Ok(Val::Float(0.0)),
         "D" => Ok(Val::Double(0.0)),
         "Ljava/lang/String;" | "Ljava/lang/CharSequence;" => { let r = vm.alloc_string(""); Ok(Val::Ref(r)) }
+        // Collection-returning stubs yield empty collections: callers routinely
+        // iterate/filter the result (e.g. getRunningServices().iterator()), and
+        // null would NPE where an empty result is the natural default.
+        "Ljava/util/List;" | "Ljava/util/Collection;" | "Ljava/lang/Iterable;" => {
+            let r = vm.alloc_obj("Ljava/util/ArrayList;")?;
+            let _ = vm.invoke_virtual(r, "<init>()V", &[]);
+            Ok(Val::Ref(r))
+        }
+        "Ljava/util/Set;" => {
+            let r = vm.alloc_obj("Ljava/util/HashSet;")?;
+            let _ = vm.invoke_virtual(r, "<init>()V", &[]);
+            Ok(Val::Ref(r))
+        }
+        "Ljava/util/Map;" => {
+            let r = vm.alloc_obj("Ljava/util/HashMap;")?;
+            let _ = vm.invoke_virtual(r, "<init>()V", &[]);
+            Ok(Val::Ref(r))
+        }
         // Object-returning stubs yield null: a fresh Object would fail any
         // check-cast and "no instance / none" is the natural default.
         "Ljava/lang/Object;" => Ok(Val::Ref(0)),
