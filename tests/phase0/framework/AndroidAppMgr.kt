@@ -11,6 +11,20 @@ open class ActivityManager(private val context: Context?) {
         var baseActivity: Any? = null
         var numActivities: Int = 1
     }
+    class RunningServiceInfo {
+        var active: Boolean = false
+        var pid: Int = 1000
+        var uid: Int = 10000
+        var process: String = ""
+        var service: Any? = null
+        var foreground: Boolean = false
+        var started: Boolean = true
+        var clientCount: Int = 0
+        var clientPackage: String? = null
+        var crashCount: Int = 0
+        var lastActivityTime: Long = 0L
+        var restarting: Long = 0L
+    }
     class RunningAppProcessInfo {
         var pid: Int = 1000
         var processName: String = ""
@@ -39,6 +53,18 @@ open class ActivityManager(private val context: Context?) {
         return out
     }
     fun getAppTasks(): MutableList<Any?> = ArrayList<Any?>()
+    fun getRunningServices(maxNum: Int): MutableList<ActivityManager.RunningServiceInfo> {
+        val out = ArrayList<ActivityManager.RunningServiceInfo>()
+        val t = ActivityThread.currentActivityThread()
+        val acts = t.getActivities()
+        for (i in acts.indices) {
+            if (out.size >= maxNum) break
+            val rsi = RunningServiceInfo()
+            rsi.active = true
+            out.add(rsi)
+        }
+        return out
+    }
     fun getRunningAppProcesses(): MutableList<RunningAppProcessInfo> {
         val out = ArrayList<RunningAppProcessInfo>()
         val p = RunningAppProcessInfo()
