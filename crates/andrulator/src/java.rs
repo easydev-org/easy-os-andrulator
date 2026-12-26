@@ -1710,6 +1710,9 @@ fn class_for_name_impl(vm: &mut Vm, n: String) -> Result<Val, VmError> {
         }
     };
     if !known {
+        if vm.stub_trace {
+            vm.log_lines.push(alloc::format!("[cnf] {} info={:?} dex_defines={}", n, vm.class_info(&desc).map(|c| c.auto_stub), vm.dex_defines(&desc)));
+        }
         return Err(vm.make_exception("Ljava/lang/ClassNotFoundException;", &n));
     }
     let r = vm.alloc_class_obj(&desc)?;

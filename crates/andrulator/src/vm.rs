@@ -1643,10 +1643,26 @@ impl<'h> Vm<'h> {
         if sub == sup { return true; }
         if sub.starts_with('[') {
             if sup == "Ljava/lang/Object;" || sup == "Ljava/lang/Cloneable;" || sup == "Ljava/io/Serializable;" { return true; }
-            // arrays of reference types are covariant; the VM does not track
-            // runtime array types per element class, so accept any [L...;
-            // to any [L...; (checks are conservative).
-            if sub.starts_with("[L") && sup.starts_with("[L") { return true; }
+            if sup.starts_with('[') {
+                // Arrays are covariant: T[] is assignable to U[] when T is
+                // assignable to U.  Elements that are themselves arrays (e.g.
+                // [[Ljava/lang/Class; -> [Ljava/lang/Object;) are reference
+                // types, so recurse on the element descriptors.
+                let se = &sub[1..];
+                let ue = &sup[1..];
+                if ue == "Ljava/lang/Object;" { return true; }
+                if se == ue { return true; }
+                if se.starts_with('L') && ue.starts_with('L') {
+                    // arrays of reference types are covariant; the VM does not
+                    // track runtime array types per element class, so accept
+                    // any [L...; to any [L...; (checks are conservative).
+                    return true;
+                }
+                if se.starts_with('[') && ue.starts_with('[') {
+                    return self.is_instance_of(se, ue);
+                }
+                return false;
+            }
             return false;
         }
         if sup.starts_with('[') { return false; }
