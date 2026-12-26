@@ -1469,7 +1469,7 @@ pub fn init_collection_constants(vm: &mut Vm) {
     let _ = vm.set_static_field("Ljava/util/Collections;", "EMPTY_SET", Val::Ref(es));
     let _ = vm.set_static_field("Ljava/util/Collections;", "EMPTY_MAP", Val::Ref(em));
     // java.util.Locale constants
-    for (f, tag) in [("ROOT", ""), ("US", "en_US"), ("UK", "en_GB"), ("ENGLISH", "en"), ("FRENCH", "fr"), ("GERMAN", "de"), ("CHINESE", "zh"), ("JAPANESE", "ja"), ("KOREAN", "ko"), ("ITALIAN", "it"), ("SPANISH", "es"), ("RUSSIAN", "ru"), ("PORTUGUESE", "pt"), ("SIMPLIFIED_CHINESE", "zh_CN"), ("TRADITIONAL_CHINESE", "zh_TW")] {
+    for (f, tag) in [("ROOT", ""), ("US", "en_US"), ("UK", "en_GB"), ("ENGLISH", "en"), ("FRENCH", "fr"), ("GERMAN", "de"), ("CHINESE", "zh"), ("JAPANESE", "ja"), ("KOREAN", "ko"), ("ITALIAN", "it"), ("SPANISH", "es"), ("RUSSIAN", "ru"), ("PORTUGUESE", "pt"), ("SIMPLIFIED_CHINESE", "zh_CN"), ("TRADITIONAL_CHINESE", "zh_TW"), ("FRANCE", "fr_FR"), ("GERMANY", "de_DE"), ("ITALY", "it_IT"), ("JAPAN", "ja_JP"), ("KOREA", "ko_KR"), ("CHINA", "zh_CN"), ("TAIWAN", "zh_TW"), ("CANADA", "en_CA"), ("CANADA_FRENCH", "fr_CA"), ("PRC", "zh_CN")] {
         let r = vm.alloc_obj("Ljava/util/Locale;").unwrap_or(0);
         let sr = vm.alloc_string(tag);
         let _ = vm.set_instance_field(r, "tag", Val::Ref(sr));

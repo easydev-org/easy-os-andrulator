@@ -307,16 +307,46 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/io/BufferedOutputStream;", "<init>", "(Ljava/io/OutputStream;)V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/io/BufferedOutputStream;", "<init>", "(Ljava/io/OutputStream;I)V", ACC_PUBLIC, native_noop);
     vm.reg_class("Ljava/io/BufferedReader;", Some("Ljava/io/Reader;"), &[], ACC_PUBLIC);
-    vm.reg_method("Ljava/io/BufferedReader;", "<init>", "(Ljava/io/Reader;)V", ACC_PUBLIC, native_noop);
-    vm.reg_method("Ljava/io/BufferedReader;", "<init>", "(Ljava/io/Reader;I)V", ACC_PUBLIC, native_noop);
+    vm.reg_inst_field("Ljava/io/BufferedReader;", "in", "Ljava/io/Reader;");
+    vm.reg_method("Ljava/io/BufferedReader;", "<init>", "(Ljava/io/Reader;)V", ACC_PUBLIC, native_reader_init);
+    vm.reg_method("Ljava/io/BufferedReader;", "<init>", "(Ljava/io/Reader;I)V", ACC_PUBLIC, native_reader_init);
+    vm.reg_method("Ljava/io/BufferedReader;", "read", "()I", ACC_PUBLIC, native_reader_read);
+    vm.reg_method("Ljava/io/BufferedReader;", "read", "([CII)I", ACC_PUBLIC, native_reader_read_arr);
+    vm.reg_method("Ljava/io/BufferedReader;", "read", "([C)I", ACC_PUBLIC, native_reader_read_arr_all);
+    vm.reg_method("Ljava/io/BufferedReader;", "readLine", "()Ljava/lang/String;", ACC_PUBLIC, native_buffered_read_line);
+    vm.reg_method("Ljava/io/BufferedReader;", "ready", "()Z", ACC_PUBLIC, native_reader_ready);
+    vm.reg_method("Ljava/io/BufferedReader;", "close", "()V", ACC_PUBLIC, native_reader_close);
+    vm.reg_method("Ljava/io/BufferedReader;", "skip", "(J)J", ACC_PUBLIC, native_reader_skip);
+    vm.reg_method("Ljava/io/BufferedReader;", "markSupported", "()Z", ACC_PUBLIC, native_false2);
+    vm.reg_method("Ljava/io/BufferedReader;", "mark", "(I)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/io/BufferedReader;", "reset", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/io/BufferedReader;", "lines", "()Ljava/util/stream/Stream;", ACC_PUBLIC, native_reader_lines);
     vm.reg_class("Ljava/io/InputStreamReader;", Some("Ljava/io/Reader;"), &[], ACC_PUBLIC);
-    vm.reg_method("Ljava/io/InputStreamReader;", "<init>", "(Ljava/io/InputStream;)V", ACC_PUBLIC, native_noop);
-    vm.reg_method("Ljava/io/InputStreamReader;", "<init>", "(Ljava/io/InputStream;Ljava/lang/String;)V", ACC_PUBLIC, native_noop);
-    vm.reg_method("Ljava/io/InputStreamReader;", "<init>", "(Ljava/io/InputStream;Ljava/nio/charset/Charset;)V", ACC_PUBLIC, native_noop);
+    vm.reg_inst_field("Ljava/io/InputStreamReader;", "in", "Ljava/io/InputStream;");
+    vm.reg_inst_field("Ljava/io/InputStreamReader;", "pending", "Ljava/lang/String;");
+    vm.reg_inst_field("Ljava/io/InputStreamReader;", "ppos", "I");
+    vm.reg_method("Ljava/io/InputStreamReader;", "<init>", "(Ljava/io/InputStream;)V", ACC_PUBLIC, native_isr_init);
+    vm.reg_method("Ljava/io/InputStreamReader;", "<init>", "(Ljava/io/InputStream;Ljava/lang/String;)V", ACC_PUBLIC, native_isr_init);
+    vm.reg_method("Ljava/io/InputStreamReader;", "<init>", "(Ljava/io/InputStream;Ljava/nio/charset/Charset;)V", ACC_PUBLIC, native_isr_init);
+    vm.reg_method("Ljava/io/InputStreamReader;", "read", "()I", ACC_PUBLIC, native_reader_read);
+    vm.reg_method("Ljava/io/InputStreamReader;", "read", "([CII)I", ACC_PUBLIC, native_reader_read_arr);
+    vm.reg_method("Ljava/io/InputStreamReader;", "read", "([C)I", ACC_PUBLIC, native_reader_read_arr_all);
+    vm.reg_method("Ljava/io/InputStreamReader;", "ready", "()Z", ACC_PUBLIC, native_reader_ready);
+    vm.reg_method("Ljava/io/InputStreamReader;", "close", "()V", ACC_PUBLIC, native_reader_close);
+    vm.reg_method("Ljava/io/InputStreamReader;", "skip", "(J)J", ACC_PUBLIC, native_reader_skip);
+    vm.reg_method("Ljava/io/InputStreamReader;", "getEncoding", "()Ljava/lang/String;", ACC_PUBLIC, native_isr_encoding);
     vm.reg_class("Ljava/io/OutputStreamWriter;", Some("Ljava/io/Writer;"), &[], ACC_PUBLIC);
-    vm.reg_method("Ljava/io/OutputStreamWriter;", "<init>", "(Ljava/io/OutputStream;)V", ACC_PUBLIC, native_noop);
-    vm.reg_method("Ljava/io/OutputStreamWriter;", "<init>", "(Ljava/io/OutputStream;Ljava/lang/String;)V", ACC_PUBLIC, native_noop);
-    vm.reg_method("Ljava/io/OutputStreamWriter;", "<init>", "(Ljava/io/OutputStream;Ljava/nio/charset/Charset;)V", ACC_PUBLIC, native_noop);
+    vm.reg_inst_field("Ljava/io/OutputStreamWriter;", "out", "Ljava/io/OutputStream;");
+    vm.reg_method("Ljava/io/OutputStreamWriter;", "<init>", "(Ljava/io/OutputStream;)V", ACC_PUBLIC, native_osw_init);
+    vm.reg_method("Ljava/io/OutputStreamWriter;", "<init>", "(Ljava/io/OutputStream;Ljava/lang/String;)V", ACC_PUBLIC, native_osw_init);
+    vm.reg_method("Ljava/io/OutputStreamWriter;", "<init>", "(Ljava/io/OutputStream;Ljava/nio/charset/Charset;)V", ACC_PUBLIC, native_osw_init);
+    vm.reg_method("Ljava/io/OutputStreamWriter;", "write", "(Ljava/lang/String;)V", ACC_PUBLIC, native_osw_write);
+    vm.reg_method("Ljava/io/OutputStreamWriter;", "write", "(Ljava/lang/String;II)V", ACC_PUBLIC, native_osw_write_range);
+    vm.reg_method("Ljava/io/OutputStreamWriter;", "write", "([CII)V", ACC_PUBLIC, native_osw_write_chars);
+    vm.reg_method("Ljava/io/OutputStreamWriter;", "write", "(I)V", ACC_PUBLIC, native_osw_write_char);
+    vm.reg_method("Ljava/io/OutputStreamWriter;", "flush", "()V", ACC_PUBLIC, native_osw_flush);
+    vm.reg_method("Ljava/io/OutputStreamWriter;", "close", "()V", ACC_PUBLIC, native_osw_flush);
+    vm.reg_method("Ljava/io/OutputStreamWriter;", "getEncoding", "()Ljava/lang/String;", ACC_PUBLIC, native_isr_encoding);
 
     // ---- java.util.concurrent.locks.ReentrantReadWriteLock ----
     vm.reg_class("Ljava/util/concurrent/locks/ReadWriteLock;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
@@ -1435,6 +1465,17 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/io/ByteArrayOutputStream;", "reset", "()V", ACC_PUBLIC, native_baos_reset);
     vm.reg_method("Ljava/io/ByteArrayOutputStream;", "close", "()V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/io/ByteArrayOutputStream;", "flush", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_class("Ljava/io/Reader;", Some("Ljava/lang/Object;"), &["Ljava/io/Closeable;", "Ljava/lang/Readable;"], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_method("Ljava/io/Reader;", "<init>", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/io/Reader;", "read", "()I", ACC_PUBLIC, native_zero2);
+    vm.reg_method("Ljava/io/Reader;", "read", "([C)I", ACC_PUBLIC, native_zero2);
+    vm.reg_method("Ljava/io/Reader;", "read", "([CII)I", ACC_PUBLIC, native_zero2);
+    vm.reg_method("Ljava/io/Reader;", "read", "(Ljava/nio/CharBuffer;)I", ACC_PUBLIC, native_zero2);
+    vm.reg_method("Ljava/io/Reader;", "close", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/io/Reader;", "ready", "()Z", ACC_PUBLIC, native_false2);
+    vm.reg_method("Ljava/io/Reader;", "skip", "(J)J", ACC_PUBLIC, native_zero_long);
+    vm.reg_class("Ljava/lang/Readable;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_method("Ljava/lang/Readable;", "read", "(Ljava/nio/CharBuffer;)I", ACC_PUBLIC | ACC_ABSTRACT, native_zero2);
     vm.reg_class("Ljava/io/Writer;", Some("Ljava/lang/Object;"), &["Ljava/io/Closeable;", "Ljava/io/Flushable;", "Ljava/lang/Appendable;"], ACC_PUBLIC | ACC_ABSTRACT);
     vm.reg_method("Ljava/io/Writer;", "write", "(Ljava/lang/String;)V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/io/Writer;", "write", "(I)V", ACC_PUBLIC, native_noop);
@@ -2557,6 +2598,198 @@ fn native_bis_read_arr(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let len = args.get(3).map(|v| v.as_int()).unwrap_or(0);
     vm.invoke_virtual(inner, "read([BII)I", &[b, Val::Int(off), Val::Int(len)])
 }
+// ---- java.io.Reader / BufferedReader / InputStreamReader / OutputStreamWriter ----
+fn native_reader_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let inner = args.get(1).copied().unwrap_or(Val::Ref(0));
+    vm.set_instance_field(r, "in", inner)?;
+    Ok(Val::Int(0))
+}
+fn native_isr_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let inner = args.get(1).copied().unwrap_or(Val::Ref(0));
+    vm.set_instance_field(r, "in", inner)?;
+    let empty = vm.alloc_string("");
+    vm.set_instance_field(r, "pending", Val::Ref(empty))?;
+    vm.set_instance_field(r, "ppos", Val::Int(0))?;
+    Ok(Val::Int(0))
+}
+fn native_isr_encoding(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.alloc_string("UTF-8"); Ok(Val::Ref(s))
+}
+fn reader_in(vm: &Vm, r: u32) -> u32 {
+    match vm.get_instance_field(r, "in") { Ok(Val::Ref(p)) => p, _ => 0 }
+}
+fn reader_next(vm: &mut Vm, r: u32) -> Result<i32, VmError> {
+    // InputStreamReader: decode bytes from the wrapped InputStream.
+    let cls = vm.class_of(r).map(String::from).unwrap_or_default();
+    if cls == "Ljava/io/InputStreamReader;" {
+        // pending decoded chars?
+        let pend = match vm.get_instance_field(r, "pending") { Ok(Val::Ref(p)) if p != 0 => vm.str_of(p).map(String::from).unwrap_or_default(), _ => String::new() };
+        let ppos = match vm.get_instance_field(r, "ppos") { Ok(Val::Int(v)) => v, _ => 0 };
+        let chars: Vec<char> = pend.chars().collect();
+        if ppos < chars.len() as i32 { return Ok(chars[ppos as usize] as i32); }
+        let inner = reader_in(vm, r);
+        if inner == 0 { return Ok(-1); }
+        let b0 = vm.invoke_virtual(inner, "read()I", &[])?.as_int();
+        if b0 < 0 { return Ok(-1); }
+        let b0u = b0 as u32 & 0xff;
+        let need = if b0u < 0x80 { 0 } else if b0u >= 0xc0 && b0u < 0xe0 { 1 } else if b0u >= 0xe0 && b0u < 0xf0 { 2 } else if b0u >= 0xf0 { 3 } else { 0 };
+        let mut bytes = alloc::vec![b0u as u8];
+        for _ in 0..need {
+            let bn = vm.invoke_virtual(inner, "read()I", &[])?.as_int();
+            if bn < 0 { break; }
+            bytes.push((bn as u32 & 0xff) as u8);
+        }
+        let s = String::from_utf8_lossy(&bytes);
+        let ch = s.chars().next().unwrap_or('\u{fffd}');
+        Ok(ch as i32)
+    } else {
+        let inner = reader_in(vm, r);
+        if inner == 0 { return Ok(-1); }
+        let c = vm.invoke_virtual(inner, "read()I", &[])?.as_int();
+        Ok(c)
+    }
+}
+fn native_reader_read(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    Ok(Val::Int(reader_next(vm, r)?))
+}
+fn reader_read_into(vm: &mut Vm, r: u32, arr: u32, off: i32, len: i32) -> Result<i32, VmError> {
+    if len <= 0 { return Ok(0); }
+    let mut n = 0i32;
+    while n < len {
+        let c = reader_next(vm, r)?;
+        if c < 0 { break; }
+        if let ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data {
+            let idx = (off + n) as usize;
+            if idx < a.len() { a[idx] = Val::Int(c); } else { break; }
+        }
+        n += 1;
+    }
+    if n == 0 { Ok(-1) } else { Ok(n) }
+}
+fn native_reader_read_arr(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let arr = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let off = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    let len = args.get(3).map(|v| v.as_int()).unwrap_or(0);
+    Ok(Val::Int(reader_read_into(vm, r, arr, off, len)?))
+}
+fn native_reader_read_arr_all(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let arr = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let len = match vm.obj(arr) { Ok(o) => match &o.data { ObjData::Array(a) => a.len() as i32, _ => 0 }, Err(_) => 0 };
+    Ok(Val::Int(reader_read_into(vm, r, arr, 0, len)?))
+}
+fn native_buffered_read_line(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let mut out = String::new();
+    let mut got = false;
+    loop {
+        let c = reader_next(vm, r)?;
+        if c < 0 { break; }
+        got = true;
+        if c == 10 { break; }
+        if c == 13 { break; }
+        if let Some(ch) = char::from_u32(c as u32) { out.push(ch); }
+    }
+    if !got { return Ok(Val::Ref(0)); }
+    let sr = vm.alloc_string(&out);
+    Ok(Val::Ref(sr))
+}
+fn native_reader_ready(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(1)) }
+fn native_reader_close(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let inner = reader_in(vm, args[0].as_ref());
+    if inner != 0 { let _ = vm.invoke_virtual(inner, "close()V", &[]); }
+    Ok(Val::Int(0))
+}
+fn native_reader_skip(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let n = args.get(1).map(|v| v.as_long()).unwrap_or(0).max(0);
+    let mut k = 0i64;
+    while k < n {
+        let c = reader_next(vm, r)?;
+        if c < 0 { break; }
+        k += 1;
+    }
+    Ok(Val::Long(k))
+}
+fn native_reader_lines(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // Minimal Stream<String> support: collect lines into an ArrayList-backed
+    // object whose toList/forEach are handled by java.util.stream stubs.
+    let r = args[0].as_ref();
+    let list = vm.alloc_obj("Ljava/util/ArrayList;")?;
+    let _ = vm.invoke_virtual(list, "<init>()V", &[]);
+    for _ in 0..100000 {
+        let line = native_buffered_read_line(vm, &[Val::Ref(r)])?;
+        if line.as_ref() == 0 { break; }
+        let _ = vm.invoke_virtual(list, "add(Ljava/lang/Object;)Z", &[line]);
+    }
+    let st = vm.alloc_obj("Ljava/util/stream/Stream;")?;
+    vm.set_instance_field(st, "list", Val::Ref(list))?;
+    Ok(Val::Ref(st))
+}
+fn native_osw_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    vm.set_instance_field(r, "out", args.get(1).copied().unwrap_or(Val::Ref(0)))?;
+    Ok(Val::Int(0))
+}
+fn osw_write_str(vm: &mut Vm, r: u32, s: &str) -> Result<(), VmError> {
+    let out = match vm.get_instance_field(r, "out") { Ok(Val::Ref(p)) => p, _ => 0 };
+    if out == 0 { return Ok(()); }
+    let bytes = s.as_bytes();
+    let arr = vm.alloc_array("[B", bytes.len(), Val::Int(0))?;
+    if let ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data {
+        for (i, b) in bytes.iter().enumerate() { a[i] = Val::Int(*b as i32); }
+    }
+    let _ = vm.invoke_virtual(out, "write([BII)V", &[Val::Ref(arr), Val::Int(0), Val::Int(bytes.len() as i32)]);
+    Ok(())
+}
+fn native_osw_write(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let s = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    osw_write_str(vm, r, &s)?;
+    Ok(Val::Int(0))
+}
+fn native_osw_write_range(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let s = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let off = args.get(2).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let len = args.get(3).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let chars: Vec<char> = s.chars().collect();
+    let a = off.min(chars.len());
+    let b = (off + len).min(chars.len());
+    let sub: String = chars[a..b].iter().collect();
+    osw_write_str(vm, r, &sub)?;
+    Ok(Val::Int(0))
+}
+fn native_osw_write_chars(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let arr = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let off = args.get(2).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let len = args.get(3).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let vals: Vec<Val> = match vm.obj(arr) { Ok(o) => match &o.data { ObjData::Array(a) => a.clone(), _ => Vec::new() }, Err(_) => Vec::new() };
+    let mut s = String::new();
+    for i in off..(off + len).min(vals.len()) {
+        if let Some(ch) = char::from_u32(vals[i].as_int() as u32) { s.push(ch); }
+    }
+    osw_write_str(vm, r, &s)?;
+    Ok(Val::Int(0))
+}
+fn native_osw_write_char(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let c = args.get(1).map(|v| v.as_int()).unwrap_or(0) as u32;
+    let s: String = char::from_u32(c).map(|ch| alloc::string::String::from(ch)).unwrap_or_default();
+    osw_write_str(vm, r, &s)?;
+    Ok(Val::Int(0))
+}
+fn native_osw_flush(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let out = match vm.get_instance_field(args[0].as_ref(), "out") { Ok(Val::Ref(p)) => p, _ => 0 };
+    if out != 0 { let _ = vm.invoke_virtual(out, "flush()V", &[]); }
+    Ok(Val::Int(0))
+}
+
 fn native_rrwl_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let rl = vm.alloc_obj("Ljava/util/concurrent/locks/ReentrantLock;")?;
