@@ -1076,9 +1076,45 @@ fn url_open_stream(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let _ = vm.invoke_virtual(s, "<init>([B)V", &[Val::Ref(arr)]);
     Ok(Val::Ref(s))
 }
-fn url_open_connection(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
-    let o = vm.alloc_obj("Ljava/net/URLConnection;")?;
+fn url_open_connection(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // http(s) URLs yield an HttpURLConnection (apps cast openConnection() to it).
+    let recv = args[0].as_ref();
+    let spec = match vm.get_instance_field(recv, "spec") { Ok(Val::Ref(r)) if r != 0 => vm.str_of(r).map(String::from).unwrap_or_default(), _ => String::new() };
+    let is_http = spec.starts_with("http://") || spec.starts_with("https://");
+    let cls = if is_http { "Ljava/net/HttpURLConnection;" } else { "Ljava/net/URLConnection;" };
+    vm.ensure_hierarchy(cls)?;
+    // HttpURLConnection is declared abstract; allocate an instance directly so
+    // check-cast to HttpURLConnection succeeds.
+    let nfields = vm.instance_field_count(cls)?;
+    let o = vm.alloc_raw(crate::vm::Obj { class: String::from(cls), fields: alloc::vec![Val::Int(0); nfields], data: crate::vm::ObjData::None });
+    vm.set_instance_field(o, "urlSpec", Val::Ref(recv))?;
+    let rc = vm.alloc_string("404"); vm.set_instance_field(o, "responseMessage", Val::Ref(rc))?;
     Ok(Val::Ref(o))
+}
+fn http_get_response_code(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let recv = args[0].as_ref();
+    // no host network in this runtime: report 503 Service Unavailable
+    let _ = recv;
+    Ok(Val::Int(503))
+}
+fn http_get_response_message(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    match vm.get_instance_field(args[0].as_ref(), "responseMessage") { Ok(Val::Ref(r)) if r != 0 => Ok(Val::Ref(r)), _ => { let s = vm.alloc_string("Service Unavailable"); Ok(Val::Ref(s)) } }
+}
+fn http_empty_stream(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let arr = vm.alloc_array("[B", 0, Val::Int(0))?;
+    let s = vm.alloc_obj("Ljava/io/ByteArrayInputStream;")?;
+    let _ = vm.invoke_virtual(s, "<init>([B)V", &[Val::Ref(arr)]);
+    Ok(Val::Ref(s))
+}
+fn url_get_output_stream(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let recv = args[0].as_ref();
+    if let Ok(Val::Ref(b)) = vm.get_instance_field(recv, "body") {
+        if b != 0 { return Ok(Val::Ref(b)); }
+    }
+    let b = vm.alloc_obj("Ljava/io/ByteArrayOutputStream;")?;
+    vm.invoke_virtual(b, "<init>()V", &[])?;
+    vm.set_instance_field(recv, "body", Val::Ref(b))?;
+    Ok(Val::Ref(b))
 }
 fn url_to_uri(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     uri_to_url(vm, args)
@@ -1906,9 +1942,29 @@ pub fn register(vm: &mut Vm) {
         let o = vm.alloc_obj("Ljava/net/SocketInputStream;")?;
         Ok(Val::Ref(o))
     });
+    vm.reg_inst_field("Ljava/net/URLConnection;", "urlSpec", "Ljava/net/URL;");
+    vm.reg_inst_field("Ljava/net/URLConnection;", "body", "Ljava/io/ByteArrayOutputStream;");
+    vm.reg_inst_field("Ljava/net/HttpURLConnection;", "responseMessage", "Ljava/lang/String;");
+    vm.reg_method("Ljava/net/URLConnection;", "connect", "()V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/net/URLConnection;", "getOutputStream", "()Ljava/io/OutputStream;", ACC_PUBLIC, url_get_output_stream);
+    vm.reg_method("Ljava/net/URLConnection;", "addRequestProperty", "(Ljava/lang/String;Ljava/lang/String;)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/net/URLConnection;", "getRequestProperty", "(Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC, |vm, _a| Ok(Val::Ref(0)));
+    vm.reg_method("Ljava/net/URLConnection;", "getHeaderField", "(Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC, |vm, _a| Ok(Val::Ref(0)));
+    vm.reg_method("Ljava/net/URLConnection;", "getHeaderFields", "()Ljava/util/Map;", ACC_PUBLIC, |vm, _a| { let m = vm.alloc_obj("Ljava/util/HashMap;")?; vm.invoke_virtual(m, "<init>()V", &[])?; Ok(Val::Ref(m)) });
+    vm.reg_method("Ljava/net/URLConnection;", "getContentLength", "()I", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(-1)));
+    vm.reg_method("Ljava/net/URLConnection;", "getContentLengthLong", "()J", ACC_PUBLIC, |_vm, _a| Ok(Val::Long(-1)));
+    vm.reg_method("Ljava/net/URLConnection;", "getLastModified", "()J", ACC_PUBLIC, |_vm, _a| Ok(Val::Long(0)));
+    vm.reg_method("Ljava/net/URLConnection;", "guessContentTypeFromName", "(Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, |vm, _a| { let s = vm.alloc_string("application/octet-stream"); Ok(Val::Ref(s)) });
     vm.reg_class("Ljava/net/HttpURLConnection;", Some("Ljava/net/URLConnection;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
     vm.reg_method("Ljava/net/HttpURLConnection;", "disconnect", "()V", ACC_PUBLIC, noop);
     vm.reg_method("Ljava/net/HttpURLConnection;", "setRequestMethod", "(Ljava/lang/String;)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/net/HttpURLConnection;", "getResponseCode", "()I", ACC_PUBLIC, http_get_response_code);
+    vm.reg_method("Ljava/net/HttpURLConnection;", "getResponseMessage", "()Ljava/lang/String;", ACC_PUBLIC, http_get_response_message);
+    vm.reg_method("Ljava/net/HttpURLConnection;", "getErrorStream", "()Ljava/io/InputStream;", ACC_PUBLIC, http_empty_stream);
+    vm.reg_method("Ljava/net/HttpURLConnection;", "setInstanceFollowRedirects", "(Z)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/net/HttpURLConnection;", "setChunkedStreamingMode", "(I)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/net/HttpURLConnection;", "setFixedLengthStreamingMode", "(I)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/net/HttpURLConnection;", "setFixedLengthStreamingMode", "(J)V", ACC_PUBLIC, noop);
 }
 
 /// Register `android.net.ssl.SSLSockets` and `android.security.NetworkSecurityPolicy`

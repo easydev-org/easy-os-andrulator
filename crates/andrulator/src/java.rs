@@ -837,6 +837,51 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_class("Ljava/lang/reflect/Array;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     vm.reg_method("Ljava/lang/reflect/Array;", "newInstance", "(Ljava/lang/Class;I)Ljava/lang/Object;", ACC_PUBLIC | ACC_STATIC, native_array_new_instance);
     vm.reg_method("Ljava/lang/reflect/Array;", "getLength", "(Ljava/lang/Object;)I", ACC_PUBLIC | ACC_STATIC, native_array_get_length);
+    vm.reg_method("Ljava/lang/reflect/Array;", "get", "(Ljava/lang/Object;I)Ljava/lang/Object;", ACC_PUBLIC | ACC_STATIC, |vm, a| {
+        let arr = a[0].as_ref(); let i = a.get(1).map(|v| v.as_int()).unwrap_or(0);
+        if arr == 0 { return Err(vm.make_exception("Ljava/lang/NullPointerException;", "Array.get null")); }
+        if i < 0 { return Err(vm.make_exception("Ljava/lang/ArrayIndexOutOfBoundsException;", "Array.get index")); }
+        let v = match vm.obj(arr)?.data { crate::vm::ObjData::Array(ref x) => x.get(i as usize).copied().unwrap_or(Val::Ref(0)), _ => Val::Ref(0) };
+        // box primitives
+        let cls = vm.obj(arr)?.class.clone();
+        match cls.as_str() {
+            "[I" | "[B" | "[S" => { let o = vm.alloc_obj("Ljava/lang/Integer;")?; vm.set_instance_field(o, "value", Val::Int(v.as_int()))?; Ok(Val::Ref(o)) }
+            "[J" => { let o = vm.alloc_obj("Ljava/lang/Long;")?; vm.set_instance_field(o, "value", Val::Long(v.as_long()))?; Ok(Val::Ref(o)) }
+            "[F" => { let o = vm.alloc_obj("Ljava/lang/Float;")?; vm.set_instance_field(o, "value", Val::Float(v.as_float()))?; Ok(Val::Ref(o)) }
+            "[D" => { let o = vm.alloc_obj("Ljava/lang/Double;")?; vm.set_instance_field(o, "value", Val::Double(v.as_double()))?; Ok(Val::Ref(o)) }
+            "[Z" => { let o = vm.alloc_obj("Ljava/lang/Boolean;")?; vm.set_instance_field(o, "value", Val::Int(if v.as_int() != 0 { 1 } else { 0 }))?; Ok(Val::Ref(o)) }
+            "[C" => { let o = vm.alloc_obj("Ljava/lang/Character;")?; vm.set_instance_field(o, "value", Val::Int(v.as_int()))?; Ok(Val::Ref(o)) }
+            _ => Ok(v),
+        }
+    });
+    vm.reg_method("Ljava/lang/reflect/Array;", "set", "(Ljava/lang/Object;ILjava/lang/Object;)V", ACC_PUBLIC | ACC_STATIC, |vm, a| {
+        let arr = a[0].as_ref(); let i = a.get(1).map(|v| v.as_int()).unwrap_or(0);
+        let val = a.get(2).copied().unwrap_or(Val::Ref(0));
+        if arr == 0 { return Err(vm.make_exception("Ljava/lang/NullPointerException;", "Array.set null")); }
+        if i < 0 { return Err(vm.make_exception("Ljava/lang/ArrayIndexOutOfBoundsException;", "Array.set index")); }
+        let cls = vm.obj(arr)?.class.clone();
+        let raw = if val.as_ref() == 0 { Val::Int(0) } else {
+            match vm.obj(val.as_ref()) {
+                Ok(o) if o.class.starts_with("Ljava/lang/Integer;") || o.class.starts_with("Ljava/lang/Boolean;") || o.class.starts_with("Ljava/lang/Character;") || o.class.starts_with("Ljava/lang/Short;") || o.class.starts_with("Ljava/lang/Byte;") => vm.get_instance_field(val.as_ref(), "value").unwrap_or(Val::Int(0)),
+                Ok(o) if o.class.starts_with("Ljava/lang/Long;") => { let x = vm.get_instance_field(val.as_ref(), "value").unwrap_or(Val::Long(0)); if cls == "[I" || cls == "[B" || cls == "[S" || cls == "[C" { Val::Int(x.as_long() as i32) } else { x } }
+                Ok(o) if o.class.starts_with("Ljava/lang/Float;") => { let x = vm.get_instance_field(val.as_ref(), "value").unwrap_or(Val::Float(0.0)); if cls == "[D" { Val::Double(x.as_float() as f64) } else { x } }
+                Ok(o) if o.class.starts_with("Ljava/lang/Double;") => { let x = vm.get_instance_field(val.as_ref(), "value").unwrap_or(Val::Double(0.0)); if cls == "[F" { Val::Float(x.as_double() as f32) } else { x } }
+                _ => val,
+            }
+        };
+        if let crate::vm::ObjData::Array(ref mut x) = vm.obj_mut(arr)?.data { if (i as usize) < x.len() { x[i as usize] = raw; } }
+        Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/lang/reflect/Array;", "getInt", "(Ljava/lang/Object;I)I", ACC_PUBLIC | ACC_STATIC, |vm, a| {
+        let arr = a[0].as_ref(); let i = a.get(1).map(|v| v.as_int()).unwrap_or(0);
+        let v = match vm.obj(arr)?.data { crate::vm::ObjData::Array(ref x) => x.get(i.max(0) as usize).copied().unwrap_or(Val::Int(0)), _ => Val::Int(0) };
+        Ok(Val::Int(v.as_int()))
+    });
+    vm.reg_method("Ljava/lang/reflect/Array;", "setInt", "(Ljava/lang/Object;II)V", ACC_PUBLIC | ACC_STATIC, |vm, a| {
+        let arr = a[0].as_ref(); let i = a.get(1).map(|v| v.as_int()).unwrap_or(0); let v = a.get(2).map(|v| v.as_int()).unwrap_or(0);
+        if let crate::vm::ObjData::Array(ref mut x) = vm.obj_mut(arr)?.data { if i >= 0 && (i as usize) < x.len() { x[i as usize] = Val::Int(v); } }
+        Ok(Val::Int(0))
+    });
     vm.reg_inst_field("Ljava/lang/Package;", "name", "Ljava/lang/String;");
     vm.reg_method("Ljava/lang/Package;", "getName", "()Ljava/lang/String;", ACC_PUBLIC, native_package_name);
     vm.reg_method("Ljava/lang/Package;", "getImplementationTitle", "()Ljava/lang/String;", ACC_PUBLIC, native_package_impl_title);
@@ -1680,6 +1725,19 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/concurrent/CopyOnWriteArrayList;", "size", "()I", ACC_PUBLIC, native_al_size);
     vm.reg_method("Ljava/util/concurrent/CopyOnWriteArrayList;", "isEmpty", "()Z", ACC_PUBLIC, native_al_is_empty);
     vm.reg_method("Ljava/util/concurrent/CopyOnWriteArrayList;", "iterator", "()Ljava/util/Iterator;", ACC_PUBLIC, native_al_iterator);
+    vm.reg_method("Ljava/util/concurrent/CopyOnWriteArrayList;", "addIfAbsent", "(Ljava/lang/Object;)Z", ACC_PUBLIC, |vm, a| {
+        let r = a[0].as_ref();
+        let v = a.get(1).copied().unwrap_or(Val::Ref(0));
+        if vm.invoke_virtual(r, "contains(Ljava/lang/Object;)Z", &[v])?.as_int() != 0 { return Ok(Val::Int(0)); }
+        vm.invoke_virtual(r, "add(Ljava/lang/Object;)Z", &[v])
+    });
+    vm.reg_method("Ljava/util/concurrent/CopyOnWriteArrayList;", "contains", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_al_contains);
+    vm.reg_method("Ljava/util/concurrent/CopyOnWriteArrayList;", "indexOf", "(Ljava/lang/Object;)I", ACC_PUBLIC, native_al_index_of);
+    vm.reg_method("Ljava/util/concurrent/CopyOnWriteArrayList;", "lastIndexOf", "(Ljava/lang/Object;)I", ACC_PUBLIC, native_al_last_index_of);
+    vm.reg_method("Ljava/util/concurrent/CopyOnWriteArrayList;", "clear", "()V", ACC_PUBLIC, native_al_clear);
+    vm.reg_method("Ljava/util/concurrent/CopyOnWriteArrayList;", "toArray", "()[Ljava/lang/Object;", ACC_PUBLIC, native_al_to_array);
+    vm.reg_method("Ljava/util/concurrent/CopyOnWriteArrayList;", "set", "(ILjava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC, native_al_set);
+    vm.reg_method("Ljava/util/concurrent/CopyOnWriteArrayList;", "remove", "(I)Ljava/lang/Object;", ACC_PUBLIC, native_al_remove_at);
     vm.reg_method("Ljava/util/concurrent/CopyOnWriteArrayList;", "clear", "()V", ACC_PUBLIC, native_al_clear);
     vm.reg_class("Ljava/util/concurrent/CopyOnWriteArraySet;", Some("Ljava/util/HashSet;"), &["Ljava/util/Set;"], ACC_PUBLIC);
     vm.reg_inst_field("Ljava/util/concurrent/CopyOnWriteArraySet;", "map", "Ljava/util/HashMap;");
@@ -5839,6 +5897,7 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/content/res/Resources;", "nativeFindIdentifier", "(Ljava/lang/String;Ljava/lang/String;)I", native_res_find_identifier);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetFile", "(I)[B", native_res_get_file);
     vm.register_native("Landroid/content/res/Resources;", "nativeInflateXml", "(I)Ljava/lang/String;", native_res_inflate_xml);
+    vm.register_native("Lorg/xmlpull/v1/XmlPullParser;", "nativeParsePlainXml", "(Ljava/lang/String;)Ljava/lang/String;", native_parse_plain_xml);
     vm.register_native("Landroid/view/LayoutInflater;", "nativeInflate", "(I)Ljava/lang/String;", native_layout_inflate);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetThemeResId", "()I", native_res_theme_id);
     vm.register_native("Landroid/content/res/AssetManager;", "nativeOpen", "(Ljava/lang/String;)[B", native_asset_open);
@@ -6361,6 +6420,12 @@ fn native_line_separator(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { l
 fn native_get_application_class(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let s = vm.application_class.clone();
     let r = vm.alloc_string(&s);
+    Ok(Val::Ref(r))
+}
+fn native_parse_plain_xml(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let raw = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let out = crate::xmltext::parse_plain_xml(&raw);
+    let r = vm.alloc_string(&out);
     Ok(Val::Ref(r))
 }
 fn native_res_inflate_xml(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -7209,6 +7274,7 @@ fn register_reflection_natives(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/reflect/Method;", "getModifiers", "()I", ACC_PUBLIC, native_member_get_modifiers);
     vm.reg_method("Ljava/lang/reflect/Method;", "getParameterAnnotations", "()[[Ljava/lang/annotation/Annotation;", ACC_PUBLIC, jv_empty_annotations);
     vm.reg_method("Ljava/lang/reflect/Method;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_method_to_string);
+    vm.reg_method("Ljava/lang/reflect/Field;", "isSynthetic", "()Z", ACC_PUBLIC, native_zero);
 
     // java.lang.reflect.Proxy / InvocationHandler
     vm.reg_class("Ljava/lang/reflect/InvocationHandler;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);

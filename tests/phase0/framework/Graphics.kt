@@ -295,7 +295,8 @@ open class ColorSpace(val named: Named?) {
 
 class Matrix {
     val values: FloatArray = FloatArray(9)
-    init { reset() }
+    constructor() { reset() }
+    constructor(src: Matrix) : this() { setValues(src.values) }
     fun reset() { values.fill(0f); values[0] = 1f; values[4] = 1f; values[8] = 1f }
     fun setValues(v: FloatArray) { for (i in 0..8) values[i] = v[i] }
     fun getValues(v: FloatArray) { for (i in 0..8) v[i] = values[i] }

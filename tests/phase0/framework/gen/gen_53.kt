@@ -7,8 +7,15 @@ open class Pair {
     @JvmField var first: Any? = null
     @JvmField var second: Any? = null
     companion object {
-        @JvmStatic fun create(ljavalangobject: Any?, ljavalangobject2: Any?): android.util.Pair = Stub.make("Landroid/util/Pair;", 3) as android.util.Pair
+        @JvmStatic fun create(ljavalangobject: Any?, ljavalangobject2: Any?): android.util.Pair {
+            val p = android.util.Pair()
+            p.first = ljavalangobject
+            p.second = ljavalangobject2
+            return p
+        }
     }
+    override fun equals(other: Any?): Boolean = other is android.util.Pair && first == other.first && second == other.second
+    override fun hashCode(): Int = (if (first == null) 0 else first.hashCode()) * 31 + (if (second == null) 0 else second.hashCode())
 }
 
 open class SparseLongArray {

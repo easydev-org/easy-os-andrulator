@@ -940,6 +940,12 @@ pub fn register(vm: &mut Vm) {
     for (n, f) in [("getNaN","nan"),("getInfinity","infinity"),("getCurrencySymbol","currencySymbol"),("getInternationalCurrencySymbol","intlCurrencySymbol"),("getExponentSeparator","exponentSeparator")] {
         vm.reg_method("Ljava/text/DecimalFormatSymbols;", n, "()Ljava/lang/String;", ACC_PUBLIC, dfs_str_getter(f));
     }
+    for (n, f) in [("setZeroDigit","zeroDigit"),("setDecimalSeparator","decimalSeparator"),("setGroupingSeparator","groupingSeparator"),("setMinusSign","minusSign"),("setPerMill","perMill"),("setPercent","percent"),("setMonetaryDecimalSeparator","monetarySeparator"),("setPatternSeparator","patternSeparator")] {
+        vm.reg_method("Ljava/text/DecimalFormatSymbols;", n, "(C)V", ACC_PUBLIC, dfs_char_setter(f));
+    }
+    for (n, f) in [("setNaN","nan"),("setInfinity","infinity"),("setCurrencySymbol","currencySymbol"),("setInternationalCurrencySymbol","intlCurrencySymbol"),("setExponentSeparator","exponentSeparator")] {
+        vm.reg_method("Ljava/text/DecimalFormatSymbols;", n, "(Ljava/lang/String;)V", ACC_PUBLIC, dfs_str_setter(f));
+    }
     vm.reg_method("Ljava/text/DecimalFormatSymbols;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_object_equals);
     vm.reg_method("Ljava/text/DecimalFormatSymbols;", "hashCode", "()I", ACC_PUBLIC, |_vm, a| Ok(Val::Int(a[0].as_ref() as i32)));
     // java.text.Collator (F-Droid sorts categories/app lists with it)
@@ -1859,10 +1865,10 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/io/ByteArrayOutputStream;", "flush", "()V", ACC_PUBLIC, native_noop);
     vm.reg_class("Ljava/io/Reader;", Some("Ljava/lang/Object;"), &["Ljava/io/Closeable;", "Ljava/lang/Readable;"], ACC_PUBLIC | ACC_ABSTRACT);
     vm.reg_method("Ljava/io/Reader;", "<init>", "()V", ACC_PUBLIC, native_noop);
-    vm.reg_method("Ljava/io/Reader;", "read", "()I", ACC_PUBLIC, native_zero2);
-    vm.reg_method("Ljava/io/Reader;", "read", "([C)I", ACC_PUBLIC, native_zero2);
-    vm.reg_method("Ljava/io/Reader;", "read", "([CII)I", ACC_PUBLIC, native_zero2);
-    vm.reg_method("Ljava/io/Reader;", "read", "(Ljava/nio/CharBuffer;)I", ACC_PUBLIC, native_zero2);
+    vm.reg_method("Ljava/io/Reader;", "read", "()I", ACC_PUBLIC, native_minus_one);
+    vm.reg_method("Ljava/io/Reader;", "read", "([C)I", ACC_PUBLIC, native_minus_one);
+    vm.reg_method("Ljava/io/Reader;", "read", "([CII)I", ACC_PUBLIC, native_minus_one);
+    vm.reg_method("Ljava/io/Reader;", "read", "(Ljava/nio/CharBuffer;)I", ACC_PUBLIC, native_minus_one);
     vm.reg_method("Ljava/io/Reader;", "close", "()V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/io/Reader;", "ready", "()Z", ACC_PUBLIC, native_false2);
     vm.reg_method("Ljava/io/Reader;", "skip", "(J)J", ACC_PUBLIC, native_zero_long);
@@ -3828,7 +3834,7 @@ fn boxed_value_of(vm: &Vm, r: u32) -> Option<i64> {
     }
     None
 }
-fn val_key_eq(vm: &Vm, a: Val, b: Val) -> bool {
+fn val_key_eq(vm: &mut Vm, a: Val, b: Val) -> bool {
     let (ar, br) = (a.as_ref(), b.as_ref());
     if ar == br {
         // distinct raw Ints/Longs stored in an untyped slot: compare values
@@ -3856,14 +3862,23 @@ fn val_key_eq(vm: &Vm, a: Val, b: Val) -> bool {
         let bv = vm.get_instance_field(br, "value").ok().map(|v| v.as_long());
         return av.is_some() && av == bv;
     }
+    // Kotlin reflection KClass wrappers (kotlin.reflect.jvm.internal.KClassImpl and
+    // its r8-renamed forms): compare the underlying Class held in `jClass`.
+    // Structural check avoids invoking user equals on every hash-map probe.
+    if let (Ok(Val::Ref(ca)), Ok(Val::Ref(cb))) = (vm.get_instance_field(ar, "jClass"), vm.get_instance_field(br, "jClass")) {
+        if ca != 0 && cb != 0 { return vm.class_obj_desc(ca) == vm.class_obj_desc(cb); }
+    }
     false
 }
-fn map_find(vm: &Vm, r: u32, k: Val) -> Option<usize> {
+fn map_find(vm: &mut Vm, r: u32, k: Val) -> Option<usize> {
     let (keys, _vals, size) = map_arrays(vm, r);
-    if let Ok(o) = vm.obj(keys) {
-        if let ObjData::Array(a) = &o.data {
-            for i in 0..size.min(a.len() as i32) { if val_key_eq(vm, a[i as usize], k) { return Some(i as usize); } }
-        }
+    let n = match vm.obj(keys) {
+        Ok(o) => match &o.data { ObjData::Array(a) => size.min(a.len() as i32).max(0) as usize, _ => 0 },
+        Err(_) => 0,
+    };
+    for i in 0..n {
+        let kv = match vm.obj(keys) { Ok(o) => match &o.data { ObjData::Array(a) => a[i], _ => Val::Ref(0) }, Err(_) => Val::Ref(0) };
+        if val_key_eq(vm, kv, k) { return Some(i); }
     }
     None
 }
@@ -7310,6 +7325,27 @@ fn dfs_char_getter(field: &'static str) -> crate::vm::NativeFn {
         "percent" => |vm, a| Ok(Val::Int(vm.get_instance_field(a[0].as_ref(), "percent").map(|v| v.as_int()).unwrap_or(37))),
         "monetarySeparator" => |vm, a| Ok(Val::Int(vm.get_instance_field(a[0].as_ref(), "monetarySeparator").map(|v| v.as_int()).unwrap_or(46))),
         _ => |vm, a| Ok(Val::Int(vm.get_instance_field(a[0].as_ref(), "patternSeparator").map(|v| v.as_int()).unwrap_or(59))),
+    }
+}
+fn dfs_char_setter(field: &'static str) -> crate::vm::NativeFn {
+    match field {
+        "zeroDigit" => |vm, a| { vm.set_instance_field(a[0].as_ref(), "zeroDigit", Val::Int(a.get(1).map(|v| v.as_int()).unwrap_or(48)))?; Ok(Val::Int(0)) },
+        "decimalSeparator" => |vm, a| { vm.set_instance_field(a[0].as_ref(), "decimalSeparator", Val::Int(a.get(1).map(|v| v.as_int()).unwrap_or(46)))?; Ok(Val::Int(0)) },
+        "groupingSeparator" => |vm, a| { vm.set_instance_field(a[0].as_ref(), "groupingSeparator", Val::Int(a.get(1).map(|v| v.as_int()).unwrap_or(44)))?; Ok(Val::Int(0)) },
+        "minusSign" => |vm, a| { vm.set_instance_field(a[0].as_ref(), "minusSign", Val::Int(a.get(1).map(|v| v.as_int()).unwrap_or(45)))?; Ok(Val::Int(0)) },
+        "perMill" => |vm, a| { vm.set_instance_field(a[0].as_ref(), "perMill", Val::Int(a.get(1).map(|v| v.as_int()).unwrap_or(0x2030)))?; Ok(Val::Int(0)) },
+        "percent" => |vm, a| { vm.set_instance_field(a[0].as_ref(), "percent", Val::Int(a.get(1).map(|v| v.as_int()).unwrap_or(37)))?; Ok(Val::Int(0)) },
+        "monetarySeparator" => |vm, a| { vm.set_instance_field(a[0].as_ref(), "monetarySeparator", Val::Int(a.get(1).map(|v| v.as_int()).unwrap_or(46)))?; Ok(Val::Int(0)) },
+        _ => |vm, a| { vm.set_instance_field(a[0].as_ref(), "patternSeparator", Val::Int(a.get(1).map(|v| v.as_int()).unwrap_or(59)))?; Ok(Val::Int(0)) },
+    }
+}
+fn dfs_str_setter(field: &'static str) -> crate::vm::NativeFn {
+    match field {
+        "nan" => |vm, a| { vm.set_instance_field(a[0].as_ref(), "nan", a.get(1).copied().unwrap_or(Val::Ref(0)))?; Ok(Val::Int(0)) },
+        "infinity" => |vm, a| { vm.set_instance_field(a[0].as_ref(), "infinity", a.get(1).copied().unwrap_or(Val::Ref(0)))?; Ok(Val::Int(0)) },
+        "currencySymbol" => |vm, a| { vm.set_instance_field(a[0].as_ref(), "currencySymbol", a.get(1).copied().unwrap_or(Val::Ref(0)))?; Ok(Val::Int(0)) },
+        "intlCurrencySymbol" => |vm, a| { vm.set_instance_field(a[0].as_ref(), "intlCurrencySymbol", a.get(1).copied().unwrap_or(Val::Ref(0)))?; Ok(Val::Int(0)) },
+        _ => |vm, a| { vm.set_instance_field(a[0].as_ref(), "exponentSeparator", a.get(1).copied().unwrap_or(Val::Ref(0)))?; Ok(Val::Int(0)) },
     }
 }
 fn dfs_str_getter(field: &'static str) -> crate::vm::NativeFn {

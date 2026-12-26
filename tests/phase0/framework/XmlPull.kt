@@ -23,6 +23,7 @@ interface XmlPullParser {
         }
     }
     fun setInput(input: java.io.InputStream?, encoding: String?) { }
+    fun nativeParsePlainXml(raw: String): String = ""
     companion object {
         const val START_DOCUMENT = 0
         const val END_DOCUMENT = 1
