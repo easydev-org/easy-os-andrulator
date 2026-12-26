@@ -1848,7 +1848,8 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/io/ByteArrayOutputStream;", "<init>", "()V", ACC_PUBLIC, native_baos_init);
     vm.reg_method("Ljava/io/ByteArrayOutputStream;", "<init>", "(I)V", ACC_PUBLIC, native_baos_init);
     vm.reg_method("Ljava/io/ByteArrayOutputStream;", "write", "(I)V", ACC_PUBLIC, native_baos_write);
-    vm.reg_method("Ljava/io/ByteArrayOutputStream;", "write", "([BII)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/io/ByteArrayOutputStream;", "write", "([BII)V", ACC_PUBLIC, native_baos_write_range);
+    vm.reg_method("Ljava/io/ByteArrayOutputStream;", "write", "([B)V", ACC_PUBLIC, native_baos_write_all);
     vm.reg_method("Ljava/io/ByteArrayOutputStream;", "size", "()I", ACC_PUBLIC, native_baos_size);
     vm.reg_method("Ljava/io/ByteArrayOutputStream;", "toByteArray", "()[B", ACC_PUBLIC, native_baos_to_bytes);
     vm.reg_method("Ljava/io/ByteArrayOutputStream;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_baos_to_string);
@@ -4111,6 +4112,7 @@ fn native_set_iterator(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     vm.set_instance_field(it, "keys", Val::Ref(keys))?;
     vm.set_instance_field(it, "size", Val::Int(size))?;
     vm.set_instance_field(it, "index", Val::Int(0))?;
+    vm.set_instance_field(it, "backing", Val::Ref(m))?;
     Ok(Val::Ref(it))
 }
 
@@ -4407,8 +4409,10 @@ pub fn register_map_helpers(vm: &mut Vm) {
     vm.reg_inst_field("Ljava/util/HashMap$KeyIterator;", "keys", "[Ljava/lang/Object;");
     vm.reg_inst_field("Ljava/util/HashMap$KeyIterator;", "size", "I");
     vm.reg_inst_field("Ljava/util/HashMap$KeyIterator;", "index", "I");
+    vm.reg_inst_field("Ljava/util/HashMap$KeyIterator;", "backing", "Ljava/util/HashMap;");
     vm.reg_method("Ljava/util/HashMap$KeyIterator;", "hasNext", "()Z", ACC_PUBLIC, native_keyit_has_next);
     vm.reg_method("Ljava/util/HashMap$KeyIterator;", "next", "()Ljava/lang/Object;", ACC_PUBLIC, native_keyit_next);
+    vm.reg_method("Ljava/util/HashMap$KeyIterator;", "remove", "()V", ACC_PUBLIC, native_keyit_remove);
 }
 
 fn native_entry_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -4469,6 +4473,21 @@ fn native_keyit_has_next(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let idx = match vm.get_instance_field(r, "index")? { Val::Int(v) => v, _ => 0 };
     let size = match vm.get_instance_field(r, "size")? { Val::Int(v) => v, _ => 0 };
     Ok(Val::Int(if idx < size { 1 } else { 0 }))
+}
+fn native_keyit_remove(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let idx = match vm.get_instance_field(r, "index")? { Val::Int(v) => v, _ => 0 };
+    let keys = match vm.get_instance_field(r, "keys")? { Val::Ref(k) => k, _ => 0 };
+    let backing = match vm.get_instance_field(r, "backing")? { Val::Ref(k) => k, _ => 0 };
+    if idx <= 0 || keys == 0 { return Err(vm.make_exception("Ljava/lang/IllegalStateException;", "iterator remove before next")); }
+    let key = if let ObjData::Array(ref a) = vm.obj(keys)?.data { a.get((idx - 1) as usize).copied().unwrap_or(Val::Ref(0)) } else { Val::Ref(0) };
+    if backing != 0 {
+        // Remove from the backing map (keys array shifts left; iterator index
+        // steps back so the next element is visited).
+        let _ = native_map_remove(vm, &[Val::Ref(backing), key]);
+        vm.set_instance_field(r, "index", Val::Int(idx - 1))?;
+    }
+    Ok(Val::Int(0))
 }
 fn native_keyit_next(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
@@ -4714,8 +4733,12 @@ fn native_bais_read_arr(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 fn native_bais_read_arr1(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let arr = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
-    let off = args.get(2).map(|v| v.as_int()).unwrap_or(0);
-    let len = args.get(3).map(|v| v.as_int()).unwrap_or(0);
+    // (byte[]) overload has only 2 args; (byte[], int, int) passes explicit offset/len.
+    let has_range = args.len() >= 4;
+    let off = if has_range { args.get(2).map(|v| v.as_int()).unwrap_or(0) } else { 0 };
+    let len = if has_range { args.get(3).map(|v| v.as_int()).unwrap_or(0) } else {
+        match vm.obj(arr) { Ok(o) => match &o.data { ObjData::Array(a) => a.len() as i32, _ => 0 }, Err(_) => 0 }
+    };
     let pos = match vm.get_instance_field(r, "pos") { Ok(Val::Int(v)) => v, _ => 0 };
     let count = match vm.get_instance_field(r, "count") { Ok(Val::Int(v)) => v, _ => 0 };
     let buf = match vm.get_instance_field(r, "buf") { Ok(Val::Ref(b)) => b, _ => 0 };
@@ -4925,6 +4948,46 @@ fn native_baos_write(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     }
     vm.set_instance_field(r, "size", Val::Int(size + 1))?;
     Ok(Val::Int(0))
+}
+fn baos_ensure(vm: &mut Vm, r: u32, need: i32) -> Result<(), VmError> {
+    let size = match vm.get_instance_field(r, "size") { Ok(Val::Int(v)) => v, _ => 0 };
+    let data = match vm.get_instance_field(r, "data") { Ok(Val::Ref(a)) => a, _ => 0 };
+    let cap = if data != 0 { match vm.obj(data)?.data { ObjData::Array(ref v) => v.len() as i32, _ => 0 } } else { 0 };
+    if need <= cap && data != 0 { return Ok(()); }
+    let mut ncap = (cap * 2).max(64);
+    while ncap < need { ncap *= 2; }
+    let narr = vm.alloc_array("[B", ncap as usize, Val::Int(0))?;
+    if data != 0 {
+        for i in 0..size.min(cap) {
+            let v = match vm.obj(data)?.data { ObjData::Array(ref a) => a[i as usize], _ => Val::Int(0) };
+            if let ObjData::Array(ref mut a) = vm.obj_mut(narr)?.data { a[i as usize] = v; }
+        }
+    }
+    vm.set_instance_field(r, "data", Val::Ref(narr))?;
+    Ok(())
+}
+fn native_baos_write_range(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let arr = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let off = args.get(2).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let len = args.get(3).map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    if arr == 0 || len == 0 { return Ok(Val::Int(0)); }
+    let size = match vm.get_instance_field(r, "size") { Ok(Val::Int(v)) => v, _ => 0 };
+    baos_ensure(vm, r, size + len as i32)?;
+    let data = match vm.get_instance_field(r, "data") { Ok(Val::Ref(a)) => a, _ => 0 };
+    let src: Vec<Val> = match vm.obj(arr)?.data { ObjData::Array(ref v) => v.clone(), _ => Vec::new() };
+    for i in 0..len {
+        if off + i < src.len() {
+            if let ObjData::Array(ref mut a) = vm.obj_mut(data)?.data { let idx = (size as usize) + i; if idx < a.len() { a[idx] = src[off + i]; } }
+        }
+    }
+    vm.set_instance_field(r, "size", Val::Int(size + len as i32))?;
+    Ok(Val::Int(0))
+}
+fn native_baos_write_all(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let arr = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let len = if arr != 0 { match vm.obj(arr)?.data { ObjData::Array(ref v) => v.len() as i32, _ => 0 } } else { 0 };
+    native_baos_write_range(vm, &[args[0], args.get(1).copied().unwrap_or(Val::Ref(0)), Val::Int(0), Val::Int(len)])
 }
 fn native_baos_to_bytes(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();

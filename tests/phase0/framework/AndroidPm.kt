@@ -305,8 +305,23 @@ class PackageManager(private val context: Context?) {
     fun setComponentEnabledSetting(component: android.content.ComponentName?, newState: Int, flags: Int) { componentStates.put(component?.flattenToString() ?: "", newState) }
     fun canRequestPackageInstalls(): Boolean = true
     fun getSystemAvailableFeatures(): Array<Any?> = emptyArray()
-    fun getReceiverInfo(component: android.content.ComponentName?, flags: Int): android.content.pm.ActivityInfo? = null
-    fun getServiceInfo(component: android.content.ComponentName?, flags: Int): android.content.pm.ServiceInfo? = null
+    fun getReceiverInfo(component: android.content.ComponentName?, flags: Int): android.content.pm.ActivityInfo? {
+        val c = component ?: return null
+        val out = ActivityInfo(c.getClassName(), c.getPackageName())
+        out.applicationInfo = getApplicationInfo(c.getPackageName(), 0)
+        return out
+    }
+    fun getServiceInfo(component: android.content.ComponentName?, flags: Int): android.content.pm.ServiceInfo {
+        val c = component
+        val out = android.content.pm.ServiceInfo("", "")
+        if (c != null) {
+            out.name = c.getClassName()
+            out.packageName = c.getPackageName()
+            out.applicationInfo = getApplicationInfo(c.getPackageName(), 0)
+            out.metaData = android.os.Bundle()
+        }
+        return out
+    }
     fun getInstallSourceInfo(packageName: String): android.content.pm.InstallSourceInfo = android.content.pm.InstallSourceInfo(packageName)
     fun getPackageInstaller(): android.content.pm.PackageInstaller = android.content.pm.PackageInstaller()
     fun getSystemAvailableFeatures2(): Array<Any?> = emptyArray()
@@ -358,6 +373,8 @@ open class ServiceInfo(className: String?, packageName: String?) {
     var packageName: String? = packageName
     var exported: Boolean = false
     var enabled: Boolean = true
+    var applicationInfo: ApplicationInfo? = null
+    var metaData: android.os.Bundle? = null
 }
 
 open class ResolveInfo(val activityInfo: ActivityInfo?, val serviceInfo: ServiceInfo?) {
@@ -399,4 +416,13 @@ open class PackageInstaller {
     open fun openSession(id: Int): Any? = null
     open fun abandonSession(id: Int) { }
     open fun uninstall(packageName: String?, statusReceiver: Any?) { }
+}
+
+open class ConfigurationInfo {
+    var reqGlEsVersion: Int = 0x00030003
+    var reqTouchScreen: Int = 0
+    var reqKeyboardType: Int = 0
+    var reqNavigation: Int = 0
+    var reqInputFeatures: Int = 0
+    fun getGlEsVersion(): String = "3.0"
 }

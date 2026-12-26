@@ -77,7 +77,7 @@ open class ActivityManager(private val context: Context?) {
     fun killBackgroundProcesses(packageName: String) { }
     fun restartPackage(packageName: String) { }
     fun isLowRamDevice(): Boolean = false
-    fun getDeviceConfigurationInfo(): Any? = null
+    fun getDeviceConfigurationInfo(): android.content.pm.ConfigurationInfo = android.content.pm.ConfigurationInfo()
     fun clearApplicationUserData(): Boolean = true
     fun getHistoricalProcessExitReasons(packageName: String?, pid: Int, maxNum: Int): MutableList<Any?> = ArrayList<Any?>()
 }
