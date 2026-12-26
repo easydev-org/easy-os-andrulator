@@ -1018,6 +1018,36 @@ fn uri_to_url(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Ref(u))
 }
 
+/// Open a `file:` URL (used for classpath resources returned by
+/// Class.getResource) as a ByteArrayInputStream backed by host fs/APK entries.
+fn url_open_stream(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = ref_arg(args, 0);
+    let spec = match vm.get_instance_field(r, "spec") { Ok(Val::Ref(s)) if s != 0 => vm.str_of(s).map(String::from).unwrap_or_default(), _ => String::new() };
+    if spec.starts_with("file:") {
+        let path = spec.strip_prefix("file:").unwrap_or("").trim_start_matches("//").to_string();
+        let path = path.trim_start_matches('/').to_string();
+        let bytes = vm.host.class_resource(&path).or_else(|| vm.host.fs_read(&alloc::format!("/{}", path)));
+        if let Some(b) = bytes {
+            let arr = vm.alloc_array("[B", b.len(), Val::Int(0))?;
+            if let crate::vm::ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data {
+                for (i, x) in b.iter().enumerate() { v[i] = Val::Int(*x as i8 as i32); }
+            }
+            let s = vm.alloc_obj("Ljava/io/ByteArrayInputStream;")?;
+            let _ = vm.invoke_virtual(s, "<init>([B)V", &[Val::Ref(arr)]);
+            return Ok(Val::Ref(s));
+        }
+    }
+    // http(s) / unknown: return an empty stream rather than null so callers
+    // that do not null-check get a readable (empty) InputStream.
+    let arr = vm.alloc_array("[B", 0, Val::Int(0))?;
+    let s = vm.alloc_obj("Ljava/io/ByteArrayInputStream;")?;
+    let _ = vm.invoke_virtual(s, "<init>([B)V", &[Val::Ref(arr)]);
+    Ok(Val::Ref(s))
+}
+fn url_open_connection(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let o = vm.alloc_obj("Ljava/net/URLConnection;")?;
+    Ok(Val::Ref(o))
+}
 fn url_to_uri(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     uri_to_url(vm, args)
 }
@@ -1794,6 +1824,8 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/net/URL;", "getProtocol", "()Ljava/lang/String;", ACC_PUBLIC, url_get_protocol);
     vm.reg_method("Ljava/net/URL;", "getFile", "()Ljava/lang/String;", ACC_PUBLIC, url_get_file);
     vm.reg_method("Ljava/net/URL;", "toURI", "()Ljava/net/URI;", ACC_PUBLIC, url_to_uri);
+    vm.reg_method("Ljava/net/URL;", "openStream", "()Ljava/io/InputStream;", ACC_PUBLIC, url_open_stream);
+    vm.reg_method("Ljava/net/URL;", "openConnection", "()Ljava/net/URLConnection;", ACC_PUBLIC, url_open_connection);
     vm.reg_class("Ljava/net/URI;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;"], ACC_PUBLIC | ACC_FINAL);
     vm.reg_inst_field("Ljava/net/URI;", "spec", "Ljava/lang/String;");
     vm.reg_method("Ljava/net/URI;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, uri_init);

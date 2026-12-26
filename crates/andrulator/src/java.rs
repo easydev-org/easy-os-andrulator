@@ -265,6 +265,8 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Integer;", "toHexString", "(I)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_integer_hex);
     vm.reg_method("Ljava/lang/Integer;", "decode", "(Ljava/lang/String;)Ljava/lang/Integer;", ACC_PUBLIC | ACC_STATIC, native_integer_decode);
     vm.reg_method("Ljava/lang/Integer;", "valueOf", "(Ljava/lang/String;)Ljava/lang/Integer;", ACC_PUBLIC | ACC_STATIC, native_integer_value_of_str);
+    vm.reg_method("Ljava/lang/Integer;", "valueOf", "(Ljava/lang/String;I)Ljava/lang/Integer;", ACC_PUBLIC | ACC_STATIC, native_integer_value_of_str_radix);
+    vm.reg_method("Ljava/lang/Long;", "valueOf", "(Ljava/lang/String;I)Ljava/lang/Long;", ACC_PUBLIC | ACC_STATIC, native_long_value_of_str_radix);
     vm.reg_method("Ljava/lang/Integer;", "hashCode", "()I", ACC_PUBLIC, native_integer_hash);
     vm.reg_method("Ljava/lang/Integer;", "numberOfLeadingZeros", "(I)I", ACC_PUBLIC | ACC_STATIC, native_integer_nlz);
     vm.reg_method("Ljava/lang/Integer;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_integer_equals);
@@ -302,6 +304,7 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Long;", "doubleValue", "()D", ACC_PUBLIC, native_long_double_value);
     vm.reg_method("Ljava/lang/Long;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_long_to_string_inst);
     vm.reg_method("Ljava/lang/Long;", "parseLong", "(Ljava/lang/String;)J", ACC_PUBLIC | ACC_STATIC, native_long_parse);
+    vm.reg_method("Ljava/lang/Long;", "decode", "(Ljava/lang/String;)Ljava/lang/Long;", ACC_PUBLIC | ACC_STATIC, native_long_decode);
     vm.reg_method("Ljava/lang/Short;", "shortValue", "()S", ACC_PUBLIC, native_short_value);
     vm.reg_method("Ljava/lang/Short;", "intValue", "()I", ACC_PUBLIC, native_short_int_value);
     vm.reg_method("Ljava/lang/Short;", "longValue", "()J", ACC_PUBLIC, native_short_long_value);
@@ -705,8 +708,8 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Class;", "getClassLoader", "()Ljava/lang/ClassLoader;", ACC_PUBLIC, native_class_get_classloader);
     vm.reg_method("Ljava/lang/Class;", "getPackage", "()Ljava/lang/Package;", ACC_PUBLIC, native_class_get_package);
     vm.reg_method("Ljava/lang/Class;", "getEnclosingMethod", "()Ljava/lang/reflect/Method;", ACC_PUBLIC, jv_null_ref);
-    vm.reg_method("Ljava/lang/Class;", "getResourceAsStream", "(Ljava/lang/String;)Ljava/io/InputStream;", ACC_PUBLIC, jv_null_ref);
-    vm.reg_method("Ljava/lang/Class;", "getResource", "(Ljava/lang/String;)Ljava/net/URL;", ACC_PUBLIC, jv_null_ref);
+    vm.reg_method("Ljava/lang/Class;", "getResourceAsStream", "(Ljava/lang/String;)Ljava/io/InputStream;", ACC_PUBLIC, native_class_get_resource_as_stream);
+    vm.reg_method("Ljava/lang/Class;", "getResource", "(Ljava/lang/String;)Ljava/net/URL;", ACC_PUBLIC, native_class_get_resource);
     vm.reg_method("Ljava/lang/Class;", "getEnclosingConstructor", "()Ljava/lang/reflect/Constructor;", ACC_PUBLIC, jv_null_ref);
     vm.reg_method("Ljava/lang/Class;", "getEnclosingClass", "()Ljava/lang/Class;", ACC_PUBLIC, jv_null_ref);
     vm.reg_method("Ljava/lang/Class;", "getDeclaringClass", "()Ljava/lang/Class;", ACC_PUBLIC, jv_null_ref);
@@ -1279,6 +1282,23 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_class("Ljava/beans/PropertyChangeListener;", Some("Ljava/lang/Object;"), &["Ljava/util/EventListener;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_method("Ljava/beans/PropertyChangeListener;", "propertyChange", "(Ljava/beans/PropertyChangeEvent;)V", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
     vm.reg_class("Ljava/beans/PropertyChangeEvent;", Some("Ljava/util/EventObject;"), &[], ACC_PUBLIC);
+    vm.reg_inst_field("Ljava/beans/PropertyChangeEvent;", "propertyName", "Ljava/lang/String;");
+    vm.reg_inst_field("Ljava/beans/PropertyChangeEvent;", "oldValue", "Ljava/lang/Object;");
+    vm.reg_inst_field("Ljava/beans/PropertyChangeEvent;", "newValue", "Ljava/lang/Object;");
+    vm.reg_inst_field("Ljava/beans/PropertyChangeEvent;", "propagationId", "Ljava/lang/Object;");
+    vm.reg_method("Ljava/beans/PropertyChangeEvent;", "<init>", "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/Object;Ljava/lang/Object;)V", ACC_PUBLIC, |vm, a| {
+        vm.set_instance_field(a[0].as_ref(), "source", a.get(1).copied().unwrap_or(Val::Ref(0)))?;
+        vm.set_instance_field(a[0].as_ref(), "propertyName", a.get(2).copied().unwrap_or(Val::Ref(0)))?;
+        vm.set_instance_field(a[0].as_ref(), "oldValue", a.get(3).copied().unwrap_or(Val::Ref(0)))?;
+        vm.set_instance_field(a[0].as_ref(), "newValue", a.get(4).copied().unwrap_or(Val::Ref(0)))?;
+        vm.set_instance_field(a[0].as_ref(), "propagationId", Val::Ref(0))?;
+        Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/beans/PropertyChangeEvent;", "getPropertyName", "()Ljava/lang/String;", ACC_PUBLIC, |vm, a| Ok(vm.get_instance_field(a[0].as_ref(), "propertyName").unwrap_or(Val::Ref(0))));
+    vm.reg_method("Ljava/beans/PropertyChangeEvent;", "getOldValue", "()Ljava/lang/Object;", ACC_PUBLIC, |vm, a| Ok(vm.get_instance_field(a[0].as_ref(), "oldValue").unwrap_or(Val::Ref(0))));
+    vm.reg_method("Ljava/beans/PropertyChangeEvent;", "getNewValue", "()Ljava/lang/Object;", ACC_PUBLIC, |vm, a| Ok(vm.get_instance_field(a[0].as_ref(), "newValue").unwrap_or(Val::Ref(0))));
+    vm.reg_method("Ljava/beans/PropertyChangeEvent;", "getPropagationId", "()Ljava/lang/Object;", ACC_PUBLIC, |vm, a| Ok(vm.get_instance_field(a[0].as_ref(), "propagationId").unwrap_or(Val::Ref(0))));
+    vm.reg_method("Ljava/beans/PropertyChangeEvent;", "setPropagationId", "(Ljava/lang/Object;)V", ACC_PUBLIC, |vm, a| { vm.set_instance_field(a[0].as_ref(), "propagationId", a.get(1).copied().unwrap_or(Val::Ref(0)))?; Ok(Val::Int(0)) });
     vm.reg_class("Ljava/beans/PropertyChangeSupport;", Some("Ljava/lang/Object;"), &["Ljava/io/Serializable;"], ACC_PUBLIC);
     vm.reg_inst_field("Ljava/beans/PropertyChangeSupport;", "sourceBean", "Ljava/lang/Object;");
     vm.reg_inst_field("Ljava/beans/PropertyChangeSupport;", "listeners", "Ljava/util/ArrayList;");
@@ -1307,10 +1327,40 @@ pub fn register_builtins(vm: &mut Vm) {
         if l != 0 { vm.invoke_virtual(l, "remove(Ljava/lang/Object;)Z", &[a.get(2).copied().unwrap_or(Val::Ref(0))])?; }
         Ok(Val::Int(0))
     });
-    vm.reg_method("Ljava/beans/PropertyChangeSupport;", "firePropertyChange", "(Ljava/beans/PropertyChangeEvent;)V", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(0)));
-    vm.reg_method("Ljava/beans/PropertyChangeSupport;", "firePropertyChange", "(Ljava/lang/String;Ljava/lang/Object;Ljava/lang/Object;)V", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(0)));
-    vm.reg_method("Ljava/beans/PropertyChangeSupport;", "firePropertyChange", "(Ljava/lang/String;II)V", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(0)));
-    vm.reg_method("Ljava/beans/PropertyChangeSupport;", "firePropertyChange", "(Ljava/lang/String;ZZ)V", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(0)));
+    vm.reg_method("Ljava/beans/PropertyChangeSupport;", "firePropertyChange", "(Ljava/beans/PropertyChangeEvent;)V", ACC_PUBLIC, |vm, a| {
+        let l = vm.get_instance_field(a[0].as_ref(), "listeners").ok().map(|v| v.as_ref()).unwrap_or(0);
+        if l != 0 {
+            let n = vm.invoke_virtual(l, "size()I", &[])?.as_int();
+            for i in 0..n {
+                let li = vm.invoke_virtual(l, "get(I)Ljava/lang/Object;", &[Val::Int(i)])?;
+                if li.as_ref() != 0 { vm.invoke_virtual(li.as_ref(), "propertyChange(Ljava/beans/PropertyChangeEvent;)V", &[a[1]])?; }
+            }
+        }
+        Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/beans/PropertyChangeSupport;", "firePropertyChange", "(Ljava/lang/String;Ljava/lang/Object;Ljava/lang/Object;)V", ACC_PUBLIC, |vm, a| {
+        let src = vm.get_instance_field(a[0].as_ref(), "sourceBean").unwrap_or(Val::Ref(0));
+        let ev = vm.alloc_obj("Ljava/beans/PropertyChangeEvent;")?;
+        vm.invoke_virtual(ev, "<init>(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/Object;Ljava/lang/Object;)V", &[src, a[1], a[2], a[3]])?;
+        vm.invoke_virtual(a[0].as_ref(), "firePropertyChange(Ljava/beans/PropertyChangeEvent;)V", &[Val::Ref(ev)])?;
+        Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/beans/PropertyChangeSupport;", "firePropertyChange", "(Ljava/lang/String;II)V", ACC_PUBLIC, |vm, a| {
+        let o = Val::Int(a[2].as_int()); let n = Val::Int(a[3].as_int());
+        let src = vm.get_instance_field(a[0].as_ref(), "sourceBean").unwrap_or(Val::Ref(0));
+        let ev = vm.alloc_obj("Ljava/beans/PropertyChangeEvent;")?;
+        vm.invoke_virtual(ev, "<init>(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/Object;Ljava/lang/Object;)V", &[src, a[1], o, n])?;
+        vm.invoke_virtual(a[0].as_ref(), "firePropertyChange(Ljava/beans/PropertyChangeEvent;)V", &[Val::Ref(ev)])?;
+        Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/beans/PropertyChangeSupport;", "firePropertyChange", "(Ljava/lang/String;ZZ)V", ACC_PUBLIC, |vm, a| {
+        let o = Val::Int(if a[2].as_int()!=0 {1} else {0}); let n = Val::Int(if a[3].as_int()!=0 {1} else {0});
+        let src = vm.get_instance_field(a[0].as_ref(), "sourceBean").unwrap_or(Val::Ref(0));
+        let ev = vm.alloc_obj("Ljava/beans/PropertyChangeEvent;")?;
+        vm.invoke_virtual(ev, "<init>(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/Object;Ljava/lang/Object;)V", &[src, a[1], o, n])?;
+        vm.invoke_virtual(a[0].as_ref(), "firePropertyChange(Ljava/beans/PropertyChangeEvent;)V", &[Val::Ref(ev)])?;
+        Ok(Val::Int(0))
+    });
     vm.reg_method("Ljava/beans/PropertyChangeSupport;", "hasListeners", "(Ljava/lang/String;)Z", ACC_PUBLIC, native_false2);
     vm.reg_method("Ljava/beans/PropertyChangeSupport;", "getPropertyChangeListeners", "()[Ljava/beans/PropertyChangeListener;", ACC_PUBLIC, |vm, _a| { let r = vm.alloc_array("[Ljava/beans/PropertyChangeListener;", 0, Val::Ref(0))?; Ok(Val::Ref(r)) });
     vm.reg_class("Ljava/io/FilenameFilter;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
@@ -2672,7 +2722,9 @@ fn native_string_contains(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_string_split(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let s = str_arg(vm, args, 0); let pat = str_arg(vm, args, 1);
-    let parts: Vec<&str> = if pat.is_empty() { alloc::vec![s.as_str()] } else { s.split(&pat).collect() };
+    // Java's String.split drops trailing empty strings (limit 0 semantics).
+    let mut parts: Vec<&str> = if pat.is_empty() { alloc::vec![s.as_str()] } else { s.split(&pat).collect() };
+    while parts.len() > 0 && parts[parts.len() - 1].is_empty() { parts.pop(); }
     let arr = vm.alloc_array("[Ljava/lang/String;", parts.len(), Val::Ref(0))?;
     for (i, p) in parts.iter().enumerate() {
         let sr = vm.alloc_string(p);
@@ -2696,7 +2748,10 @@ fn native_string_split_limit(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> 
         }
         parts.push(String::from(rest));
     } else {
-        for p in s.split(&pat) { parts.push(String::from(p)); }
+        // limit == 0: drop trailing empty strings like Java's String.split.
+        let mut v: Vec<String> = s.split(&pat).map(String::from).collect();
+        while v.last().map(|x| x.is_empty()).unwrap_or(false) { v.pop(); }
+        parts = v;
     }
     let arr = vm.alloc_array("[Ljava/lang/String;", parts.len(), Val::Ref(0))?;
     for (i, p) in parts.iter().enumerate() {
@@ -4112,6 +4167,43 @@ fn native_zero_long(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Va
 fn native_null_ref(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(0)) }
 fn native_zero(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
 fn jv_null_ref(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(0)) }
+/// Resolve a class-relative resource name to an APK zip entry path.
+fn class_resource_path(vm: &Vm, desc: &str, name: &str) -> String {
+    if name.starts_with('/') { return String::from(name.trim_start_matches('/')); }
+    let pkg = desc.strip_prefix('L').unwrap_or(desc);
+    let pkg = match pkg.rfind('/') { Some(i) => &pkg[..i], None => "" };
+    if pkg.is_empty() { String::from(name) } else { alloc::format!("{}/{}", pkg, name) }
+}
+fn native_class_get_resource(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let desc = vm.class_obj_desc(args[0].as_ref()).unwrap_or_default();
+    let name = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let path = class_resource_path(vm, &desc, &name);
+    if vm.host.class_resource(&path).is_none() && vm.host.fs_read(&alloc::format!("/{}", path)).is_none() {
+        return Ok(Val::Ref(0));
+    }
+    let u = vm.alloc_obj("Ljava/net/URL;")?;
+    let spec = vm.alloc_string(&alloc::format!("file:/{}", path));
+    vm.set_instance_field(u, "spec", Val::Ref(spec))?;
+    Ok(Val::Ref(u))
+}
+fn native_class_get_resource_as_stream(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let desc = vm.class_obj_desc(args[0].as_ref()).unwrap_or_default();
+    let name = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let path = class_resource_path(vm, &desc, &name);
+    let bytes = vm.host.class_resource(&path).or_else(|| vm.host.fs_read(&alloc::format!("/{}", path)));
+    match bytes {
+        Some(b) => {
+            let arr = vm.alloc_array("[B", b.len(), Val::Int(0))?;
+            if let crate::vm::ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data {
+                for (i, x) in b.iter().enumerate() { v[i] = Val::Int(*x as i8 as i32); }
+            }
+            let s = vm.alloc_obj("Ljava/io/ByteArrayInputStream;")?;
+            let _ = vm.invoke_virtual(s, "<init>([B)V", &[Val::Ref(arr)]);
+            Ok(Val::Ref(s))
+        }
+        None => Ok(Val::Ref(0)),
+    }
+}
 fn jv_identity_arg1(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(args.get(1).map(|v| v.as_ref()).unwrap_or(0))) }
 fn native_new_executor(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let r = vm.alloc_obj("Ljava/util/concurrent/ThreadPoolExecutor;")?; Ok(Val::Ref(r))
@@ -5072,6 +5164,16 @@ fn native_integer_signum(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 fn native_integer_hex(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = vm.alloc_string(&alloc::format!("{:x}", args[0].as_int() as u32)); Ok(Val::Ref(r))
 }
+fn native_long_decode(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).unwrap_or("0");
+    let v = if let Some(h) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) { i64::from_str_radix(h, 16).unwrap_or(0) }
+            else if let Some(h) = s.strip_prefix('#') { i64::from_str_radix(h, 16).unwrap_or(0) }
+            else if let Some(o) = s.strip_prefix('0') { if o.is_empty() { 0 } else { i64::from_str_radix(o, 8).unwrap_or(0) } }
+            else { s.parse().unwrap_or(0) };
+    let r = vm.alloc_obj("Ljava/lang/Long;")?;
+    vm.set_instance_field(r, "value", Val::Long(v))?;
+    Ok(Val::Ref(r))
+}
 fn native_integer_decode(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let s = vm.str_of(args[0].as_ref()).unwrap_or("0");
     let v = if let Some(h) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) { i32::from_str_radix(h, 16).unwrap_or(0) }
@@ -5087,6 +5189,22 @@ fn native_integer_value_of_str(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError
     let v: i32 = s.parse().unwrap_or(0);
     let r = vm.alloc_obj("Ljava/lang/Integer;")?;
     vm.set_instance_field(r, "value", Val::Int(v))?;
+    Ok(Val::Ref(r))
+}
+fn native_integer_value_of_str_radix(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let radix = args.get(1).map(|x| x.as_int()).unwrap_or(10);
+    let v = parse_radix_i64(&s, radix) as i32;
+    let r = vm.alloc_obj("Ljava/lang/Integer;")?;
+    vm.set_instance_field(r, "value", Val::Int(v))?;
+    Ok(Val::Ref(r))
+}
+fn native_long_value_of_str_radix(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.str_of(args[0].as_ref()).map(String::from).unwrap_or_default();
+    let radix = args.get(1).map(|x| x.as_int()).unwrap_or(10);
+    let v = parse_radix_i64(&s, radix);
+    let r = vm.alloc_obj("Ljava/lang/Long;")?;
+    vm.set_instance_field(r, "value", Val::Long(v))?;
     Ok(Val::Ref(r))
 }
 fn native_integer_nlz(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int((args[0].as_int() as u32).leading_zeros() as i32)) }

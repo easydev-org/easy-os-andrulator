@@ -311,6 +311,13 @@ fn fill_res_data(res: &mut andrulator::android::ResData, apk: &Apk, arsc: &andru
             }
         }
     }
+    // Non-asset APK entries (e.g. com/foo/res/pids.csv) as classpath resources
+    // for Class.getResource / getResourceAsStream.
+    for e in apk.entries.iter() {
+        if e.name.starts_with("assets/") || e.name.starts_with("res/") || e.name.starts_with("META-INF/") || e.name.ends_with(".dex") || e.name == "resources.arsc" || e.name == "AndroidManifest.xml" { continue; }
+        if e.name.ends_with('/') { continue; }
+        if let Ok(bytes) = apk.read(&e.name) { res.class_resources.insert(e.name.clone(), bytes); }
+    }
     // ServiceLoader provider configuration from META-INF/services/<interface>.
     for e in apk.entries.iter() {
         if let Some(iface) = e.name.strip_prefix("META-INF/services/") {

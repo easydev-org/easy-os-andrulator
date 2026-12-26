@@ -711,13 +711,31 @@ open class ArrayAdapter<T> : BaseAdapter {
 }
 
 /** Real CursorAdapter base (subclasses override newView/bindView). */
+interface FilterQueryProvider {
+    fun runQuery(constraint: CharSequence?): android.database.Cursor?
+}
+open class Filter {
+    private var provider: FilterQueryProvider? = null
+    private var results: Any? = null
+    fun setProvider(p: FilterQueryProvider?) { provider = p }
+    fun filter(constraint: CharSequence?) {
+        val c = try { provider?.runQuery(constraint) } catch (e: Throwable) { null }
+        results = c
+    }
+    fun filter(constraint: CharSequence?, listener: Any?) { filter(constraint) }
+    open fun convertResultToString(resultValue: Any?): CharSequence = resultValue?.toString() ?: ""
+}
 open class CursorAdapter : BaseAdapter {
     private var cursorValue: android.database.Cursor? = null
     private var contextValue: Context? = null
     private var autoRequery: Boolean = true
     private var flagsValue: Int = 0
+    private var filterValue: Filter = Filter()
     constructor(context: Context?, c: android.database.Cursor?, autoRequery: Boolean) { contextValue = context; cursorValue = c; this.autoRequery = autoRequery }
     constructor(context: Context?, c: android.database.Cursor?, flags: Int) { contextValue = context; cursorValue = c; flagsValue = flags }
+    open fun getFilter(): Filter = filterValue
+    open fun setFilterQueryProvider(p: FilterQueryProvider?) { filterValue.setProvider(p) }
+    open fun getFilterQueryProvider(): FilterQueryProvider? = null
     open fun getCursor(): android.database.Cursor? = cursorValue
     open fun changeCursor(cursor: android.database.Cursor?) { cursorValue = cursor; notifyDataSetChanged() }
     open fun swapCursor(cursor: android.database.Cursor?): android.database.Cursor? { val old = cursorValue; cursorValue = cursor; notifyDataSetChanged(); return old }

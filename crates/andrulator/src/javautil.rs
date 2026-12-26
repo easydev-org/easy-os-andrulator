@@ -279,6 +279,8 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/util/Timer;", "schedule", "(Ljava/util/TimerTask;J)V", ACC_PUBLIC, native_timer_schedule);
     vm.reg_method("Ljava/util/Timer;", "schedule", "(Ljava/util/TimerTask;JLjava/util/Date;)V", ACC_PUBLIC, native_timer_schedule_date);
     vm.reg_method("Ljava/util/Timer;", "schedule", "(Ljava/util/TimerTask;J)Ljava/util/TimerTask;", ACC_PUBLIC, native_timer_schedule_ret);
+    vm.reg_method("Ljava/util/Timer;", "schedule", "(Ljava/util/TimerTask;JJ)V", ACC_PUBLIC, native_timer_schedule_period);
+    vm.reg_method("Ljava/util/Timer;", "schedule", "(Ljava/util/TimerTask;JLjava/util/Date;)V", ACC_PUBLIC, native_timer_schedule_date);
     vm.reg_method("Ljava/util/Timer;", "schedule", "(Ljava/util/TimerTask;Ljava/util/Date;)V", ACC_PUBLIC, native_timer_schedule_at);
     vm.reg_method("Ljava/util/Timer;", "schedule", "(Ljava/util/TimerTask;Ljava/util/Date;J)V", ACC_PUBLIC, native_timer_schedule_at_period);
     vm.reg_method("Ljava/util/Timer;", "scheduleAtFixedRate", "(Ljava/util/TimerTask;JJ)V", ACC_PUBLIC, native_timer_schedule_fixed);
@@ -1938,6 +1940,7 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/util/logging/Level;", "intValue", "()I", ACC_PUBLIC, native_logging_level_value);
     vm.reg_method("Ljava/util/logging/Level;", "getName", "()Ljava/lang/String;", ACC_PUBLIC, native_logging_level_name);
     vm.reg_method("Ljava/util/logging/Level;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_logging_level_name);
+    vm.reg_method("Ljava/util/logging/Level;", "parse", "(Ljava/lang/String;)Ljava/util/logging/Level;", ACC_PUBLIC | ACC_STATIC, native_logging_level_parse);
     for (fname, fval) in [("OFF", 2147483647i32), ("SEVERE", 1000i32), ("WARNING", 900i32), ("INFO", 800i32), ("CONFIG", 700i32), ("FINE", 500i32), ("FINER", 400i32), ("FINEST", 300i32), ("ALL", -2147483648i32)] {
         vm.reg_static_field("Ljava/util/logging/Level;", fname, "Ljava/util/logging/Level;");
         if let Ok(l) = vm.alloc_obj("Ljava/util/logging/Level;") {
@@ -1986,6 +1989,31 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/util/logging/Logger;", "getHandlers", "()[Ljava/util/logging/Handler;", ACC_PUBLIC, native_empty_handlers);
     vm.reg_method("Ljava/util/logging/Logger;", "setUseParentHandlers", "(Z)V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/util/logging/Logger;", "getName", "()Ljava/lang/String;", ACC_PUBLIC, native_logging_level_name);
+    vm.reg_method("Ljava/util/logging/Logger;", "getLevel", "()Ljava/util/logging/Level;", ACC_PUBLIC, native_logger_get_level);
+    vm.reg_method("Ljava/util/logging/Logger;", "setLevel", "(Ljava/util/logging/Level;)V", ACC_PUBLIC, native_logger_set_level);
+    vm.reg_method("Ljava/util/logging/Logger;", "isLoggable", "(Ljava/util/logging/Level;)Z", ACC_PUBLIC, native_true2);
+    vm.reg_class("Ljava/util/logging/FileHandler;", Some("Ljava/util/logging/Handler;"), &[], ACC_PUBLIC);
+    for sig in ["()V", "(Ljava/lang/String;)V", "(Ljava/lang/String;Z)V", "(Ljava/lang/String;II)V", "(Ljava/lang/String;IIZ)V", "(Ljava/lang/String;ZLjava/lang/String;Z)V"] {
+        vm.reg_method("Ljava/util/logging/FileHandler;", "<init>", sig, ACC_PUBLIC, native_noop);
+    }
+    vm.reg_method("Ljava/util/logging/FileHandler;", "setFormatter", "(Ljava/util/logging/Formatter;)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/logging/FileHandler;", "setEncoding", "(Ljava/lang/String;)V", ACC_PUBLIC, native_noop);
+    vm.reg_class("Ljava/util/logging/Formatter;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_method("Ljava/util/logging/Formatter;", "<init>", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/logging/Formatter;", "format", "(Ljava/util/logging/LogRecord;)Ljava/lang/String;", ACC_PUBLIC, |vm, _a| Ok(Val::Ref(vm.alloc_string(""))));
+    vm.reg_method("Ljava/util/logging/Formatter;", "formatMessage", "(Ljava/util/logging/LogRecord;)Ljava/lang/String;", ACC_PUBLIC, |vm, _a| Ok(Val::Ref(vm.alloc_string(""))));
+    vm.reg_class("Ljava/util/logging/SimpleFormatter;", Some("Ljava/util/logging/Formatter;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/util/logging/SimpleFormatter;", "<init>", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_class("Ljava/util/logging/ConsoleHandler;", Some("Ljava/util/logging/Handler;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/util/logging/ConsoleHandler;", "<init>", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_class("Ljava/util/logging/StreamHandler;", Some("Ljava/util/logging/Handler;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/util/logging/StreamHandler;", "<init>", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/logging/StreamHandler;", "<init>", "(Ljava/io/OutputStream;Ljava/util/logging/Formatter;)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/logging/Logger;", "getUseParentHandlers", "()Z", ACC_PUBLIC, native_true2);
+    vm.reg_method("Ljava/util/logging/Logger;", "setFilter", "(Ljava/util/logging/Filter;)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/logging/Logger;", "getFilter", "()Ljava/util/logging/Filter;", ACC_PUBLIC, native_null_ref);
+    vm.reg_class("Ljava/util/logging/Filter;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_method("Ljava/util/logging/Filter;", "isLoggable", "(Ljava/util/logging/LogRecord;)Z", ACC_PUBLIC, native_true2);
 
     // java.time minimal (DayOfWeek, WeekFields) used by Fossify/AndroidX.
     vm.reg_class("Ljava/time/DayOfWeek;", Some("Ljava/lang/Enum;"), &[], ACC_PUBLIC | ACC_FINAL);
@@ -2851,6 +2879,12 @@ fn native_timer_schedule(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let task = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
     let delay = args.get(2).map(|v| v.as_long()).unwrap_or(0);
     timer_schedule_impl(vm, task, delay, 0)
+}
+fn native_timer_schedule_period(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let task = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let delay = args.get(2).map(|v| v.as_long()).unwrap_or(0);
+    let period = args.get(3).map(|v| v.as_long()).unwrap_or(0);
+    timer_schedule_impl(vm, task, delay, period)
 }
 fn native_timer_schedule_ret(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let task = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
@@ -4693,6 +4727,15 @@ fn native_dis_read_utf(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let sr = vm.alloc_string(&s);
     Ok(Val::Ref(sr))
 }
+fn native_logging_level_parse(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let name = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    for f in ["OFF", "SEVERE", "WARNING", "INFO", "CONFIG", "FINE", "FINER", "FINEST", "ALL"] {
+        if f.eq_ignore_ascii_case(&name) {
+            if let Ok(v) = vm.get_static_field("Ljava/util/logging/Level;", f) { if v.as_ref() != 0 { return Ok(v); } }
+        }
+    }
+    Ok(Val::Ref(0))
+}
 fn native_logging_level_value(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Int(match vm.get_instance_field(args[0].as_ref(), "value") { Ok(Val::Int(v)) => v, _ => 0 }))
 }
@@ -4721,6 +4764,16 @@ fn native_logger_get(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let ns = vm.alloc_string(&name);
     vm.set_instance_field(r, "name", Val::Ref(ns))?;
     Ok(Val::Ref(r))
+}
+fn native_logger_get_level(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    match vm.get_instance_field(args[0].as_ref(), "level") { Ok(Val::Ref(r)) if r != 0 => Ok(Val::Ref(r)), _ => {
+        vm.get_static_field("Ljava/util/logging/Level;", "INFO")
+    } }
+}
+fn native_logger_set_level(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = args.get(1).copied().unwrap_or(Val::Ref(0));
+    vm.set_instance_field(args[0].as_ref(), "level", v)?;
+    Ok(Val::Int(0))
 }
 fn native_empty_handlers(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     let r = vm.alloc_array("[Ljava/util/logging/Handler;", 0, Val::Ref(0))?; Ok(Val::Ref(r))

@@ -268,6 +268,11 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
         }
         return null
     }
+    fun managedQuery(uri: android.net.Uri?, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): android.database.Cursor? {
+        return try { getContentResolver().query(uri, projection, selection, selectionArgs, sortOrder) } catch (e: Throwable) { null }
+    }
+    fun managedQuery(uri: android.net.Uri?, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?, cancellationSignal: android.os.CancellationSignal?): android.database.Cursor? =
+        managedQuery(uri, projection, selection, selectionArgs, sortOrder)
     fun getActionBar(): android.app.ActionBar? = null
     fun requestWindowFeature(feature: Int): Boolean = true
     fun overridePendingTransition(a: Int, b: Int) { }

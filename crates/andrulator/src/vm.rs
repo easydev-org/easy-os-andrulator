@@ -154,6 +154,8 @@ pub trait Host {
     fn res_find(&mut self, _typ: &str, _name: &str) -> Option<u32> { None }
     /// Raw bytes of a file-backed resource (layout/xml/drawable/...).
     fn res_file(&mut self, _id: u32) -> Option<Vec<u8>> { None }
+    /// Classpath resource (APK zip entry) lookup for Class.getResource / URL.openStream.
+    fn class_resource(&mut self, _name: &str) -> Option<Vec<u8>> { None }
     /// Pre-parsed layout tree for a layout resource id (line-based encoding).
     fn res_layout(&mut self, _id: u32) -> Option<String> { None }
     /// Read an APK asset by path relative to assets/ (e.g. "default_repos.json").
@@ -374,6 +376,7 @@ impl<'a> Host for ResHost<'a> {
     fn res_info(&mut self, id: u32) -> Option<(String, String)> { self.inner.res_info(id) }
     fn res_find(&mut self, typ: &str, name: &str) -> Option<u32> { self.inner.res_find(typ, name) }
     fn res_file(&mut self, id: u32) -> Option<Vec<u8>> { self.inner.res_file(id) }
+    fn class_resource(&mut self, name: &str) -> Option<Vec<u8>> { self.inner.class_resource(name) }
     fn res_layout(&mut self, id: u32) -> Option<String> { self.inner.res_layout(id) }
     fn asset_open(&mut self, name: &str) -> Option<Vec<u8>> { self.inner.asset_open(name) }
     fn asset_list(&mut self, path: &str) -> Vec<String> { self.inner.asset_list(path) }

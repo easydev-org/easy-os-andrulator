@@ -157,6 +157,9 @@ pub struct ResData {
     pub services: alloc::collections::BTreeMap<String, Vec<String>>,
     /// APK assets (path relative to assets/ -> bytes).
     pub assets: alloc::collections::BTreeMap<String, Vec<u8>>,
+    /// APK zip entries by full path (e.g. "com/foo/res/pids.csv") for
+    /// Class.getResource / URL.openStream on classpath resources.
+    pub class_resources: alloc::collections::BTreeMap<String, Vec<u8>>,
     /// Raw resources.arsc string pool (bag items with type 3 store a pool index).
     pub raw_strings: Vec<String>,
 }
@@ -245,6 +248,7 @@ impl Host for FramebufferHost {
         self.res.names.get(&(alloc::string::String::from(typ), alloc::string::String::from(name))).copied()
     }
     fn res_file(&mut self, id: u32) -> Option<Vec<u8>> { self.res.files.get(&id).cloned() }
+    fn class_resource(&mut self, name: &str) -> Option<Vec<u8>> { self.res.class_resources.get(name).cloned() }
     fn res_layout(&mut self, id: u32) -> Option<String> { self.res.layouts.get(&id).cloned() }
     fn asset_open(&mut self, name: &str) -> Option<Vec<u8>> {
         let key = name.trim_start_matches('/');

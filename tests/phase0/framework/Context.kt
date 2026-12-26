@@ -425,8 +425,22 @@ open class ContentResolver {
         return try { p.getType(uri!!) } catch (e: Throwable) { null }
     }
     fun query(uri: android.net.Uri?, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): android.database.Cursor {
-        val p = android.content.ContentProvider.lookup(uri) ?: return android.database.Cursor()
-        return try { p.query(uri!!, projection, selection, selectionArgs, sortOrder) ?: android.database.Cursor() } catch (e: Throwable) { android.database.Cursor() }
+        val p = android.content.ContentProvider.lookup(uri)
+        if (p == null) return emptyCursor(uri, projection)
+        return try { p.query(uri!!, projection, selection, selectionArgs, sortOrder) ?: emptyCursor(uri, projection) } catch (e: Throwable) { emptyCursor(uri, projection) }
+    }
+    /** A zero-row cursor that still exposes the requested projection columns
+     *  (apps call getColumnIndexOrThrow on MediaStore / provider results). */
+    private fun emptyCursor(uri: android.net.Uri?, projection: Array<String>?): android.database.Cursor {
+        val c = android.database.Cursor()
+        if (projection != null && projection.isNotEmpty()) c.setColumnNamesForRuntime(projection)
+        else {
+            val auth = uri?.getAuthority() ?: ""
+            if (auth.startsWith("media")) {
+                c.setColumnNamesForRuntime(arrayOf("_id", "_data", "title", "artist", "album", "album_id", "artist_id", "duration", "track", "is_music", "title_key", "date_added", "mime_type", "size", "_display_name"))
+            }
+        }
+        return c
     }
     fun query(uri: android.net.Uri?, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?, cancellationSignal: android.os.CancellationSignal?): android.database.Cursor = query(uri, projection, selection, selectionArgs, sortOrder)
     fun query(uri: android.net.Uri?, projection: Array<String>?, queryArgs: android.os.Bundle?, cancellationSignal: android.os.CancellationSignal?): android.database.Cursor = query(uri, projection, null, null, null)
@@ -563,7 +577,25 @@ class SharedPreferences(val packageName: String, val name: String) {
     fun getLong(key: String, defValue: Long): Long { ensureLoaded(); return (data.get(key) as? Long) ?: defValue }
     fun getFloat(key: String, defValue: Float): Float { ensureLoaded(); return (data.get(key) as? Float) ?: defValue }
     fun getBoolean(key: String, defValue: Boolean): Boolean { ensureLoaded(); return (data.get(key) as? Boolean) ?: defValue }
-    fun getStringSet(key: String, defValues: Set<String>?): Set<String>? { ensureLoaded(); return (data.get(key) as? Set<String>) ?: defValues }
+    @Suppress("UNCHECKED_CAST")
+    fun getStringSet(key: String, defValues: Set<String>?): Set<String>? {
+        ensureLoaded()
+        val stored = data.get(key)
+        if (stored is Set<*>) {
+            val out = java.util.HashSet<String>()
+            val raw: Set<Any?> = stored as Set<Any?>
+            for (e in raw) if (e is String) out.add(e)
+            return out
+        }
+        // Default value sets are filtered to Strings as well: callers (and
+        // SharedPreferences itself) assume the returned set only has String
+        // entries even when a caller passes a live map keySet as default.
+        if (defValues == null) return null
+        val out = java.util.HashSet<String>()
+        val rawDef: Set<Any?> = defValues as Set<Any?>
+        for (e in rawDef) if (e is String) out.add(e)
+        return out
+    }
     fun contains(key: String): Boolean { ensureLoaded(); return data.containsKey(key) }
     fun getAll(): MutableMap<String, Any?> { ensureLoaded(); return data }
     fun edit(): Editor = Editor(this)
