@@ -61,10 +61,10 @@ open class AppOpsManager {
 }
 
 open class Dialog : android.view.Window.Callback {
-    private var contextValue: android.content.Context? = null
-    private var windowValue: android.view.Window = android.view.Window()
-    private var contentView: android.view.View? = null
-    private var showing: Boolean = false
+    internal var contextValue: android.content.Context? = null
+    internal var windowValue: android.view.Window = android.view.Window()
+    internal var contentView: android.view.View? = null
+    internal var showing: Boolean = false
     constructor() { windowValue.setCallback(this) }
     constructor(context: android.content.Context?, themeResId: Int) { contextValue = context; windowValue.setCallback(this) }
     constructor(context: android.content.Context?) { contextValue = context; windowValue.setCallback(this) }
@@ -77,9 +77,15 @@ open class Dialog : android.view.Window.Callback {
     open fun onStart(): Unit { }
     open fun onStop(): Unit { }
     open fun requireViewById(i: Int): android.view.View? = contentView?.findViewById<android.view.View>(i)
-    open fun setContentView(i: Int): Unit { }
-    open fun setContentView(view: android.view.View?) { contentView = view }
-    open fun setContentView(view: android.view.View?, params: android.view.ViewGroup.LayoutParams?) { contentView = view }
+    open fun findViewById(i: Int): android.view.View? = contentView?.findViewById<android.view.View>(i) ?: windowValue.findViewById(i)
+    open fun setContentView(i: Int) { }
+    open fun setContentView(view: android.view.View?) {
+        contentView = view
+        if (view != null) {
+            try { windowValue.setContentView(view) } catch (e: Throwable) { }
+        }
+    }
+    open fun setContentView(view: android.view.View?, params: android.view.ViewGroup.LayoutParams?) { setContentView(view) }
     private var onDismissListener: Any? = null
     private var onCancelListener: Any? = null
     private var onShowListener: Any? = null
@@ -102,6 +108,7 @@ open class Dialog : android.view.Window.Callback {
     open fun setOnDismissListener(l: Any?) { onDismissListener = l }
     open fun setOnCancelListener(l: Any?) { onCancelListener = l }
     open fun setOnShowListener(l: Any?) { onShowListener = l }
+    internal fun getOnShowListener(): Any? = onShowListener
     open fun isShowing(): Boolean = showing
     open fun getOnBackInvokedDispatcher(): android.window.OnBackInvokedDispatcher = android.window.OnBackInvokedDispatcher()
     open fun setCancelable(b: Boolean) { }

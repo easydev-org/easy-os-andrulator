@@ -101,12 +101,22 @@ open class ContentUris {
 }
 
 
-open class DialogInterface {
-    constructor()
-
-    open class OnKeyListener {
-        constructor()
-        open fun onKey(landroidcontentdialoginterface: android.content.DialogInterface, i: Int, landroidviewkeyevent: android.view.KeyEvent): Boolean = false
+interface DialogInterface {
+    fun cancel()
+    fun dismiss()
+    interface OnCancelListener { fun onCancel(dialog: DialogInterface?) }
+    interface OnDismissListener { fun onDismiss(dialog: DialogInterface?) }
+    interface OnShowListener { fun onShow(dialog: DialogInterface?) }
+    interface OnClickListener { fun onClick(dialog: DialogInterface?, which: Int) }
+    interface OnMultiChoiceClickListener { fun onClick(dialog: DialogInterface?, which: Int, isChecked: Boolean) }
+    interface OnKeyListener { fun onKey(dialog: DialogInterface?, keyCode: Int, event: android.view.KeyEvent?): Boolean }
+    companion object {
+        const val BUTTON_POSITIVE = -1
+        const val BUTTON_NEGATIVE = -2
+        const val BUTTON_NEUTRAL = -3
+        const val BUTTON1 = -1
+        const val BUTTON2 = -2
+        const val BUTTON3 = -3
     }
 }
 

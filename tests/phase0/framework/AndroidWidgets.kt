@@ -455,6 +455,24 @@ open class HorizontalScrollView : FrameLayout {
     open fun smoothScrollTo(x: Int, y: Int) { scrollTo(x, y) }
 }
 
+open class AdapterView<T> : ViewGroup {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    interface OnItemClickListener { fun onItemClick(parent: AdapterView<*>?, view: View?, position: Int, id: Long) }
+    interface OnItemLongClickListener { fun onItemLongClick(parent: AdapterView<*>?, view: View?, position: Int, id: Long): Boolean }
+    interface OnItemSelectedListener {
+        fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long)
+        fun onNothingSelected(parent: AdapterView<*>?)
+    }
+    open fun setOnItemClickListener(l: OnItemClickListener?) { }
+    open fun setOnItemLongClickListener(l: OnItemLongClickListener?) { }
+    open fun setOnItemSelectedListener(l: OnItemSelectedListener?) { }
+    open fun getSelectedItemPosition(): Int = 0
+    open fun getSelectedItem(): Any? = null
+    open fun getSelectedItemId(): Long = 0
+}
+
 interface Adapter {
     fun getCount(): Int
     fun getView(position: Int, convertView: View?, parent: ViewGroup?): View?
