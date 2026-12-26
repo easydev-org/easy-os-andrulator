@@ -127,7 +127,17 @@ open class FrameLayout : ViewGroup {
             }
             maxW = maxOf(maxW, c.measuredWidth); maxH = maxOf(maxH, c.measuredHeight)
         }
-        setMeasuredDimension(if (wUnspec) maxW else if (maxW > 0) maxW else w, if (hUnspec) maxH else if (maxH > 0) maxH else h)
+        if (isAppCompatActionBarLayout() && (wMode == MeasureSpec.AT_MOST || hMode == MeasureSpec.AT_MOST)) {
+            // Wrap-content AppCompat container: use the children's measured
+            // extent (clamped to the AT_MOST size) rather than falling back to
+            // the parent's spec size (which made ActionBarContainer claim the
+            // full window height and pushed the content area to 0).
+            val rw = if (wMode == MeasureSpec.AT_MOST) minOf(maxW, w) else if (maxW > 0) maxW else w
+            val rh = if (hMode == MeasureSpec.AT_MOST) minOf(maxH, h) else if (maxH > 0) maxH else h
+            setMeasuredDimension(rw, rh)
+        } else {
+            setMeasuredDimension(if (wUnspec) maxW else if (maxW > 0) maxW else w, if (hUnspec) maxH else if (maxH > 0) maxH else h)
+        }
     }
     private fun isAppCompatActionBarLayout(): Boolean {
         val n = this.javaClass.name
