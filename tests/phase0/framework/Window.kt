@@ -95,16 +95,25 @@ open class FrameLayout : ViewGroup {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
         var maxW = 0; var maxH = 0
+        val wMode = MeasureSpec.getMode(widthMeasureSpec)
+        val hMode = MeasureSpec.getMode(heightMeasureSpec)
         for (i in 0 until getChildCount()) {
             val c = getChildAt(i) ?: continue
-            if (c.measuredWidth > 0) {
+            if (wMode == MeasureSpec.UNSPECIFIED || hMode == MeasureSpec.UNSPECIFIED) {
+                // Wrap-content parent: let the child measure itself naturally
+                // (Android FrameLayout gives UNSPECIFIED children a 0-size or
+                // UNSPECIFIED spec rather than forcing EXACTLY 0).
+                val cw = if (wMode == MeasureSpec.UNSPECIFIED) MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED) else if (w > 0) MeasureSpec.makeMeasureSpec(w, MeasureSpec.AT_MOST) else MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                val ch = if (hMode == MeasureSpec.UNSPECIFIED) MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED) else if (h > 0) MeasureSpec.makeMeasureSpec(h, MeasureSpec.AT_MOST) else MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                c.measure(cw, ch)
+            } else if (c.measuredWidth > 0) {
                 c.measure(MeasureSpec.makeMeasureSpec(c.measuredWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(c.measuredHeight, MeasureSpec.EXACTLY))
             } else {
                 c.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
             }
             maxW = maxOf(maxW, c.measuredWidth); maxH = maxOf(maxH, c.measuredHeight)
         }
-        setMeasuredDimension(if (maxW > 0) maxW else w, if (maxH > 0) maxH else h)
+        setMeasuredDimension(if (wMode == MeasureSpec.UNSPECIFIED) maxW else if (maxW > 0) maxW else w, if (hMode == MeasureSpec.UNSPECIFIED) maxH else if (maxH > 0) maxH else h)
     }
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         for (i in 0 until getChildCount()) {
