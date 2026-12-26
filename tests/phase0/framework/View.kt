@@ -19,15 +19,12 @@ open class View : ViewParent {
     var fixedHeight: Int = 0
     internal var laidWidth: Int = 0
     internal var laidHeight: Int = 0
-    private val reportLaidOutSize: Boolean by lazy {
-        // Only RecyclerView-dependent views need laid-out dimensions here;
-        // other android/androidx views (Compose, AppCompat, widgets) keep the
-        // legacy semantics or their existing 11-APK baselines regress.
-        val n = this.javaClass.name
-        n.startsWith("androidx.recyclerview.")
-    }
-    open fun getWidth(): Int = if (reportLaidOutSize && laidWidth > 0) laidWidth else fixedWidth
-    open fun getHeight(): Int = if (reportLaidOutSize && laidHeight > 0) laidHeight else fixedHeight
+    // Only RecyclerView-dependent views need laid-out dimensions here;
+    // other android/androidx views (Compose, AppCompat, widgets) keep the
+    // legacy semantics or their existing baselines regress.
+    private fun reportLaidOutSize(): Boolean = this.javaClass.name.startsWith("androidx.recyclerview.")
+    open fun getWidth(): Int = if (laidWidth > 0 && reportLaidOutSize()) laidWidth else fixedWidth
+    open fun getHeight(): Int = if (laidHeight > 0 && reportLaidOutSize()) laidHeight else fixedHeight
     var content: Renderer? = null
     var handle: Long = 0
     var x: Int = 0

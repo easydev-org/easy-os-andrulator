@@ -325,7 +325,11 @@ open class AttributeSetImpl(val node: LayoutNode) : AttributeSet {
         val v = node.named["id"] ?: return defaultValue
         return v.substring(1).toLongOrNull()?.toInt() ?: v.toLongOrNull()?.toInt() ?: defaultValue
     }
-    override fun getStyleAttribute(): Int = 0
+    override fun getStyleAttribute(): Int {
+        val v = node.named["style"] ?: return 0
+        if (v.startsWith("@")) return v.substring(1).toLongOrNull()?.toInt() ?: 0
+        return v.toLongOrNull()?.toInt() ?: 0
+    }
     override fun getClassAttribute(): String? = node.named["class"]
     override fun getPositionDescription(): String? = null
     fun getAttr(attrId: Int): android.util.AttrValue? {

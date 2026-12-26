@@ -381,6 +381,11 @@ open class Resources {
             resolveValue(tv, outValue, resolveRefs, 0)
             return true
         }
+        internal fun resolveRaw(raw: TypedValue): TypedValue {
+            val out = TypedValue()
+            resolveValue(raw, out, true, 0)
+            return out
+        }
         fun resolveAttrValue(attr: Int): TypedValue? {
             val tv = attrs.get(attr) ?: return null
             val out = TypedValue()
@@ -400,8 +405,37 @@ open class Resources {
         }
         fun obtainStyledAttributes(set: android.util.AttributeSet?, attrs: IntArray, defStyleAttr: Int, defStyleRes: Int): TypedArray {
             val ta = TypedArray()
-            ta.initAttrSet(this, set, attrs)
+            ta.initAttrSet(this, set, attrs, defStyleAttr, defStyleRes)
             return ta
+        }
+        /** Merge a style (and its parent chain) into a fresh attr map (first wins). */
+        internal fun collectStyleAttrs(style: Int): HashMap<Int, TypedValue> {
+            val m = HashMap<Int, TypedValue>()
+            mergeStyleInto(m, style, 0)
+            return m
+        }
+        private fun mergeStyleInto(target: HashMap<Int, TypedValue>, style: Int, depth: Int) {
+            if (style == 0 || depth > 24) return
+            val parent = res.nativeBagParent(style)
+            val items = res.nativeBagItems(style)
+            var i = 0
+            while (i + 2 < items.size) {
+                val attr = items[i]; val type = items[i + 1]; val data = items[i + 2]
+                if (!target.containsKey(attr)) {
+                    val tv = TypedValue(); tv.type = type; tv.data = data
+                    if (type == 1) tv.resourceId = data
+                    target[attr] = tv
+                }
+                i += 3
+            }
+            if (parent != 0) mergeStyleInto(target, parent, depth + 1)
+        }
+        /** Resolve a defStyleAttr attribute to its style resource id (0 if none). */
+        internal fun resolveStyleAttr(attr: Int): Int {
+            if (attr == 0) return 0
+            val tv = resolveAttrValue(attr) ?: return 0
+            if (tv.type == 1 && tv.data != 0) return tv.data
+            return 0
         }
         fun obtainStyledAttributes(style: Int, attrs: IntArray): TypedArray {
             val ta = TypedArray()
@@ -520,7 +554,7 @@ class TypedArray {
             }
         }
     }
-    internal fun initAttrSet(theme: Resources.Theme, set: Any?, attrs: IntArray) {
+    internal fun initAttrSet(theme: Resources.Theme, set: Any?, attrs: IntArray, defStyleAttr: Int = 0, defStyleRes: Int = 0) {
         resRef = theme.res; themeRef = theme
         attrIds = attrs
         val n = attrs.size
@@ -545,10 +579,28 @@ class TypedArray {
                 }
             }
         }
-        // 2) fall back to the theme for attributes not present in the XML
+        // 2) styles: XML android:style attribute, then defStyleAttr, then
+        // defStyleRes (each merged with its parent chain, earlier wins).
+        val styled = HashMap<Int, TypedValue>()
+        if (set is android.util.AttributeSet) {
+            val xs = try { set.getStyleAttribute() } catch (e: Throwable) { 0 }
+            if (xs != 0) styled.putAll(theme.collectStyleAttrs(xs))
+        }
+        if (defStyleAttr != 0) {
+            val ds = theme.resolveStyleAttr(defStyleAttr)
+            if (ds != 0) {
+                val m = theme.collectStyleAttrs(ds)
+                for ((k, v) in m) if (!styled.containsKey(k)) styled[k] = v
+            }
+        }
+        if (defStyleRes != 0) {
+            val m = theme.collectStyleAttrs(defStyleRes)
+            for ((k, v) in m) if (!styled.containsKey(k)) styled[k] = v
+        }
         for (i in 0 until n) {
             if (types[i] == 0) {
-                val tv = theme.resolveAttrValue(attrs[i])
+                val raw = styled[attrs[i]]
+                val tv = if (raw != null) theme.resolveRaw(raw) else theme.resolveAttrValue(attrs[i])
                 if (tv != null) { types[i] = tv.type; datas[i] = tv.data; resourceIds[i] = tv.resourceId; strings[i] = tv.string?.toString(); values[i] = tv }
             }
         }
