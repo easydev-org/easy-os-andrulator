@@ -719,10 +719,51 @@ class TypedArray {
     fun close() { }
 }
 
-open class ColorStateList(private val colors: IntArray = IntArray(0)) {
-    fun getDefaultColor(): Int = if (colors != null && colors.isNotEmpty()) colors[0] else 0
-    fun getColorForState(state: IntArray?, defaultColor: Int): Int = getDefaultColor()
-    fun isStateful(): Boolean = colors.size > 1
+open class ColorStateList(private val colors: IntArray = IntArray(0), private val states: Array<IntArray>? = null) {
+    constructor(stateSpecs: Array<IntArray>?, stateColors: IntArray) : this(stateColors, stateSpecs)
+    fun getDefaultColor(): Int = if (colors.isNotEmpty()) colors[0] else 0
+    fun getColorForState(stateSet: IntArray?, defaultColor: Int): Int {
+        val specs = states
+        if (specs == null || specs.isEmpty() || colors.isEmpty()) return getDefaultColor()
+        for (i in specs.indices) {
+            if (i >= colors.size) break
+            if (matches(specs[i], stateSet)) return colors[i]
+        }
+        return defaultColor
+    }
+    private fun matches(spec: IntArray, stateSet: IntArray?): Boolean {
+        if (stateSet == null) return spec.isEmpty()
+        var i = 0
+        while (i + 1 < spec.size) {
+            val state = spec[i]
+            if (state == 0) break
+            val want = spec[i + 1] != 0
+            var found = false
+            var j = 0
+            while (j < stateSet.size) {
+                val s = stateSet[j]
+                if (s == state) { found = true; break }
+                // states are compared by positive/negative pairs
+                if (s == -state) { found = false; break }
+                j++
+            }
+            if (want != found) return false
+            i += 2
+        }
+        return true
+    }
+    fun isStateful(): Boolean = colors.size > 1 || (states != null && states.isNotEmpty())
+    fun getColors(): IntArray = colors
+    fun withAlpha(alpha: Int): ColorStateList {
+        val out = IntArray(colors.size)
+        for (i in colors.indices) {
+            val c = colors[i]
+            val a = (c ushr 24) and 0xff
+            val na = (a * alpha / 255) and 0xff
+            out[i] = (na shl 24) or (c and 0x00ffffff)
+        }
+        return ColorStateList(out, states)
+    }
     companion object {
         @JvmStatic fun valueOf(color: Int): ColorStateList = ColorStateList(intArrayOf(color))
     }

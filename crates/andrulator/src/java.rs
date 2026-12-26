@@ -6692,6 +6692,12 @@ pub fn generic_android_stub(vm: &mut Vm, _owner: &str, key: &str, _args: &[Val])
         // Object-returning stubs yield null: a fresh Object would fail any
         // check-cast and "no instance / none" is the natural default.
         "Ljava/lang/Object;" => Ok(Val::Ref(0)),
+        _ if ret.starts_with('[') => {
+            // Array-returning stubs (e.g. TextView.getFilters, getCompoundDrawables)
+            // yield an empty array; callers iterate/array-length it without null checks.
+            let r = vm.alloc_array(ret, 0, Val::Int(0))?;
+            Ok(Val::Ref(r))
+        }
         _ => {
             // object/array return: allocate an instance so callers can safely cast/deref,
             // but never instantiate an interface or abstract class (that produces an
