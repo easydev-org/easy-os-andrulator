@@ -554,6 +554,10 @@ class Bitmap {
         widthValue = w; heightValue = h; configValue = cfg
         pixels = IntArray(w * h)
     }
+    constructor(w: Int, h: Int, cfg: Config, px: IntArray) {
+        widthValue = w; heightValue = h; configValue = cfg
+        pixels = px
+    }
     fun getWidth(): Int = widthValue
     fun getHeight(): Int = heightValue
     fun getConfig(): Config = configValue

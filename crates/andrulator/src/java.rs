@@ -1417,6 +1417,54 @@ pub fn call_native(vm: &mut Vm, id: u32, args: &[Val]) -> Result<Val, VmError> {
 fn native_display_width(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(vm.host.display_width())) }
 fn native_display_height(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(vm.host.display_height())) }
 fn native_display_density(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(vm.host.display_density_dpi())) }
+fn arg_bytes(vm: &Vm, v: Val) -> Vec<u8> {
+    match vm.obj(v.as_ref()) {
+        Ok(o) => match &o.data { crate::vm::ObjData::Array(a) => a.iter().map(|x| x.as_int() as u8).collect(), _ => Vec::new() },
+        Err(_) => Vec::new(),
+    }
+}
+fn alloc_int_array(vm: &mut Vm, vals: &[i32]) -> Result<u32, VmError> {
+    let arr = vm.alloc_array("[I", vals.len(), Val::Int(0))?;
+    if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data {
+        for (i, v) in vals.iter().enumerate() { a[i] = Val::Int(*v); }
+    }
+    Ok(arr)
+}
+fn native_bitmap_decode_png(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let data = arg_bytes(vm, args.get(0).copied().unwrap_or(Val::Ref(0)));
+    let sample = args.get(1).map(|v| v.as_int()).unwrap_or(1).max(1) as u32;
+    let just = args.get(2).map(|v| v.as_int()).unwrap_or(0) != 0;
+    if data.len() < 8 { return Ok(Val::Ref(0)); }
+    let (w, h) = match crate::png::dimensions(&data) {
+        Some(d) => d,
+        None => {
+            // Not a PNG: return null; caller keeps existing placeholder behavior.
+            return Ok(Val::Ref(0));
+        }
+    };
+    if just {
+        let arr = alloc_int_array(vm, &[w as i32, h as i32])?;
+        return Ok(Val::Ref(arr));
+    }
+    let img = match crate::png::decode(&data) {
+        Some(i) => i,
+        None => return Ok(Val::Ref(0)),
+    };
+    let ow = ((img.width + sample - 1) / sample).max(1);
+    let oh = ((img.height + sample - 1) / sample).max(1);
+    let mut out: Vec<i32> = Vec::with_capacity(2 + (ow as usize) * (oh as usize));
+    out.push(ow as i32);
+    out.push(oh as i32);
+    for y in 0..oh {
+        let sy = (y * sample).min(img.height - 1) as usize;
+        for x in 0..ow {
+            let sx = (x * sample).min(img.width - 1) as usize;
+            out.push(img.pixels[sy * img.width as usize + sx] as i32);
+        }
+    }
+    let arr = alloc_int_array(vm, &out)?;
+    Ok(Val::Ref(arr))
+}
 fn native_noop(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
 fn native_cond_await(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     // Single-threaded VM: use the await point to run queued background tasks
@@ -4896,6 +4944,7 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/util/DisplayInfo;", "nativeWidth", "()I", native_display_width);
     vm.register_native("Landroid/util/DisplayInfo;", "nativeHeight", "()I", native_display_height);
     vm.register_native("Landroid/util/DisplayInfo;", "nativeDensityDpi", "()I", native_display_density);
+    vm.register_native("Landroid/graphics/BitmapFactory;", "nativeDecodePng", "([BIZ)[I", native_bitmap_decode_png);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetString", "(I)Ljava/lang/String;", native_get_string);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetQuantityString", "(II)Ljava/lang/String;", native_get_quantity_string);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetColor", "(I)I", native_get_color);

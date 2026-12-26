@@ -2,15 +2,6 @@ package android.graphics
 
 import andru.stub.Stub
 
-open class BitmapFactory {
-    constructor()
-    companion object {
-        @JvmStatic fun decodeByteArray(b: ByteArray, i: Int, i2: Int): android.graphics.Bitmap = Stub.make("Landroid/graphics/Bitmap;", 3) as android.graphics.Bitmap
-        @JvmStatic fun decodeFile(ljavalangstring: String): android.graphics.Bitmap = Stub.make("Landroid/graphics/Bitmap;", 3) as android.graphics.Bitmap
-        @JvmStatic fun decodeStream(ljavaioinputstream: Any?): android.graphics.Bitmap = Stub.make("Landroid/graphics/Bitmap;", 3) as android.graphics.Bitmap
-    }
-}
-
 open class Color {
     constructor()
     open fun alpha(): Float = 0f

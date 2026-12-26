@@ -21,6 +21,7 @@ pub mod font;
 pub mod net;
 pub mod regex;
 pub mod zip;
+pub mod png;
 pub mod jar;
 
 pub use vm::{Host, Vm, VmError, Val, run_app};
