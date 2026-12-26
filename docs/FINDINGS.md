@@ -1542,3 +1542,30 @@ host regressions (`phase7`..`phase17`) green.
 - 40-APK corpus: 40/40 rendered=true, 40/40 rc=0 (`/tmp/corpus40_r50.txt`).
 - 11-APK baseline unchanged (`SAME11`).
 - Static gaps 0/0/0; runtime gaps 0/0.
+
+## FIXED: FragmentContainerView/LayoutInflater factories, Notally, java.math, field aliases (2026-12-26)
+
+- `LayoutInflater` now caches one instance per Context (via
+  `Context.getSystemService(layout_inflater)`, which Activity no longer
+  bypasses), supports `Factory`/`Factory2`/`setPrivateFactory`, and
+  `LayoutInflater.from` returns the cached instance so an installed Factory2
+  (AppCompatDelegate, FragmentActivity's FragmentLayoutInflaterFactory) is
+  actually consulted. `Activity` implements Factory2 (private factory) and
+  `View(Context, AttributeSet)` pre-assigns `android:id`.
+- `ClassLoader.getSystemClassLoader` was registered twice; the later `null`
+  stub shadowed the real one, making `Context.getClassLoader()` null and the
+  Fragment factory fail with an NPE. Now returns a real ClassLoader.
+- `ArrayList$Itr` declares `ListIterator` (listIterator() returns it);
+  `Matcher.appendReplacement/appendTail`; `String()` constructor initializes
+  an empty `ObjData::Str` (new String() previously produced a non-string and
+  died in `String.length`).
+- VM: duplicate class definitions (R8-shrunk APK copy vs full stdlib DEX)
+  map extra fields onto primary fields by unique type or positional rename
+  (`field_aliases`; Kotlin Pair first/second vs h/i, Regex nativePattern vs h).
+- java.nio.file Path/Files (File.toPath, resolveSibling, createDirectory,
+  move, delete, exists), ResourceBundle stubs, ArrayDeque deque methods,
+  BufferedWriter, Calendar.roll, RadioGroup, GregorianCalendar,
+  AnimatorInflater returns ObjectAnimator, typed NIO buffer views,
+  DecimalFormatSymbols/NumberFormat/Locale/EnumSet/PriorityBlockingQueue.
+- Verified: Aisleron, CaptainsLog, activeTAN, Notally, Spoolmaker render
+  rc=0; 11-APK baseline unchanged (fossifyclock text=16).
