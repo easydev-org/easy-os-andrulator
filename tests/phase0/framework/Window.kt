@@ -97,14 +97,19 @@ open class FrameLayout : ViewGroup {
         var maxW = 0; var maxH = 0
         val wMode = MeasureSpec.getMode(widthMeasureSpec)
         val hMode = MeasureSpec.getMode(heightMeasureSpec)
+        // A parent that has not resolved its own size yet gives children
+        // AT_MOST with size 0; treat that as UNSPECIFIED so wrap-content
+        // children (RecyclerView etc.) can measure at their natural size.
+        val wUnspec = wMode == MeasureSpec.UNSPECIFIED || (wMode == MeasureSpec.AT_MOST && w == 0)
+        val hUnspec = hMode == MeasureSpec.UNSPECIFIED || (hMode == MeasureSpec.AT_MOST && h == 0)
         for (i in 0 until getChildCount()) {
             val c = getChildAt(i) ?: continue
-            if (wMode == MeasureSpec.UNSPECIFIED || hMode == MeasureSpec.UNSPECIFIED) {
+            if (wUnspec || hUnspec) {
                 // Wrap-content parent: let the child measure itself naturally
                 // (Android FrameLayout gives UNSPECIFIED children a 0-size or
                 // UNSPECIFIED spec rather than forcing EXACTLY 0).
-                val cw = if (wMode == MeasureSpec.UNSPECIFIED) MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED) else if (w > 0) MeasureSpec.makeMeasureSpec(w, MeasureSpec.AT_MOST) else MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-                val ch = if (hMode == MeasureSpec.UNSPECIFIED) MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED) else if (h > 0) MeasureSpec.makeMeasureSpec(h, MeasureSpec.AT_MOST) else MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                val cw = if (wUnspec) MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED) else MeasureSpec.makeMeasureSpec(w, MeasureSpec.AT_MOST)
+                val ch = if (hUnspec) MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED) else MeasureSpec.makeMeasureSpec(h, MeasureSpec.AT_MOST)
                 c.measure(cw, ch)
             } else if (c.measuredWidth > 0) {
                 c.measure(MeasureSpec.makeMeasureSpec(c.measuredWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(c.measuredHeight, MeasureSpec.EXACTLY))
@@ -113,7 +118,7 @@ open class FrameLayout : ViewGroup {
             }
             maxW = maxOf(maxW, c.measuredWidth); maxH = maxOf(maxH, c.measuredHeight)
         }
-        setMeasuredDimension(if (wMode == MeasureSpec.UNSPECIFIED) maxW else if (maxW > 0) maxW else w, if (hMode == MeasureSpec.UNSPECIFIED) maxH else if (maxH > 0) maxH else h)
+        setMeasuredDimension(if (wUnspec) maxW else if (maxW > 0) maxW else w, if (hUnspec) maxH else if (maxH > 0) maxH else h)
     }
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         for (i in 0 until getChildCount()) {
