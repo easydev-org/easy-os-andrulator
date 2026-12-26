@@ -2053,14 +2053,16 @@ fn native_class_for_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     // not on the classpath; it must NOT synthesize an auto-stub. Optional
     // dependency probes (e.g. kotlin-reflect's ReflectionFactoryImpl) rely on
     // the exception to fall back to their pure-Kotlin implementation.
-    if vm.class_info(&desc).is_none() {
-        let _ = vm.ensure_class(&desc);
-    }
-    let missing = match vm.class_info(&desc) {
-        None => true,
-        Some(c) => c.auto_stub,
+    // Only classes really defined by a loaded DEX or registered builtin count.
+    let known = match vm.class_info(&desc) {
+        Some(c) => !c.auto_stub,
+        None => {
+            if vm.dex_defines(&desc) {
+                vm.ensure_class(&desc).is_ok() && vm.class_info(&desc).map(|c| !c.auto_stub).unwrap_or(false)
+            } else { false }
+        }
     };
-    if missing {
+    if !known {
         return Err(vm.make_exception("Ljava/lang/ClassNotFoundException;", &n.replace('/', ".")));
     }
     let r = vm.alloc_class_obj(&desc)?;

@@ -10,8 +10,14 @@ open class BackEvent {
     open fun getTouchY(): Float = 0f
 }
 
-open class OnBackInvokedCallback {
-    constructor()
+interface OnBackInvokedCallback {
+    fun onBackInvoked() { }
+}
+
+interface OnBackAnimationCallback : OnBackInvokedCallback {
+    fun onBackStarted(backEvent: BackEvent?) { }
+    fun onBackProgressed(backEvent: BackEvent?) { }
+    fun onBackCancelled() { }
 }
 
 open class OnBackInvokedDispatcher {

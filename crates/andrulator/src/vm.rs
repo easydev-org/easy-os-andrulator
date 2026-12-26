@@ -1674,6 +1674,12 @@ impl<'h> Vm<'h> {
 
     pub fn class_info(&self, desc: &str) -> Option<&Class> { self.classes.get(desc) }
 
+    /// True when any loaded DEX really defines `desc` (used by reflection probes
+    /// so Class.forName does not synthesize auto-stubs).
+    pub fn dex_defines(&self, desc: &str) -> bool {
+        self.dexs.iter().any(|d| d.class_def(desc).is_some())
+    }
+
     // ---- field access ---------------------------------------------------
 
     pub fn get_instance_field(&self, obj: Ref, name: &str) -> Result<Val, VmError> {
