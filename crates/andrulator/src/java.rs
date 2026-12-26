@@ -1017,7 +1017,7 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/LinkedList;", "iterator", "()Ljava/util/Iterator;", ACC_PUBLIC, native_al_iterator);
     // concurrent
     vm.reg_class("Ljava/util/concurrent/Executor;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
-    vm.reg_method("Ljava/util/concurrent/Executor;", "execute", "(Ljava/lang/Runnable;)V", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
+    vm.reg_method("Ljava/util/concurrent/Executor;", "execute", "(Ljava/lang/Runnable;)V", ACC_PUBLIC, native_execute);
     vm.reg_class("Ljava/util/concurrent/ExecutorService;", Some("Ljava/lang/Object;"), &["Ljava/util/concurrent/Executor;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_method("Ljava/util/concurrent/ExecutorService;", "shutdown", "()V", ACC_PUBLIC | ACC_ABSTRACT, native_noop);
     vm.reg_method("Ljava/util/concurrent/ExecutorService;", "isShutdown", "()Z", ACC_PUBLIC | ACC_ABSTRACT, native_zero);
@@ -1025,7 +1025,8 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_class("Ljava/util/concurrent/Callable;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_method("Ljava/util/concurrent/Callable;", "call", "()Ljava/lang/Object;", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
     vm.reg_class("Ljava/util/concurrent/Future;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
-    vm.reg_method("Ljava/util/concurrent/Future;", "get", "()Ljava/lang/Object;", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
+    vm.reg_method("Ljava/util/concurrent/Future;", "get", "()Ljava/lang/Object;", ACC_PUBLIC, jv_null_ref);
+    vm.reg_method("Ljava/util/concurrent/Future;", "get", "(JLjava/util/concurrent/TimeUnit;)Ljava/lang/Object;", ACC_PUBLIC, jv_null_ref);
     vm.reg_method("Ljava/util/concurrent/Future;", "cancel", "(Z)Z", ACC_PUBLIC | ACC_ABSTRACT, native_zero);
     vm.reg_method("Ljava/util/concurrent/Future;", "isDone", "()Z", ACC_PUBLIC | ACC_ABSTRACT, native_true);
     vm.reg_class("Ljava/util/concurrent/FutureTask;", Some("Ljava/lang/Object;"), &["Ljava/util/concurrent/Future;", "Ljava/lang/Runnable;"], ACC_PUBLIC);
@@ -1058,11 +1059,16 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/concurrent/AbstractExecutorService;", "<init>", "()V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/util/concurrent/AbstractExecutorService;", "submit", "(Ljava/lang/Runnable;)Ljava/util/concurrent/FutureTask;", ACC_PUBLIC, native_submit);
     vm.reg_method("Ljava/util/concurrent/AbstractExecutorService;", "submit", "(Ljava/util/concurrent/Callable;)Ljava/util/concurrent/FutureTask;", ACC_PUBLIC, native_submit);
-    vm.reg_method("Ljava/util/concurrent/ExecutorService;", "submit", "(Ljava/lang/Runnable;)Ljava/util/concurrent/Future;", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
-    vm.reg_method("Ljava/util/concurrent/ExecutorService;", "submit", "(Ljava/util/concurrent/Callable;)Ljava/util/concurrent/Future;", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
-    vm.reg_method("Ljava/util/concurrent/ExecutorService;", "shutdown", "()V", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
-    vm.reg_method("Ljava/util/concurrent/ExecutorService;", "isShutdown", "()Z", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
-    vm.reg_method("Ljava/util/concurrent/ExecutorService;", "awaitTermination", "(JLjava/util/concurrent/TimeUnit;)Z", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
+    vm.reg_method("Ljava/util/concurrent/ExecutorService;", "submit", "(Ljava/lang/Runnable;)Ljava/util/concurrent/Future;", ACC_PUBLIC, native_submit);
+    vm.reg_method("Ljava/util/concurrent/ExecutorService;", "submit", "(Ljava/util/concurrent/Callable;)Ljava/util/concurrent/Future;", ACC_PUBLIC, native_submit);
+    vm.reg_method("Ljava/util/concurrent/ExecutorService;", "submit", "(Ljava/lang/Runnable;Ljava/lang/Object;)Ljava/util/concurrent/Future;", ACC_PUBLIC, native_submit);
+    vm.reg_method("Ljava/util/concurrent/ExecutorService;", "invokeAll", "(Ljava/util/Collection;)Ljava/util/List;", ACC_PUBLIC, native_empty_list);
+    vm.reg_method("Ljava/util/concurrent/ExecutorService;", "invokeAny", "(Ljava/util/Collection;)Ljava/lang/Object;", ACC_PUBLIC, jv_null_ref);
+    vm.reg_method("Ljava/util/concurrent/ExecutorService;", "shutdown", "()V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/util/concurrent/ExecutorService;", "shutdownNow", "()Ljava/util/List;", ACC_PUBLIC, native_empty_list);
+    vm.reg_method("Ljava/util/concurrent/ExecutorService;", "isShutdown", "()Z", ACC_PUBLIC, native_zero);
+    vm.reg_method("Ljava/util/concurrent/ExecutorService;", "isTerminated", "()Z", ACC_PUBLIC, native_true);
+    vm.reg_method("Ljava/util/concurrent/ExecutorService;", "awaitTermination", "(JLjava/util/concurrent/TimeUnit;)Z", ACC_PUBLIC, native_true);
     vm.reg_class("Ljava/util/concurrent/ScheduledExecutorService;", Some("Ljava/lang/Object;"), &["Ljava/util/concurrent/ExecutorService;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_class("Ljava/util/concurrent/ScheduledThreadPoolExecutor;", Some("Ljava/lang/Object;"), &["Ljava/util/concurrent/ExecutorService;"], ACC_PUBLIC);
     vm.reg_method("Ljava/util/concurrent/ScheduledThreadPoolExecutor;", "execute", "(Ljava/lang/Runnable;)V", ACC_PUBLIC, native_execute);
