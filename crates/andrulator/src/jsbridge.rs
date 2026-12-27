@@ -311,9 +311,12 @@ pub fn jval_to_val(vm: &mut Vm, j: &JVal, desc: &str) -> Result<Val, VmError> {
 /// args[0] = receiver object, args[1] = method name, args[2] = JSON array of args.
 /// Returns a JSON string encoding the result (or "null").
 pub fn native_js_call(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
-    let obj = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
-    let name = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
-    let args_json = vm.str_of(args.get(2).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    // Instance external method: args[0] is the WebView receiver, then
+    // (obj, method, argsJson). Older 3-arg form omits the receiver.
+    let base = if args.len() >= 4 { 1 } else { 0 };
+    let obj = args.get(base).map(|v| v.as_ref()).unwrap_or(0);
+    let name = vm.str_of(args.get(base + 1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let args_json = vm.str_of(args.get(base + 2).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
     let jargs = match parse_json(&args_json) { Some(JVal::Arr(a)) => a, _ => Vec::new() };
     if obj == 0 || name.is_empty() { let s = vm.alloc_string("null"); return Ok(Val::Ref(s)); }
     let cls = vm.class_of(obj).map(String::from).unwrap_or_default();
@@ -368,7 +371,9 @@ pub fn native_js_call(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 
 /// Native: JSON.parse (returns Map/List/String/Number/Boolean/null as VM values).
 pub fn native_js_json_parse(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
-    let s = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    // Instance external method: args[0] is the WebView receiver, args[1] the JSON.
+    let v = args.get(1).or_else(|| args.get(0)).copied().unwrap_or(Val::Ref(0));
+    let s = vm.str_of(v.as_ref()).map(String::from).unwrap_or_default();
     match parse_json(&s) {
         Some(j) => jval_to_val(vm, &j, "Ljava/lang/Object;"),
         None => Ok(Val::Ref(0)),
@@ -377,7 +382,8 @@ pub fn native_js_json_parse(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 
 /// Native: JSON.stringify of a VM value.
 pub fn native_js_json_stringify(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
-    let v = args.get(0).copied().unwrap_or(Val::Ref(0));
+    // Instance external method: args[0] is the WebView receiver, args[1] the value.
+    let v = args.get(1).or_else(|| args.get(0)).copied().unwrap_or(Val::Ref(0));
     let j = val_to_jval(vm, v);
     let s = vm.alloc_string(&to_json(&j));
     Ok(Val::Ref(s))
