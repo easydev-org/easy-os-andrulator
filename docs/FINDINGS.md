@@ -1633,3 +1633,29 @@ host regressions (`phase7`..`phase17`) green.
   starts `AuthenticatorActivity`.
 - Verified: `com.nextcloud.client` rc=0 text=1 (AuthenticatorActivity login
   screen) instead of blank splash; all corpora (baseline, 2-8, 10) still pass.
+
+## FIXED: minimal clean-room JS/DOM layer in WebView (2026-12-27)
+
+- Added `crates/andrulator/src/jsengine.rs`: a small `no_std` tree-walking JS
+  interpreter + DOM/HTML parser (own code, no third-party engine, respecting
+  the deferred Chromium decision). Covers declarations, functions, arrows,
+  conditionals/loops, `let/const/var`, objects/arrays, string/number ops,
+  `JSON.parse/stringify`, `Math`, `console`, timers, `document.*`
+  (getElementById/querySelector/querySelectorAll/createElement/createTextNode/
+  title/body/head/readyState), element APIs (appendChild/insertBefore/
+  removeChild/setAttribute/getAttribute/classList/dataset/style/innerHTML/
+  textContent/click/addEventListener/closest/contains/getBoundingClientRect),
+  and synchronous calls into `addJavascriptInterface` objects via
+  `jsbridge::call_bridge`.
+- `android.webkit.WebView` now runs page scripts (inline + external `<script
+  src>` + relative ES module imports resolved from `assets/public/`) through
+  `nativeLoadHtml`, renders the resulting DOM text, and uses the same engine
+  for `evaluateJavascript`/`javascript:` URLs (`nativeEvalJs`). Falls back to
+  the static HTML text when scripts produce no visible text.
+- Verified: self-built JS bridge APK still passes (postMessage JSON round-trip,
+  getVersion, JSON.parse/stringify, document.title); `com.al.countforme`
+  (ES-module SPA, 40+ modules, 228 KB JS) now executes its bundle and renders
+  its full interactive UI text (PHASES/TIMERS/CADENCE tabs, timers, controls)
+  instead of 2 static texts. StudyDesk's bundled React app parses/runs
+  partially but produces no rendered text yet (falls back to static "StudyDesk").
+- All corpora pass: baseline 10/10, corpus2 15/15, corpus4 7/7, corpus10 11/11.

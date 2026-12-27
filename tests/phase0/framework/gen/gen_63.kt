@@ -23,9 +23,15 @@ open class WebView : android.view.ViewGroup {
     private val jsInterfaces: HashMap<String, Any?> = HashMap()
     private val lastJsResult: HashMap<String, String> = HashMap()
     private var lastScriptResult: String = "null"
+    private var currentHtml: String = ""
+    private var baseUrl: String? = null
     external fun nativeJsCall(obj: Any?, method: String, argsJson: String): String
     external fun nativeJsonParse(json: String): Any?
     external fun nativeJsonStringify(value: Any?): String
+    external fun nativeLoadHtml(html: String, scripts: Array<String>, scriptSrcs: Array<String>, baseUrl: String, bridgeNames: Array<String>, bridgeObjs: Array<Any?>): String
+    external fun nativeEvalJs(html: String, script: String, bridgeNames: Array<String>, bridgeObjs: Array<Any?>): String
+    private fun bridgeNames(): Array<String> = jsInterfaces.keys.toTypedArray()
+    private fun bridgeObjs(): Array<Any?> = jsInterfaces.values.toTypedArray()
     open fun loadUrl(url: String?) { loadUrl(url, null) }
     open fun loadUrl(url: String?, additionalHttpHeaders: MutableMap<String, String>?) {
         urlValue = url
@@ -78,8 +84,28 @@ open class WebView : android.view.ViewGroup {
     open fun loadData(data: String?, mimeType: String?, encoding: String?) { loadHtml(null, data ?: "") }
     open fun loadDataWithBaseURL(baseUrl: String?, data: String?, mimeType: String?, encoding: String?, historyUrl: String?) { loadHtml(baseUrl, data ?: "") }
     private fun loadHtml(base: String?, html: String) {
+        currentHtml = html
+        baseUrl = base
         contentText = extractVisibleText(html)
         titleValue = extractTitle(html)
+        // Run the page's scripts (inline + external from assets) through the
+        // minimal JS/DOM interpreter and render the resulting DOM text.
+        try {
+            val srcs = ArrayList<String>()
+            val m = Regex("(?is)<script[^>]*\\bsrc\\s*=\\s*[\"']([^\"']+)[\"'][^>]*>").findAll(html)
+            for (x in m) srcs.add(x.groupValues[1])
+            val res = nativeLoadHtml(html, emptyArray(), srcs.toTypedArray(), base ?: "", bridgeNames(), bridgeObjs())
+            val parsed = try { nativeJsonParse(res) } catch (e: Throwable) { null }
+            if (parsed is Map<*, *>) {
+                val t = parsed["text"] as? String
+                // If the scripted DOM produced no visible text (e.g. a SPA
+                // bundle that renders through a framework we only partially
+                // interpret), keep the static HTML text as a fallback.
+                if (!t.isNullOrBlank()) contentText = t
+                val ti = parsed["title"] as? String
+                if (!ti.isNullOrEmpty()) titleValue = ti
+            }
+        } catch (e: Throwable) { }
         try { clientValue?.onPageStarted(this, base, null) } catch (e: Throwable) { }
         val tv = contentView ?: android.widget.TextView(context).also { tv ->
             tv.setTextSize(14f)
@@ -151,7 +177,11 @@ open class WebView : android.view.ViewGroup {
      * simple string/number/boolean literals. Returns a JSON-encoded result.
      */
     open fun evaluateJavascript(script: String?, resultCallback: android.webkit.ValueCallback<String>?) {
-        val res = try { runScript(script ?: "") } catch (e: Throwable) { "null" }
+        val src = script ?: ""
+        val res = try {
+            val r = nativeEvalJs(currentHtml, src, bridgeNames(), bridgeObjs())
+            if (r == "null" || r == "undefined") runScript(src) else r
+        } catch (e: Throwable) { try { runScript(src) } catch (e2: Throwable) { "null" } }
         lastScriptResult = res
         try { resultCallback?.onReceiveValue(res) } catch (e: Throwable) { }
     }

@@ -317,8 +317,19 @@ pub fn native_js_call(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let obj = args.get(base).map(|v| v.as_ref()).unwrap_or(0);
     let name = vm.str_of(args.get(base + 1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
     let args_json = vm.str_of(args.get(base + 2).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let out = call_bridge(vm, Val::Ref(obj), &name, &args_json)?;
+    let s = vm.alloc_string(&out);
+    Ok(Val::Ref(s))
+}
+
+/// Invoke a method on a Java object registered via `addJavascriptInterface`.
+/// `args_json` is a JSON array; returns a JSON-encoded result (or "null").
+pub fn call_bridge(vm: &mut Vm, obj_val: Val, name: &str, args_json: &str) -> Result<String, VmError> {
+    let obj = obj_val.as_ref();
+    let name = String::from(name);
+    let args_json = String::from(args_json);
     let jargs = match parse_json(&args_json) { Some(JVal::Arr(a)) => a, _ => Vec::new() };
-    if obj == 0 || name.is_empty() { let s = vm.alloc_string("null"); return Ok(Val::Ref(s)); }
+    if obj == 0 || name.is_empty() { return Ok(String::from("null")); }
     let cls = vm.class_of(obj).map(String::from).unwrap_or_default();
     // Find a matching method (name + arity) on the class hierarchy.
     let mut found: Option<(String, String)> = None;
@@ -350,8 +361,7 @@ pub fn native_js_call(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
                     let _ = vm.invoke_virtual(obj, &format!("{}(Ljava/lang/String;)V", name), &[Val::Ref(s)]);
                 }
             }
-            let s = vm.alloc_string("null");
-            return Ok(Val::Ref(s));
+            return Ok(String::from("null"));
         }
     };
     let ptypes = parse_param_types(&key);
@@ -365,8 +375,7 @@ pub fn native_js_call(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
         Ok(v) => to_json(&val_to_jval(vm, v)),
         Err(_) => String::from("null"),
     };
-    let s = vm.alloc_string(&out);
-    Ok(Val::Ref(s))
+    Ok(out)
 }
 
 /// Native: JSON.parse (returns Map/List/String/Number/Boolean/null as VM values).
@@ -393,4 +402,6 @@ pub fn register(vm: &mut Vm) {
     vm.register_native("Landroid/webkit/WebView;", "nativeJsCall", "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", native_js_call);
     vm.register_native("Landroid/webkit/WebView;", "nativeJsonParse", "(Ljava/lang/String;)Ljava/lang/Object;", native_js_json_parse);
     vm.register_native("Landroid/webkit/WebView;", "nativeJsonStringify", "(Ljava/lang/Object;)Ljava/lang/String;", native_js_json_stringify);
+    vm.register_native("Landroid/webkit/WebView;", "nativeLoadHtml", "(Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;", crate::jsengine::native_webview_load);
+    vm.register_native("Landroid/webkit/WebView;", "nativeEvalJs", "(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;", crate::jsengine::native_webview_eval);
 }
