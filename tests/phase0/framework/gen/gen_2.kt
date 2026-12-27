@@ -40,9 +40,28 @@ open class Animator {
     open fun getListeners(): ArrayList<AnimatorListener> = ArrayList(listenerList)
     open fun addPauseListener(listener: AnimatorPauseListener?) { if (listener != null && !pauseListenerList.contains(listener)) pauseListenerList.add(listener) }
     open fun removePauseListener(listener: AnimatorPauseListener?) { pauseListenerList.remove(listener) }
-    open fun start() { startedValue = true; runningValue = false; pausedValue = false }
-    open fun cancel() { startedValue = false; runningValue = false; pausedValue = false }
-    open fun end() { startedValue = false; runningValue = false; pausedValue = false }
+    protected fun beginRunning() { startedValue = true; runningValue = true; pausedValue = false }
+    protected fun finishRunning() { runningValue = false; startedValue = false; pausedValue = false }
+    protected fun dispatchStart() { for (l in ArrayList(listenerList)) l.onAnimationStart(this) }
+    protected fun dispatchEnd() { for (l in ArrayList(listenerList)) l.onAnimationEnd(this) }
+    // Single-threaded VM: animations complete synchronously (notify start then
+    // end) so listener-driven flows (e.g. leanback onboarding animations) run.
+    open fun start() {
+        if (startedValue) return
+        beginRunning()
+        dispatchStart()
+        if (runningValue) {
+            finishRunning()
+            dispatchEnd()
+        }
+    }
+    open fun cancel() { if (startedValue) { finishRunning(); for (l in ArrayList(listenerList)) l.onAnimationCancel(this) } else finishRunning() }
+    open fun end() {
+        val wasStarted = startedValue
+        if (!wasStarted) dispatchStart()
+        finishRunning()
+        if (!wasStarted || !pausedValue) dispatchEnd()
+    }
     open fun pause() { if (startedValue && !pausedValue) pausedValue = true }
     open fun resume() { if (startedValue && pausedValue) pausedValue = false }
     open fun isRunning(): Boolean = runningValue
@@ -296,9 +315,18 @@ open class AnimatorSet : Animator() {
     override fun setInterpolator(interpolator: TimeInterpolator?) { super.setInterpolator(interpolator); for (a in childAnimations) a.setInterpolator(interpolator) }
     override fun setTarget(target: Any?) { super.setTarget(target); for (a in childAnimations) a.setTarget(target) }
     override fun getTotalDuration(): Long { var m = 0L; for (a in childAnimations) { val d = a.getTotalDuration(); if (d > m) m = d }; return m }
-    override fun start() { super.start(); for (a in childAnimations) a.start() }
-    override fun cancel() { super.cancel(); for (a in childAnimations) a.cancel() }
-    override fun end() { super.end(); for (a in childAnimations) a.end() }
+    override fun start() {
+        if (isStarted()) return
+        beginRunning()
+        dispatchStart()
+        for (a in childAnimations) a.start()
+        if (isRunning()) {
+            finishRunning()
+            dispatchEnd()
+        }
+    }
+    override fun cancel() { for (a in childAnimations) a.cancel(); super.cancel() }
+    override fun end() { for (a in childAnimations) a.end(); super.end() }
     override fun isRunning(): Boolean = super.isRunning()
     override fun isStarted(): Boolean = super.isStarted()
     open fun reverse() { }

@@ -19,7 +19,10 @@ open class Window {
     fun prepareContentRoot(): FrameLayout {
         var r = findRootWithId(decorViewValue, 0x01020002)
         if (r != null) return r
-        val f = FrameLayout()
+        // android.R.id.content is an android.widget.FrameLayout on Android;
+        // app code casts its children's LayoutParams to
+        // android.widget.FrameLayout$LayoutParams.
+        val f = android.widget.FrameLayout()
         f.setId(0x01020002)
         f.context = contextValue
         f.setLayoutParams(ViewGroup.LayoutParams(
@@ -133,6 +136,7 @@ open class FrameLayout : ViewGroup {
         val hUnspec = hMode == MeasureSpec.UNSPECIFIED || (hMode == MeasureSpec.AT_MOST && h == 0)
         for (i in 0 until getChildCount()) {
             val c = getChildAt(i) ?: continue
+            if (c.getVisibility() == View.GONE) continue
             if (wUnspec || hUnspec) {
                 // Wrap-content parent: let the child measure itself naturally
                 // (Android FrameLayout gives UNSPECIFIED children a 0-size or
@@ -175,6 +179,7 @@ open class FrameLayout : ViewGroup {
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         for (i in 0 until getChildCount()) {
             val c = getChildAt(i) ?: continue
+            if (c.getVisibility() == View.GONE) continue
             c.layout(l, t, l + c.measuredWidth, t + c.measuredHeight)
         }
     }
@@ -225,6 +230,7 @@ open class LinearLayout : ViewGroup {
         var totalW = 0; var totalH = 0; var maxW = 0; var maxH = 0
         for (i in 0 until getChildCount()) {
             val c = getChildAt(i) ?: continue
+            if (c.getVisibility() == View.GONE) continue
             val lpAny = c.getLayoutParams()
             val lpW = lpAny?.width ?: ViewGroup.LayoutParams.WRAP_CONTENT
             val lpH = lpAny?.height ?: ViewGroup.LayoutParams.WRAP_CONTENT
@@ -258,6 +264,7 @@ open class LinearLayout : ViewGroup {
             var cursor = t
             for (i in 0 until getChildCount()) {
                 val c = getChildAt(i) ?: continue
+                if (c.getVisibility() == View.GONE) continue
                 c.layout(l, cursor, l + c.measuredWidth, cursor + c.measuredHeight)
                 cursor += c.measuredHeight
             }
@@ -265,6 +272,7 @@ open class LinearLayout : ViewGroup {
             var cursor = l
             for (i in 0 until getChildCount()) {
                 val c = getChildAt(i) ?: continue
+                if (c.getVisibility() == View.GONE) continue
                 c.layout(cursor, t, cursor + c.measuredWidth, t + c.measuredHeight)
                 cursor += c.measuredWidth
             }

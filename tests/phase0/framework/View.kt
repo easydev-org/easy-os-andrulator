@@ -119,8 +119,10 @@ open class View : ViewParent {
     var top: Int = 0
     var right: Int = 0
     var bottom: Int = 0
-    var visible: Boolean = true
-        set(value) { field = value }
+    var visibilityValue: Int = 0
+    var visible: Boolean
+        get() = visibilityValue == 0
+        set(v) { visibilityValue = if (v) 0 else 8 }
     var tag: String = ""
     var children = ArrayList<View>()
     var measuredWidth: Int = 0
@@ -330,7 +332,18 @@ open class View : ViewParent {
     open fun addOnAttachStateChangeListener(l: OnAttachStateChangeListener) { attachListeners.add(l) }
     open fun removeOnAttachStateChangeListener(l: OnAttachStateChangeListener) { attachListeners.remove(l) }
     open fun setOnTouchListener(l: OnTouchListener) { touchListener = l }
-    open fun getViewTreeObserver(): ViewTreeObserver { if (vto == null) vto = ViewTreeObserver(); return vto!! }
+    open fun getViewTreeObserver(): ViewTreeObserver {
+        // Attached views share the root view's ViewTreeObserver (as on Android
+        // via View.mAttachInfo.mTreeObserver), so a listener added on a child
+        // (e.g. a Fragment's view in onViewCreated) is dispatched by the
+        // window traversal's root observer.
+        var r: View = this
+        var guard = 0
+        while (r.parentRef is View && guard < 256) { r = r.parentRef as View; guard++ }
+        if (r !== this) return r.getViewTreeObserver()
+        if (vto == null) vto = ViewTreeObserver()
+        return vto!!
+    }
     internal fun consumeLayoutRequest(): Boolean { val r = layoutRequested; layoutRequested = false; return r }
     internal fun consumeInvalidated(): Boolean { val r = invalidated; invalidated = false; return r }
     internal fun clearDirtyRecursive() {
@@ -463,9 +476,10 @@ open class View : ViewParent {
     open fun bringToFront() { }
     open fun getHitRect(outRect: android.graphics.Rect) { outRect.set(left, top, right, bottom) }
     open fun getMatrix(): android.graphics.Matrix = android.graphics.Matrix()
-    open fun setVisibility(v: Int) { visible = v == 0 }
+    open fun setVisibility(v: Int) { visibilityValue = v; onVisibilityChanged(this, v) }
     open fun onVisibilityChanged(changedView: View?, visibility: Int) { }
-    open fun getVisibility(): Int = if (visible) 0 else 8
+    open fun getVisibility(): Int = visibilityValue
+    open fun isVisibleToUser(): Boolean = isShown()
     open fun setMinimumWidth(w: Int) { minWidthValue = w }
     open fun setMinimumHeight(h: Int) { minHeightValue = h }
     open fun getMinimumWidth(): Int = minWidthValue
@@ -744,6 +758,9 @@ open class View : ViewParent {
     }
 
     companion object {
+        const val VISIBLE = 0
+        const val INVISIBLE = 4
+        const val GONE = 8
         internal var measureGen: Long = 0
         private var nextId = 1
         @JvmStatic fun inflate(context: Context?, resource: Int, root: ViewGroup?): View? =
@@ -843,6 +860,7 @@ open class ViewGroup : View {
         // ViewGroup): size them to fill the parent bounds.
         for (i in 0 until getChildCount()) {
             val c = getChildAt(i) ?: continue
+            if (c.getVisibility() == GONE) continue
             // Nested ViewGroup.measure() advances the global generation, so a
             // child measured during onMeasure can have lastMeasureGen > gen.
             if (c.lastMeasureGen < gen) {
@@ -860,6 +878,7 @@ open class ViewGroup : View {
         var cursor = t
         for (i in 0 until getChildCount()) {
             val v = getChildAt(i) ?: continue
+            if (v.getVisibility() == GONE) continue
             val cw = v.measuredWidth
             val ch = v.measuredHeight
             v.layout(l, cursor, l + cw, cursor + ch)

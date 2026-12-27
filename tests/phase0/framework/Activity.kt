@@ -219,9 +219,13 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
         val compObj = intent.getComponent()
         if (compObj == null) return
         val comp = compObj.getClassName()
-        // Same-package activity: instantiate a new instance and push it onto the
+        // Same-package (including other packages/classes declared in this APK's
+        // manifest, e.g. org.videolan.television.ui.OnboardingActivity in
+        // org.videolan.vlc): instantiate a new instance and push it onto the
         // ActivityThread stack (previous top is paused, resumed on finish()).
-        if (comp.startsWith(packageName + ".") && comp != this.javaClass.name) {
+        val declared = try { android.content.pm.PackageManager(this).getActivities() } catch (e: Throwable) { emptyArray<String>() }
+        val sameApp = comp.startsWith(packageName + ".") || declared.contains(comp)
+        if (sameApp && comp != this.javaClass.name) {
             // Activity instantiation and its constructor run on the main thread
             // in Android (ActivityThread.performLaunchActivity), even when
             // startActivity() is called from a background Thread.

@@ -690,6 +690,9 @@ open class LayoutInflater(val context: Context?) {
         } catch (e: Throwable) {
             null
         } ?: return null
+        // Every inflated view gets the inflater's Context (Android View holds
+        // the construction Context; View.getContext() must not return null).
+        if (view.context == null) view.context = ctx
         // common view attributes
         val ar = LayoutAttrResolver(ctx, node)
         val idRaw = ar.str(XmlAttrs.ID)
@@ -701,7 +704,13 @@ open class LayoutInflater(val context: Context?) {
         if (id != 0 && (factoryView == null || view.getId() == -1)) view.setId(id)
         if (ar.has(XmlAttrs.VISIBILITY)) {
             val v = ar.str(XmlAttrs.VISIBILITY)
-            view.setVisibility(if (v == "gone" || v == "8") 8 else if (v == "invisible" || v == "4") 4 else 0)
+            // android:visibility enum: 0=visible, 1=invisible, 2=gone; compiled
+            // integer constants are View.VISIBLE=0/INVISIBLE=4/GONE=8.
+            view.setVisibility(when (v) {
+                "gone", "8", "2" -> 8
+                "invisible", "4", "1" -> 4
+                else -> 0
+            })
         }
         val hasBgAttr = ar.has(XmlAttrs.BACKGROUND) || node.attrs.containsKey(XmlAttrs.BACKGROUND) || node.named.containsKey("background")
         if (hasBgAttr) {
@@ -787,20 +796,26 @@ open class LayoutInflater(val context: Context?) {
         val w = ar.dimenInt(XmlAttrs.LAYOUT_WIDTH, XmlAttrs.WRAP_CONTENT)
         val h = ar.dimenInt(XmlAttrs.LAYOUT_HEIGHT, XmlAttrs.WRAP_CONTENT)
         val pname = parent?.javaClass?.name ?: ""
-        if (pname.contains("LinearLayout")) {
+        // Match by runtime type (not just class-name text) so subclasses of
+        // FrameLayout/LinearLayout/RelativeLayout (including DEX-defined ones)
+        // get the right LayoutParams subclass.
+        val isLinear = parent is android.widget.LinearLayout || pname.contains("LinearLayout")
+        val isFrame = parent is android.view.FrameLayout || pname.contains("FrameLayout")
+        val isRelative = parent is android.widget.RelativeLayout || pname.contains("RelativeLayout")
+        if (isLinear) {
             val lp = LinearLayout.LayoutParams(w, h)
             lp.weight = ar.float(XmlAttrs.LAYOUT_WEIGHT, 0f)
             lp.gravity = parseGravity(ar.str(XmlAttrs.LAYOUT_GRAVITY))
             applyMargins(lp, ar)
             return lp
         }
-        if (pname.contains("FrameLayout")) {
+        if (isFrame) {
             val lp = FrameLayout.LayoutParams(w, h)
             lp.gravity = parseGravity(ar.str(XmlAttrs.LAYOUT_GRAVITY))
             applyMargins(lp, ar)
             return lp
         }
-        if (pname.contains("RelativeLayout")) {
+        if (isRelative) {
             val lp = RelativeLayout.LayoutParams(w, h)
             applyRelative(lp, ar)
             applyMargins(lp, ar)
