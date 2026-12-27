@@ -36,7 +36,15 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
         applicationContext = ActivityThread.currentApplication()
     }
 
-    open fun onCreate(savedInstanceState: Bundle?) { }
+    open fun onCreate(savedInstanceState: Bundle?) {
+        // On Android, Activity.onCreate (the framework base called via
+        // super.onCreate) dispatches Application.ActivityLifecycleCallbacks
+        // .onActivityCreated at this point — before the subclass's onCreate
+        // continues. Libraries like Dagger's AndroidInjection inject
+        // dependencies there, and app code right after super.onCreate (e.g.
+        // launching a coroutine on Dispatchers.Main.immediate) relies on them.
+        try { getApplication().dispatchActivityCreated(this, savedInstanceState) } catch (e: Throwable) { }
+    }
     open fun onStart() { }
     open fun onResume() { }
     open fun onPause() { }

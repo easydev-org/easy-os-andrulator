@@ -56,7 +56,7 @@ interface DatabaseErrorHandler {
     fun onCorruption(db: android.database.sqlite.SQLiteDatabase)
 }
 
-open class Cursor {
+open class Cursor : java.io.Closeable {
     constructor()
 
     private var columnNamesValue: Array<String> = emptyArray()
@@ -65,7 +65,7 @@ open class Cursor {
     open var closedValue: Boolean = false
     open var extrasValue: Bundle = Bundle()
 
-    open fun close() { closedValue = true }
+    override fun close() { closedValue = true }
     open fun isClosed(): Boolean = closedValue
     open fun getCount(): Int = rows.size
     open fun getColumnNames(): Array<String> = columnNamesValue

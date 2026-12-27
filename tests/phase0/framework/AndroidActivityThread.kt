@@ -119,7 +119,7 @@ open class ActivityThread {
         a.onCreate(null)
         a.createdDone = true
         a.flushPendingFragments()
-        app?.dispatchActivityCreated(a, null)
+        // dispatchActivityCreated is invoked from Activity.onCreate (base), as on Android.
         app?.dispatchActivityPostCreated(a, null)
     }
     fun deliverStart(a: Activity) {

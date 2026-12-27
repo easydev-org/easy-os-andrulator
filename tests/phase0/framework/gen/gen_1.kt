@@ -2,6 +2,4 @@ package android.accounts
 
 import andru.stub.Stub
 
-open class AccountManager {
-    constructor()
-}
+// AccountManager and android.accounts.* are implemented in AndroidAccounts.kt.

@@ -667,6 +667,11 @@ fn ssl_context_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Int(0))
 }
 
+fn ssl_context_create_engine(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let o = vm.alloc_obj("Ljavax/net/ssl/SSLEngine;")?;
+    Ok(Val::Ref(o))
+}
+
 fn ssl_context_get_socket_factory(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let recv = ref_arg(args, 0);
     let o = vm.alloc_obj("Ljavax/net/ssl/SSLSocketFactory;")?;
@@ -1568,8 +1573,32 @@ pub fn register(vm: &mut Vm) {
     vm.reg_inst_field("Ljavax/net/ssl/SSLContext;", "trustManagers", "[Ljavax/net/ssl/TrustManager;");
     vm.reg_method("Ljavax/net/ssl/SSLContext;", "getInstance", "(Ljava/lang/String;)Ljavax/net/ssl/SSLContext;", ACC_PUBLIC | ACC_STATIC, ssl_context_get_instance);
     vm.reg_method("Ljavax/net/ssl/SSLContext;", "getInstance", "(Ljava/lang/String;Ljava/lang/String;)Ljavax/net/ssl/SSLContext;", ACC_PUBLIC | ACC_STATIC, ssl_context_get_instance);
+    vm.reg_method("Ljavax/net/ssl/SSLContext;", "getDefault", "()Ljavax/net/ssl/SSLContext;", ACC_PUBLIC | ACC_STATIC, ssl_context_get_instance);
     vm.reg_method("Ljavax/net/ssl/SSLContext;", "init", "([Ljavax/net/ssl/KeyManager;[Ljavax/net/ssl/TrustManager;Ljava/security/SecureRandom;)V", ACC_PUBLIC, ssl_context_init);
     vm.reg_method("Ljavax/net/ssl/SSLContext;", "getSocketFactory", "()Ljavax/net/ssl/SSLSocketFactory;", ACC_PUBLIC, ssl_context_get_socket_factory);
+    vm.reg_method("Ljavax/net/ssl/SSLContext;", "createSSLEngine", "()Ljavax/net/ssl/SSLEngine;", ACC_PUBLIC, ssl_context_create_engine);
+    vm.reg_method("Ljavax/net/ssl/SSLContext;", "createSSLEngine", "(Ljava/lang/String;I)Ljavax/net/ssl/SSLEngine;", ACC_PUBLIC, ssl_context_create_engine);
+    vm.reg_class("Ljavax/net/ssl/SSLEngine;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_method("Ljavax/net/ssl/SSLEngine;", "getEnabledProtocols", "()[Ljava/lang/String;", ACC_PUBLIC, ssl_socket_get_enabled_protocols);
+    vm.reg_method("Ljavax/net/ssl/SSLEngine;", "getSupportedProtocols", "()[Ljava/lang/String;", ACC_PUBLIC, ssl_socket_get_enabled_protocols);
+    vm.reg_method("Ljavax/net/ssl/SSLEngine;", "setEnabledProtocols", "([Ljava/lang/String;)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljavax/net/ssl/SSLEngine;", "getEnabledCipherSuites", "()[Ljava/lang/String;", ACC_PUBLIC, ssl_socket_get_enabled_cipher_suites);
+    vm.reg_method("Ljavax/net/ssl/SSLEngine;", "getSupportedCipherSuites", "()[Ljava/lang/String;", ACC_PUBLIC, ssl_socket_get_enabled_cipher_suites);
+    vm.reg_method("Ljavax/net/ssl/SSLEngine;", "setEnabledCipherSuites", "([Ljava/lang/String;)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljavax/net/ssl/SSLEngine;", "setUseClientMode", "(Z)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljavax/net/ssl/SSLEngine;", "getUseClientMode", "()Z", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(1)));
+    vm.reg_method("Ljavax/net/ssl/SSLEngine;", "setNeedClientAuth", "(Z)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljavax/net/ssl/SSLEngine;", "getNeedClientAuth", "()Z", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(0)));
+    vm.reg_method("Ljavax/net/ssl/SSLEngine;", "setWantClientAuth", "(Z)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljavax/net/ssl/SSLEngine;", "getWantClientAuth", "()Z", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(0)));
+    vm.reg_method("Ljavax/net/ssl/SSLEngine;", "beginHandshake", "()V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljavax/net/ssl/SSLEngine;", "closeInbound", "()V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljavax/net/ssl/SSLEngine;", "closeOutbound", "()V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljavax/net/ssl/SSLEngine;", "isInboundDone", "()Z", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(1)));
+    vm.reg_method("Ljavax/net/ssl/SSLEngine;", "isOutboundDone", "()Z", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(1)));
+    vm.reg_method("Ljavax/net/ssl/SSLEngine;", "getDelegatedTask", "()Ljava/lang/Runnable;", ACC_PUBLIC, |_vm, _a| Ok(Val::Ref(0)));
+    vm.reg_method("Ljavax/net/ssl/SSLEngine;", "getSSLParameters", "()Ljavax/net/ssl/SSLParameters;", ACC_PUBLIC, ssl_socket_get_ssl_parameters);
+    vm.reg_method("Ljavax/net/ssl/SSLEngine;", "setSSLParameters", "(Ljavax/net/ssl/SSLParameters;)V", ACC_PUBLIC, ssl_socket_set_ssl_parameters);
     vm.reg_method("Ljavax/net/ssl/SSLContext;", "getProtocol", "()Ljava/lang/String;", ACC_PUBLIC, |vm, _args| { let s = vm.alloc_string("TLS"); Ok(Val::Ref(s)) });
     vm.reg_class("Ljavax/net/ssl/SSLSocketFactory;", Some("Ljavax/net/SocketFactory;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
     vm.reg_inst_field("Ljavax/net/ssl/SSLSocketFactory;", "trustManagers", "[Ljavax/net/ssl/TrustManager;");

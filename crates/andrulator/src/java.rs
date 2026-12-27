@@ -1343,7 +1343,16 @@ pub fn register_builtins(vm: &mut Vm) {
                 "Ljava/util/concurrent/ConcurrentLinkedQueue;", "Ljava/util/concurrent/LinkedBlockingDeque;",
                 "Ljava/util/concurrent/PriorityBlockingQueue;",
                 "Ljava/util/ArrayDeque;"] {
-        vm.reg_class(cls, Some("Ljava/lang/Object;"), &["Ljava/util/Queue;", "Ljava/util/Collection;"], ACC_PUBLIC);
+        // Blocking queues implement java.util.concurrent.BlockingQueue (apps
+        // cast e.g. LinkedBlockingQueue to BlockingQueue in executor/logger setup).
+        let ifaces: &[&str] = if cls == "Ljava/util/ArrayDeque;" || cls == "Ljava/util/concurrent/ConcurrentLinkedQueue;" {
+            &["Ljava/util/Queue;", "Ljava/util/Collection;"]
+        } else if cls == "Ljava/util/concurrent/LinkedBlockingDeque;" {
+            &["Ljava/util/Deque;", "Ljava/util/concurrent/BlockingQueue;", "Ljava/util/Queue;", "Ljava/util/Collection;"]
+        } else {
+            &["Ljava/util/concurrent/BlockingQueue;", "Ljava/util/Queue;", "Ljava/util/Collection;"]
+        };
+        vm.reg_class(cls, Some("Ljava/lang/Object;"), ifaces, ACC_PUBLIC);
         vm.reg_inst_field(cls, "size", "I");
         vm.reg_inst_field(cls, "data", "[Ljava/lang/Object;");
         vm.reg_method(cls, "<init>", "()V", ACC_PUBLIC, native_al_new);
@@ -1819,6 +1828,7 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/concurrent/CountDownLatch;", "countDown", "()V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/util/concurrent/CountDownLatch;", "await", "()V", ACC_PUBLIC, native_noop);
     vm.reg_class("Ljava/util/concurrent/BlockingQueue;", Some("Ljava/lang/Object;"), &["Ljava/util/Queue;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_class("Ljava/util/concurrent/BlockingDeque;", Some("Ljava/lang/Object;"), &["Ljava/util/concurrent/BlockingQueue;", "Ljava/util/Deque;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_class("Ljava/util/concurrent/LinkedBlockingDeque;", Some("Ljava/util/AbstractList;"), &["Ljava/util/Deque;", "Ljava/util/concurrent/BlockingQueue;"], ACC_PUBLIC);
     vm.reg_method("Ljava/util/concurrent/LinkedBlockingDeque;", "<init>", "()V", ACC_PUBLIC, native_al_new);
     vm.reg_method("Ljava/util/concurrent/LinkedBlockingDeque;", "add", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_al_add);

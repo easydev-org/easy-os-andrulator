@@ -345,12 +345,27 @@ open class ApplicationInfo(packageName: String?, private val label: CharSequence
     fun loadLogo(pm: PackageManager): Any? = null
 }
 
-open class ActivityInfo(className: String?, packageName: String?) {
-    var name: String? = className
-    var packageName: String? = packageName
-    var exported: Boolean = true
-    var enabled: Boolean = true
+open class PackageItemInfo {
+    var name: String? = null
+    var packageName: String? = null
     var labelRes: Int = 0
+    var icon: Int = 0
+    var nonLocalizedLabel: CharSequence? = null
+    var metaData: android.os.Bundle? = null
+    fun loadLabel(pm: PackageManager): CharSequence = name ?: ""
+}
+
+open class ComponentInfo : PackageItemInfo() {
+    var applicationInfo: ApplicationInfo? = null
+    var exported: Boolean = false
+    var enabled: Boolean = true
+    var processName: String? = null
+    var descriptionRes: Int = 0
+    var directBootAware: Boolean = false
+}
+
+open class ActivityInfo(className: String?, packageName: String?) : ComponentInfo() {
+    init { name = className; this.packageName = packageName; exported = true; enabled = true }
     var theme: Int = 0
     var parentActivityName: String? = null
     var permission: String? = null
@@ -359,18 +374,12 @@ open class ActivityInfo(className: String?, packageName: String?) {
     var launchMode: Int = 0
     // Real Android returns a Bundle for GET_META_DATA (possibly empty); apps
     // commonly call getActivityInfo(...).metaData.getInt/getString directly.
-    var metaData: android.os.Bundle? = android.os.Bundle()
-    var applicationInfo: ApplicationInfo? = null
-    fun loadLabel(pm: PackageManager): CharSequence = name ?: ""
+    init { metaData = android.os.Bundle() }
 }
 
-open class ServiceInfo(className: String?, packageName: String?) {
-    var name: String? = className
-    var packageName: String? = packageName
-    var exported: Boolean = false
-    var enabled: Boolean = true
-    var applicationInfo: ApplicationInfo? = null
-    var metaData: android.os.Bundle? = null
+open class ServiceInfo(className: String?, packageName: String?) : ComponentInfo() {
+    init { name = className; this.packageName = packageName }
+    var foregroundServiceType: Int = 0
 }
 
 open class ResolveInfo(val activityInfo: ActivityInfo?, val serviceInfo: ServiceInfo?) {

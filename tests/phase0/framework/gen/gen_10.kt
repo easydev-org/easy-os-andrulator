@@ -12,15 +12,14 @@ open class PermissionInfo {
     open fun getProtectionFlags(): Int = 0
 }
 
-open class ProviderInfo {
-    constructor()
-    @JvmField var authority: String = ""
-    @JvmField var exported: Boolean = false
-    @JvmField var grantUriPermissions: Boolean = false
-    @JvmField var metaData: android.os.Bundle = android.os.Bundle()
-    @JvmField var packageName: String = ""
-    @JvmField var name: String = ""
-    @JvmField var applicationInfo: ApplicationInfo? = null
+open class ProviderInfo : ComponentInfo() {
+    var authority: String = ""
+    var grantUriPermissions: Boolean = false
+    var readPermission: String? = null
+    var writePermission: String? = null
+    var multiprocess: Boolean = false
+    var initOrder: Int = 0
+    var isSyncable: Boolean = false
     open fun loadXmlMetaData(pm: android.content.pm.PackageManager, name: String): android.content.res.XmlResourceParser? = pm.openMetaDataResource(this, name)
 }
 
