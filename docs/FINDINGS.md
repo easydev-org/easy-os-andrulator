@@ -1600,3 +1600,36 @@ host regressions (`phase7`..`phase17`) green.
   notally, spoolmaker, flashdim, signalsense, domi home, privacyflip,
   material files, tusky, fossify calendar/messages/notes); 11-APK baseline
   improvements: wgautoconnect rc=0, urlforward rc=0, fdroid text=5.
+
+## FIXED: Nextcloud launcher flow + android.accounts (2026-12-27)
+
+- `android.accounts.Account` was only an auto-synthesized stub, so its `type`
+  field was null. `UserAccountManagerImpl.getAnonymousAccount()` builds
+  `Account("Anonymous", getString(anonymous_account_type))` and then
+  `AccountExtensionsKt.isAnonymous()` calls `type.equals(...)` -> NPE inside
+  Dagger `injectMainApp`, which aborted MainApp injection before
+  `viewThemeUtilsProvider` was set; `MainApp.onCreate()` then NPE'd, the
+  `LauncherActivity.accountManager` lateinit was never injected, and
+  `openNextScreen()` threw -> splash never transitioned.
+  Added real `android.accounts.Account`/`AccountManager`/`AccountManagerFuture`/
+  `AccountManagerCallback`/`AuthenticatorDescription`/`AccountsException`
+  hierarchy (Kotlin, `AndroidAccounts.kt`).
+- `LinkedBlockingQueue`/`ArrayBlockingQueue`/`SynchronousQueue`/
+  `PriorityBlockingQueue`/`LinkedBlockingDeque` now implement
+  `java.util.concurrent.BlockingQueue` (Dagger logger `LinkedBlockingQueue` ->
+  `BlockingQueue` cast).
+- `android.database.Cursor` implements `java.io.Closeable` (Nextcloud
+  SyncedFolderProvider `use {}` cast).
+- `javax.net.ssl.SSLContext.getDefault()` and `SSLEngine` stubs (MainApp
+  `insertConscrypt()` logs TLS protocols via
+  `SSLContext.getDefault().createSSLEngine()`).
+- **Activity.onCreate dispatch timing**: `Application.ActivityLifecycleCallbacks
+  .onActivityCreated` is now dispatched from the framework `Activity.onCreate`
+  (the `super.onCreate()` call), as on Android, instead of after the subclass
+  `onCreate` returns. Dagger's `AndroidInjection.inject()` runs there; app code
+  right after `super.onCreate()` (e.g. `lifecycleScope.launch` with
+  `Dispatchers.Main.immediate`) depends on injected fields. Nextcloud
+  `LauncherActivity.onCreate` now has `accountManager` and `openNextScreen()`
+  starts `AuthenticatorActivity`.
+- Verified: `com.nextcloud.client` rc=0 text=1 (AuthenticatorActivity login
+  screen) instead of blank splash; all corpora (baseline, 2-8, 10) still pass.
