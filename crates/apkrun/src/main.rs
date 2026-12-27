@@ -637,6 +637,21 @@ fn main() {
                 }
             }
         }
+        if let Ok(v) = std::env::var("ANDR_TEXTS") {
+            for part in v.split(';') {
+                let part = part.trim();
+                if part.is_empty() { continue; }
+                if let Some((fr, rest)) = part.split_once(':') {
+                    if let Some((id, text)) = rest.split_once(':') {
+                        if let Ok(f) = fr.parse::<u32>() {
+                            if let Ok(id) = id.parse::<i32>() {
+                                vm.pending_texts.push((f, id, String::from(text)));
+                            }
+                        }
+                    }
+                }
+            }
+        }
         let r = vm.run_main_class(&main_class);
         if vm.profile {
             let mut v: Vec<(&String, &u64)> = vm.profile_counts.iter().collect();

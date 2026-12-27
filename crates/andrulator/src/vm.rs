@@ -596,6 +596,9 @@ pub struct Vm<'h> {
     /// Scheduled synthetic input taps: (frame number, x, y) consumed by
     /// ActivityThread.doFrame via nativeTakeTap (ANDR_TAPS="frame:x,y;...").
     pub pending_taps: Vec<(u32, f32, f32)>,
+    /// Synthetic text inputs: (frame number, view id, text) consumed by
+    /// ActivityThread.doFrame via nativeTakeText (ANDR_TEXTS="frame:id:text;...").
+    pub pending_texts: Vec<(u32, i32, String)>,
     /// Pending java.util.Timer tasks: (due_ms, period_ms, TimerTask object).
     /// Drained cooperatively by pump_background_tasks on each frame.
     pub timers: Vec<(i64, i64, Ref)>,
@@ -798,6 +801,7 @@ impl<'h> Vm<'h> {
             gc_threshold: 200_000,
             gc_requested: false,
             pending_taps: Vec::new(),
+            pending_texts: Vec::new(),
             timers: Vec::new(),
             uuid_counter: 1,
             zip_table: crate::jar::ZipTable::new(),
@@ -3465,6 +3469,7 @@ impl<'h> Vm<'h> {
     /// True when a synthetic tap is still queued (used by ActivityThread.runMainLoop
     /// to keep pumping frames until scheduled taps have been delivered).
     pub fn has_pending_taps(&self) -> bool { !self.pending_taps.is_empty() }
+    pub fn has_pending_texts(&self) -> bool { !self.pending_texts.is_empty() }
 
     /// Earliest pending java.util.Timer due time (ms), or -1 when none.
     pub fn next_timer_ms(&self) -> i64 {

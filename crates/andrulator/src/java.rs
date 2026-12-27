@@ -6755,6 +6755,9 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/app/ActivityThread;", "nativePumpBackgroundTasks", "(I)I", native_pump_background_tasks);
     vm.register_native("Landroid/app/ActivityThread;", "nativeTakeTap", "(I)Ljava/lang/String;", native_take_tap);
     vm.register_native("Landroid/app/ActivityThread;", "nativeHasPendingTaps", "()Z", native_has_pending_taps);
+    vm.register_native("Landroid/app/ActivityThread;", "nativeTakeText", "(I)Ljava/lang/String;", native_take_text);
+    vm.register_native("Landroid/app/ActivityThread;", "nativeScheduleText", "(IIILjava/lang/String;)V", native_schedule_text);
+    vm.register_native("Landroid/app/ActivityThread;", "nativeHasPendingTexts", "()Z", native_has_pending_texts);
     vm.register_native("Landroid/app/ActivityThread;", "nativeNextTimerMs", "()J", native_next_timer_ms);
     vm.register_native("Landroid/app/ActivityThread;", "nativeFireNextTimerNow", "()Z", native_fire_next_timer_now);
     vm.register_native("Landroid/app/ActivityThread;", "nativeGetApplicationClass", "()Ljava/lang/String;", native_get_application_class);
@@ -7359,6 +7362,28 @@ fn native_take_tap(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
         return Ok(Val::Ref(r));
     }
     Ok(Val::Ref(0))
+}
+fn native_has_pending_texts(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    Ok(Val::Int(if vm.has_pending_texts() { 1 } else { 0 }))
+}
+fn native_take_text(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // Instance method: args[0] receiver, args[1] frame number.
+    let frame = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0) as u32;
+    if let Some(pos) = vm.pending_texts.iter().position(|(f, _, _)| *f <= frame) {
+        let (_, id, text) = vm.pending_texts.remove(pos);
+        let s = alloc::format!("{},{}", id, text);
+        let r = vm.alloc_string(&s);
+        return Ok(Val::Ref(r));
+    }
+    Ok(Val::Ref(0))
+}
+fn native_schedule_text(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // args[0] receiver, args[1] frame, args[2] view id, args[3] text
+    let frame = args.get(1).map(|v| v.as_int()).unwrap_or(0).max(0) as u32;
+    let id = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    let text = args.get(3).and_then(|v| vm.str_of(v.as_ref())).map(String::from).unwrap_or_default();
+    vm.pending_texts.push((frame, id, text));
+    Ok(Val::Int(0))
 }
 fn native_sleep_millis(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let ms = args.get(1).map(|v| v.as_long()).unwrap_or(0).max(0);

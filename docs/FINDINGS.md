@@ -1747,3 +1747,19 @@ host regressions (`phase7`..`phase17`) green.
   JS semantics such as property descriptors/defineProperty and full hook
   scheduling). Countforme SPA renders correct values; JS bridge test passes;
   all corpora pass.
+
+## Synthetic text input + IME action injection (ANDR_TEXTS) (2026-12-27)
+
+- Added synthetic text injection: `ANDR_TEXTS="frame:viewId:text;..."` queues text
+  targets; `ActivityThread.doFrame` calls `nativeTakeText(frame)` and sets the
+  text on the matching view (EditText/TextView), then fires the view's
+  `OnEditorActionListener` (`fireEditorAction`) so server-check/login listeners
+  run. If the view is not inflated yet the request is re-queued for the next
+  frame via `nativeScheduleText`.
+- `TextView` now implements `setOnEditorActionListener`/`getImeOptions`/
+  `setImeOptions`/`OnEditorActionListener` for real.
+- Verified on Nextcloud AuthenticatorActivity: injecting
+  `https://demo.example.org` into the `host_url_input` edit text
+  (id 2131362504) fires `checkOcServer()`, which attempts a network check
+  (offline -> `Critical error: Unable to perform operations` snackbar and
+  activity finish). All corpora still pass.

@@ -82,6 +82,22 @@ open class TextView : View {
     private var compoundDrawables: Array<Any?> = arrayOf(null, null, null, null)
     private var compoundDrawablePadding: Int = 0
     private var lineCountValue: Int = -1
+    private var imeOptionsValue: Int = 0
+    private var editorActionListener: android.widget.TextView.OnEditorActionListener? = null
+
+    interface OnEditorActionListener {
+        fun onEditorAction(v: TextView?, actionId: Int, event: android.view.KeyEvent?): Boolean
+    }
+
+    open fun setOnEditorActionListener(l: android.widget.TextView.OnEditorActionListener?) { editorActionListener = l }
+    open fun getOnEditorActionListener(): android.widget.TextView.OnEditorActionListener? = editorActionListener
+    internal fun getEditorActionListener(): android.widget.TextView.OnEditorActionListener? = editorActionListener
+    open fun getImeOptions(): Int = imeOptionsValue
+    open fun setImeOptions(o: Int) { imeOptionsValue = o }
+    internal fun fireEditorAction(): Boolean {
+        val l = editorActionListener ?: return false
+        return l.onEditorAction(this, imeOptionsValue, null)
+    }
 
     constructor() : super()
     constructor(context: Context?) : super(context)
@@ -320,7 +336,6 @@ open class EditText : TextView {
     open fun getSelectionStart(): Int = 0
     open fun getSelectionEnd(): Int = 0
     open fun setFilters(f: Array<Any?>?) { }
-    open fun setImeOptions(o: Int) { }
 }
 
 open class CompoundButton : Button {

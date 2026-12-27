@@ -252,6 +252,34 @@ open class ActivityThread {
                 }
             }
         }
+        // Synthetic text injection (ANDR_TEXTS="frame:id:text;..."): set text on
+        // the view with that id, firing its text-watcher listeners.
+        while (true) {
+            val spec = nativeTakeText(frameCount) ?: break
+            val comma = spec.indexOf(',')
+            if (comma > 0) {
+                val id = spec.substring(0, comma).toIntOrNull() ?: 0
+                val text = spec.substring(comma + 1)
+                val rv: android.view.View? = top?.rootView?.getView()
+                val v: android.view.View? = rv?.findViewById(id)
+                if (v == null) {
+                    // View not present yet (activity still starting): retry next frame.
+                    nativeScheduleText(frameCount + 1, id, text)
+                } else if (v is android.widget.EditText) {
+                    v.setText(text)
+                    // Simulate the IME action (e.g. pressing Enter/Next on the
+                    // soft keyboard) so server-check / login listeners fire.
+                    if (System.getenv("ANDR_NO_IME") == null) {
+                        try { v.fireEditorAction() } catch (e: Throwable) { }
+                    }
+                    worked = true
+                    tappedThisFrame = true
+                } else if (v is android.widget.TextView) {
+                    v.setText(text)
+                    worked = true
+                }
+            }
+        }
         // A synthetic tap usually starts a click handler coroutine that schedules
         // more work (WorkManager workers, DB transactions) on the main Handler and
         // Dispatchers.Default/IO. Drain those chains without waiting for another
@@ -348,6 +376,9 @@ open class ActivityThread {
     external fun nativePumpBackgroundTasks(max: Int): Int
     external fun nativeTakeTap(frame: Int): String?
     external fun nativeHasPendingTaps(): Boolean
+    external fun nativeTakeText(frame: Int): String?
+    external fun nativeScheduleText(frame: Int, id: Int, text: String)
+    external fun nativeHasPendingTexts(): Boolean
     external fun nativeNextTimerMs(): Long
     external fun nativeFireNextTimerNow(): Boolean
 
