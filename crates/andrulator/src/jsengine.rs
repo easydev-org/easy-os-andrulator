@@ -444,6 +444,7 @@ enum Tok {
     Str(String),
     Ident(String),
     Punct(String),
+    Regex(String, String),
     Eof,
 }
 
@@ -505,6 +506,42 @@ fn lex(src: &str) -> Vec<Tok> {
             i = (i + n).min(b.len());
             continue;
         }
+        // Regex literal: `/pattern/flags` after an expression position token
+        // (e.g. `return /x/`, `=/x/`, `(/x/`, `,/x/`, `:/x/`). Without this,
+        // `/` is lexed as a bare operator and the parser desynchronizes on
+        // large bundles.
+        if c == '/' {
+            let prev_allows_regex = match out.last() {
+                None => true,
+                Some(Tok::Punct(p)) => !matches!(p.as_str(), ")" | "]" | "}" | "++" | "--"),
+                Some(Tok::Ident(kw)) => matches!(kw.as_str(), "return" | "typeof" | "case" | "in" | "of" | "new" | "delete" | "void" | "throw" | "instanceof" | "else" | "do" | "yield" | "await"),
+                _ => false,
+            };
+            if prev_allows_regex && i + 1 < b.len() && b[i + 1] != b'=' {
+                // Scan to the closing unescaped '/' (not across a newline).
+                let mut k = i + 1;
+                let mut in_class = false;
+                let mut ok = false;
+                while k < b.len() {
+                    let ch = b[k];
+                    if ch == b'\\' && k + 1 < b.len() { k += 2; continue; }
+                    if ch == b'\n' { break; }
+                    if ch == b'[' { in_class = true; }
+                    else if ch == b']' { in_class = false; }
+                    else if ch == b'/' && !in_class { ok = true; break; }
+                    k += 1;
+                }
+                if ok {
+                    let pat = &src[i + 1..k];
+                    let mut flags = String::new();
+                    let mut fe = k + 1;
+                    while fe < b.len() && (b[fe] as char).is_ascii_alphabetic() { flags.push(b[fe] as char); fe += 1; }
+                    out.push(Tok::Regex(pat.to_string(), flags));
+                    i = fe;
+                    continue;
+                }
+            }
+        }
         // multi-char punct (all ASCII, so byte slicing is safe here)
         let two = if i + 1 < b.len() && b[i + 1].is_ascii() { &src[i..i + 2] } else { "" };
         let three = if i + 2 < b.len() && b[i + 1].is_ascii() && b[i + 2].is_ascii() { &src[i..i + 3] } else { "" };
@@ -533,10 +570,15 @@ fn utf8_len(b: u8) -> usize {
 enum Stmt {
     Var(String, Option<Expr>),
     FuncDecl(String, Vec<String>, Vec<Stmt>),
+    ClassDecl(String, Option<String>, Vec<ClassMember>),
     Expr(Expr),
     If(Expr, Vec<Stmt>, Vec<Stmt>),
     While(Expr, Vec<Stmt>),
     For(Box<Stmt>, Option<Expr>, Option<Expr>, Vec<Stmt>),
+    ForIn(String, Expr, Vec<Stmt>),
+    DoWhile(Vec<Stmt>, Expr),
+    Switch(Expr, Vec<(Vec<Expr>, Vec<Stmt>)>, Option<Vec<Stmt>>),
+    Try(Vec<Stmt>, Option<(String, Vec<Stmt>)>, Option<Vec<Stmt>>),
     Return(Option<Expr>),
     Block(Vec<Stmt>),
     Break,
@@ -562,9 +604,16 @@ enum Expr {
     Postfix(String, Box<Expr>),
     Ternary(Box<Expr>, Box<Expr>, Box<Expr>),
     Array(Vec<Expr>),
+    Regex(String, String),
     Object(Vec<(String, Expr)>),
     Func(Vec<String>, Vec<Stmt>),
     AsyncFunc(Vec<String>, Vec<Stmt>),
+}
+
+#[derive(Clone, Debug)]
+enum ClassMember {
+    Method(String, Vec<String>, Vec<Stmt>, bool /*static*/),
+    Field(String, Option<Expr>, bool /*static*/),
 }
 
 // ---------------------------------------------------------------------------
@@ -616,17 +665,70 @@ impl Parser {
             }
         }
     }
-    fn skip_class(&mut self) {
-        // skip `class ... { ... }` (unsupported); tolerate nested braces
-        let mut depth = 0;
-        loop {
-            match self.peek() {
-                Tok::Punct(p) if p == "{" => { depth += 1; self.pos += 1; }
-                Tok::Punct(p) if p == "}" => { depth -= 1; self.pos += 1; if depth <= 0 { break; } }
-                Tok::Eof => break,
-                _ => self.pos += 1,
+    fn parse_class(&mut self) -> Stmt {
+        let name = if matches!(self.peek(), Tok::Ident(_)) { self.ident_name() } else { String::new() };
+        let mut sup: Option<String> = None;
+        if self.eat_ident("extends") {
+            // superclass: identifier (possibly dotted member)
+            if let Tok::Ident(_) = self.peek() { sup = Some(self.ident_name()); }
+            while self.eat_punct(".") { let _ = self.ident_name(); }
+        }
+        let mut members = Vec::new();
+        if !self.eat_punct("{") { return Stmt::ClassDecl(name, sup, members); }
+        while !self.is_punct("}") && *self.peek() != Tok::Eof {
+            if self.eat_punct(";") { continue; }
+            let mut is_static = false;
+            if self.is_ident("static") {
+                // `static` modifier unless followed by '(' (a method named static)
+                let next_is_paren = matches!(self.toks.get(self.pos + 1), Some(Tok::Punct(p)) if p == "(");
+                if !next_is_paren { self.pos += 1; is_static = true; }
+            }
+            let mut is_async = false;
+            if self.is_ident("async") {
+                let next_ok = matches!(self.toks.get(self.pos + 1), Some(Tok::Ident(_)))
+                    || matches!(self.toks.get(self.pos + 1), Some(Tok::Punct(p)) if p == "(");
+                if next_ok { self.pos += 1; is_async = true; }
+            }
+            let mut is_getset = false;
+            if (self.is_ident("get") || self.is_ident("set")) && matches!(self.toks.get(self.pos + 1), Some(Tok::Ident(_))) {
+                // getter/setter accessor
+                is_getset = true; self.pos += 1;
+            }
+            let mname = if self.is_punct("[") {
+                // computed method name: skip [...]
+                let mut d = 0; let mut nm = String::new();
+                loop {
+                    match self.next() {
+                        Tok::Punct(p) if p == "[" => d += 1,
+                        Tok::Punct(p) if p == "]" => { d -= 1; if d == 0 { break; } }
+                        Tok::Eof => break,
+                        t => { if d == 1 { nm = match t { Tok::Ident(x) => x, Tok::Str(x) => x, Tok::Num(n) => format!("{}", n), _ => String::new() }; } }
+                    }
+                }
+                nm
+            } else {
+                self.ident_name()
+            };
+            if mname.is_empty() { self.pos += 1; continue; }
+            if self.is_punct("(") {
+                let params = self.params();
+                let body = self.block();
+                let _ = (is_async, is_getset);
+                members.push(ClassMember::Method(mname, params, body, is_static));
+            } else {
+                // class field: `name = expr;` or `name;`
+                let init = if self.eat_punct("=") { Some(self.assign()) } else { None };
+                if !self.eat_punct(";") && !self.is_punct("}") && !self.is_punct("
+") {
+                    // tolerate missing semicolon: consume to next ; or }
+                    while !self.is_punct(";") && !self.is_punct("}") && *self.peek() != Tok::Eof { self.pos += 1; }
+                    self.eat_punct(";");
+                }
+                members.push(ClassMember::Field(mname, init, is_static));
             }
         }
+        self.eat_punct("}");
+        Stmt::ClassDecl(name, sup, members)
     }
     fn stmt(&mut self) -> Stmt {
         if self.eat_punct(";") { return Stmt::Block(Vec::new()); }
@@ -639,7 +741,7 @@ impl Parser {
             if self.is_punct("{") { self.skip_to_semi(); return Stmt::Block(Vec::new()); }
             return self.stmt();
         }
-        if self.is_ident("class") { self.pos += 1; self.skip_class(); return Stmt::Block(Vec::new()); }
+        if self.is_ident("class") { self.pos += 1; return self.parse_class(); }
         if self.is_ident("var") || self.is_ident("let") || self.is_ident("const") {
             self.pos += 1;
             return self.var_decl();
@@ -678,6 +780,21 @@ impl Parser {
         }
         if self.eat_ident("for") {
             self.expect_punct("(");
+            // for (var/let/const x in|of expr) / for (x in|of expr)
+            let save = self.pos;
+            let mut is_decl = false;
+            if self.is_ident("var") || self.is_ident("let") || self.is_ident("const") { self.pos += 1; is_decl = true; }
+            let vname = if matches!(self.peek(), Tok::Ident(_)) { self.ident_name() } else { String::new() };
+            if !vname.is_empty() && (self.is_ident("in") || self.is_ident("of")) {
+                let is_of = self.is_ident("of");
+                self.pos += 1;
+                let obj = self.expr();
+                self.expect_punct(")");
+                let body = if self.is_punct("{") { self.block() } else { alloc::vec![self.stmt()] };
+                let _ = (is_decl, is_of);
+                return Stmt::ForIn(vname, obj, body);
+            }
+            self.pos = save;
             let init = if self.is_punct(";") { Stmt::Block(Vec::new()) } else if self.is_ident("var") || self.is_ident("let") || self.is_ident("const") { self.stmt_no_semi() } else { Stmt::Expr(self.expr()) };
             self.eat_punct(";");
             let cond = if self.is_punct(";") { None } else { Some(self.expr()) };
@@ -686,6 +803,69 @@ impl Parser {
             self.expect_punct(")");
             let body = if self.is_punct("{") { self.block() } else { alloc::vec![self.stmt()] };
             return Stmt::For(Box::new(init), cond, inc, body);
+        }
+        if self.eat_ident("do") {
+            let body = if self.is_punct("{") { self.block() } else { alloc::vec![self.stmt()] };
+            self.eat_ident("while");
+            self.expect_punct("(");
+            let cond = self.expr();
+            self.expect_punct(")");
+            self.eat_punct(";");
+            return Stmt::DoWhile(body, cond);
+        }
+        if self.eat_ident("switch") {
+            self.expect_punct("(");
+            let disc = self.expr();
+            self.expect_punct(")");
+            let mut cases: Vec<(Vec<Expr>, Vec<Stmt>)> = Vec::new();
+            let mut default_body: Option<Vec<Stmt>> = None;
+            if self.eat_punct("{") {
+                while !self.is_punct("}") && *self.peek() != Tok::Eof {
+                    if self.eat_ident("case") {
+                        let val = self.expr();
+                        self.eat_punct(":");
+                        let mut body = Vec::new();
+                        while !self.is_ident("case") && !self.is_ident("default") && !self.is_punct("}") && *self.peek() != Tok::Eof {
+                            let before = self.pos;
+                            body.push(self.stmt());
+                            if self.pos == before { self.pos += 1; }
+                        }
+                        cases.push((alloc::vec![val], body));
+                    } else if self.eat_ident("default") {
+                        self.eat_punct(":");
+                        let mut body = Vec::new();
+                        while !self.is_ident("case") && !self.is_ident("default") && !self.is_punct("}") && *self.peek() != Tok::Eof {
+                            let before = self.pos;
+                            body.push(self.stmt());
+                            if self.pos == before { self.pos += 1; }
+                        }
+                        default_body = Some(body);
+                    } else { self.pos += 1; }
+                }
+                self.eat_punct("}");
+            }
+            return Stmt::Switch(disc, cases, default_body);
+        }
+        if self.eat_ident("try") {
+            let body = self.block();
+            let mut catch: Option<(String, Vec<Stmt>)> = None;
+            if self.eat_ident("catch") {
+                let mut name = String::new();
+                if self.eat_punct("(") {
+                    name = self.ident_name();
+                    self.eat_punct(")");
+                }
+                let cbody = self.block();
+                catch = Some((name, cbody));
+            }
+            let mut fin: Option<Vec<Stmt>> = None;
+            if self.eat_ident("finally") { fin = Some(self.block()); }
+            return Stmt::Try(body, catch, fin);
+        }
+        // Labeled statement: `name: stmt`
+        if matches!(self.peek(), Tok::Ident(_)) && matches!(self.toks.get(self.pos + 1), Some(Tok::Punct(p)) if p == ":") {
+            self.pos += 2;
+            return self.stmt();
         }
         if self.eat_ident("return") {
             if self.is_punct(";") || self.is_punct("}") { self.eat_punct(";"); return Stmt::Return(None); }
@@ -879,6 +1059,7 @@ impl Parser {
         match self.next() {
             Tok::Num(n) => Expr::Num(n),
             Tok::Str(s) => Expr::Str(s),
+            Tok::Regex(p, f) => Expr::Regex(p, f),
             Tok::Ident(s) => match s.as_str() {
                 "true" => Expr::Bool(true),
                 "false" => Expr::Bool(false),
@@ -1008,6 +1189,29 @@ impl<'a, 'h> Interp<'a, 'h> {
                 self.state.env.declare(&plain, f);
                 Ok(Flow::Normal(JsVal::Undefined))
             }
+            Stmt::ClassDecl(name, sup, members) => {
+                // Represent a class as a plain object: `__class` marker plus
+                // methods (and a constructor) as function values. `new C()`
+                // creates a plain object with those methods and runs the
+                // constructor with `this` bound to it.
+                let mut m = BTreeMap::new();
+                m.insert(String::from("__class"), JsVal::Bool(true));
+                if let Some(s) = sup { m.insert(String::from("__super"), JsVal::Str(s.clone())); }
+                for mem in members {
+                    match mem {
+                        ClassMember::Method(mn, params, body, _is_static) => {
+                            let f = JsVal::Func(Rc::new(Func { name: mn.clone(), params: params.clone(), body: body.clone(), env: self.state.env.clone(), is_async: false }));
+                            m.insert(mn.clone(), f);
+                        }
+                        ClassMember::Field(fn_, init, _is_static) => {
+                            if let Some(e) = init { let v = self.eval(e)?; m.insert(fn_.clone(), v); } else { m.insert(fn_.clone(), JsVal::Undefined); }
+                        }
+                    }
+                }
+                let cv = obj(ObjKind::Plain(m));
+                if !name.is_empty() { self.state.env.declare(name, cv.clone()); }
+                Ok(Flow::Normal(cv))
+            }
             Stmt::Expr(e) => Ok(Flow::Normal(self.eval(e)?)),
             Stmt::If(c, t, e) => {
                 if self.eval(c)?.truthy() { self.run_block(t) } else { self.run_block(e) }
@@ -1039,6 +1243,112 @@ impl<'a, 'h> Interp<'a, 'h> {
                 }
                 Ok(Flow::Normal(JsVal::Undefined))
             }
+            Stmt::ForIn(vname, obj_expr, body) => {
+                let ov = self.eval(obj_expr)?;
+                let mut keys: Vec<JsVal> = Vec::new();
+                match &ov {
+                    JsVal::Obj(o) => match &o.borrow().kind {
+                        ObjKind::Array(a) => { for i in 0..a.len() { keys.push(JsVal::Num(i as f64)); } }
+                        ObjKind::Plain(m) => { for k in m.keys() { keys.push(JsVal::Str(k.clone())); } }
+                        ObjKind::Node { kind, tag, attrs, .. } => {
+                            let _ = tag;
+                            if *kind == NodeKind::Element { for k in attrs.keys() { keys.push(JsVal::Str(k.clone())); } }
+                        }
+                        _ => {}
+                    },
+                    JsVal::Str(s) => { for (i, _) in s.chars().enumerate() { keys.push(JsVal::Num(i as f64)); } }
+                    _ => {}
+                }
+                let mut iters = 0;
+                for k in keys {
+                    iters += 1; if iters > 5_000 { break; }
+                    self.state.env.set(vname, k);
+                    match self.run_block(body)? {
+                        Flow::Return(v) => return Ok(Flow::Return(v)),
+                        Flow::Break => break,
+                        _ => {}
+                    }
+                }
+                Ok(Flow::Normal(JsVal::Undefined))
+            }
+            Stmt::DoWhile(body, cond) => {
+                let mut iters = 0;
+                loop {
+                    iters += 1; if iters > 5_000 { break; }
+                    match self.run_block(body)? {
+                        Flow::Return(v) => return Ok(Flow::Return(v)),
+                        Flow::Break => break,
+                        _ => {}
+                    }
+                    if !self.eval(cond)?.truthy() { break; }
+                }
+                Ok(Flow::Normal(JsVal::Undefined))
+            }
+            Stmt::Switch(disc, cases, default_body) => {
+                let d = self.eval(disc)?;
+                let mut matched: Option<usize> = None;
+                for (i, (vals, _)) in cases.iter().enumerate() {
+                    for ve in vals {
+                        let v = self.eval(ve)?;
+                        if self.binop("===", d.clone(), v)?.truthy() { matched = Some(i); break; }
+                    }
+                    if matched.is_some() { break; }
+                }
+                // Fall-through semantics: execute from the matched case onward.
+                if let Some(mi) = matched {
+                    for i in mi..cases.len() {
+                        match self.run_block(&cases[i].1)? {
+                            Flow::Return(v) => return Ok(Flow::Return(v)),
+                            Flow::Break => return Ok(Flow::Normal(JsVal::Undefined)),
+                            _ => {}
+                        }
+                    }
+                    if let Some(db) = default_body {
+                        match self.run_block(db)? {
+                            Flow::Return(v) => return Ok(Flow::Return(v)),
+                            _ => {}
+                        }
+                    }
+                } else if let Some(db) = default_body {
+                    match self.run_block(db)? {
+                        Flow::Return(v) => return Ok(Flow::Return(v)),
+                        _ => {}
+                    }
+                }
+                Ok(Flow::Normal(JsVal::Undefined))
+            }
+            Stmt::Try(body, catch, fin) => {
+                let r = self.run_block(body);
+                let out = match r {
+                    Ok(f) => match f {
+                        Flow::Normal(_) | Flow::Return(_) => Ok(f),
+                        Flow::Break | Flow::Continue => Ok(f),
+                    },
+                    Err(e) => {
+                        if let Some((cname, cbody)) = catch {
+                            // Bind the thrown value (or a generic error object).
+                            let ev = match &e {
+                                VmError::Throw(r) => JsVal::Str(format!("Error(ref {})", r)),
+                                VmError::Fatal(m) => JsVal::Str(m.clone()),
+                            };
+                            let saved = self.state.env.clone();
+                            let env = saved.child();
+                            if !cname.is_empty() { env.declare(cname, ev); }
+                            self.state.env = env;
+                            let rr = self.run_block(cbody);
+                            self.state.env = saved;
+                            rr
+                        } else {
+                            Err(e)
+                        }
+                    }
+                };
+                if let Some(f) = fin {
+                    let fr = self.run_block(f)?;
+                    if let Flow::Return(v) = fr { return Ok(Flow::Return(v)); }
+                }
+                out
+            }
             Stmt::Return(e) => {
                 let v = match e { Some(x) => self.eval(x)?, None => JsVal::Undefined };
                 Ok(Flow::Return(v))
@@ -1067,8 +1377,15 @@ impl<'a, 'h> Interp<'a, 'h> {
             Expr::Bool(b) => Ok(JsVal::Bool(*b)),
             Expr::Null => Ok(JsVal::Null),
             Expr::Undefined => Ok(JsVal::Undefined),
-            Expr::This => Ok(self.state.window_obj.clone()),
+            Expr::This => Ok(self.state.env.get("this").unwrap_or_else(|| self.state.window_obj.clone())),
             Expr::Ident(name) => Ok(self.state.env.get(name).unwrap_or(JsVal::Undefined)),
+            Expr::Regex(p, f) => Ok(obj(ObjKind::Plain({
+                let mut m = BTreeMap::new();
+                m.insert(String::from("__regex"), JsVal::Bool(true));
+                m.insert(String::from("source"), JsVal::Str(p.clone()));
+                m.insert(String::from("flags"), JsVal::Str(f.clone()));
+                m
+            }))),
             Expr::Array(items) => {
                 let mut a = Vec::new();
                 for i in items { a.push(self.eval(i)?); }
@@ -1174,6 +1491,30 @@ impl<'a, 'h> Interp<'a, 'h> {
                         Ok(obj(ObjKind::Plain(m)))
                     }
                     "Array" => Ok(obj(ObjKind::Array(Vec::new()))),
+                    _ => {
+                        // User-defined class: `new C(args)`.
+                        let ctor_val = match &**callee { Expr::Ident(n) => self.state.env.get(n), Expr::Member(b, m) => { let bv = self.eval(b)?; self.get_prop(&bv, m).ok() }, _ => None };
+                        if let Some(JsVal::Obj(co)) = ctor_val {
+                            let methods = if let ObjKind::Plain(pm) = &co.borrow().kind { pm.clone() } else { BTreeMap::new() };
+                            if matches!(methods.get("__class"), Some(JsVal::Bool(true))) {
+                                let inst = obj(ObjKind::Plain(BTreeMap::new()));
+                                if let JsVal::Obj(io) = &inst {
+                                    if let ObjKind::Plain(ref mut im) = io.borrow_mut().kind {
+                                        for (k, v) in &methods {
+                                            if k != "__class" && k != "__super" && k != "constructor" { im.insert(k.clone(), v.clone()); }
+                                        }
+                                        im.insert(String::from("__class"), JsVal::Bool(true));
+                                        if let Some(sv) = methods.get("__super") { im.insert(String::from("__super"), sv.clone()); }
+                                    }
+                                }
+                                if let Some(ctor) = methods.get("constructor").cloned() {
+                                    let _ = self.invoke(ctor, Some(inst.clone()), String::from("constructor"), vals);
+                                }
+                                return Ok(inst);
+                            }
+                        }
+                        return Ok(obj(ObjKind::Plain(BTreeMap::new())));
+                    }
                     "Promise" => {
                         let ex = vals.get(0).cloned().unwrap_or(JsVal::Undefined);
                         self.state.last_resolved = None;
@@ -1183,7 +1524,6 @@ impl<'a, 'h> Interp<'a, 'h> {
                         let v = self.state.last_resolved.take().unwrap_or(JsVal::Undefined);
                         Ok(promise_val(v))
                     }
-                    _ => Ok(obj(ObjKind::Plain(BTreeMap::new()))),
                 }
             }
         }
@@ -1265,6 +1605,26 @@ impl<'a, 'h> Interp<'a, 'h> {
             Expr::Ident(n) => {
                 name = n.clone();
                 func = self.state.env.get(n).unwrap_or(JsVal::Undefined);
+                if n == "super" {
+                    // Call the parent class constructor with the current `this`.
+                    if let Some(JsVal::Obj(inst)) = self.state.env.get("this") {
+                        let sup_name = if let ObjKind::Plain(m) = &inst.borrow().kind {
+                            match m.get("__super") { Some(JsVal::Str(s)) => Some(s.clone()), _ => None }
+                        } else { None };
+                        let sup_name = sup_name.or_else(|| self.state.env.get("__current_class_super").and_then(|v| match v { JsVal::Str(s) => Some(s), _ => None }));
+                        if let Some(sn) = sup_name {
+                            if let Some(JsVal::Obj(co)) = self.state.env.get(&sn) {
+                                let ctor = if let ObjKind::Plain(m) = &co.borrow().kind { m.get("constructor").cloned() } else { None };
+                                let mut vals = Vec::new();
+                                for a in args { vals.push(self.eval(a)?); }
+                                if let Some(c) = ctor {
+                                    return self.invoke(c, Some(JsVal::Obj(inst.clone())), String::from("constructor"), vals);
+                                }
+                            }
+                        }
+                    }
+                    return Ok(JsVal::Undefined);
+                }
             }
             other => { func = self.eval(other)?; }
         }
@@ -1940,6 +2300,9 @@ pub fn eval_script(vm: &mut Vm, state: &mut JsState, script: &str, bridges: &BTr
     // strip a leading `export ` / `import ` lines the simple parser cannot run
     let mut p = Parser { toks: core::mem::take(&mut toks), pos: 0 };
     let prog = p.program();
+    // Diagnostic: a large module that leaves many tokens unconsumed or whose
+    // last statements are empty means the parser desynchronized.
+    let _unconsumed = p.toks.len().saturating_sub(p.pos);
     // Register bridge objects as globals.
     for (name, objref) in bridges {
         let v = JsVal::Obj(Rc::new(RefCell::new(Obj { kind: ObjKind::Bridge(*objref) })));
@@ -2411,4 +2774,7 @@ pub fn native_webview_eval(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = vm.alloc_string(&s);
     Ok(Val::Ref(r))
 }
+
+
+
 

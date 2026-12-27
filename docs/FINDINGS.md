@@ -1702,3 +1702,9 @@ host regressions (`phase7`..`phase17`) green.
   mount React (`createRoot(document.getElementById("root")).render(...)`) —
   remaining gaps are DOM/React runtime details (e.g. `Promise` chains in
   i18n init, `MutationObserver`, DOM APIs used by React DOM).
+
+## JS engine: classes, control-flow syntax, regex literals (2026-12-27)
+
+- Parser now supports ES classes (`class X extends Y { constructor(){} method(){} static m(){} get/set field = ... }`), `for...in` / `for...of`, `do...while`, `switch/case/default` with fall-through, `try/catch/finally`, labeled statements, `super(...)` parent constructor dispatch, and `new C(args)` user-class instantiation with `this` binding (previously `class` was skipped entirely so exported i18next instances were undefined).
+- Lexer now recognizes regex literals (`/pattern/flags`) after expression-position tokens instead of treating `/` as an operator; large bundles previously desynchronized at the first regex and lost all later declarations (e.g. React's `rE`, `wb`, `LT`).
+- All corpora pass; countforme SPA and JS bridge test unchanged. StudyDesk's 529 KB bundle now parses without desync and registers its exports; React mount still needs DOM runtime details (MutationObserver, `document.head` child creation semantics, `document.querySelectorAll('link[rel=...]')` attribute selector matching, etc.).
