@@ -6193,8 +6193,351 @@ fn kotlin_intrinsics(vm: &mut Vm) {
     });
 }
 
+fn framework_intrinsics(vm: &mut Vm) {
+    // Native fast paths for hot Kotlin framework methods (android.view.View /
+    // android.content.res.TypedArray / LayoutAttrResolver). These are pure
+    // data-structure walks over fields our Kotlin framework defines; running
+    // them natively avoids thousands of interpreted steps per view inflation.
+    vm.reg_intrinsic("Landroid/view/View;", "findViewById", "(I)Landroid/view/View;", |vm, a| {
+        let id = a.get(1).map(|v| v.as_int()).unwrap_or(0);
+        let mut stack: alloc::vec::Vec<u32> = alloc::vec::Vec::new();
+        let root = a[0].as_ref();
+        let root_id = vm.get_instance_field(root, "mId").map(|v| v.as_int()).unwrap_or(-1);
+        if root_id == id { return Ok(Val::Ref(root)); }
+        stack.push(root);
+        while let Some(node) = stack.pop() {
+            let children = match vm.get_instance_field(node, "children") {
+                Ok(Val::Ref(c)) if c != 0 => c,
+                _ => continue,
+            };
+            let (data, size) = {
+                let sz = vm.get_instance_field(children, "size").map(|v| v.as_int()).unwrap_or(0);
+                let d = vm.get_instance_field(children, "data").map(|v| v.as_ref()).unwrap_or(0);
+                (d, sz)
+            };
+            if data == 0 || size <= 0 { continue; }
+            let items: alloc::vec::Vec<Val> = match vm.obj(data) {
+                Ok(o) => match &o.data { crate::vm::ObjData::Array(arr) => arr.iter().take(size as usize).copied().collect(), _ => alloc::vec::Vec::new() },
+                Err(_) => alloc::vec::Vec::new(),
+            };
+            for v in items.iter().rev() {
+                let c = v.as_ref();
+                if c == 0 { continue; }
+                let cid = vm.get_instance_field(c, "mId").map(|x| x.as_int()).unwrap_or(-1);
+                if cid == id { return Ok(Val::Ref(c)); }
+                if let Ok(Val::Ref(ch)) = vm.get_instance_field(c, "children") {
+                    if ch != 0 {
+                        let n = vm.get_instance_field(ch, "size").map(|x| x.as_int()).unwrap_or(0);
+                        if n > 0 { stack.push(c); }
+                    }
+                }
+            }
+        }
+        Ok(Val::Ref(0))
+    });
+    vm.reg_intrinsic("Landroid/content/res/TypedArray;", "hasValue", "(I)Z", |vm, a| {
+        let r = a[0].as_ref();
+        let i = a.get(1).map(|v| v.as_int()).unwrap_or(0);
+        if i < 0 { return Ok(Val::Int(0)); }
+        let types = match vm.get_instance_field(r, "types") { Ok(Val::Ref(t)) if t != 0 => t, _ => return Ok(Val::Int(0)) };
+        let v = match vm.obj(types) { Ok(o) => match &o.data { crate::vm::ObjData::Array(arr) => arr.get(i as usize).map(|x| x.as_int()).unwrap_or(0), _ => 0 }, Err(_) => 0 };
+        Ok(Val::Int(if v != 0 { 1 } else { 0 }))
+    });
+    // LayoutAttrResolver.has(I)Z: unboxed lookup in the per-node cache / XML attrs map.
+    vm.reg_intrinsic("Landroid/view/LayoutAttrResolver;", "has", "(I)Z", |vm, a| {
+        let r = a[0].as_ref();
+        let attr = a.get(1).map(|v| v.as_int()).unwrap_or(0);
+        let last = vm.get_instance_field(r, "lastAttr").map(|v| v.as_int()).unwrap_or(i32::MIN);
+        if attr == last {
+            let v = vm.get_instance_field(r, "lastVal");
+            return Ok(Val::Int(if matches!(v, Ok(Val::Ref(x)) if x != 0) { 1 } else { 0 }));
+        }
+        let typed = match vm.get_instance_field(r, "typed") { Ok(Val::Ref(t)) if t != 0 => t, _ => 0 };
+        if typed != 0 {
+            if let Some(v) = crate::javautil::map_get_int_key(vm, typed, attr) {
+                if let Val::Ref(s) = v {
+                    if s != 0 {
+                        let _ = vm.set_instance_field(r, "lastAttr", Val::Int(attr));
+                        let _ = vm.set_instance_field(r, "lastVal", Val::Ref(s));
+                        let empty = vm.str_of(s).map(|x| x.is_empty()).unwrap_or(true);
+                        return Ok(Val::Int(if empty { 0 } else { 1 }));
+                    }
+                }
+            }
+        }
+        let node = vm.get_instance_field(r, "node").map(|v| v.as_ref()).unwrap_or(0);
+        let attrs = if node != 0 { vm.get_instance_field(node, "attrs").map(|v| v.as_ref()).unwrap_or(0) } else { 0 };
+        if attrs == 0 { return Ok(Val::Int(0)); }
+        if crate::javautil::map_get_int_key(vm, attrs, attr).is_none() {
+            if typed != 0 {
+                let empty = vm.alloc_string("");
+                let key = vm.alloc_obj("Ljava/lang/Integer;")?;
+                vm.set_instance_field(key, "value", Val::Int(attr))?;
+                let _ = crate::javautil::native_map_put_pub(vm, &[Val::Ref(typed), Val::Ref(key), Val::Ref(empty)]);
+            }
+            let _ = vm.set_instance_field(r, "lastAttr", Val::Int(attr));
+            let _ = vm.set_instance_field(r, "lastVal", Val::Ref(0));
+            return Ok(Val::Int(0));
+        }
+        let v = vm.invoke_virtual(r, "computeValue$main(I)Ljava/lang/String;", &[Val::Int(attr)])?;
+        let present = match v { Val::Ref(x) if x != 0 => vm.str_of(x).map(|t| !t.is_empty()).unwrap_or(false), _ => false };
+        Ok(Val::Int(if present { 1 } else { 0 }))
+    });
+    // LayoutAttrResolver.value(I)Ljava/lang/String;
+    vm.reg_intrinsic("Landroid/view/LayoutAttrResolver;", "value", "(I)Ljava/lang/String;", |vm, a| {
+        let r = a[0].as_ref();
+        let attr = a.get(1).map(|v| v.as_int()).unwrap_or(0);
+        let last = vm.get_instance_field(r, "lastAttr").map(|v| v.as_int()).unwrap_or(i32::MIN);
+        if attr == last {
+            let v = vm.get_instance_field(r, "lastVal");
+            return Ok(match v { Ok(Val::Ref(x)) if x != 0 => Val::Ref(x), _ => Val::Ref(0) });
+        }
+        let typed = match vm.get_instance_field(r, "typed") { Ok(Val::Ref(t)) if t != 0 => t, _ => 0 };
+        if typed != 0 {
+            if let Some(Val::Ref(s)) = crate::javautil::map_get_int_key(vm, typed, attr) {
+                if s != 0 {
+                    let _ = vm.set_instance_field(r, "lastAttr", Val::Int(attr));
+                    let _ = vm.set_instance_field(r, "lastVal", Val::Ref(s));
+                    let empty = vm.str_of(s).map(|x| x.is_empty()).unwrap_or(true);
+                    return Ok(if empty { Val::Ref(0) } else { Val::Ref(s) });
+                }
+            }
+        }
+        let v = vm.invoke_virtual(r, "computeValue$main(I)Ljava/lang/String;", &[Val::Int(attr)])?;
+        let s = v.as_ref();
+        if s != 0 { let _ = vm.set_instance_field(r, "lastAttr", Val::Int(attr)); let _ = vm.set_instance_field(r, "lastVal", Val::Ref(s)); }
+        Ok(if s != 0 { Val::Ref(s) } else { Val::Ref(0) })
+    });
+    // LayoutNode.getTypedArrayCache(I[III)[Object / putTypedArrayCache:
+    // native equivalent of the Kotlin cache keyed by identityHashCode(attrs).
+    vm.reg_intrinsic("Landroid/view/LayoutNode;", "getTypedArrayCache", "(I[III)[Ljava/lang/Object;", |vm, a| {
+        let r = a[0].as_ref();
+        let theme_id = a.get(1).map(|v| v.as_int()).unwrap_or(0);
+        let attrs = a.get(2).map(|v| v.as_ref()).unwrap_or(0);
+        let def_attr = a.get(3).map(|v| v.as_int()).unwrap_or(0);
+        let def_res = a.get(4).map(|v| v.as_int()).unwrap_or(0);
+        let la = vm.get_instance_field(r, "lastKeyAttrs").map(|v| v.as_ref()).unwrap_or(0);
+        if la == attrs {
+            let lt = vm.get_instance_field(r, "lastKeyTheme").map(|v| v.as_int()).unwrap_or(-1);
+            let lda = vm.get_instance_field(r, "lastKeyAttr").map(|v| v.as_int()).unwrap_or(0);
+            let ldr = vm.get_instance_field(r, "lastKeyRes").map(|v| v.as_int()).unwrap_or(0);
+            if lt == theme_id && lda == def_attr && ldr == def_res {
+                if let Ok(Val::Ref(v)) = vm.get_instance_field(r, "lastKeyVal") { if v != 0 { return Ok(Val::Ref(v)); } }
+            }
+        }
+        let map = match vm.get_instance_field(r, "typedArrays") { Ok(Val::Ref(m)) if m != 0 => m, _ => return Ok(Val::Ref(0)) };
+        let idh = (attrs as i32).wrapping_mul(0x9e3779b1u32 as i32) as u32;
+        let key = (((idh as u64) << 32) | ((theme_id as u64 & 0xffff) << 16) | ((def_attr as u64 & 0xff) << 8) | (def_res as u64 & 0xff)) as i64;
+        let kobj = vm.alloc_obj("Ljava/lang/Long;")?;
+        vm.set_instance_field(kobj, "value", Val::Long(key))?;
+        let e = match crate::javautil::native_map_get_pub(vm, &[Val::Ref(map), Val::Ref(kobj)]) { Ok(Val::Ref(x)) if x != 0 => x, _ => return Ok(Val::Ref(0)) };
+        let arr: alloc::vec::Vec<Val> = match vm.obj(e) { Ok(o) => match &o.data { crate::vm::ObjData::Array(x) => x.clone(), _ => return Ok(Val::Ref(0)) }, Err(_) => return Ok(Val::Ref(0)) };
+        if arr.len() < 5 || arr[0].as_ref() != attrs || arr[1].as_int() != theme_id || arr[2].as_int() != def_attr || arr[3].as_int() != def_res { return Ok(Val::Ref(0)); }
+        let snap = arr[4];
+        let _ = vm.set_instance_field(r, "lastKeyAttrs", Val::Ref(attrs));
+        let _ = vm.set_instance_field(r, "lastKeyTheme", Val::Int(theme_id));
+        let _ = vm.set_instance_field(r, "lastKeyAttr", Val::Int(def_attr));
+        let _ = vm.set_instance_field(r, "lastKeyRes", Val::Int(def_res));
+        let _ = vm.set_instance_field(r, "lastKeyVal", snap);
+        Ok(snap)
+    });
+    vm.reg_intrinsic("Landroid/view/LayoutNode;", "putTypedArrayCache", "(I[III[Ljava/lang/Object;)V", |vm, a| {
+        let r = a[0].as_ref();
+        let theme_id = a.get(1).map(|v| v.as_int()).unwrap_or(0);
+        let attrs = a.get(2).map(|v| v.as_ref()).unwrap_or(0);
+        let def_attr = a.get(3).map(|v| v.as_int()).unwrap_or(0);
+        let def_res = a.get(4).map(|v| v.as_int()).unwrap_or(0);
+        let snap = a.get(5).copied().unwrap_or(Val::Ref(0));
+        let map = match vm.get_instance_field(r, "typedArrays") { Ok(Val::Ref(m)) if m != 0 => m, _ => return Ok(Val::Int(0)) };
+        let sz = crate::javautil::native_map_size_pub(vm, &[Val::Ref(map)])?.as_int();
+        if sz >= 32 { return Ok(Val::Int(0)); }
+        let idh = (attrs as i32).wrapping_mul(0x9e3779b1u32 as i32) as u32;
+        let key = (((idh as u64) << 32) | ((theme_id as u64 & 0xffff) << 16) | ((def_attr as u64 & 0xff) << 8) | (def_res as u64 & 0xff)) as i64;
+        let kobj = vm.alloc_obj("Ljava/lang/Long;")?;
+        vm.set_instance_field(kobj, "value", Val::Long(key))?;
+        let entry = vm.alloc_array("[Ljava/lang/Object;", 5, Val::Ref(0))?;
+        if let crate::vm::ObjData::Array(ref mut x) = vm.obj_mut(entry)?.data {
+            x[0] = Val::Ref(attrs); x[1] = Val::Int(theme_id); x[2] = Val::Int(def_attr); x[3] = Val::Int(def_res); x[4] = snap;
+        }
+        let _ = crate::javautil::native_map_put_pub(vm, &[Val::Ref(map), Val::Ref(kobj), Val::Ref(entry)]);
+        let _ = vm.set_instance_field(r, "lastKeyAttrs", Val::Ref(attrs));
+        let _ = vm.set_instance_field(r, "lastKeyTheme", Val::Int(theme_id));
+        let _ = vm.set_instance_field(r, "lastKeyAttr", Val::Int(def_attr));
+        let _ = vm.set_instance_field(r, "lastKeyRes", Val::Int(def_res));
+        let _ = vm.set_instance_field(r, "lastKeyVal", snap);
+        Ok(Val::Int(0))
+    });
+    // AttributeSetImpl.getAttr(I)AttrValue: native lookup of the per-node attr cache.
+    vm.reg_intrinsic("Landroid/view/AttributeSetImpl;", "getAttr", "(I)Landroid/util/AttrValue;", |vm, a| {
+        let r = a[0].as_ref();
+        let attr_id = a.get(1).map(|v| v.as_int()).unwrap_or(0);
+        let node = match vm.get_instance_field(r, "node") { Ok(Val::Ref(n)) if n != 0 => n, _ => return Ok(Val::Ref(0)) };
+        let cache = match vm.get_instance_field(node, "attrValueCache") { Ok(Val::Ref(m)) if m != 0 => m, _ => return Ok(Val::Ref(0)) };
+        if let Some(v) = crate::javautil::map_get_int_key(vm, cache, attr_id) {
+            if let Val::Ref(x) = v {
+                if x != 0 {
+                    let cls = vm.class_of(x).map(String::from).unwrap_or_default();
+                    if cls == "Landroid/util/AttrValue;" && vm.get_instance_field(x, "type").map(|t| t.as_int()).unwrap_or(0) == 0 {
+                        // MISSING_ATTR sentinel (type 0 & data 0 & string null) vs real type 0 impossible
+                        if vm.get_instance_field(x, "data").map(|t| t.as_int()).unwrap_or(0) == 0 {
+                            return Ok(Val::Ref(0));
+                        }
+                    }
+                    return Ok(Val::Ref(x));
+                }
+            }
+        }
+        // Miss: delegate to the Kotlin implementation (builds and caches AttrValue).
+        let v = vm.invoke_virtual(r, "getAttrImpl(I)Landroid/util/AttrValue;", &[Val::Int(attr_id)])?;
+        Ok(v)
+    });
+    // LayoutInflater.nativeParseTree(String)LayoutNode: Rust parser for the
+    // host's line-based layout encoding (same result as the Kotlin fallback).
+    vm.reg_intrinsic("Landroid/view/LayoutInflater;", "nativeParseTree", "(Ljava/lang/String;)Landroid/view/LayoutNode;", native_parse_layout_tree);
+    // TypedArray.adopt$main(Theme, [I, [Object])V: copy cached snapshot arrays into fields.
+    vm.reg_intrinsic("Landroid/content/res/TypedArray;", "adopt$main", "(Landroid/content/res/Resources$Theme;[I[Ljava/lang/Object;)V", |vm, a| {
+        let r = a[0].as_ref();
+        let theme = a.get(1).map(|v| v.as_ref()).unwrap_or(0);
+        let attrs = a.get(2).map(|v| v.as_ref()).unwrap_or(0);
+        let snap = a.get(3).map(|v| v.as_ref()).unwrap_or(0);
+        let res = vm.invoke_virtual(theme, "getRes()Landroid/content/res/Resources;", &[]).unwrap_or(Val::Ref(0));
+        let _ = vm.set_instance_field(r, "resRef", res);
+        let _ = vm.set_instance_field(r, "themeRef", Val::Ref(theme));
+        let _ = vm.set_instance_field(r, "attrIds", Val::Ref(attrs));
+        let n = match vm.obj(attrs) { Ok(o) => match &o.data { crate::vm::ObjData::Array(arr) => arr.len() as i32, _ => 0 }, Err(_) => 0 };
+        let _ = vm.set_instance_field(r, "length", Val::Int(n));
+        let items: alloc::vec::Vec<Val> = match vm.obj(snap) { Ok(o) => match &o.data { crate::vm::ObjData::Array(arr) => arr.clone(), _ => alloc::vec::Vec::new() }, Err(_) => alloc::vec::Vec::new() };
+        let names = ["types", "datas", "strings", "resourceIds", "values"];
+        for (i, name) in names.iter().enumerate() {
+            if let Some(v) = items.get(i) { let _ = vm.set_instance_field(r, name, *v); }
+        }
+        Ok(Val::Int(0))
+    });
+}
+
+fn mk_hashmap(vm: &mut Vm) -> Result<u32, VmError> {
+    let m = vm.alloc_obj("Ljava/util/HashMap;")?;
+    crate::javautil::native_map_init_pub(vm, &[Val::Ref(m)])?;
+    Ok(m)
+}
+fn mk_arraylist(vm: &mut Vm) -> Result<u32, VmError> {
+    let l = vm.alloc_obj("Ljava/util/ArrayList;")?;
+    vm.invoke_virtual(l, "<init>()V", &[])?;
+    Ok(l)
+}
+fn map_put_boxed_int(vm: &mut Vm, map: u32, key: i32, val: Val) -> Result<(), VmError> {
+    let k = vm.alloc_obj("Ljava/lang/Integer;")?;
+    vm.set_instance_field(k, "value", Val::Int(key))?;
+    crate::javautil::native_map_put_pub(vm, &[Val::Ref(map), Val::Ref(k), val])?;
+    Ok(())
+}
+fn map_put_str(vm: &mut Vm, map: u32, key: &str, val: Val) -> Result<(), VmError> {
+    let k = vm.alloc_string(key);
+    crate::javautil::native_map_put_pub(vm, &[Val::Ref(map), Val::Ref(k), val])?;
+    Ok(())
+}
+fn native_parse_layout_tree(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let raw = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    // Root container (not returned; its first child is the tree root).
+    let root = vm.alloc_obj("Landroid/view/LayoutNode;")?;
+    let rname = vm.alloc_string("");
+    vm.set_instance_field(root, "name", Val::Ref(rname))?;
+    let rattrs = mk_hashmap(vm)?;
+    vm.set_instance_field(root, "attrs", Val::Ref(rattrs))?;
+    let rchildren = mk_arraylist(vm)?;
+    vm.set_instance_field(root, "children", Val::Ref(rchildren))?;
+    let rnamed = mk_hashmap(vm)?;
+    vm.set_instance_field(root, "named", Val::Ref(rnamed))?;
+    let rtypes = mk_hashmap(vm)?;
+    vm.set_instance_field(root, "attrTypes", Val::Ref(rtypes))?;
+    let rntypes = mk_hashmap(vm)?;
+    vm.set_instance_field(root, "namedTypes", Val::Ref(rntypes))?;
+    let avc = mk_hashmap(vm)?; vm.set_instance_field(root, "attrValueCache", Val::Ref(avc))?;
+    let tas = mk_hashmap(vm)?; vm.set_instance_field(root, "typedArrays", Val::Ref(tas))?;
+    let rac = mk_hashmap(vm)?; vm.set_instance_field(root, "resolvedAttrCache", Val::Ref(rac))?;
+    let r_idh = (rattrs as i32).wrapping_mul(0x9e3779b1u32 as i32);
+    vm.set_instance_field(root, "attrsId", Val::Int(r_idh))?;
+    vm.set_instance_field(root, "lastKeyTheme", Val::Int(-1))?;
+    vm.set_instance_field(root, "lastObjTheme", Val::Int(-1))?;
+    vm.set_instance_field(root, "lastKeyAttr", Val::Int(i32::MIN))?;
+    vm.set_instance_field(root, "lastObjAttr", Val::Int(0))?;
+    let mut stack: alloc::vec::Vec<u32> = alloc::vec![root];
+    for line in raw.split('\n') {
+        if line.is_empty() { continue; }
+        let parts: alloc::vec::Vec<&str> = line.split('\u{1}').collect();
+        if parts.len() < 2 { continue; }
+        let depth: i32 = parts[0].trim().parse().unwrap_or(0);
+        let name = parts[1];
+        let attrs = mk_hashmap(vm)?;
+        let named = mk_hashmap(vm)?;
+        let attr_types = mk_hashmap(vm)?;
+        let named_types = mk_hashmap(vm)?;
+        if parts.len() >= 3 && !parts[2].is_empty() {
+            for kv in parts[2].split('\u{2}') {
+                let eq = match kv.find('=') { Some(i) if i > 0 => i, _ => continue };
+                let k = &kv[..eq];
+                let mut v: &str = &kv[eq + 1..];
+                let mut vt: i32 = 0;
+                if let Some(sep) = v.rfind('\u{4}') {
+                    vt = v[sep + 1..].trim().parse().unwrap_or(0);
+                    v = &v[..sep];
+                }
+                if let Some(n) = k.strip_prefix('@') {
+                    let vs = vm.alloc_string(v);
+                    map_put_str(vm, named, n, Val::Ref(vs))?;
+                    // namedTypes stores Integer vt keyed by name string
+                    let kobj = vm.alloc_string(n);
+                    let vtobj = vm.alloc_obj("Ljava/lang/Integer;")?;
+                    vm.set_instance_field(vtobj, "value", Val::Int(vt))?;
+                    crate::javautil::native_map_put_pub(vm, &[Val::Ref(named_types), Val::Ref(kobj), Val::Ref(vtobj)])?;
+                } else {
+                    let ki: i32 = match k.trim().parse() { Ok(x) => x, Err(_) => continue };
+                    let vs = vm.alloc_string(v);
+                    map_put_boxed_int(vm, attrs, ki, Val::Ref(vs))?;
+                    let vtobj = vm.alloc_obj("Ljava/lang/Integer;")?;
+                    vm.set_instance_field(vtobj, "value", Val::Int(vt))?;
+                    map_put_boxed_int(vm, attr_types, ki, Val::Ref(vtobj))?;
+                }
+            }
+        }
+        let node = vm.alloc_obj("Landroid/view/LayoutNode;")?;
+        let ns = vm.alloc_string(name);
+        vm.set_instance_field(node, "name", Val::Ref(ns))?;
+        vm.set_instance_field(node, "attrs", Val::Ref(attrs))?;
+        let children = mk_arraylist(vm)?;
+        vm.set_instance_field(node, "children", Val::Ref(children))?;
+        vm.set_instance_field(node, "named", Val::Ref(named))?;
+        vm.set_instance_field(node, "attrTypes", Val::Ref(attr_types))?;
+        vm.set_instance_field(node, "namedTypes", Val::Ref(named_types))?;
+        let avc2 = mk_hashmap(vm)?; vm.set_instance_field(node, "attrValueCache", Val::Ref(avc2))?;
+        let tas2 = mk_hashmap(vm)?; vm.set_instance_field(node, "typedArrays", Val::Ref(tas2))?;
+        let rac2 = mk_hashmap(vm)?; vm.set_instance_field(node, "resolvedAttrCache", Val::Ref(rac2))?;
+        let idh = (attrs as i32).wrapping_mul(0x9e3779b1u32 as i32);
+        vm.set_instance_field(node, "attrsId", Val::Int(idh))?;
+        vm.set_instance_field(node, "lastKeyTheme", Val::Int(-1))?;
+        vm.set_instance_field(node, "lastObjTheme", Val::Int(-1))?;
+        vm.set_instance_field(node, "lastKeyAttr", Val::Int(i32::MIN))?;
+        vm.set_instance_field(node, "lastObjAttr", Val::Int(0))?;
+        let need = (depth as usize) + 1;
+        while stack.len() > need { stack.pop(); }
+        let parent = *stack.last().unwrap();
+        let pchildren = vm.get_instance_field(parent, "children")?.as_ref();
+        vm.invoke_virtual(pchildren, "add(Ljava/lang/Object;)Z", &[Val::Ref(node)])?;
+        stack.push(node);
+    }
+    let rchildren = vm.get_instance_field(root, "children")?.as_ref();
+    let size = vm.get_instance_field(rchildren, "size").map(|v| v.as_int()).unwrap_or(0);
+    let res = if size > 0 {
+        vm.invoke_virtual(rchildren, "get(I)Ljava/lang/Object;", &[Val::Int(0)])?
+    } else {
+        Val::Ref(0)
+    };
+    Ok(res)
+}
+
 pub fn register_android_natives(vm: &mut Vm) {
     kotlin_intrinsics(vm);
+    framework_intrinsics(vm);
     crate::net::register_android_net(vm);
     // `android.*` classes are defined by our own Kotlin framework DEX; here we
     // only register the native hooks their `external` methods resolve to.

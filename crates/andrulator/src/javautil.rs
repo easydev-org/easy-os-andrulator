@@ -4547,6 +4547,34 @@ pub fn native_map_put_if_absent_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmErr
     native_map_put(vm, a)
 }
 pub fn native_map_get_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { native_map_get(vm, a) }
+/// Unboxed `HashMap.get(Integer.valueOf(key))` for hot framework lookups.
+pub fn map_get_int_key(vm: &mut Vm, map: u32, key: i32) -> Option<Val> {
+    let (keys, vals, size) = map_arrays(vm, map);
+    if keys == 0 { return None; }
+    let n = match vm.obj(keys) {
+        Ok(o) => match &o.data { ObjData::Array(a) => size.min(a.len() as i32).max(0) as usize, _ => 0 },
+        Err(_) => 0,
+    };
+    for i in 0..n {
+        let kv = match vm.obj(keys) { Ok(o) => match &o.data { ObjData::Array(a) => a[i], _ => Val::Ref(0) }, Err(_) => Val::Ref(0) };
+        let matched = match kv {
+            Val::Int(x) => x == key,
+            Val::Ref(r) => {
+                if r == 0 { false } else {
+                    match vm.obj(r) {
+                        Ok(o) if o.class.starts_with("Ljava/lang/Integer;") || o.class.starts_with("Ljava/lang/Short;") || o.class.starts_with("Ljava/lang/Byte;") => vm.get_instance_field(r, "value").map(|v| v.as_int() == key).unwrap_or(false),
+                        _ => false,
+                    }
+                }
+            }
+            _ => false,
+        };
+        if matched {
+            return match vm.obj(vals) { Ok(o) => match &o.data { ObjData::Array(a) => a.get(i).copied(), _ => None }, Err(_) => None };
+        }
+    }
+    None
+}
 pub fn native_map_contains_key_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { native_map_contains_key(vm, a) }
 pub fn native_map_remove_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { native_map_remove(vm, a) }
 pub fn native_map_clear_pub(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { native_map_clear(vm, a) }

@@ -49,14 +49,10 @@ class PackageManager(private val context: Context?) {
     }
     private fun splitList(s: String): ArrayList<String> {
         val out = ArrayList<String>()
-        if (s.length == 0) return out
-        var start = 0
-        while (start < s.length) {
-            var i = start
-            while (i < s.length && s[i] != ',') i++
-            if (i > start) out.add(s.substring(start, i))
-            start = i + 1
-        }
+        if (s.isEmpty()) return out
+        // String.split is native; avoids an interpreted per-character loop over
+        // the app's full activity/permission list strings.
+        for (part in s.split(",")) if (part.isNotEmpty()) out.add(part)
         return out
     }
     private fun joinList(xs: Array<String>): String {

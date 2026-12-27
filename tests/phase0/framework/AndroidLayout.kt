@@ -19,11 +19,15 @@ import android.widget.TextView
  */
 class LayoutNode(val name: String, @JvmField val attrs: HashMap<Int, String>, @JvmField val children: ArrayList<LayoutNode>) {
     @JvmField val attrsId: Int = System.identityHashCode(attrs)
-    @JvmField val named: HashMap<String, String> = HashMap()
+    @JvmField var named: HashMap<String, String> = HashMap()
     /** Raw Res_value type per attribute resource id (0 = unknown). */
-    @JvmField val attrTypes: HashMap<Int, Int> = HashMap()
+    @JvmField var attrTypes: HashMap<Int, Int> = HashMap()
     /** Raw Res_value type per named attribute (0 = unknown). */
-    @JvmField val namedTypes: HashMap<String, Int> = HashMap()
+    @JvmField var namedTypes: HashMap<String, Int> = HashMap()
+    constructor(name: String, attrs: HashMap<Int, String>, children: ArrayList<LayoutNode>,
+                named: HashMap<String, String>, attrTypes: HashMap<Int, Int>, namedTypes: HashMap<String, Int>) : this(name, attrs, children) {
+        this.named = named; this.attrTypes = attrTypes; this.namedTypes = namedTypes
+    }
     /** Shared per-node AttrValue cache (AttributeSetImpl is created several times per node). */
     @JvmField val attrValueCache: HashMap<Int, android.util.AttrValue> = HashMap()
     // Resolved TypedArray snapshots for obtainStyledAttributes(node, attrs, defStyleAttr, defStyleRes)
@@ -57,15 +61,36 @@ class LayoutNode(val name: String, @JvmField val attrs: HashMap<Int, String>, @J
         typedArrays[keyOf(themeId, attrs, defStyleAttr, defStyleRes)] = arrayOf(attrs, themeId, defStyleAttr, defStyleRes, snap)
         lastKeyAttrs = attrs; lastKeyTheme = themeId; lastKeyAttr = defStyleAttr; lastKeyRes = defStyleRes; lastKeyVal = snap
     }
+    // Whole TypedArray instances by the same key (obtainStyledAttributes returns
+    // the same read-only TypedArray for repeated inflations of this node).
+    @JvmField val typedArrayObjs: HashMap<Long, Any> = HashMap()
+    fun getTypedArrayObj(themeId: Int, attrs: IntArray, defStyleAttr: Int, defStyleRes: Int): Any? {
+        if (lastObjAttrs === attrs && lastObjTheme == themeId && lastObjAttr == defStyleAttr && lastObjRes == defStyleRes) return lastObjVal
+        val e = typedArrayObjs[keyOf(themeId, attrs, defStyleAttr, defStyleRes)] ?: return null
+        val arr = e as Array<Any>
+        if ((arr[0] as IntArray) !== attrs || arr[1] != themeId || arr[2] != defStyleAttr || arr[3] != defStyleRes) return null
+        lastObjAttrs = attrs; lastObjTheme = themeId; lastObjAttr = defStyleAttr; lastObjRes = defStyleRes; lastObjVal = arr[4]
+        return arr[4]
+    }
+    fun putTypedArrayObj(themeId: Int, attrs: IntArray, defStyleAttr: Int, defStyleRes: Int, obj: Any) {
+        if (typedArrayObjs.size >= 32) return
+        typedArrayObjs[keyOf(themeId, attrs, defStyleAttr, defStyleRes)] = arrayOf(attrs, themeId, defStyleAttr, defStyleRes, obj)
+        lastObjAttrs = attrs; lastObjTheme = themeId; lastObjAttr = defStyleAttr; lastObjRes = defStyleRes; lastObjVal = obj
+    }
+    private var lastObjAttrs: IntArray? = null
+    private var lastObjTheme: Int = -1
+    private var lastObjAttr: Int = 0
+    private var lastObjRes: Int = 0
+    private var lastObjVal: Any? = null
     // Resolved XML attribute strings per Theme instance (or a sentinel for null theme).
     @JvmField val resolvedAttrCache: HashMap<Int, HashMap<Int, String>> = HashMap()
 }
 
-private val MISSING_ATTR = android.util.AttrValue()
+@JvmField internal val MISSING_ATTR = android.util.AttrValue()
 
 /** Parsed layout trees by raw host encoding (immutable; shared across
  * LayoutInflater instances). */
-private val layoutTreeCache: HashMap<String, LayoutNode> = HashMap()
+@JvmField internal val layoutTreeCache: HashMap<String, LayoutNode> = HashMap()
 
 object XmlAttrs {
     // android:* attribute resource ids
@@ -168,18 +193,24 @@ object XmlAttrs {
 }
 
 /** Resolve attributes for a view being inflated (like obtainStyledAttributes). */
-class LayoutAttrResolver(val context: Context?, val node: LayoutNode) {
-    private val theme: Resources.Theme? = try { context?.getTheme() } catch (e: Throwable) { null }
-    private val res: Resources? = try { context?.resources } catch (e: Throwable) { null }
-    private val typed: HashMap<Int, String> = node.resolvedAttrCache.get(themeKey()) ?: HashMap<Int, String>().also { node.resolvedAttrCache[themeKey()] = it }
-    private fun themeKey(): Int = theme?.themeId ?: 0
+class LayoutAttrResolver(@JvmField val context: Context?, @JvmField val node: LayoutNode) {
+    @JvmField val theme: Resources.Theme? = try { context?.getTheme() } catch (e: Throwable) { null }
+    @JvmField val res: Resources? = try { context?.resources } catch (e: Throwable) { null }
+    @JvmField val themeId: Int = theme?.themeId ?: 0
+    @JvmField val typed: HashMap<Int, String> = node.resolvedAttrCache[themeId] ?: HashMap<Int, String>().also { node.resolvedAttrCache[themeId] = it }
+    // Single-entry fast path: most views query the same attr (id/text/background)
+    // several times in a row during inflation.
+    @JvmField var lastAttr: Int = Int.MIN_VALUE
+    @JvmField var lastVal: String? = null
     private fun value(attr: Int): String? {
+        if (attr == lastAttr) return lastVal
         val c = typed[attr]
-        if (c != null) return c
+        if (c != null) { lastAttr = attr; lastVal = c; return c }
         val raw = node.attrs[attr]
-        if (raw == null) { typed[attr] = ""; return null }
+        if (raw == null) { typed[attr] = ""; lastAttr = attr; lastVal = ""; return null }
         val v = resolveRaw(attr, raw)
         typed[attr] = v
+        lastAttr = attr; lastVal = v
         return v
     }
     private fun resolveRaw(attr: Int, raw: String): String {
@@ -233,7 +264,30 @@ class LayoutAttrResolver(val context: Context?, val node: LayoutNode) {
         }
         return raw
     }
-    fun has(attr: Int): Boolean { val v = value(attr); return v != null && v != "" }
+    fun has(attr: Int): Boolean {
+        // Only XML attributes count for LayoutAttrResolver.has; missing attrs
+        // never need theme resolution. Cache misses as "" so repeated probes
+        // for the same absent attr are a single map hit.
+        if (attr == lastAttr) return lastVal != null && lastVal != ""
+        val c = typed[attr]
+        if (c != null) { lastAttr = attr; lastVal = c; return c != "" }
+        if (!node.attrs.containsKey(attr)) { typed[attr] = ""; lastAttr = attr; lastVal = ""; return false }
+        return hasValue(attr)
+    }
+    private fun hasValue(attr: Int): Boolean {
+        val raw = node.attrs[attr] ?: return false
+        val v = resolveRaw(attr, raw)
+        typed[attr] = v; lastAttr = attr; lastVal = v
+        return v != ""
+    }
+    internal fun computeValue(attr: Int): String? {
+        val raw = node.attrs[attr]
+        if (raw == null) { typed[attr] = ""; lastAttr = attr; lastVal = ""; return null }
+        val v = resolveRaw(attr, raw)
+        typed[attr] = v
+        lastAttr = attr; lastVal = v
+        return v
+    }
     fun str(attr: Int): String = value(attr) ?: ""
     fun int(attr: Int, def: Int): Int = value(attr)?.toIntOrNull() ?: def
     /** Integer attribute that may also be a dimension (layout_width/height, margins). */
@@ -455,6 +509,18 @@ open class AttributeSetImpl(val node: LayoutNode, private val contextRef: Contex
         node.attrValueCache[attrId] = a
         return a
     }
+    fun getAttrImpl(attrId: Int): android.util.AttrValue? {
+        val cached = node.attrValueCache[attrId]
+        if (cached != null) return if (cached === MISSING_ATTR) null else cached
+        val v = node.attrs[attrId]
+        if (v == null) { node.attrValueCache[attrId] = MISSING_ATTR; return null }
+        val vt = node.attrTypes[attrId] ?: 0
+        val a: android.util.AttrValue = if (vt != 0) android.util.AttrValue.ofTyped(v, vt)
+            else if (v.startsWith("#")) { val x = android.util.AttrValue(); x.type = 0x1c; x.data = parseHexColor(v); x }
+            else android.util.AttrValue.of(v)
+        node.attrValueCache[attrId] = a
+        return a
+    }
     private fun parseHexColor(s: String): Int {
         val h = s.substring(1)
         return try {
@@ -515,7 +581,9 @@ open class LayoutInflater(val context: Context?) {
         if (layoutTreeCache.size < 512) layoutTreeCache[raw] = parsed
         return parsed
     }
-    private fun parseLayoutTreeUncached(raw: String): LayoutNode? {
+    private fun parseLayoutTreeUncached(raw: String): LayoutNode? = nativeParseTree(raw)
+    private fun nativeParseTree(raw: String): LayoutNode? = parseLayoutTreeKt(raw)
+    private fun parseLayoutTreeKt(raw: String): LayoutNode? {
         val lines = raw.split('\n')
         val root = LayoutNode("", HashMap(), ArrayList())
         val stack = ArrayList<LayoutNode>()
@@ -552,10 +620,7 @@ open class LayoutInflater(val context: Context?) {
                     }
                 }
             }
-            val node = LayoutNode(name, attrs, ArrayList())
-            node.named.putAll(named)
-            node.attrTypes.putAll(attrTypes)
-            node.namedTypes.putAll(namedTypes)
+            val node = LayoutNode(name, attrs, ArrayList(), named, attrTypes, namedTypes)
             while (stack.size > depth + 1) stack.removeAt(stack.size - 1)
             stack.get(stack.size - 1).children.add(node)
             stack.add(node)

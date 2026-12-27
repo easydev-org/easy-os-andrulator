@@ -341,7 +341,7 @@ open class View : ViewParent {
     open fun isDirty(): Boolean = invalidated
     open fun markDirty() { invalidated = true }
     open fun getUniqueDrawingId(): Long = handle
-    private var mId: Int = -1
+    @JvmField var mId: Int = -1
     open fun setId(id: Int) { mId = id }
     open fun getId(): Int = mId
     @Suppress("UNCHECKED_CAST")

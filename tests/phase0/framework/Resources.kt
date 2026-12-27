@@ -12,6 +12,18 @@ private val attrAliasCache: HashMap<Int, Int> = HashMap()
 /** Resolved theme attribute values keyed by the identity of an immutable
  * theme attr map (copy-on-write: every theme mutation installs a new map). */
 private var nextThemeId: Int = 1
+/** Interns immutable theme attr maps by content: contexts cloned with the
+ * same style chain share one themeId so TypedArray/TypedValue caches hit. */
+private val themeIntern: HashMap<HashMap<Int, TypedValue>, Int> = HashMap()
+private val resolvedByTheme: HashMap<Int, HashMap<Int, TypedValue?>> = HashMap()
+private val rawByTheme: HashMap<Int, HashMap<String, String>> = HashMap()
+private fun internThemeId(m: HashMap<Int, TypedValue>): Int {
+    val existing = themeIntern[m]
+    if (existing != null) return existing
+    val id = nextThemeId++
+    if (themeIntern.size < 4096) themeIntern[m] = id
+    return id
+}
 private fun frameworkAttrAliasFor(res: Resources, attr: Int): Int {
     val c = attrAliasCache[attr]
     if (c != null) return c
@@ -21,8 +33,8 @@ private fun frameworkAttrAliasFor(res: Resources, attr: Int): Int {
     attrAliasCache[attr] = appAttr
     return appAttr
 }
-private val MISSING_TV = TypedValue()
-private val EMPTY_STYLE_MAP = HashMap<Int, TypedValue>()
+@JvmField internal val MISSING_TV = TypedValue().also { it.type = -1 }
+@JvmField internal val EMPTY_STYLE_MAP = HashMap<Int, TypedValue>()
 
 /** Real resource access backed by the APK's resources.arsc (host hooks). */
 open class Resources {
@@ -439,16 +451,20 @@ open class Resources {
         private var typedThemeCache: HashMap<Any, Array<Any?>> = HashMap()
         private fun bindAttrs(next: HashMap<Int, TypedValue>) {
             attrs = next
-            // Any theme mutation (applyStyle/setTo) invalidates cached TypedArrays.
-            themeId = nextThemeId++
-            resolvedMap = HashMap()
-            rawMap = HashMap()
+            // Any theme mutation (applyStyle/setTo) gets a fresh content-interned
+            // themeId; resolved/raw caches are shared per themeId.
+            val id = internThemeId(next)
+            themeId = id
+            resolvedMap = resolvedByTheme.getOrPut(id) { HashMap() }
+            rawMap = rawByTheme.getOrPut(id) { HashMap() }
             typedThemeCache = HashMap()
         }
         private fun invalidateCache() { typedThemeCache.clear() }
-        private fun ownResolved(): HashMap<Int, TypedValue?> = resolvedMap
-        private fun ownRaw(): HashMap<String, String> = rawMap
         constructor() : this(Resources())
+        init {
+            resolvedByTheme[themeId] = resolvedMap
+            rawByTheme[themeId] = rawMap
+        }
 
         fun setTo(other: Theme) {
             bindAttrs(other.attrs)
@@ -465,7 +481,7 @@ open class Resources {
             // override existing attrs; parent-chain items only fill gaps.
             // Cache the result by (immutable attrs map identity, style):
             // ContextThemeWrappers cloned via setTo() apply the same styles.
-            val key = (System.identityHashCode(attrs).toLong() shl 32) or (style.toLong() and 0xffffffffL)
+            val key = (themeId.toLong() shl 32) or (style.toLong() and 0xffffffffL)
             val cached = applyStyleCache[key]
             if (cached != null) {
                 bindAttrs(cached)
@@ -576,8 +592,7 @@ open class Resources {
             val c = rawMap[raw]
             if (c != null) return c
             val v = resolveRawStringUncached(raw)
-            val own = ownRaw()
-            if (own.size < 4096) own[raw] = v
+            if (rawMap.size < 4096) rawMap[raw] = v
             return v
         }
         private fun resolveRawStringUncached(raw: String): String {
@@ -626,28 +641,19 @@ open class Resources {
             return out
         }
         fun resolveAttrValue(attr: Int): TypedValue? {
-            val resolvedCache = resolvedMap
-            val cached = resolvedCache.get(attr)
-            if (cached != null) {
-                if (cached === MISSING_TV) return null
-                val ret = TypedValue()
-                ret.type = cached.type; ret.data = cached.data; ret.resourceId = cached.resourceId; ret.string = cached.string
-                return ret
-            }
-            val tv = attrs.get(attr)
+            val cached = resolvedMap[attr]
+            if (cached != null) return if (cached === MISSING_TV) null else cached
+            val tv = attrs[attr]
             val res: TypedValue? = if (tv == null) frameworkAttrDefault(attr) else {
                 val out = TypedValue()
                 resolveValue(tv, out, true, 0)
                 out
             }
-            val own = ownResolved()
             if (res != null) {
-                own[attr] = res
-                val ret = TypedValue()
-                ret.type = res.type; ret.data = res.data; ret.resourceId = res.resourceId; ret.string = res.string
-                return ret
+                resolvedMap[attr] = res
+                return res
             }
-            own[attr] = MISSING_TV
+            resolvedMap[attr] = MISSING_TV
             return null
         }
         /**
@@ -860,16 +866,16 @@ private fun getSystemResources(): Resources { var r = systemResources; if (r == 
 
 /** A resolved set of attribute values (obtainStyledAttributes). */
 class TypedArray {
-    var length: Int = 0
-    var changingConfigurations: Int = 0
-    private var attrIds: IntArray = IntArray(0)
-    private var types: IntArray = IntArray(0)
-    private var datas: IntArray = IntArray(0)
-    private var strings: Array<String?> = arrayOfNulls(0)
-    private var resourceIds: IntArray = IntArray(0)
-    private var values: Array<TypedValue?> = arrayOfNulls(0)
-    private var resRef: Resources? = null
-    private var themeRef: Resources.Theme? = null
+    @JvmField var length: Int = 0
+    @JvmField var changingConfigurations: Int = 0
+    @JvmField var attrIds: IntArray = IntArray(0)
+    @JvmField var types: IntArray = IntArray(0)
+    @JvmField var datas: IntArray = IntArray(0)
+    @JvmField var strings: Array<String?> = arrayOfNulls(0)
+    @JvmField var resourceIds: IntArray = IntArray(0)
+    @JvmField var values: Array<TypedValue?> = arrayOfNulls(0)
+    @JvmField var resRef: Resources? = null
+    @JvmField var themeRef: Resources.Theme? = null
 
     internal fun initArray(id: Int) {
         // typed array resource (array of values)
@@ -944,11 +950,8 @@ class TypedArray {
         types = IntArray(n); datas = IntArray(n); strings = arrayOfNulls(n); resourceIds = IntArray(n); values = arrayOfNulls(n)
         // 1) explicit attributes from the XML AttributeSet
         if (set is android.view.AttributeSetImpl) {
-            val nodeAttrs = set.node.attrs
             for (i in 0 until n) {
-                val aid = attrs[i]
-                if (!nodeAttrs.containsKey(aid)) continue
-                val a = set.getAttr(aid)
+                val a = set.getAttr(attrs[i])
                 if (a != null) {
                     val tv = TypedValue()
                     if (a.type == 1) { tv.type = 1; tv.data = a.data; tv.resourceId = a.data }
@@ -984,11 +987,20 @@ class TypedArray {
         // defStyleRes (each merged with its parent chain, earlier wins).
         val xs = if (set is android.util.AttributeSet) try { set.getStyleAttribute() } catch (e: Throwable) { 0 } else 0
         val styled: HashMap<Int, TypedValue> = if (xs == 0 && defStyleAttr == 0 && defStyleRes == 0) EMPTY_STYLE_MAP else theme.collectMergedStyles(xs, defStyleAttr, defStyleRes)
-        for (i in 0 until n) {
-            if (types[i] == 0) {
-                val raw = styled[attrs[i]]
-                val tv = if (raw != null) theme.resolveRaw(raw) else theme.resolveAttrValue(attrs[i])
-                if (tv != null) { types[i] = tv.type; datas[i] = tv.data; resourceIds[i] = tv.resourceId; strings[i] = tv.string?.toString(); values[i] = tv }
+        if (styled !== EMPTY_STYLE_MAP) {
+            for (i in 0 until n) {
+                if (types[i] == 0) {
+                    val raw = styled[attrs[i]]
+                    val tv = if (raw != null) theme.resolveRaw(raw) else theme.resolveAttrValue(attrs[i])
+                    if (tv != null) { types[i] = tv.type; datas[i] = tv.data; resourceIds[i] = tv.resourceId; strings[i] = tv.string?.toString(); values[i] = tv }
+                }
+            }
+        } else {
+            for (i in 0 until n) {
+                if (types[i] == 0) {
+                    val tv = theme.resolveAttrValue(attrs[i])
+                    if (tv != null) { types[i] = tv.type; datas[i] = tv.data; resourceIds[i] = tv.resourceId; strings[i] = tv.string?.toString(); values[i] = tv }
+                }
             }
         }
         if (nodeKey != null) nodeKey.putTypedArrayCache(theme.themeId, attrs, defStyleAttr, defStyleRes, snapshot())
