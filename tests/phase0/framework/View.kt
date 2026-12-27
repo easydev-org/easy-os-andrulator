@@ -346,8 +346,14 @@ open class View : ViewParent {
     }
     internal fun consumeLayoutRequest(): Boolean { val r = layoutRequested; layoutRequested = false; return r }
     internal fun consumeInvalidated(): Boolean { val r = invalidated; invalidated = false; return r }
-    internal fun clearDirtyRecursive() {
+    internal fun clearLayoutRequestedRecursive() {
         layoutRequested = false
+        for (c in children) c.clearLayoutRequestedRecursive()
+    }
+    internal fun clearDirtyRecursive() {
+        // layoutRequested is cleared before measure/layout dispatch (see
+        // ViewRootImpl.performTraversals); do not clear it here or a
+        // requestLayout() issued from a pre-draw listener is lost.
         invalidated = false
         for (c in children) c.clearDirtyRecursive()
     }
@@ -476,7 +482,19 @@ open class View : ViewParent {
     open fun bringToFront() { }
     open fun getHitRect(outRect: android.graphics.Rect) { outRect.set(left, top, right, bottom) }
     open fun getMatrix(): android.graphics.Matrix = android.graphics.Matrix()
-    open fun setVisibility(v: Int) { visibilityValue = v; onVisibilityChanged(this, v) }
+    open fun setVisibility(v: Int) {
+        val old = visibilityValue
+        visibilityValue = v
+        onVisibilityChanged(this, v)
+        // Android View.setVisibility: a change between VISIBLE and GONE
+        // triggers requestLayout() on the view and its ancestors (INVISIBLE
+        // only invalidates), so a view that becomes visible after the first
+        // measure gets measured/laid out (and can receive touch events).
+        if ((old == GONE) != (v == GONE)) {
+            requestLayout()
+            invalidate()
+        }
+    }
     open fun onVisibilityChanged(changedView: View?, visibility: Int) { }
     open fun getVisibility(): Int = visibilityValue
     open fun isVisibleToUser(): Boolean = isShown()

@@ -347,6 +347,11 @@ open class ViewRootImpl {
         val hspec = View.MeasureSpec.makeMeasureSpec(rootHeight, View.MeasureSpec.EXACTLY)
         v.measure(wspec, hspec)
         v.layout(0, 0, rootWidth, rootHeight)
+        // Android clears the layout-requested flag during measure/layout;
+        // requestLayout() calls made afterwards (e.g. from a pre-draw listener
+        // that makes a GONE view visible) must survive to schedule the next
+        // traversal.
+        v.clearLayoutRequestedRecursive()
         traversalCount++
         lastTraversalTime = Looper.now()
         // dispatch pre-draw / global layout observers
