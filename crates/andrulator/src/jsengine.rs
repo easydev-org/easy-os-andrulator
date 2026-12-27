@@ -38,6 +38,7 @@ pub struct Func {
     pub params: Vec<String>,
     pub body: Vec<Stmt>,
     pub env: Env,
+    pub is_async: bool,
 }
 
 #[derive(Clone)]
@@ -159,6 +160,23 @@ impl JsVal {
 
 fn obj(k: ObjKind) -> JsVal {
     JsVal::Obj(Rc::new(RefCell::new(Obj { kind: k })))
+}
+
+fn promise_val(v: JsVal) -> JsVal {
+    let mut m = BTreeMap::new();
+    m.insert(String::from("__promise"), JsVal::Bool(true));
+    m.insert(String::from("__value"), v);
+    obj(ObjKind::Plain(m))
+}
+fn is_promise(v: &JsVal) -> Option<JsVal> {
+    if let JsVal::Obj(o) = v {
+        if let ObjKind::Plain(m) = &o.borrow().kind {
+            if matches!(m.get("__promise"), Some(JsVal::Bool(true))) {
+                return Some(m.get("__value").cloned().unwrap_or(JsVal::Undefined));
+            }
+        }
+    }
+    None
 }
 
 // ---------------------------------------------------------------------------
@@ -546,6 +564,7 @@ enum Expr {
     Array(Vec<Expr>),
     Object(Vec<(String, Expr)>),
     Func(Vec<String>, Vec<Stmt>),
+    AsyncFunc(Vec<String>, Vec<Stmt>),
 }
 
 // ---------------------------------------------------------------------------
@@ -623,19 +642,7 @@ impl Parser {
         if self.is_ident("class") { self.pos += 1; self.skip_class(); return Stmt::Block(Vec::new()); }
         if self.is_ident("var") || self.is_ident("let") || self.is_ident("const") {
             self.pos += 1;
-            let name = self.ident_name();
-            let init = if self.eat_punct("=") { Some(self.expr()) } else { None };
-            while self.eat_punct(",") {
-                let n2 = self.ident_name();
-                let i2 = if self.eat_punct("=") { Some(self.expr()) } else { None };
-                // Represent extra declarators by wrapping in a block.
-                let first = Stmt::Var(name.clone(), init.clone());
-                let rest = Stmt::Var(n2, i2);
-                self.eat_punct(";");
-                return Stmt::Block(alloc::vec![first, rest]);
-            }
-            self.eat_punct(";");
-            return Stmt::Var(name, init);
+            return self.var_decl();
         }
         if self.eat_ident("function") {
             let name = self.ident_name();
@@ -648,7 +655,7 @@ impl Parser {
                 let name = self.ident_name();
                 let params = self.params();
                 let body = self.block();
-                return Stmt::FuncDecl(name, params, body);
+                return Stmt::FuncDecl(format!("\u{1}async\u{1}{}", name), params, body);
             }
         }
         if self.eat_ident("if") {
@@ -693,12 +700,21 @@ impl Parser {
         self.eat_punct(";");
         Stmt::Expr(e)
     }
+    fn var_decl(&mut self) -> Stmt {
+        // One or more declarators: `const a = 1, b = 2, c;`
+        let mut decls: Vec<Stmt> = Vec::new();
+        loop {
+            let name = self.ident_name();
+            let init = if self.eat_punct("=") { Some(self.assign()) } else { None };
+            decls.push(Stmt::Var(name, init));
+            if !self.eat_punct(",") { break; }
+        }
+        if decls.len() == 1 { decls.pop().unwrap() } else { Stmt::Block(decls) }
+    }
     fn stmt_no_semi(&mut self) -> Stmt {
         // var/let/const decl inside for-init (without consuming ';')
         self.pos += 1;
-        let name = self.ident_name();
-        let init = if self.eat_punct("=") { Some(self.expr()) } else { None };
-        Stmt::Var(name, init)
+        self.var_decl()
     }
     fn params(&mut self) -> Vec<String> {
         let mut out = Vec::new();
@@ -712,8 +728,14 @@ impl Parser {
     }
     fn expr(&mut self) -> Expr { self.assign() }
     fn try_arrow(&mut self) -> Option<Expr> {
-        // Lookahead for `ident =>` or `(params) =>`
+        // Lookahead for `ident =>` or `(params) =>` (optionally `async`).
         let save = self.pos;
+        let mut is_async = false;
+        if self.is_ident("async") {
+            let p2 = self.pos + 1;
+            let next_ok = matches!(self.toks.get(p2), Some(Tok::Punct(p)) if p == "(") || matches!(self.toks.get(p2), Some(Tok::Ident(_)));
+            if next_ok { self.pos += 1; is_async = true; }
+        }
         let mut params = Vec::new();
         if let Tok::Ident(n) = self.peek().clone() {
             self.pos += 1;
@@ -729,7 +751,12 @@ impl Parser {
             if !self.eat_punct(")") || !self.eat_punct("=>") { self.pos = save; return None; }
         } else { return None; }
         let body = if self.is_punct("{") { self.block() } else { alloc::vec![Stmt::Return(Some(self.assign()))] };
-        Some(Expr::Func(params, body))
+        if is_async {
+            // Encode async arrows as a call to the async wrapper: Func name marker.
+            Some(Expr::AsyncFunc(params, body))
+        } else {
+            Some(Expr::Func(params, body))
+        }
     }
     fn assign(&mut self) -> Expr {
         if let Some(f) = self.try_arrow() { return f; }
@@ -813,7 +840,7 @@ impl Parser {
         }
         if self.eat_ident("typeof") { let e = self.unary(); return Expr::Unary(String::from("typeof"), Box::new(e)); }
         if self.eat_ident("void") { let e = self.unary(); return Expr::Unary(String::from("void"), Box::new(e)); }
-        if self.eat_ident("await") { return self.unary(); }
+        if self.eat_ident("await") { let e = self.unary(); return Expr::Unary(String::from("await"), Box::new(e)); }
         if self.eat_ident("new") {
             let e = self.postfix();
             return match e {
@@ -908,6 +935,10 @@ pub struct JsState {
     pub doc_obj: JsVal,
     pub timers: Vec<(f64, JsVal)>,
     pub now: f64,
+    /// ES module export tables keyed by asset path (object values).
+    pub modules: BTreeMap<String, JsVal>,
+    /// Last value passed to a Promise executor's resolve callback.
+    pub last_resolved: Option<JsVal>,
 }
 
 fn node_val(id: usize) -> JsVal {
@@ -945,18 +976,26 @@ impl<'a, 'h> Interp<'a, 'h> {
     }
     fn run_program(&mut self, stmts: &[Stmt]) -> Result<JsVal, VmError> {
         let mut last = JsVal::Undefined;
+        let top = self.depth == 0;
+        let mut idx = 0usize;
         for s in stmts {
             match self.exec(s)? {
                 Flow::Normal(v) => last = v,
-                Flow::Return(v) => return Ok(v),
-                Flow::Break | Flow::Continue => break,
+                // A top-level return/break (mis-parsed constructs in large
+                // bundles) must not abort the rest of the module: exports at
+                // the end of the file still have to run.
+                Flow::Return(v) => {
+                    if top { last = v; }
+                    else { return Ok(v); }
+                }
+                Flow::Break | Flow::Continue => { if !top { break; } }
             }
+            idx += 1;
         }
         Ok(last)
     }
     fn exec(&mut self, s: &Stmt) -> Result<Flow, VmError> {
-        self.steps += 1;
-        if self.steps > 150_000 { return Ok(Flow::Normal(JsVal::Undefined)); }
+        if self.steps > 8_000_000 { return Ok(Flow::Normal(JsVal::Undefined)); }
         match s {
             Stmt::Var(name, init) => {
                 let v = match init { Some(e) => self.eval(e)?, None => JsVal::Undefined };
@@ -964,8 +1003,9 @@ impl<'a, 'h> Interp<'a, 'h> {
                 Ok(Flow::Normal(JsVal::Undefined))
             }
             Stmt::FuncDecl(name, params, body) => {
-                let f = JsVal::Func(Rc::new(Func { name: name.clone(), params: params.clone(), body: body.clone(), env: self.state.env.clone() }));
-                self.state.env.declare(name, f);
+                let (plain, is_async) = if let Some(rest) = name.strip_prefix("\u{1}async\u{1}") { (String::from(rest), true) } else { (name.clone(), false) };
+                let f = JsVal::Func(Rc::new(Func { name: plain.clone(), params: params.clone(), body: body.clone(), env: self.state.env.clone(), is_async }));
+                self.state.env.declare(&plain, f);
                 Ok(Flow::Normal(JsVal::Undefined))
             }
             Stmt::Expr(e) => Ok(Flow::Normal(self.eval(e)?)),
@@ -1020,7 +1060,7 @@ impl<'a, 'h> Interp<'a, 'h> {
     }
     fn eval(&mut self, e: &Expr) -> Result<JsVal, VmError> {
         self.steps += 1;
-        if self.steps > 150_000 { return Ok(JsVal::Undefined); }
+        if self.steps > 8_000_000 { return Ok(JsVal::Undefined); }
         match e {
             Expr::Num(n) => Ok(JsVal::Num(*n)),
             Expr::Str(s) => Ok(JsVal::Str(s.clone())),
@@ -1039,7 +1079,8 @@ impl<'a, 'h> Interp<'a, 'h> {
                 for (k, v) in items { let vv = self.eval(v)?; m.insert(k.clone(), vv); }
                 Ok(obj(ObjKind::Plain(m)))
             }
-            Expr::Func(params, body) => Ok(JsVal::Func(Rc::new(Func { name: String::from("anonymous"), params: params.clone(), body: body.clone(), env: self.state.env.clone() }))),
+            Expr::Func(params, body) => Ok(JsVal::Func(Rc::new(Func { name: String::from("anonymous"), params: params.clone(), body: body.clone(), env: self.state.env.clone(), is_async: false }))),
+            Expr::AsyncFunc(params, body) => Ok(JsVal::Func(Rc::new(Func { name: String::from("anonymous"), params: params.clone(), body: body.clone(), env: self.state.env.clone(), is_async: true }))),
             Expr::Member(base, name) => {
                 let b = self.eval(base)?;
                 self.get_prop(&b, name)
@@ -1087,6 +1128,10 @@ impl<'a, 'h> Interp<'a, 'h> {
                         Ok(JsVal::Str(String::from(t)))
                     }
                     "void" => { self.eval(inner)?; Ok(JsVal::Undefined) }
+                    "await" => {
+                        let v = self.eval(inner)?;
+                        Ok(is_promise(&v).unwrap_or(v))
+                    }
                     "++" | "--" => {
                         let cur = self.eval(inner)?.to_num();
                         let nv = if op == "++" { cur + 1.0 } else { cur - 1.0 };
@@ -1129,6 +1174,15 @@ impl<'a, 'h> Interp<'a, 'h> {
                         Ok(obj(ObjKind::Plain(m)))
                     }
                     "Array" => Ok(obj(ObjKind::Array(Vec::new()))),
+                    "Promise" => {
+                        let ex = vals.get(0).cloned().unwrap_or(JsVal::Undefined);
+                        self.state.last_resolved = None;
+                        let resolve = JsVal::Func(Rc::new(Func { name: String::from("__promise_resolve"), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false }));
+                        let reject = resolve.clone();
+                        let _ = self.invoke(ex, None, String::new(), alloc::vec![resolve, reject]);
+                        let v = self.state.last_resolved.take().unwrap_or(JsVal::Undefined);
+                        Ok(promise_val(v))
+                    }
                     _ => Ok(obj(ObjKind::Plain(BTreeMap::new()))),
                 }
             }
@@ -1222,6 +1276,21 @@ impl<'a, 'h> Interp<'a, 'h> {
         match func {
             JsVal::Func(f) => {
                 if self.depth > 64 { return Ok(JsVal::Undefined); }
+                if f.name == "__promise_then" {
+                    // args[0] = onFulfilled callback
+                    let val = recv.and_then(|r| is_promise(&r)).unwrap_or(JsVal::Undefined);
+                    let cb = args.get(0).cloned().unwrap_or(JsVal::Undefined);
+                    let r = self.invoke(cb, None, String::new(), alloc::vec![val])?;
+                    return Ok(promise_val(r));
+                }
+                if f.name == "__promise_resolve" {
+                    self.state.last_resolved = Some(args.get(0).cloned().unwrap_or(JsVal::Undefined));
+                    return Ok(JsVal::Undefined);
+                }
+                if matches!(f.name.as_str(), "__export" | "__mod" | "__modns") {
+                    let helper = obj(ObjKind::Native(String::from("modhelper")));
+                    return self.invoke(helper, None, f.name.clone(), args);
+                }
                 let env = f.env.child();
                 if let Some(r) = &recv { env.declare("this", r.clone()); } else { env.declare("this", self.state.window_obj.clone()); }
                 for (i, p) in f.params.iter().enumerate() { env.declare(p, args.get(i).cloned().unwrap_or(JsVal::Undefined)); }
@@ -1232,7 +1301,8 @@ impl<'a, 'h> Interp<'a, 'h> {
                 let r = self.run_program(&f.body);
                 self.depth -= 1;
                 self.state.env = prev;
-                match r { Ok(v) => Ok(v), Err(e) => Err(e) }
+                let out = match r { Ok(v) => v, Err(e) => return Err(e) };
+                if f.is_async { Ok(promise_val(out)) } else { Ok(out) }
             }
             JsVal::Obj(o) => {
                 // native/host object: method dispatch by name
@@ -1259,6 +1329,59 @@ impl<'a, 'h> Interp<'a, 'h> {
                         "parse" => {
                             let s = args.get(0).map(|v| v.to_str()).unwrap_or_default();
                             return Ok(match crate::jsbridge::parse_json(&s) { Some(j) => val_of(&j), None => JsVal::Undefined });
+                        }
+                        _ => return Ok(JsVal::Undefined),
+                    }
+                }
+                if kind_tag == "modhelper" {
+                    match name.as_str() {
+                        "__export" => {
+                            let path = args.get(0).map(|v| v.to_str()).unwrap_or_default();
+                            let key = args.get(1).map(|v| v.to_str()).unwrap_or_default();
+                            let val = args.get(2).cloned().unwrap_or(JsVal::Undefined);
+                            let m = self.state.modules.entry(path).or_insert_with(|| obj(ObjKind::Plain(BTreeMap::new())));
+                            if let JsVal::Obj(o) = m { if let ObjKind::Plain(ref mut pm) = o.borrow_mut().kind { pm.insert(key, val); } }
+                            return Ok(JsVal::Undefined);
+                        }
+                        "__mod" => {
+                            let path = args.get(0).map(|v| v.to_str()).unwrap_or_default();
+                            let key = args.get(1).map(|v| v.to_str()).unwrap_or_default();
+                            if let Some(m) = self.state.modules.get(&path).cloned() {
+                                return self.get_prop(&m, &key);
+                            }
+                            return Ok(JsVal::Undefined);
+                        }
+                        "__modns" => {
+                            let path = args.get(0).map(|v| v.to_str()).unwrap_or_default();
+                            return Ok(self.state.modules.get(&path).cloned().unwrap_or(JsVal::Undefined));
+                        }
+                        _ => return Ok(JsVal::Undefined),
+                    }
+                }
+                if kind_tag == "Promise" {
+                    match name.as_str() {
+                        "resolve" => {
+                            let v = args.get(0).cloned().unwrap_or(JsVal::Undefined);
+                            return Ok(if is_promise(&v).is_some() { v } else { promise_val(v) });
+                        }
+                        "reject" => {
+                            let v = args.get(0).cloned().unwrap_or(JsVal::Undefined);
+                            return Ok(promise_val(v));
+                        }
+                        "all" | "race" | "allSettled" | "any" => {
+                            let list = match args.get(0) {
+                                Some(JsVal::Obj(o)) => match &o.borrow().kind {
+                                    ObjKind::Array(a) => a.clone(),
+                                    _ => Vec::new(),
+                                },
+                                _ => Vec::new(),
+                            };
+                            if name == "race" {
+                                return Ok(promise_val(list.get(0).cloned().map(|v| is_promise(&v).unwrap_or(v)).unwrap_or(JsVal::Undefined)));
+                            }
+                            let mut out = Vec::new();
+                            for v in list { out.push(is_promise(&v).unwrap_or(v)); }
+                            return Ok(promise_val(obj(ObjKind::Array(out))));
                         }
                         _ => return Ok(JsVal::Undefined),
                     }
@@ -1362,6 +1485,14 @@ impl<'a, 'h> Interp<'a, 'h> {
                     if name == "checked" || name == "hidden" || name == "disabled" || name == "selected" { return Ok(JsVal::Bool(false)); }
                     return Ok(JsVal::Undefined);
                 }
+                if let Some(v) = is_promise(base) {
+                    if name == "then" || name == "catch" || name == "finally" {
+                        let f = Func { name: String::from("__promise_then"), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false };
+                        let _ = v;
+                        return Ok(JsVal::Func(Rc::new(f)));
+                    }
+                    return Ok(JsVal::Undefined);
+                }
                 match &o.borrow().kind {
                     ObjKind::Array(a) => {
                         if name == "length" { return Ok(JsVal::Num(a.len() as f64)); }
@@ -1378,11 +1509,18 @@ impl<'a, 'h> Interp<'a, 'h> {
                         Ok(JsVal::Undefined)
                     }
                     ObjKind::Native(n) => {
+                        let n = n.clone();
                         if n == "document" {
                             return Ok(self.document_prop(name));
                         }
                         if n == "window" {
                             return Ok(self.window_prop(name));
+                        }
+                        if n == "modhelper" {
+                            // `__export`, `__mod`, `__modns` are callable globals:
+                            // return a function value that invokes the helper.
+                            let f = Func { name: String::from(name), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false };
+                            return Ok(JsVal::Func(Rc::new(f)));
                         }
                         Ok(JsVal::Undefined)
                     }
@@ -1523,7 +1661,7 @@ impl<'a, 'h> Interp<'a, 'h> {
                 m.insert(String::from("language"), JsVal::Str(String::from("en-US")));
                 m.insert(String::from("languages"), obj(ObjKind::Array(alloc::vec![JsVal::Str(String::from("en-US"))])));
                 m.insert(String::from("onLine"), JsVal::Bool(true));
-                m.insert(String::from("vibrate"), JsVal::Func(Rc::new(Func { name: String::from("vibrate"), params: Vec::new(), body: Vec::new(), env: self.state.env.clone() })));
+                m.insert(String::from("vibrate"), JsVal::Func(Rc::new(Func { name: String::from("vibrate"), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false })));
                 obj(ObjKind::Plain(m))
             }
             _ => self.state.env.get(name).unwrap_or(JsVal::Undefined),
@@ -1621,7 +1759,7 @@ impl<'a, 'h> Interp<'a, 'h> {
                             let mut m = BTreeMap::new();
                             m.insert(String::from("type"), JsVal::Str(String::from("click")));
                             m.insert(String::from("target"), self.wrap_node(id));
-                            m.insert(String::from("preventDefault"), JsVal::Func(Rc::new(Func { name: String::from("preventDefault"), params: Vec::new(), body: Vec::new(), env: self.state.env.clone() })));
+                            m.insert(String::from("preventDefault"), JsVal::Func(Rc::new(Func { name: String::from("preventDefault"), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false })));
                             m
                         }));
                         let _ = self.invoke(f, Some(self.wrap_node(id)), String::from("click"), alloc::vec![e]);
@@ -1783,12 +1921,20 @@ impl JsState {
         env.declare("JSON", obj(ObjKind::Native(String::from("JSON"))));
         env.declare("Math", obj(ObjKind::Native(String::from("Math"))));
         env.declare("document", doc_obj.clone());
-        JsState { dom: Dom::new(), env, window_obj, doc_obj, timers: Vec::new(), now: 0.0 }
+        let helper = obj(ObjKind::Native(String::from("modhelper")));
+        env.declare("__mod", helper.clone());
+        env.declare("__modns", helper.clone());
+        env.declare("__export", helper);
+        env.declare("Promise", obj(ObjKind::Native(String::from("Promise"))));
+        JsState { dom: Dom::new(), env, window_obj, doc_obj, timers: Vec::new(), now: 0.0, modules: BTreeMap::new(), last_resolved: None }
     }
 }
 
 /// Evaluate a script in an existing state. Returns the completion value as a
 /// JVal (for JSON encoding by the caller).
+fn after_exports_of(it: &Interp) -> usize {
+    it.state.modules.values().map(|m| match m { JsVal::Obj(o) => match &o.borrow().kind { ObjKind::Plain(p) => p.len(), _ => 0 }, _ => 0 }).sum()
+}
 pub fn eval_script(vm: &mut Vm, state: &mut JsState, script: &str, bridges: &BTreeMap<String, Val>) -> JsVal {
     let mut toks = lex(script);
     // strip a leading `export ` / `import ` lines the simple parser cannot run
@@ -1800,8 +1946,10 @@ pub fn eval_script(vm: &mut Vm, state: &mut JsState, script: &str, bridges: &BTr
         state.env.declare(name, v);
     }
     let mut it = Interp { vm, state, depth: 0, steps: 0 };
+    let before_exports: usize = it.state.modules.values().map(|m| match m { JsVal::Obj(o) => match &o.borrow().kind { ObjKind::Plain(p) => p.len(), _ => 0 }, _ => 0 }).sum();
     match it.run_program(&prog) {
         Ok(v) => {
+            let _ = (before_exports, after_exports_of(&it));
             // Run queued timers (bounded).
             let mut guard = 0;
             while !it.state.timers.is_empty() && guard < 1000 {
@@ -1811,7 +1959,7 @@ pub fn eval_script(vm: &mut Vm, state: &mut JsState, script: &str, bridges: &BTr
             }
             v
         }
-        Err(e) => { let _ = e; JsVal::Undefined }
+        Err(_) => JsVal::Undefined,
     }
 }
 
@@ -1949,23 +2097,24 @@ fn scan_imports(src: &str) -> Vec<String> {
     let b = src.as_bytes();
     let mut i = 0;
     while i < b.len() {
-        // Find the word "import" at a statement boundary (start or after ; or newline).
+        // Find the keyword "import" at a statement boundary.
         if b[i] == b'i' && i + 6 <= b.len() && &b[i..i + 6] == b"import" {
             let prev_ok = i == 0 || matches!(b[i - 1], b'\n' | b';' | b' ' | b'\t' | b'}');
             let after = i + 6;
-            let next_ok = after < b.len() && b[after].is_ascii_whitespace();
+            let next_ok = after < b.len() && (b[after].is_ascii_whitespace() || b[after] == b'{' || b[after] == b'*' || b[after] == b'\'' || b[after] == b'"');
             if prev_ok && next_ok {
-                // Skip whitespace after `import`
                 let mut j = after;
-                while j < b.len() && (b[j] as char).is_whitespace() { j += 1; }
-                // Not a dynamic import(...) or import.meta
+                while j < b.len() && b[j].is_ascii_whitespace() { j += 1; }
                 if j < b.len() && b[j] != b'(' && b[j] != b'.' {
-                    // Find the module specifier: either string literal right here or after `from`
+                    // Scan the import clause for a module specifier string.
                     let mut k = j;
+                    let mut depth = 0i32;
                     let mut spec: Option<String> = None;
                     while k < b.len() {
                         let ch = b[k];
-                        if ch == b';' || (ch == b'\n' && spec.is_some()) { break; }
+                        if ch == b'{' { depth += 1; k += 1; continue; }
+                        if ch == b'}' { depth -= 1; k += 1; continue; }
+                        if depth == 0 && (ch == b';' || ch == b'\n') { break; }
                         if ch == b'\'' || ch == b'"' {
                             let q = ch; k += 1;
                             let st = k;
@@ -1976,11 +2125,11 @@ fn scan_imports(src: &str) -> Vec<String> {
                             }
                             k += 1;
                             if spec.is_some() { break; }
-                        } else if k + 6 <= b.len() && &b[k..k + 6] == b"import" {
-                            break;
                         } else { k += 1; }
                     }
                     if let Some(sp) = spec { out.push(sp); }
+                    i = k;
+                    continue;
                 }
             }
             i += 6;
@@ -1991,16 +2140,232 @@ fn scan_imports(src: &str) -> Vec<String> {
     out
 }
 
+/// Rewrite ES module import/export syntax into calls to the module helper
+/// functions (`__mod`, `__modns`, `__export`) so each module's exports are
+/// linked into the shared global evaluation scope.
+fn rewrite_module(path: &str, src: &str) -> String {
+    let mut out = String::new();
+    let b = src.as_bytes();
+    let mut i = 0;
+    let mut exports: Vec<(String, String)> = Vec::new();
+    while i < b.len() {
+        // Statement-level import/export at start of line or after ';'.
+        let mut ls = i;
+        while ls > 0 && b[ls - 1] == b' ' { ls -= 1; }
+        let at_stmt = ls == 0 || matches!(b[ls - 1], b'\n' | b';' | b'}');
+        let word_import = i + 6 <= b.len() && &b[i..i + 6] == b"import";
+        let word_export = i + 6 <= b.len() && &b[i..i + 6] == b"export";
+        if at_stmt && (word_import || word_export) {
+            if i + 6 < b.len() && ((b[i + 6] as char).is_whitespace() || b[i + 6] == b'{' || b[i + 6] == b'*') {
+                let kw_end = i + 6;
+                let mut j = kw_end;
+                while j < b.len() && b[j] == b' ' { j += 1; }
+                if word_import {
+                    if j < b.len() && b[j] != b'(' && b[j] != b'.' {
+                        // Find end of import statement: the module specifier string.
+                        let mut k = j;
+                        let mut depth = 0i32;
+                        let mut spec = String::new();
+                        let mut spec_end = k;
+                        while k < b.len() {
+                            let ch = b[k];
+                            if ch == b'{' { depth += 1; k += 1; continue; }
+                            if ch == b'}' { depth -= 1; k += 1; continue; }
+                            if depth == 0 && ch == b';' { break; }
+                            if ch == b'\'' || ch == b'"' {
+                                let q = ch; k += 1; let st = k;
+                                while k < b.len() && b[k] != q { k += 1; }
+                                let lit = &src[st..k];
+                                if lit.starts_with("./") || lit.starts_with("../") || lit.starts_with('/') || lit.starts_with("http") {
+                                    spec = String::from(lit); spec_end = k + 1; break;
+                                }
+                                k += 1;
+                                continue;
+                            }
+                            k += 1;
+                        }
+                        if !spec.is_empty() {
+                            let dep = resolve_relative(path, &spec);
+                            let clause = &src[j..k];
+                            let from_pos = clause.rfind("from").unwrap_or(clause.len());
+                            let names = &clause[..from_pos];
+                            let mut bindings = String::new();
+                            // `* as ns`
+                            if let Some(p) = names.find("* as") {
+                                let rest = names[p + 4..].trim();
+                                let ns: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$').collect();
+                                if !ns.is_empty() {
+                                    bindings.push_str(&format!("var {} = __modns(\"{}\");\n", ns, dep));
+                                }
+                            } else {
+                                let brace = names.find('{');
+                                if brace.is_some() {
+                                    let inner = &names[brace.unwrap() + 1..];
+                                    let inner = inner.split('}').next().unwrap_or("");
+                                    for part in inner.split(',') {
+                                        let part = part.trim();
+                                        if part.is_empty() { continue; }
+                                        let mut it = part.split_whitespace();
+                                        let orig = it.next().unwrap_or("");
+                                        let alias = match it.next() { Some("as") => it.next().unwrap_or(orig), _ => orig };
+                                        if !orig.is_empty() {
+                                            bindings.push_str(&format!("var {} = __mod(\"{}\", \"{}\");\n", alias, dep, orig));
+                                        }
+                                    }
+                                }
+                                // Default import before the brace
+                                let pre = if let Some(bp) = brace { names[..bp].trim().trim_end_matches(',').trim() } else { "" };
+                                if !pre.is_empty() && !pre.starts_with('*') {
+                                    bindings.push_str(&format!("var {} = __mod(\"{}\", \"default\");\n", pre, dep));
+                                }
+                            }
+                            out.push_str(&bindings);
+                            i = spec_end;
+                            while i < b.len() && (b[i] == b';' || b[i] == b' ' || b[i] == b'\n' || b[i] == b'\r') { i += 1; }
+                            continue;
+                        }
+                    }
+                } else {
+                    // export
+                    if j + 7 <= b.len() && &b[j..j + 7] == b"default" {
+                        out.push_str(&format!("__export(\"{}\", \"default\", (", path));
+                        i = j + 7;
+                        while i < b.len() && b[i] == b' ' { i += 1; }
+                        // Find the end of the default expression/declaration.
+                        let mut k = i;
+                        let mut depth = 0i32;
+                        let mut in_str: u8 = 0;
+                        while k < b.len() {
+                            let ch = b[k];
+                            if in_str != 0 { if ch == in_str && b[k - 1] != b'\\' { in_str = 0; } k += 1; continue; }
+                            if ch == b'\'' || ch == b'"' || ch == b'`' { in_str = ch; k += 1; continue; }
+                            if ch == b'{' || ch == b'(' || ch == b'[' { depth += 1; k += 1; continue; }
+                            if ch == b'}' || ch == b')' || ch == b']' { depth -= 1; k += 1; continue; }
+                            if depth == 0 && (ch == b';' || ch == b'\n') { break; }
+                            k += 1;
+                        }
+                        out.push_str(&src[i..k]);
+                        out.push_str("));\n");
+                        i = k;
+                        continue;
+                    }
+                    if j < b.len() && b[j] == b'{' {
+                        let close = match src[j..].find('}') { Some(p) => j + p, None => b.len() };
+                        let inner = &src[j + 1..close];
+                        for part in inner.split(',') {
+                            let part = part.trim();
+                            if part.is_empty() { continue; }
+                            let mut it = part.split_whitespace();
+                            let local = it.next().unwrap_or("");
+                            let exported = match it.next() { Some("as") => it.next().unwrap_or(local), _ => local };
+                            if !local.is_empty() {
+                                exports.push((String::from(exported), String::from(local)));
+                            }
+                        }
+                        i = close + 1;
+                        // optional `from '...'` re-export: skip
+                        while i < b.len() && (b[i] == b' ' || b[i] == b';') { i += 1; }
+                        if i + 4 <= b.len() && &b[i..i + 4] == b"from" {
+                            while i < b.len() && b[i] != b';' && b[i] != b'\n' { i += 1; }
+                        }
+                        continue;
+                    }
+                    if j + 8 <= b.len() && &b[j..j + 8] == b"function" || j + 5 <= b.len() && &b[j..j + 5] == b"class"
+                        || j + 5 <= b.len() && &b[j..j + 5] == b"const" || j + 3 <= b.len() && &b[j..j + 3] == b"let"
+                        || j + 3 <= b.len() && &b[j..j + 3] == b"var" || j + 5 <= b.len() && &b[j..j + 5] == b"async" {
+                        // `export function foo` / `export const x = ...`
+                        let mut k = j;
+                        if k + 5 <= b.len() && &b[k..k + 5] == b"async" { k += 5; while k < b.len() && b[k] == b' ' { k += 1; } }
+                        while k < b.len() && b[k].is_ascii_alphabetic() { k += 1; }
+                        while k < b.len() && b[k] == b' ' { k += 1; }
+                        let name: String = if k < b.len() && b[k].is_ascii() { src[k..].chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$').collect() } else { String::new() };
+                        if !name.is_empty() { exports.push((name.clone(), name)); }
+                        // Strip the `export ` keyword; the declaration follows.
+                        i = j;
+                        continue;
+                    }
+                    // `export * from '...'` or other: skip to end of statement
+                    while i < b.len() && b[i] != b';' && b[i] != b'\n' { i += 1; }
+                    continue;
+                }
+            }
+        }
+        // Copy one UTF-8 char.
+        let ch = src[i..].chars().next().unwrap_or('\u{fffd}');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    let _ = (path, exports);
+    out
+}
+
+fn export_script(path: &str, src: &str) -> String {
+    let mut out = String::new();
+    let b = src.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if i + 6 <= b.len() && &b[i..i + 6] == b"export" {
+            let mut ls = i;
+            while ls > 0 && b[ls - 1] == b' ' { ls -= 1; }
+            let at_stmt = ls == 0 || matches!(b[ls - 1], b'\n' | b';' | b'}');
+            if at_stmt && i + 6 < b.len() && (b[i + 6] == b' ' || b[i + 6] == b'{') {
+                let mut j = i + 6;
+                while j < b.len() && b[j] == b' ' { j += 1; }
+                if j < b.len() && b[j] == b'{' {
+                    if let Some(close_rel) = src[j..].find('}') {
+                        let close = j + close_rel;
+                        // Ignore re-exports `export {..} from '...'`
+                        let after = src[close + 1..].trim_start();
+                        if !after.starts_with("from") {
+                            let inner = &src[j + 1..close];
+                            for part in inner.split(',') {
+                                let part = part.trim();
+                                if part.is_empty() { continue; }
+                                let mut it = part.split_whitespace();
+                                let local = it.next().unwrap_or("");
+                                let exported = match it.next() { Some("as") => it.next().unwrap_or(local), _ => local };
+                                if !local.is_empty() {
+                                    out.push_str(&format!("__export(\"{}\", \"{}\", {});\n", path, exported, local));
+                                }
+                            }
+                        }
+                        i = close + 1;
+                        continue;
+                    }
+                } else if j + 8 <= b.len() && &b[j..j + 8] == b"function" || j + 5 <= b.len() && &b[j..j + 5] == b"const"
+                    || j + 3 <= b.len() && &b[j..j + 3] == b"let" || j + 3 <= b.len() && &b[j..j + 3] == b"var"
+                    || j + 5 <= b.len() && &b[j..j + 5] == b"async" || j + 5 <= b.len() && &b[j..j + 5] == b"class" {
+                    let mut k = j;
+                    if k + 5 <= b.len() && &b[k..k + 5] == b"async" { k += 5; while k < b.len() && b[k] == b' ' { k += 1; } }
+                    while k < b.len() && b[k].is_ascii_alphabetic() { k += 1; }
+                    while k < b.len() && b[k] == b' ' { k += 1; }
+                    let name: String = src[k..].chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$').collect();
+                    if !name.is_empty() { out.push_str(&format!("__export(\"{}\", \"{}\", {});\n", path, name, name)); }
+                }
+            }
+        }
+        let ch = src[i..].chars().next().unwrap_or('\u{fffd}');
+        i += ch.len_utf8();
+    }
+    out
+}
+
 fn load_module(vm: &mut Vm, state: &mut JsState, bridges: &BTreeMap<String, Val>, path: &str, visited: &mut Vec<String>, depth: usize) {
     if depth > 8 || visited.iter().any(|p| p == path) { return; }
     visited.push(String::from(path));
-    let data = match vm.host.asset_open(path) { Some(d) => d, None => { vm.log_lines.push(alloc::format!("[JS] missing {}", path)); return; } };
+    let data = match vm.host.asset_open(path) { Some(d) => d, None => { vm.host.log("JS", &alloc::format!("missing {}", path)); return; } };
     let body = match core::str::from_utf8(&data) { Ok(s) => String::from(s), Err(_) => return };
     for spec in scan_imports(&body) {
         let dep = resolve_relative(path, &spec);
         load_module(vm, state, bridges, &dep, visited, depth + 1);
     }
-    let _ = eval_script(vm, state, &body, bridges);
+    let rewritten = rewrite_module(path, &body);
+    let _ = eval_script(vm, state, &rewritten, bridges);
+    // Register named exports (`export { a as b }`, `export function f`) as a
+    // separate small script: the large-bundle parser may desynchronize before
+    // reaching appended export calls.
+    let exp_script = export_script(path, &body);
+    if !exp_script.is_empty() { let _ = eval_script(vm, state, &exp_script, bridges); }
 }
 
 fn resolve_asset_path(base: &str, src: &str) -> String {
@@ -2046,3 +2411,4 @@ pub fn native_webview_eval(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = vm.alloc_string(&s);
     Ok(Val::Ref(r))
 }
+

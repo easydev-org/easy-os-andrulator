@@ -1681,3 +1681,24 @@ host regressions (`phase7`..`phase17`) green.
   `MainTvFragment` (view tree shows `BrowseFrameLayout` / `VerticalGridView` /
   `TitleView`, no `GenericWidget`), and the main TV UI renders text ("Video").
   All corpora still pass.
+
+## JS engine: ES module linking, async/Promise, multi-declarator var (2026-12-27)
+
+- `var/let/const` parser now supports multiple declarators (`const a=1,b=2,c=3`)
+  and uses `assign()` for initializers; previously only the first two were
+  kept and later declarators were dropped.
+- ES module loader: `rewrite_module` turns `import {a as b} from '...'` into
+  `__mod(dep, "a")` bindings and strips `export` keywords; `export_script`
+  registers `export {x as y}` / `export function f` / `export const c` into a
+  per-path module table as a separate small script (so a parser desync inside
+  a large bundle cannot swallow the exports).
+- `Promise.resolve/reject/all/race`, `new Promise(executor)` (executor invoked
+  synchronously; resolve callback records the value), `.then/.catch/.finally`
+  on promise values, and `async` functions / `async` arrows return a promise
+  value; `await` unwraps it.
+- Verified: Countforme SPA still renders its full UI; JS bridge test APK still
+  passes; all corpora pass. StudyDesk's 529 KB bundle now registers all 78
+  exports (`E`, `LT`, `cE`, `Xe`, ...), but the main bundle still does not
+  mount React (`createRoot(document.getElementById("root")).render(...)`) —
+  remaining gaps are DOM/React runtime details (e.g. `Promise` chains in
+  i18n init, `MutationObserver`, DOM APIs used by React DOM).
