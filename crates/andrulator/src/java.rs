@@ -6537,6 +6537,7 @@ fn native_parse_layout_tree(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 
 pub fn register_android_natives(vm: &mut Vm) {
     kotlin_intrinsics(vm);
+    crate::jsbridge::register(vm);
     framework_intrinsics(vm);
     crate::net::register_android_net(vm);
     // `android.*` classes are defined by our own Kotlin framework DEX; here we

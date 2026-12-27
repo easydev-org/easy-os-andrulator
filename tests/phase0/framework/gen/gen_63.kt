@@ -20,11 +20,22 @@ open class WebView : android.view.ViewGroup {
     private var chromeClientValue: android.webkit.WebChromeClient? = null
     private var contentText: String = ""
     private var contentView: android.widget.TextView? = null
+    private val jsInterfaces: HashMap<String, Any?> = HashMap()
+    private val lastJsResult: HashMap<String, String> = HashMap()
+    private var lastScriptResult: String = "null"
+    external fun nativeJsCall(obj: Any?, method: String, argsJson: String): String
+    external fun nativeJsonParse(json: String): Any?
+    external fun nativeJsonStringify(value: Any?): String
     open fun loadUrl(url: String?) { loadUrl(url, null) }
     open fun loadUrl(url: String?, additionalHttpHeaders: MutableMap<String, String>?) {
         urlValue = url
         var html: String? = null
         val u = url ?: ""
+        if (u.startsWith("javascript:")) {
+            // Execute as script and ignore the result (like Android).
+            evaluateJavascript(u.substring("javascript:".length), null)
+            return
+        }
         val host = when {
             u.startsWith("https://localhost") -> "https://localhost"
             u.startsWith("http://localhost") -> "http://localhost"
@@ -127,10 +138,144 @@ open class WebView : android.view.ViewGroup {
     open fun setWebViewClient(client: android.webkit.WebViewClient?) { clientValue = client }
     open fun setWebChromeClient(client: android.webkit.WebChromeClient?) { chromeClientValue = client }
     open fun setDownloadListener(l: android.webkit.DownloadListener?) { }
-    open fun addJavascriptInterface(obj: Any?, name: String?) { }
-    open fun removeJavascriptInterface(name: String?) { }
+    open fun addJavascriptInterface(obj: Any?, name: String?) {
+        if (name != null) jsInterfaces[name] = obj
+    }
+    open fun removeJavascriptInterface(name: String?) {
+        if (name != null) jsInterfaces.remove(name)
+    }
+    /**
+     * Minimal JavaScript evaluator: supports calling registered JS interfaces
+     * (`name.method(args...)`), `JSON.stringify(...)` / `JSON.parse(...)`,
+     * `document.title`, `document.getElementById(...).value` reads/writes and
+     * simple string/number/boolean literals. Returns a JSON-encoded result.
+     */
     open fun evaluateJavascript(script: String?, resultCallback: android.webkit.ValueCallback<String>?) {
-        try { resultCallback?.onReceiveValue("null") } catch (e: Throwable) { }
+        val res = try { runScript(script ?: "") } catch (e: Throwable) { "null" }
+        lastScriptResult = res
+        try { resultCallback?.onReceiveValue(res) } catch (e: Throwable) { }
+    }
+    fun runScript(script: String): String {
+        var s = script.trim()
+        while (s.endsWith(";")) s = s.substring(0, s.length - 1).trim()
+        if (s.isEmpty()) return "null"
+        if (s == "true" || s == "false") return s
+        if (s == "null" || s == "undefined") return "null"
+        if (s.startsWith("\"") && s.endsWith("\"") && s.length >= 2) return s
+        if (s.startsWith("'") && s.endsWith("'") && s.length >= 2) return "\"" + s.substring(1, s.length - 1).replace("\"", "\\\"") + "\""
+        if (s.toDoubleOrNull() != null) return s
+        if (s.startsWith("JSON.stringify(") && s.endsWith(")")) {
+            val inner = s.substring("JSON.stringify(".length, s.length - 1).trim()
+            val v = evalValue(inner)
+            return "\"" + nativeJsonStringify(v).replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        }
+        if (s.startsWith("JSON.parse(") && s.endsWith(")")) {
+            val inner = evalValue(s.substring("JSON.parse(".length, s.length - 1).trim())
+            if (inner is String) return nativeJsonStringify(nativeJsonParse(inner)) else return "null"
+        }
+        if (s == "document.title") return "\"" + (titleValue ?: "") + "\""
+        // Simple assignment: document.getElementById('id').value = 'x'
+        val eq = findTopLevelAssign(s)
+        if (eq > 0) {
+            val lhs = s.substring(0, eq).trim()
+            val rhs = evalValue(s.substring(eq + 1).trim())
+            val rhsStr = if (rhs is String) rhs else nativeJsonStringify(rhs)
+            lastJsResult[lhs] = rhsStr
+            return "null"
+        }
+        // Property read of previously assigned expression.
+        if (lastJsResult.containsKey(s)) {
+            val v = lastJsResult[s] ?: "null"
+            return if (v == "null" || v == "true" || v == "false" || v.toDoubleOrNull() != null) v else "\"" + v.replace("\"", "\\\"") + "\""
+        }
+        // Interface call: name.method(args...)
+        val dot = s.indexOf('.')
+        val lp = s.indexOf('(')
+        if (dot > 0 && lp > dot && s.endsWith(")")) {
+            val iface = s.substring(0, dot).trim()
+            val method = s.substring(dot + 1, lp).trim()
+            val argsRaw = s.substring(lp + 1, s.length - 1).trim()
+            val obj = jsInterfaces[iface]
+            if (obj != null && method.isNotEmpty()) {
+                val jargs = buildJsArgs(argsRaw)
+                return try { nativeJsCall(obj, method, jargs) } catch (e: Throwable) { "null" }
+            }
+        }
+        return "null"
+    }
+    private fun findTopLevelAssign(s: String): Int {
+        var depth = 0; var quote = 0.toChar(); var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            if (quote != 0.toChar()) { if (c == quote && (i == 0 || s[i - 1] != '\\')) quote = 0.toChar() }
+            else if (c == '\'' || c == '"') quote = c
+            else if (c == '(' || c == '[') depth++
+            else if (c == ')' || c == ']') depth--
+            else if (c == '=' && depth == 0) {
+                val prev = if (i > 0) s[i - 1] else ' '
+                val next = if (i + 1 < s.length) s[i + 1] else ' '
+                if (prev != '=' && prev != '!' && prev != '<' && prev != '>' && next != '=') return i
+            }
+            i++
+        }
+        return -1
+    }
+    /** Evaluate a JS literal or interface call and return a Kotlin value. */
+    private fun evalValue(expr: String): Any? {
+        val e = expr.trim()
+        if (e == "null" || e == "undefined") return null
+        if (e == "true") return true
+        if (e == "false") return false
+        if (e.startsWith("'") && e.endsWith("'") && e.length >= 2) return e.substring(1, e.length - 1).replace("\\'", "'")
+        if (e.startsWith("\"") && e.endsWith("\"") && e.length >= 2) return e.substring(1, e.length - 1).replace("\\\"", "\"")
+        val num = e.toDoubleOrNull()
+        if (num != null) return if (num == num.toLong().toDouble()) num.toLong() else num
+        if (e.startsWith("JSON.parse(") && e.endsWith(")")) {
+            val inner = evalValue(e.substring("JSON.parse(".length, e.length - 1))
+            if (inner is String) return nativeJsonParse(inner)
+            return null
+        }
+        if (e.startsWith("JSON.stringify(") && e.endsWith(")")) {
+            return nativeJsonStringify(evalValue(e.substring("JSON.stringify(".length, e.length - 1)))
+        }
+        val dot = e.indexOf('.')
+        val lp = e.indexOf('(')
+        if (dot > 0 && lp > dot && e.endsWith(")")) {
+            val iface = e.substring(0, dot).trim()
+            val method = e.substring(dot + 1, lp).trim()
+            val obj = jsInterfaces[iface]
+            if (obj != null && method.isNotEmpty()) {
+                val jargs = buildJsArgs(e.substring(lp + 1, e.length - 1).trim())
+                val res = try { nativeJsCall(obj, method, jargs) } catch (ex: Throwable) { "null" }
+                return nativeJsonParse(res)
+            }
+        }
+        if (lastJsResult.containsKey(e)) return lastJsResult[e]
+        return null
+    }
+    /** Convert a JS argument list into a JSON array string. */
+    private fun buildJsArgs(raw: String): String {
+        val parts = ArrayList<String>()
+        if (raw.isNotEmpty()) {
+            var depth = 0; var quote = 0.toChar(); var start = 0; var i = 0
+            while (i < raw.length) {
+                val c = raw[i]
+                if (quote != 0.toChar()) { if (c == quote && (i == 0 || raw[i - 1] != '\\')) quote = 0.toChar() }
+                else if (c == '\'' || c == '"') quote = c
+                else if (c == '(' || c == '[' || c == '{') depth++
+                else if (c == ')' || c == ']' || c == '}') depth--
+                else if (c == ',' && depth == 0) { parts.add(raw.substring(start, i)); start = i + 1 }
+                i++
+            }
+            parts.add(raw.substring(start))
+        }
+        val b = StringBuilder("[")
+        for ((idx, p) in parts.withIndex()) {
+            if (idx > 0) b.append(',')
+            b.append(nativeJsonStringify(evalValue(p)))
+        }
+        b.append(']')
+        return b.toString()
     }
     open fun postUrl(url: String?, postData: ByteArray?) { loadUrl(url) }
     open fun setNetworkAvailable(networkUp: Boolean) { }

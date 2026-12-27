@@ -26,5 +26,6 @@ pub mod png;
 pub mod jar;
 pub mod stream;
 pub mod xmltext;
+pub mod jsbridge;
 
 pub use vm::{Host, Vm, VmError, Val, run_app};
