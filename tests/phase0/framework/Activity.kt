@@ -224,6 +224,7 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
     override fun onCreateView(parent: View?, name: String, context: Context, attrs: android.util.AttributeSet?): View? = null
     var lastStartResult: String? = null
     override fun startActivity(intent: Intent) {
+        if (intent == null) return
         val compObj = intent.getComponent()
         if (compObj == null) return
         val comp = compObj.getClassName()

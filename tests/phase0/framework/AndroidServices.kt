@@ -11,8 +11,12 @@ open class Service : Context() {
     private var created: Boolean = false
     private var destroyed: Boolean = false
     private var binderValue: IBinder? = null
-    fun attachBaseContext(c: Context) { baseContext = c; packageName = c.packageName }
+    fun attachBaseContext(c: Context) { baseContext = c; packageName = c.packageName; applicationContext = c.applicationContext }
     fun getBaseContext(): Context? = baseContext
+    /** android.app.Service.getApplication(): the process-wide Application
+     *  instance (Dagger's AndroidInjection.inject(Service) casts it to
+     *  HasAndroidInjector). */
+    open fun getApplication(): Application = ActivityThread.currentApplication()
     open fun onCreate() { created = true }
     open fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int { intentValue = intent; return START_STICKY }
     open fun onBind(intent: Intent?): IBinder? = null

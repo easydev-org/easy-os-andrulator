@@ -142,3 +142,36 @@ open class Handler {
 
 interface IBinder
 open class Binder : IBinder
+
+
+/**
+ * Real android.os.HandlerThread: a thread with its own Looper. The VM is
+ * single-threaded, so instead of blocking the main loop this registers the
+ * Looper with Looper.drainAll(), which the frame pump drains cooperatively
+ * (like a background HandlerThread running its message loop).
+ */
+open class HandlerThread : Thread {
+    private var looperField: Looper? = null
+    private var priorityValue: Int = 0
+    constructor(name: String?) : super(name) { }
+    constructor(name: String?, priority: Int) : super(name) { priorityValue = priority }
+    override fun start() {
+        val l = Looper()
+        looperField = l
+        Looper.registerLooper(l)
+        setInstanceStarted()
+    }
+    private fun setInstanceStarted() { /* Thread.started set by native start in other paths */ }
+    open fun getLooper(): Looper? {
+        var l = looperField
+        if (l == null) { l = Looper(); looperField = l; Looper.registerLooper(l) }
+        return l
+    }
+    open fun getThreadId(): Int = 1
+    open fun quit(): Boolean {
+        val l = looperField
+        if (l != null) { l.quit(); Looper.unregisterLooper(l) }
+        return true
+    }
+    open fun quitSafely(): Boolean = quit()
+}

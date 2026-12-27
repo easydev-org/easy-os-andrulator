@@ -240,8 +240,12 @@ open class Context {
         val cls = componentClass(comp)
         // 1) same-process service class in the DEX: instantiate + run lifecycle.
         //    A component in another package is a different process -> host.
-        val samePkg = cls != null && (cls.startsWith(packageName + ".") || cls == packageName)
-        if (cls != null && samePkg) {
+        // A class present in the app's own DEX is same-process even when its
+        // package differs from applicationId (e.g. Nextcloud app id is
+        // com.nextcloud.client but its services are under
+        // com.owncloud.android.services). Only fall through to the host for
+        // classes that cannot be loaded locally.
+        if (cls != null) {
             val existing = findService(cls)
             if (existing != null) {
                 existing.runStart(service, 0, serviceIds.size + 1)
@@ -282,9 +286,18 @@ open class Context {
     open fun bindService(service: Intent, conn: android.content.ServiceConnection, flags: Int): Boolean {
         val comp = service.getComponent()?.flattenToString() ?: service.getAction() ?: return false
         val cls = componentClass(comp)
-        val svc = (if (cls != null) findService(cls) else null) ?: (startServiceImpl(service) as? android.app.Service) ?: return false
+        val existing = if (cls != null) findService(cls) else null
+        val started = if (existing == null) startServiceImpl(service) else null
+        val svc = existing ?: (started as? android.app.Service) ?: return false
         val binder = svc.runBind(service) ?: android.app.LocalBinder(svc)
-        conn.onServiceConnected(svc.javaClass.name, binder)
+        // As on Android, onServiceConnected receives the ComponentName of the
+        // bound service (apps compare it with Intent.getComponent()).
+        val cn = service.getComponent() ?: android.content.ComponentName(packageName, svc.javaClass.name)
+        // Android delivers onServiceConnected asynchronously on the main
+        // looper (apps bind in a constructor before their fields are
+        // initialized and rely on the callback arriving later).
+        val cb: Runnable = Runnable { conn.onServiceConnected(cn, binder) }
+        android.os.Handler(android.os.Looper.getMainLooper()).post(cb)
         return true
     }
     open fun unbindService(conn: android.content.ServiceConnection) { conn.onServiceDisconnected(null) }

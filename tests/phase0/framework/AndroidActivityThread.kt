@@ -222,6 +222,7 @@ open class ActivityThread {
         }
         val delivered = Looper.drainMain(nowMs, 64)
         if (delivered > 0) worked = true
+        if (Looper.drainAll(nowMs, 64) > 0) worked = true
         // Run queued kotlinx.coroutines background tasks (Dispatchers.Default / IO):
         // the VM is single-threaded, so the daemon worker threads never run on their own.
         if (nativePumpBackgroundTasks(8) > 0) worked = true
@@ -336,11 +337,12 @@ open class ActivityThread {
             // continuations (WorkManager executor postings / postDelayed chains)
             // would otherwise never become deliverable. Bounded so periodic /
             // daily timers cannot spin the loop.
-            val nextWhen = Looper.nextMainWhen()
+            val nextWhen = Looper.nextAllWhen()
             val now0 = Looper.nativeNowMillis()
             var effNow = now0
             if (nextWhen != Long.MAX_VALUE && nextWhen > now0 && nextWhen - now0 <= 300000) effNow = nextWhen
             if (Looper.drainMain(effNow, 8) > 0) worked = true
+            if (Looper.drainAll(effNow, 16) > 0) worked = true
             if (nativePumpBackgroundTasks(16) > 0) worked = true
             if (!worked) break
             rounds++
@@ -355,7 +357,7 @@ open class ActivityThread {
         val frameNanos = 16666666L
         var nextFrameMs = Looper.nativeNowMillis()
         while (frames < maxFrames) {
-            val nextWhen = Looper.nextMainWhen()
+            val nextWhen = Looper.nextAllWhen()
             val nowMs = Looper.nativeNowMillis()
             // Pace frames at ~60 Hz when a frame callback is pending, and wake
             // for the next due Looper message (postDelayed) whichever is first.
@@ -383,7 +385,7 @@ open class ActivityThread {
             val root = top.rootView
             val v = root?.getView()
             val pendingTraversal = root != null && (root.traversalScheduled || (v != null && (v.isLayoutRequested() || v.isDirty())))
-            val hasDelayed = Looper.hasMainMessages()
+            val hasDelayed = Looper.hasMainMessages() || Looper.nextAllWhen() != Long.MAX_VALUE
             val hasTimer = nativeNextTimerMs() >= 0
             if (!Choreographer.hasCallbacks() && !nativeHasPendingTaps() && !hasDelayed && !pendingTraversal && hasTimer) {
                 // Nothing else to do: fast-forward the pending Timer so it fires now.

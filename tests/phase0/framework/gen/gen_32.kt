@@ -144,6 +144,7 @@ open class NetworkInfo {
     constructor(type: Int) { typeValue = type }
     open fun getType(): Int = typeValue
     open fun isConnected(): Boolean = true
+    open fun isConnectedOrConnecting(): Boolean = true
     open fun isAvailable(): Boolean = true
     open fun isRoaming(): Boolean = false
     open fun getState(): NetworkInfo.State = NetworkInfo.State.CONNECTED

@@ -137,6 +137,23 @@ class Looper private constructor(isMain: Boolean) {
     }
 
     companion object {
+        private val extraLoopers = ArrayList<Looper>()
+        @JvmStatic fun registerLooper(l: Looper) { if (!extraLoopers.contains(l)) extraLoopers.add(l) }
+        @JvmStatic fun unregisterLooper(l: Looper) { extraLoopers.remove(l) }
+        @JvmStatic fun drainAll(now: Long, max: Int): Int {
+            var n = 0
+            val list = ArrayList(extraLoopers)
+            for (l in list) {
+                if (n >= max) break
+                n += l.drain(now, max - n)
+            }
+            return n
+        }
+        @JvmStatic fun nextAllWhen(): Long {
+            var w = main.peekWhen()
+            for (l in extraLoopers) { val lw = l.peekWhen(); if (lw < w) w = lw }
+            return w
+        }
         @JvmStatic external fun nativeMainThread(): Thread
         @JvmStatic external fun nativeEnterMainThread(): Thread?
         @JvmStatic external fun nativeRestoreThread(prev: Thread?)

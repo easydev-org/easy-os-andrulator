@@ -4,6 +4,7 @@ import andru.stub.Stub
 
 open class Pair {
     constructor()
+    constructor(first: Any?, second: Any?) { this.first = first; this.second = second }
     @JvmField var first: Any? = null
     @JvmField var second: Any? = null
     companion object {

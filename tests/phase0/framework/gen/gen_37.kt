@@ -39,14 +39,6 @@ open class Environment {
     }
 }
 
-open class HandlerThread {
-    constructor(ljavalangstring: String)
-    constructor(ljavalangstring: String, i: Int)
-    open fun getLooper(): android.os.Looper = Stub.make("Landroid/os/Looper;", 2) as android.os.Looper
-    open fun quit(): Boolean = false
-    open fun start(): Unit { }
-}
-
 open class IInterface {
     constructor()
 }

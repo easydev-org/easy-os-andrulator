@@ -33,6 +33,25 @@ fn int_arg(args: &[Val], i: usize) -> i32 {
     args.get(i).map(|v| v.as_int()).unwrap_or(0)
 }
 
+/// Read an integer argument, unboxing boxed primitives (Integer/Long/Short/Byte).
+/// Reflection passes arguments as boxed objects (e.g. Constructor.newInstance
+/// for InetSocketAddress(InetAddress, Integer)).
+fn int_arg_unboxed(vm: &Vm, args: &[Val], i: usize) -> i32 {
+    match args.get(i) {
+        Some(Val::Ref(r)) if *r != 0 => {
+            match vm.obj(*r) {
+                Ok(o) if o.class.starts_with("Ljava/lang/Integer;") || o.class.starts_with("Ljava/lang/Short;") || o.class.starts_with("Ljava/lang/Byte;") => {
+                    vm.get_instance_field(*r, "value").map(|v| v.as_int()).unwrap_or(0)
+                }
+                Ok(o) if o.class.starts_with("Ljava/lang/Long;") => vm.get_instance_field(*r, "value").map(|v| v.as_long() as i32).unwrap_or(0),
+                _ => *r as i32,
+            }
+        }
+        Some(v) => v.as_int(),
+        None => 0,
+    }
+}
+
 fn alloc_byte_array(vm: &mut Vm, bytes: &[u8]) -> Result<u32, VmError> {
     let arr = vm.alloc_array("[B", bytes.len(), Val::Int(0))?;
     if let ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data {
@@ -232,7 +251,7 @@ fn isa_make(vm: &mut Vm, host: String, port: i32, addr: u32, resolved: bool) -> 
 fn isa_init_str(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let recv = ref_arg(args, 0);
     let host = str_arg(vm, args, 1);
-    let port = int_arg(args, 2);
+    let port = int_arg_unboxed(vm, args, 2);
     let mut addr = 0u32;
     let mut resolved = false;
     if let Some(ip) = parse_ipv4(&host) {
@@ -256,7 +275,7 @@ fn isa_init_str(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 fn isa_init_addr(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let recv = ref_arg(args, 0);
     let addr = ref_arg(args, 1);
-    let port = int_arg(args, 2);
+    let port = int_arg_unboxed(vm, args, 2);
     let host = if addr != 0 { inet_addr_host(vm, addr) } else { String::new() };
     let hs = vm.alloc_string(&host);
     vm.set_instance_field(recv, "hostName", Val::Ref(hs))?;
@@ -1516,8 +1535,28 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/net/Socket;", "<init>", "()V", ACC_PUBLIC, socket_init_empty);
     vm.reg_method("Ljava/net/Socket;", "<init>", "(Ljava/net/Proxy;)V", ACC_PUBLIC, socket_init_proxy);
     vm.reg_method("Ljava/net/Socket;", "<init>", "(Ljava/lang/String;I)V", ACC_PUBLIC, socket_init_host_port);
+    vm.reg_method("Ljava/net/Socket;", "<init>", "(Ljava/lang/String;ILjava/net/InetAddress;I)V", ACC_PUBLIC, socket_init_host_port);
+    vm.reg_method("Ljava/net/Socket;", "<init>", "(Ljava/lang/String;IZ)V", ACC_PUBLIC, socket_init_host_port);
+    vm.reg_method("Ljava/net/Socket;", "<init>", "(Ljava/lang/String;ILjava/net/InetAddress;IZ)V", ACC_PUBLIC, socket_init_host_port);
+    vm.reg_method("Ljava/net/Socket;", "setPerformancePreferences", "(III)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/net/Socket;", "getLocalAddress", "()Ljava/net/InetAddress;", ACC_PUBLIC, socket_get_inet_address);
+    vm.reg_method("Ljava/net/Socket;", "getLocalPort", "()I", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(0)));
+    vm.reg_method("Ljava/net/Socket;", "getRemoteSocketAddress", "()Ljava/net/SocketAddress;", ACC_PUBLIC, |vm, a| {
+        let r = a[0].as_ref();
+        let host = match vm.get_instance_field(r, "host") { Ok(Val::Ref(s)) if s != 0 => vm.str_of(s).map(String::from).unwrap_or_default(), _ => String::new() };
+        let port = match vm.get_instance_field(r, "port") { Ok(Val::Int(p)) => p, _ => 0 };
+        let ia = vm.alloc_obj("Ljava/net/InetAddress;")?;
+        let hs = vm.alloc_string(&host); vm.set_instance_field(ia, "hostName", Val::Ref(hs))?;
+        let sa = vm.alloc_obj("Ljava/net/InetSocketAddress;")?;
+        vm.set_instance_field(sa, "hostName", Val::Ref(hs))?;
+        vm.set_instance_field(sa, "port", Val::Int(port))?;
+        vm.set_instance_field(sa, "addr", Val::Ref(ia))?;
+        Ok(Val::Ref(sa))
+    });
     vm.reg_method("Ljava/net/Socket;", "connect", "(Ljava/net/SocketAddress;)V", ACC_PUBLIC, socket_connect);
     vm.reg_method("Ljava/net/Socket;", "connect", "(Ljava/net/SocketAddress;I)V", ACC_PUBLIC, socket_connect);
+    vm.reg_method("Ljava/net/Socket;", "bind", "(Ljava/net/SocketAddress;)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/net/Socket;", "bind", "(Ljava/net/SocketAddress;I)V", ACC_PUBLIC, noop);
     vm.reg_method("Ljava/net/Socket;", "close", "()V", ACC_PUBLIC, socket_close);
     vm.reg_method("Ljava/net/Socket;", "setSoTimeout", "(I)V", ACC_PUBLIC, socket_set_so_timeout);
     vm.reg_method("Ljava/net/Socket;", "getSoTimeout", "()I", ACC_PUBLIC, socket_get_so_timeout);
@@ -1545,6 +1584,17 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/net/Socket;", "setSoLinger", "(ZI)V", ACC_PUBLIC, noop);
     vm.reg_method("Ljava/net/Socket;", "setReceiveBufferSize", "(I)V", ACC_PUBLIC, noop);
     vm.reg_method("Ljava/net/Socket;", "setSendBufferSize", "(I)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/net/Socket;", "getSendBufferSize", "()I", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(8192)));
+    vm.reg_method("Ljava/net/Socket;", "getReceiveBufferSize", "()I", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(8192)));
+    vm.reg_method("Ljava/net/Socket;", "getTcpNoDelay", "()Z", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(0)));
+    vm.reg_method("Ljava/net/Socket;", "getKeepAlive", "()Z", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(0)));
+    vm.reg_method("Ljava/net/Socket;", "getReuseAddress", "()Z", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(0)));
+    vm.reg_method("Ljava/net/Socket;", "getOOBInline", "()Z", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(0)));
+    vm.reg_method("Ljava/net/Socket;", "getTrafficClass", "()I", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(0)));
+    vm.reg_method("Ljava/net/Socket;", "getSoLinger", "()I", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(-1)));
+    vm.reg_method("Ljava/net/Socket;", "setOOBInline", "(Z)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/net/Socket;", "setTrafficClass", "(I)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/net/Socket;", "sendUrgentData", "(I)V", ACC_PUBLIC, noop);
 
     vm.reg_class("Ljava/net/SocketInputStream;", Some("Ljava/io/InputStream;"), &[], ACC_PUBLIC);
     vm.reg_inst_field("Ljava/net/SocketInputStream;", "socket", "Ljava/net/Socket;");
@@ -1674,6 +1724,28 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljavax/net/ssl/X509TrustManager;", "checkClientTrusted", "([Ljava/security/cert/X509Certificate;Ljava/lang/String;)V", ACC_PUBLIC | ACC_ABSTRACT, noop);
     vm.reg_class("Ljavax/net/ssl/KeyManager;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_class("Ljavax/net/ssl/X509KeyManager;", Some("Ljava/lang/Object;"), &["Ljavax/net/ssl/KeyManager;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_method("Ljavax/net/ssl/X509KeyManager;", "getCertificateChain", "(Ljava/lang/String;)[Ljava/security/cert/X509Certificate;", ACC_PUBLIC | ACC_ABSTRACT, |_vm, _a| Ok(Val::Ref(0)));
+    vm.reg_method("Ljavax/net/ssl/X509KeyManager;", "getPrivateKey", "(Ljava/lang/String;)Ljava/security/PrivateKey;", ACC_PUBLIC | ACC_ABSTRACT, |_vm, _a| Ok(Val::Ref(0)));
+    vm.reg_method("Ljavax/net/ssl/X509KeyManager;", "chooseClientAlias", "([Ljava/lang/String;[Ljava/security/Principal;Ljava/net/Socket;)Ljava/lang/String;", ACC_PUBLIC | ACC_ABSTRACT, |_vm, _a| Ok(Val::Ref(0)));
+    vm.reg_method("Ljavax/net/ssl/X509KeyManager;", "chooseServerAlias", "(Ljava/lang/String;[Ljava/security/Principal;Ljava/net/Socket;)Ljava/lang/String;", ACC_PUBLIC | ACC_ABSTRACT, |_vm, _a| Ok(Val::Ref(0)));
+    vm.reg_method("Ljavax/net/ssl/X509KeyManager;", "getClientAliases", "(Ljava/lang/String;[Ljava/security/Principal;)[Ljava/lang/String;", ACC_PUBLIC | ACC_ABSTRACT, |_vm, _a| Ok(Val::Ref(0)));
+    vm.reg_method("Ljavax/net/ssl/X509KeyManager;", "getServerAliases", "(Ljava/lang/String;[Ljava/security/Principal;)[Ljava/lang/String;", ACC_PUBLIC | ACC_ABSTRACT, |_vm, _a| Ok(Val::Ref(0)));
+    vm.reg_class("Ljavax/net/ssl/X509ExtendedKeyManager;", Some("Ljava/lang/Object;"), &["Ljavax/net/ssl/X509KeyManager;"], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_method("Ljavax/net/ssl/X509ExtendedKeyManager;", "<init>", "()V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljavax/net/ssl/X509ExtendedKeyManager;", "chooseEngineClientAlias", "([Ljava/lang/String;[Ljava/security/Principal;Ljavax/net/ssl/SSLEngine;)Ljava/lang/String;", ACC_PUBLIC, |_vm, _a| Ok(Val::Ref(0)));
+    vm.reg_method("Ljavax/net/ssl/X509ExtendedKeyManager;", "chooseEngineServerAlias", "(Ljava/lang/String;[Ljava/security/Principal;Ljavax/net/ssl/SSLEngine;)Ljava/lang/String;", ACC_PUBLIC, |_vm, _a| Ok(Val::Ref(0)));
+    // Legacy Apache HttpClient SSL hostname verifiers (bundled by Nextcloud
+    // for AdvancedSslSocketFactory).
+    vm.reg_class("Lorg/apache/http/conn/ssl/X509HostnameVerifier;", Some("Ljava/lang/Object;"), &["Ljavax/net/ssl/HostnameVerifier;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_method("Lorg/apache/http/conn/ssl/X509HostnameVerifier;", "verify", "(Ljava/lang/String;Ljavax/net/ssl/SSLSocket;)V", ACC_PUBLIC | ACC_ABSTRACT, noop);
+    vm.reg_method("Lorg/apache/http/conn/ssl/X509HostnameVerifier;", "verify", "(Ljava/lang/String;Ljava/security/cert/X509Certificate;)V", ACC_PUBLIC | ACC_ABSTRACT, noop);
+    vm.reg_method("Lorg/apache/http/conn/ssl/X509HostnameVerifier;", "verify", "(Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;)V", ACC_PUBLIC | ACC_ABSTRACT, noop);
+    vm.reg_class("Lorg/apache/http/conn/ssl/BrowserCompatHostnameVerifier;", Some("Ljava/lang/Object;"), &["Lorg/apache/http/conn/ssl/X509HostnameVerifier;"], ACC_PUBLIC);
+    vm.reg_method("Lorg/apache/http/conn/ssl/BrowserCompatHostnameVerifier;", "<init>", "()V", ACC_PUBLIC, noop);
+    vm.reg_method("Lorg/apache/http/conn/ssl/BrowserCompatHostnameVerifier;", "verify", "(Ljava/lang/String;Ljavax/net/ssl/SSLSocket;)V", ACC_PUBLIC, noop);
+    vm.reg_method("Lorg/apache/http/conn/ssl/BrowserCompatHostnameVerifier;", "verify", "(Ljava/lang/String;Ljava/security/cert/X509Certificate;)V", ACC_PUBLIC, noop);
+    vm.reg_method("Lorg/apache/http/conn/ssl/BrowserCompatHostnameVerifier;", "verify", "(Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;)V", ACC_PUBLIC, noop);
+    vm.reg_method("Lorg/apache/http/conn/ssl/BrowserCompatHostnameVerifier;", "verify", "(Ljava/lang/String;Ljavax/net/ssl/SSLSession;)Z", ACC_PUBLIC, hostname_verifier_verify);
     vm.reg_class("Ljavax/net/ssl/HostnameVerifier;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_method("Ljavax/net/ssl/HostnameVerifier;", "verify", "(Ljava/lang/String;Ljavax/net/ssl/SSLSession;)Z", ACC_PUBLIC | ACC_ABSTRACT, hostname_verifier_verify);
     vm.reg_class("Ljavax/net/ssl/HttpsURLConnection;", Some("Ljava/net/HttpURLConnection;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
@@ -1707,6 +1779,52 @@ pub fn register(vm: &mut Vm) {
     vm.reg_class("Ljava/security/Key;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_method("Ljava/security/Key;", "getEncoded", "()[B", ACC_PUBLIC | ACC_ABSTRACT, cert_get_encoded);
     vm.reg_class("Ljava/security/KeyStore;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_inst_field("Ljava/security/KeyStore;", "certMap", "Ljava/util/HashMap;");
+    vm.reg_method("Ljava/security/KeyStore;", "getDefaultType", "()Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, |vm, _a| { let s = vm.alloc_string("BKS"); Ok(Val::Ref(s)) });
+    let ks_get_instance = |vm: &mut Vm, _a: &[Val]| -> Result<Val, VmError> {
+        let o = vm.alloc_obj("Ljava/security/KeyStore;")?;
+        let hm = vm.alloc_obj("Ljava/util/HashMap;")?;
+        let _ = vm.invoke_virtual(hm, "<init>()V", &[]);
+        vm.set_instance_field(o, "certMap", Val::Ref(hm))?;
+        Ok(Val::Ref(o))
+    };
+    vm.reg_method("Ljava/security/KeyStore;", "getInstance", "(Ljava/lang/String;)Ljava/security/KeyStore;", ACC_PUBLIC | ACC_STATIC, ks_get_instance);
+    vm.reg_method("Ljava/security/KeyStore;", "getInstance", "(Ljava/lang/String;Ljava/lang/String;)Ljava/security/KeyStore;", ACC_PUBLIC | ACC_STATIC, ks_get_instance);
+    vm.reg_method("Ljava/security/KeyStore;", "getInstance", "(Ljava/lang/String;Ljava/security/Provider;)Ljava/security/KeyStore;", ACC_PUBLIC | ACC_STATIC, ks_get_instance);
+    vm.reg_method("Ljava/security/KeyStore;", "load", "(Ljava/io/InputStream;[C)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/security/KeyStore;", "load", "(Ljava/io/InputStream;)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/security/KeyStore;", "store", "(Ljava/io/OutputStream;[C)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/security/KeyStore;", "store", "(Ljava/io/OutputStream;)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/security/KeyStore;", "size", "()I", ACC_PUBLIC, |vm, a| {
+        let r = a[0].as_ref();
+        let n = match vm.get_instance_field(r, "certMap") { Ok(Val::Ref(h)) if h != 0 => vm.invoke_virtual(h, "size()I", &[]).map(|v| v.as_int()).unwrap_or(0), _ => 0 };
+        Ok(Val::Int(n))
+    });
+    vm.reg_method("Ljava/security/KeyStore;", "setCertificateEntry", "(Ljava/lang/String;Ljava/security/cert/Certificate;)V", ACC_PUBLIC, |vm, a| {
+        let r = a[0].as_ref();
+        if let Ok(Val::Ref(h)) = vm.get_instance_field(r, "certMap") { if h != 0 { let _ = vm.invoke_virtual(h, "put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", &[a[1], a[2]]); } }
+        Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/security/KeyStore;", "isCertificateEntry", "(Ljava/lang/String;)Z", ACC_PUBLIC, |vm, a| {
+        let r = a[0].as_ref();
+        let b = match vm.get_instance_field(r, "certMap") { Ok(Val::Ref(h)) if h != 0 => vm.invoke_virtual(h, "containsKey(Ljava/lang/Object;)Z", &[a[1]]).map(|v| v.as_int() != 0).unwrap_or(false), _ => false };
+        Ok(Val::Int(b as i32))
+    });
+    vm.reg_method("Ljava/security/KeyStore;", "getCertificate", "(Ljava/lang/String;)Ljava/security/cert/Certificate;", ACC_PUBLIC, |vm, a| {
+        let r = a[0].as_ref();
+        if let Ok(Val::Ref(h)) = vm.get_instance_field(r, "certMap") { if h != 0 { if let Ok(v) = vm.invoke_virtual(h, "get(Ljava/lang/Object;)Ljava/lang/Object;", &[a[1]]) { return Ok(v); } } }
+        Ok(Val::Ref(0))
+    });
+    vm.reg_method("Ljava/security/KeyStore;", "containsAlias", "(Ljava/lang/String;)Z", ACC_PUBLIC, |vm, a| {
+        let r = a[0].as_ref();
+        let b = match vm.get_instance_field(r, "certMap") { Ok(Val::Ref(h)) if h != 0 => vm.invoke_virtual(h, "containsKey(Ljava/lang/Object;)Z", &[a[1]]).map(|v| v.as_int() != 0).unwrap_or(false), _ => false };
+        Ok(Val::Int(b as i32))
+    });
+    vm.reg_method("Ljava/security/KeyStore;", "deleteEntry", "(Ljava/lang/String;)V", ACC_PUBLIC, |vm, a| {
+        let r = a[0].as_ref();
+        if let Ok(Val::Ref(h)) = vm.get_instance_field(r, "certMap") { if h != 0 { let _ = vm.invoke_virtual(h, "remove(Ljava/lang/Object;)Ljava/lang/Object;", &[a[1]]); } }
+        Ok(Val::Int(0))
+    });
     // ---- MessageDigest (SHA-256 / SHA-1 / MD5) ----
     vm.reg_class("Ljava/security/MessageDigest;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
     vm.reg_inst_field("Ljava/security/MessageDigest;", "alg", "Ljava/lang/String;");
@@ -1938,6 +2056,12 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/net/URI;", "getFragment", "()Ljava/lang/String;", ACC_PUBLIC, uri_get_fragment);
     vm.reg_method("Ljava/net/URI;", "getPort", "()I", ACC_PUBLIC, uri_get_port);
     vm.reg_method("Ljava/net/URI;", "getRawPath", "()Ljava/lang/String;", ACC_PUBLIC, uri_get_path);
+    vm.reg_method("Ljava/net/URI;", "getSchemeSpecificPart", "()Ljava/lang/String;", ACC_PUBLIC, uri_get_scheme_specific_part);
+    vm.reg_method("Ljava/net/URI;", "getRawSchemeSpecificPart", "()Ljava/lang/String;", ACC_PUBLIC, uri_get_scheme_specific_part);
+    vm.reg_method("Ljava/net/URI;", "toURL", "()Ljava/net/URL;", ACC_PUBLIC, uri_to_url);
+    vm.reg_method("Ljava/net/URI;", "normalize", "()Ljava/net/URI;", ACC_PUBLIC, |vm, args| Ok(Val::Ref(ref_arg(args, 0))));
+    vm.reg_method("Ljava/net/URI;", "parseServerAuthority", "()Ljava/net/URI;", ACC_PUBLIC, |vm, args| Ok(Val::Ref(ref_arg(args, 0))));
+    vm.reg_method("Ljava/net/URI;", "toASCIIString", "()Ljava/lang/String;", ACC_PUBLIC, uri_to_string);
     vm.reg_method("Ljava/net/URI;", "getRawQuery", "()Ljava/lang/String;", ACC_PUBLIC, uri_get_query);
     vm.reg_method("Ljava/net/URI;", "getRawFragment", "()Ljava/lang/String;", ACC_PUBLIC, uri_get_fragment);
     vm.reg_method("Ljava/net/URI;", "getUserInfo", "()Ljava/lang/String;", ACC_PUBLIC, |vm, _a| Ok(Val::Ref(vm.alloc_string(""))));
@@ -1952,6 +2076,15 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/net/URI;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, uri_equals);
     vm.reg_method("Ljava/net/URI;", "hashCode", "()I", ACC_PUBLIC, uri_hash);
     vm.reg_method("Ljava/net/URI;", "toURL", "()Ljava/net/URL;", ACC_PUBLIC, uri_to_url);
+    vm.reg_class("Ljava/net/IDN;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/net/IDN;", "toASCII", "(Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, |vm, args| {
+        let s = str_arg(vm, args, 0);
+        let r = vm.alloc_string(&s); Ok(Val::Ref(r))
+    });
+    vm.reg_method("Ljava/net/IDN;", "toUnicode", "(Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, |vm, args| {
+        let s = str_arg(vm, args, 0);
+        let r = vm.alloc_string(&s); Ok(Val::Ref(r))
+    });
     vm.reg_class("Ljava/net/URLEncoder;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     vm.reg_method("Ljava/net/URLEncoder;", "encode", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, url_encode);
     vm.reg_method("Ljava/net/URLEncoder;", "encode", "(Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, url_encode);
@@ -2023,6 +2156,11 @@ fn uri_get_path(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let path = match rest.find('/') { Some(i) => &rest[i..], None => "" };
     let path = path.split('?').next().unwrap_or("").split('#').next().unwrap_or("");
     let sr = vm.alloc_string(path); Ok(Val::Ref(sr))
+}
+fn uri_get_scheme_specific_part(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let spec = uri_spec(vm, ref_arg(args, 0));
+    let ssp = match spec.find(':') { Some(i) => &spec[i + 1..], None => spec.as_str() };
+    let sr = vm.alloc_string(ssp); Ok(Val::Ref(sr))
 }
 fn uri_get_query(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let spec = uri_spec(vm, ref_arg(args, 0));
