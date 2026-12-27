@@ -1717,3 +1717,33 @@ host regressions (`phase7`..`phase17`) green.
 - Lexer/parser: template literals with nested `${}` and nested template literals (`scan_template` recursion), regex literals, `...` spread in arrays/calls/objects (object spread merges keys), bitwise operators `& | ^ << >> >>> ~` with JS precedence, destructuring declarations/params (`const [a,b]=...`, `const {x:y}=...`), class declarations with methods/fields/extends/super, `for...in/of`, `do...while`, `switch` fall-through, `try/catch/finally`, labeled statements, comma (sequence) operator, multi-declarator `var/let/const`.
 - **Per-module scope**: `load_module` now evaluates each module in a child scope of the global env (ES modules do not share top-level `let`/`const` names). Previously `intervals.js`'s top-level `let session = null` shadowed `ivplan.js`'s `session()` helper, so Countforme's `plan()` returned undefined/NaN; now it renders `10:00 · 10 cycles · 1 round`, `30 sec work / 30 sec rest`.
 - StudyDesk's 529 KB bundle still has a parser desync inside the React internals (large function bodies with complex nested constructs), so React does not mount yet; Countforme SPA and JS bridge test pass; all corpora pass.
+
+## JS engine: module scanner fix, regex `/=.../` lexer fix, function prototypes + React DOM runtime shims (2026-12-27)
+
+- **Root cause of the StudyDesk parser desync**: `rewrite_module`/`scan_imports`/
+  `export_script` scanned module source textually and did not skip string,
+  template or comment literals. A bundled documentation string containing
+  `import ws from "ws"` was rewritten as an ES import (`var ws from "ws"
+  ... __mod("public/assets/http", "transport:")`), corrupting the 529 KB
+  bundle and desynchronizing the parser for everything after React DOM.
+  Added `skip_noncode()` (strings, template literals via `scan_template`,
+  comments and regex literals) to all three scanners. The whole bundle now
+  parses; `LT`, `xT`, `NE`, `DT`, `cS` etc. are defined and all 78 base-module
+  exports plus 113 main-module exports register.
+- Lexer: regex literal detection no longer rejects patterns starting with `=`
+  (`/=.*/` was lexed as `/=` operator, breaking `class uS` and anything after).
+- Function objects now support `prototype` (`F.prototype.m = fn`, `new F()`
+  creates an object inheriting prototype methods; constructor `this` binding);
+  class declarations also build a `prototype` table.
+- React DOM runtime shims: `MutationObserver` (constructor + observe/
+  disconnect/takeRecords no-ops), `MessageChannel` (port1.onmessage/port2.
+  postMessage queues a timer callback), `Date.now`/`Date.parse`/`Date.UTC`,
+  `performance.now`, `setImmediate`/`queueMicrotask`/`requestIdleCallback`,
+  `document.cookie` (get/set string), `document.getElementsByTagName`/
+  `getElementsByClassName`, `localStorage`/`sessionStorage` real storage.
+- StudyDesk's `ReactDOM.createRoot(el).render(...)` is now reachable
+  (`createRoot` returns an object with prototype `render`), but React 19's
+  renderer still doesn't commit DOM in this minimal interpreter (needs deeper
+  JS semantics such as property descriptors/defineProperty and full hook
+  scheduling). Countforme SPA renders correct values; JS bridge test passes;
+  all corpora pass.
