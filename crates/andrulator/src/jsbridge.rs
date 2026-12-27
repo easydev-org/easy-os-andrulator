@@ -404,4 +404,5 @@ pub fn register(vm: &mut Vm) {
     vm.register_native("Landroid/webkit/WebView;", "nativeJsonStringify", "(Ljava/lang/Object;)Ljava/lang/String;", native_js_json_stringify);
     vm.register_native("Landroid/webkit/WebView;", "nativeLoadHtml", "(Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;", crate::jsengine::native_webview_load);
     vm.register_native("Landroid/webkit/WebView;", "nativeEvalJs", "(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;", crate::jsengine::native_webview_eval);
+    vm.register_native("Landroid/webkit/WebView;", "nativeTapLine", "(ILjava/lang/String;)Ljava/lang/String;", crate::jsengine::native_webview_tap_line);
 }

@@ -610,6 +610,8 @@ fn main() {
         vm.activity_themes = activity_themes.clone();
         vm.providers = providers.clone();
         if std::env::var("ANDR_DUMP_TREE").is_ok() { vm.sys_props.insert("andr.dump.tree".into(), "1".into()); }
+        if let Ok(v) = std::env::var("ANDR_WEBTAP") { vm.sys_props.insert("andr.webtap".into(), v); }
+        if let Ok(v) = std::env::var("ANDR_NO_IME") { vm.sys_props.insert("andr.noime".into(), v); }
         if std::env::var("ANDR_META_DEBUG").is_ok() { eprintln!("[meta] {:?}", activity_meta); }
         vm.trace = trace;
         if let Ok(m) = std::env::var("ANDR_TRACE_MATCH") { vm.trace_match = Some(m); }

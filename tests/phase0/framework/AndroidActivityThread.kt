@@ -269,7 +269,7 @@ open class ActivityThread {
                     v.setText(text)
                     // Simulate the IME action (e.g. pressing Enter/Next on the
                     // soft keyboard) so server-check / login listeners fire.
-                    if (System.getenv("ANDR_NO_IME") == null) {
+                    if (System.getProperty("andr.noime") == null) {
                         try { v.fireEditorAction() } catch (e: Throwable) { }
                     }
                     worked = true
@@ -277,6 +277,30 @@ open class ActivityThread {
                 } else if (v is android.widget.TextView) {
                     v.setText(text)
                     worked = true
+                }
+            }
+        }
+        // Headless WebView text tap (ANDR_WEBTAP="frame:label;..."): click the
+        // element with that visible text in any WebView under the top activity.
+        val webTapSpec = System.getProperty("andr.webtap")
+        if (webTapSpec != null && webTapSpec.isNotEmpty() && top != null) {
+            for (part in webTapSpec.split(';')) {
+                val c = part.indexOf(':')
+                if (c <= 0) continue
+                val fr = part.substring(0, c).toIntOrNull() ?: continue
+                if (fr > frameCount) continue
+                val label = part.substring(c + 1)
+                val rv = top.rootView?.getView() ?: continue
+                fun findWebViews(v: android.view.View, out: MutableList<android.webkit.WebView>) {
+                    if (v is android.webkit.WebView) out.add(v)
+                    if (v is android.view.ViewGroup) {
+                        for (i in 0 until v.getChildCount()) { val ch = v.getChildAt(i); if (ch != null) findWebViews(ch, out) }
+                    }
+                }
+                val wvs = ArrayList<android.webkit.WebView>()
+                findWebViews(rv, wvs)
+                for (wv in wvs) {
+                    try { if (wv.tapText(label)) { worked = true; tappedThisFrame = true } } catch (e: Throwable) { }
                 }
             }
         }

@@ -25,6 +25,40 @@ open class WebView : android.view.ViewGroup {
     private var lastScriptResult: String = "null"
     private var currentHtml: String = ""
     private var baseUrl: String? = null
+    private var stateId: Int = 0
+    external fun nativeTapLine(sid: Int, line: String): String
+    override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean = true
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (!isEnabled()) return false
+        if (event.getActionMasked() == android.view.MotionEvent.ACTION_UP) {
+            val tv = contentView
+            if (tv != null && stateId > 0) {
+                val y = event.getY() - tv.top
+                val lay = try { tv.getLayout() } catch (e: Throwable) { null }
+                if (lay != null && lay.getLineCount() > 0) {
+                    val lineIdx = lay.getLineForVertical(y.toInt().coerceAtLeast(0)).coerceIn(0, lay.getLineCount() - 1)
+                    val full = tv.getText()?.toString() ?: ""
+                    val s = lay.getLineStart(lineIdx); val e = lay.getLineEnd(lineIdx)
+                    if (s <= e && e <= full.length) {
+                        val line = full.substring(s, e).trim()
+                        if (line.isNotEmpty()) {
+                            try {
+                                val res = nativeTapLine(stateId, line)
+                                val parsed = try { nativeJsonParse(res) } catch (t: Throwable) { null }
+                                if (parsed is Map<*, *>) {
+                                    val t = parsed["text"] as? String
+                                    if (t != null) { contentText = t; tv.setText(t) }
+                                }
+                                requestLayout(); invalidate()
+                                return true
+                            } catch (t: Throwable) { }
+                        }
+                    }
+                }
+            }
+        }
+        return true
+    }
     external fun nativeJsCall(obj: Any?, method: String, argsJson: String): String
     external fun nativeJsonParse(json: String): Any?
     external fun nativeJsonStringify(value: Any?): String
@@ -104,6 +138,8 @@ open class WebView : android.view.ViewGroup {
                 if (!t.isNullOrBlank()) contentText = t
                 val ti = parsed["title"] as? String
                 if (!ti.isNullOrEmpty()) titleValue = ti
+                val sidv = parsed["sid"]
+                stateId = when (sidv) { is Number -> sidv.toInt(); is String -> sidv.toIntOrNull() ?: 0; else -> 0 }
             }
         } catch (e: Throwable) { }
         try { clientValue?.onPageStarted(this, base, null) } catch (e: Throwable) { }
@@ -148,6 +184,19 @@ open class WebView : android.view.ViewGroup {
         setMeasuredDimension(if (fixedWidth > 0) fixedWidth else w, if (fixedHeight > 0) fixedHeight else h)
         val c = contentView
         if (c != null) c.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.AT_MOST))
+    }
+    /** Headless test hook: click the element whose visible line text matches label. */
+    fun tapText(label: String): Boolean {
+        if (stateId <= 0) return false
+        return try {
+            val res = nativeTapLine(stateId, label)
+            val parsed = try { nativeJsonParse(res) } catch (t: Throwable) { null }
+            if (parsed is Map<*, *>) {
+                val t = parsed["text"] as? String
+                if (t != null) { contentText = t; contentView?.setText(t); requestLayout(); invalidate() }
+                true
+            } else false
+        } catch (t: Throwable) { false }
     }
     open fun getUrl(): String? = urlValue
     open fun getTitle(): String? = titleValue

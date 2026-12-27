@@ -199,6 +199,21 @@ fn is_promise(v: &JsVal) -> Option<JsVal> {
     }
     None
 }
+fn pending_chain_val() -> JsVal {
+    let mut m = BTreeMap::new();
+    m.insert(String::from("__promise"), JsVal::Bool(true));
+    m.insert(String::from("__pending"), JsVal::Bool(true));
+    m.insert(String::from("__thens"), obj(ObjKind::Array(Vec::new())));
+    obj(ObjKind::Plain(m))
+}
+fn promise_is_pending(v: &JsVal) -> bool {
+    if let JsVal::Obj(o) = v {
+        if let ObjKind::Plain(m) = &o.borrow().kind {
+            return matches!(m.get("__pending"), Some(JsVal::Bool(true)));
+        }
+    }
+    false
+}
 fn rejected_val(v: JsVal) -> JsVal {
     let mut m = BTreeMap::new();
     m.insert(String::from("__promise"), JsVal::Bool(true));
@@ -1531,6 +1546,9 @@ pub struct JsState {
     pub symbol_intern: BTreeMap<String, JsVal>,
     /// Counter for unique Symbol(desc) identities.
     pub symbol_seq: u64,
+    /// Promise .then/.catch callbacks deferred while a module body is still
+    /// evaluating (microtask semantics): (ok, err, next, value, rejected).
+    pub pending_thens: Vec<(JsVal, JsVal, JsVal, JsVal, bool)>,
 }
 
 #[derive(Clone)]
@@ -2018,6 +2036,15 @@ impl<'a, 'h> Interp<'a, 'h> {
                             return Ok(JsVal::Undefined);
                         }
                     }
+                    JsVal::Str(sv) => {
+                        // String indexing: `"abc"[0]` -> "a" (React builds event
+                        // names with `name[0].toUpperCase() + name.slice(1)`).
+                        let n = i.to_num();
+                        if n >= 0.0 {
+                            if let Some(ch) = sv.chars().nth(n as usize) { return Ok(JsVal::Str(ch.to_string())); }
+                        }
+                        return Ok(JsVal::Undefined);
+                    }
                     _ => {}
                 }
                 self.get_prop(&b, &i.to_str())
@@ -2444,6 +2471,16 @@ impl<'a, 'h> Interp<'a, 'h> {
                     return Ok(JsVal::Undefined);
                 }
             }
+            Expr::Index(base, idx) => {
+                // Computed method call: `obj[key](...)` must preserve the
+                // receiver for `this` (e.g. i18n prototype forwarding
+                // `this[p]=(...v)=>this.store[p](...v)`).
+                let b = self.eval(base)?;
+                let i = self.eval(idx)?;
+                name = i.to_str();
+                recv = Some(b.clone());
+                func = self.get_prop(&b, &name)?;
+            }
             other => { func = self.eval(other)?; }
         }
         if let JsVal::Obj(co) = &func {
@@ -2641,6 +2678,17 @@ impl<'a, 'h> Interp<'a, 'h> {
                     let recv_v = recv.clone().unwrap_or(JsVal::Undefined);
                     let rejected = promise_rejected(&recv_v);
                     let val = is_promise(&recv_v).unwrap_or(JsVal::Undefined);
+                    // Microtask semantics: a `.then` registered while a module
+                    // is still evaluating must not run until that module's
+                    // exports are registered (e.g. main's `import(...).then`
+                    // rendering a lazy chunk that imports from main).
+                    if self.state.current_module.is_some() {
+                        let next = pending_chain_val();
+                        let ok = if f.name == "__promise_then" { args.get(0).cloned().unwrap_or(JsVal::Undefined) } else { args.get(0).cloned().unwrap_or(JsVal::Undefined) };
+                        let err = if f.name == "__promise_then" { args.get(1).cloned().unwrap_or(JsVal::Undefined) } else if f.name == "__promise_catch" { args.get(0).cloned().unwrap_or(JsVal::Undefined) } else { args.get(0).cloned().unwrap_or(JsVal::Undefined) };
+                        self.state.pending_thens.push((ok, err, next.clone(), val.clone(), rejected));
+                        return Ok(next);
+                    }
                     if f.name == "__promise_finally" {
                         let cb = args.get(0).cloned().unwrap_or(JsVal::Undefined);
                         let _ = self.invoke(cb, None, String::new(), Vec::new());
@@ -2689,7 +2737,6 @@ impl<'a, 'h> Interp<'a, 'h> {
                     let helper = obj(ObjKind::Native(String::from("modhelper")));
                     return self.invoke(helper, None, f.name.clone(), args);
                 }
-                
                 let env = f.env.child();
                 let is_arrow = f.name.starts_with("\u{1}arrow\u{1}");
                 if !is_arrow {
@@ -3205,17 +3252,14 @@ impl<'a, 'h> Interp<'a, 'h> {
                 if let Some(id) = node_id_of(&JsVal::Obj(o.clone())) {
                     return self.node_method(id, &name, &args);
                 }
-                // Plain object with a function property.
-                if let ObjKind::Plain(m) = &o.borrow().kind {
-                    if let Some(JsVal::Func(f)) = m.get(&name).cloned() {
-                        let env = f.env.child();
-                        for (i, p) in f.params.iter().enumerate() { env.declare(p, args.get(i).cloned().unwrap_or(JsVal::Undefined)); }
-                        let prev = self.state.env.clone();
-                        self.state.env = env;
-                        let r = self.run_program(&f.body);
-                        self.state.env = prev;
-                        return r;
-                    }
+                // Plain object with a function property: dispatch through
+                // `invoke` so the method gets its own var-hoisted scope, `this`
+                // binding, async handling and completion semantics.
+                let method = if let ObjKind::Plain(m) = &o.borrow().kind {
+                    match m.get(&name) { Some(JsVal::Func(f)) => Some(JsVal::Func(f.clone())), _ => None }
+                } else { None };
+                if let Some(mf) = method {
+                    return self.invoke(mf, Some(JsVal::Obj(o.clone())), name.clone(), args.clone());
                 }
                 Ok(JsVal::Undefined)
             }
@@ -3249,6 +3293,10 @@ impl<'a, 'h> Interp<'a, 'h> {
             JsVal::Str(s) => {
                 match name {
                     "length" => Ok(JsVal::Num(s.chars().count() as f64)),
+                    _ if name.parse::<usize>().is_ok() => {
+                        let n = name.parse::<usize>().unwrap_or(0);
+                        Ok(s.chars().nth(n).map(|c| JsVal::Str(c.to_string())).unwrap_or(JsVal::Undefined))
+                    }
                     _ => {
                         let f = Func { name: format!("\u{1}str\u{1}{}", name), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false };
                         Ok(JsVal::Func(Rc::new(f)))
@@ -3261,6 +3309,7 @@ impl<'a, 'h> Interp<'a, 'h> {
             }
             JsVal::Obj(o) => {
                 if let Some(id) = node_id_of(base) {
+                    if let Some(v) = o.borrow().props.get(name) { return Ok(v.clone()); }
                     if name == "style" { return Ok(self.style_obj(id)); }
                     if name == "classList" { return Ok(self.classlist_obj(id)); }
                     if name == "dataset" { return Ok(self.dataset_obj(id)); }
@@ -3310,10 +3359,29 @@ impl<'a, 'h> Interp<'a, 'h> {
                         }
                     }
                     if name == "checked" || name == "hidden" || name == "disabled" || name == "selected" { return Ok(JsVal::Bool(false)); }
-                    // Method on a DOM node: return a callable marker dispatched
-                    // by `invoke` to node_method (getAttribute/setAttribute/...).
-                    let f = Func { name: format!("\u{1}node\u{1}{}", name), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false };
-                    return Ok(JsVal::Func(Rc::new(f)));
+                    // Known DOM methods return a callable marker dispatched by
+                    // `invoke` to node_method; unknown properties must be
+                    // undefined so feature detection (React's `_reactListening`
+                    // flag, `style`, etc.) behaves like a real DOM node.
+                    let is_method = matches!(name,
+                        "addEventListener" | "removeEventListener" | "dispatchEvent" |
+                        "appendChild" | "removeChild" | "insertBefore" | "replaceChild" |
+                        "setAttribute" | "getAttribute" | "removeAttribute" | "hasAttribute" |
+                        "setAttributeNS" | "getAttributeNS" | "removeAttributeNS" | "hasAttributeNS" |
+                        "getElementById" | "querySelector" | "querySelectorAll" |
+                        "getElementsByTagName" | "getElementsByClassName" |
+                        "closest" | "contains" | "click" | "focus" | "blur" | "scrollIntoView" |
+                        "getBoundingClientRect" | "append" | "prepend" | "remove" | "replaceWith" |
+                        "replaceChildren" | "cloneNode" | "getRootNode" | "normalize" | "matches" |
+                        "insertAdjacentHTML" | "insertAdjacentElement" | "setPointerCapture" |
+                        "releasePointerCapture" | "hasPointerCapture" | "scrollTo" | "scrollBy" |
+                        "getContext" | "toDataURL" | "getClientRects" | "setSelectionRange" |
+                        "select" | "reset" | "submit" | "requestFullscreen" | "animate");
+                    if is_method {
+                        let f = Func { name: format!("\u{1}node\u{1}{}", name), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false };
+                        return Ok(JsVal::Func(Rc::new(f)));
+                    }
+                    return Ok(JsVal::Undefined);
                 }
                 if let Some(v) = is_promise(base) {
                     if name == "then" || name == "catch" || name == "finally" {
@@ -3410,6 +3478,7 @@ impl<'a, 'h> Interp<'a, 'h> {
                     ObjKind::Node { kind, tag, attrs, text, children, .. } => {
                         let kind = *kind; let tag = tag.clone(); let attrs = attrs.clone(); let text = text.clone(); let children = children.clone();
                         let _ = (tag, children);
+                        if let Some(v) = o.borrow().props.get(name) { return Ok(v.clone()); }
                         if kind == NodeKind::Text && (name == "textContent" || name == "data" || name == "nodeValue") { return Ok(JsVal::Str(text)); }
                         if let Some(v) = attrs.get(name) { return Ok(JsVal::Str(v.clone())); }
                         if name == "value" { return Ok(JsVal::Str(String::new())); }
@@ -3533,9 +3602,11 @@ impl<'a, 'h> Interp<'a, 'h> {
                     return Ok(());
                 }
                 _ => {
-                    if let ObjKind::Node { attrs, .. } = &mut self.state.dom.nodes[id] {
-                        attrs.insert(String::from(name), v.to_str());
-                    }
+                    // Direct JS property assignment on a DOM node object
+                    // (React stores fibers/props as expando properties such as
+                    // `node.__reactFiber$...`). Keep the value (not a string
+                    // attribute) so event target lookup finds the fiber.
+                    if let JsVal::Obj(o) = base { o.borrow_mut().props.insert(String::from(name), v); }
                     return Ok(());
                 }
             }
@@ -3655,6 +3726,90 @@ impl<'a, 'h> Interp<'a, 'h> {
                 obj(ObjKind::Plain(m))
             }
             _ => self.state.env.get(name).unwrap_or(JsVal::Undefined),
+        }
+    }
+    /// Resolve/reject a pending promise: record its state and run queued
+    /// `.then/.catch/.finally` continuations.
+    fn settle_promise(&mut self, prom: &JsVal, ok: bool, val: JsVal) {
+        let recs: Vec<JsVal> = if let JsVal::Obj(o) = prom {
+            let mut b = o.borrow_mut();
+            if let ObjKind::Plain(ref mut m) = b.kind {
+                if !matches!(m.get("__pending"), Some(JsVal::Bool(true))) { return; }
+                m.remove("__pending");
+                m.remove("__dep");
+                m.insert(String::from("__value"), val.clone());
+                if !ok { m.insert(String::from("__rejected"), JsVal::Bool(true)); }
+                if let Some(JsVal::Obj(ta)) = m.get("__thens").cloned() {
+                    if let ObjKind::Array(a) = &ta.borrow().kind { a.clone() } else { Vec::new() }
+                } else { Vec::new() }
+            } else { Vec::new() }
+        } else { Vec::new() };
+        for rec in recs {
+            if let JsVal::Obj(ro) = &rec {
+                if let ObjKind::Plain(rm) = &ro.borrow().kind {
+                    if rm.contains_key("__forward") {
+                        let next = rm.get("next").cloned().unwrap_or(JsVal::Undefined);
+                        self.settle_promise(&next, ok, val.clone());
+                        continue;
+                    }
+                    let cb = if ok { rm.get("ok").cloned() } else { rm.get("err").cloned() }.unwrap_or(JsVal::Undefined);
+                    let next = rm.get("next").cloned().unwrap_or(JsVal::Undefined);
+                    self.apply_then(ok, val.clone(), cb, next);
+                }
+            }
+        }
+    }
+    /// Execute one `.then` continuation: invoke `cb` (or pass through) and
+    /// settle `next`.
+    fn apply_then(&mut self, ok: bool, val: JsVal, cb: JsVal, next: JsVal) {
+            let is_cb = matches!(cb, JsVal::Func(_));
+            if is_cb {
+                match self.invoke(cb, None, String::new(), alloc::vec![val.clone()]) {
+                    Ok(r) => {
+                        if promise_is_pending(&r) {
+                            if let JsVal::Obj(ro) = &r {
+                                let mut fwd = BTreeMap::new();
+                                fwd.insert(String::from("ok"), JsVal::Undefined);
+                                fwd.insert(String::from("err"), JsVal::Undefined);
+                                fwd.insert(String::from("next"), next.clone());
+                                fwd.insert(String::from("__forward"), JsVal::Bool(ok));
+                                if let ObjKind::Plain(ref mut m) = ro.borrow_mut().kind {
+                                    if let Some(JsVal::Obj(ta)) = m.get("__thens").cloned() {
+                                        if let ObjKind::Array(ref mut a) = ta.borrow_mut().kind { a.push(obj(ObjKind::Plain(fwd))); }
+                                    }
+                                }
+                            } else { self.settle_promise(&next, true, r); }
+                        } else {
+                            let rv = is_promise(&r).unwrap_or(r);
+                            self.settle_promise(&next, true, rv);
+                        }
+                    }
+                    Err(ee) => {
+                        let ev = self.pending_throw.take().unwrap_or(JsVal::Str(String::from("rejected")));
+                        let _ = ee;
+                        self.settle_promise(&next, false, ev);
+                    }
+                }
+            } else if !ok && matches!(cb, JsVal::Undefined) {
+                self.settle_promise(&next, false, val.clone());
+            } else {
+                self.settle_promise(&next, ok, val.clone());
+            }
+    }
+    /// Drain promise callbacks deferred during module evaluation.
+    fn drain_pending_thens(&mut self) {
+        let mut guard = 0usize;
+        while !self.state.pending_thens.is_empty() {
+            guard += 1; if guard > 500 { break; }
+            let (ok, err, next, val, rejected) = self.state.pending_thens.remove(0);
+            let cb = if rejected { err } else { ok };
+            if rejected && matches!(cb, JsVal::Undefined) {
+                // pass rejection down
+                // emulate rejection pass-through to next
+                self.settle_promise(&next, false, val);
+            } else {
+                self.apply_then(!rejected, val, cb, next);
+            }
         }
     }
     fn coll_method(&mut self, coll: &JsVal, is_map: bool, name: &str, args: &[JsVal]) -> Result<JsVal, VmError> {
@@ -3803,6 +3958,42 @@ impl<'a, 'h> Interp<'a, 'h> {
         }
         coll.clone()
     }
+    /// Fire a click event at the given DOM node, bubbling up the ancestor chain
+    /// (React 19 delegates listeners at the root container, so bubbling is
+    /// required for handlers attached to inner elements to fire).
+    fn fire_click(&mut self, id: usize) -> Result<(), VmError> {
+        let mut cur = id;
+        let mut guard = 0;
+        loop {
+            guard += 1; if guard > 64 { break; }
+            let listeners = self.state.dom.listeners.get(&cur).cloned().unwrap_or_default();
+            if !listeners.is_empty() {
+                let target = self.wrap_node(id);
+                let current = self.wrap_node(cur);
+                for (ev, f) in listeners {
+                    if ev == "click" {
+                        let e = obj(ObjKind::Plain({
+                            let mut m = BTreeMap::new();
+                            m.insert(String::from("type"), JsVal::Str(String::from("click")));
+                            m.insert(String::from("target"), target.clone());
+                            m.insert(String::from("currentTarget"), current.clone());
+                            m.insert(String::from("bubbles"), JsVal::Bool(true));
+                            m.insert(String::from("button"), JsVal::Num(0.0));
+                            m.insert(String::from("defaultPrevented"), JsVal::Bool(false));
+                            m.insert(String::from("preventDefault"), JsVal::Func(Rc::new(Func { name: String::from("\u{1}ev\u{1}preventDefault"), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false })));
+                            m.insert(String::from("stopPropagation"), JsVal::Func(Rc::new(Func { name: String::from("\u{1}ev\u{1}stopPropagation"), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false })));
+                            m
+                        }));
+                        let rr = self.invoke(f, Some(current.clone()), String::from("click"), alloc::vec![e]);
+                    }
+                }
+            }
+            let p = match &self.state.dom.nodes[cur] { ObjKind::Node { parent, .. } => *parent, _ => usize::MAX };
+            if p == usize::MAX || p == 0 { break; }
+            cur = p;
+        }
+        Ok(())
+    }
     fn node_method(&mut self, id: usize, name: &str, args: &[JsVal]) -> Result<JsVal, VmError> {
         match name {
             "getRootNode" => {
@@ -3899,19 +4090,7 @@ impl<'a, 'h> Interp<'a, 'h> {
                 Ok(JsVal::Bool(false))
             }
             "click" => {
-                let listeners = self.state.dom.listeners.get(&id).cloned().unwrap_or_default();
-                for (ev, f) in listeners {
-                    if ev == "click" {
-                        let e = obj(ObjKind::Plain({
-                            let mut m = BTreeMap::new();
-                            m.insert(String::from("type"), JsVal::Str(String::from("click")));
-                            m.insert(String::from("target"), self.wrap_node(id));
-                            m.insert(String::from("preventDefault"), JsVal::Func(Rc::new(Func { name: String::from("preventDefault"), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false })));
-                            m
-                        }));
-                        let _ = self.invoke(f, Some(self.wrap_node(id)), String::from("click"), alloc::vec![e]);
-                    }
-                }
+                self.fire_click(id)?;
                 Ok(JsVal::Undefined)
             }
             "focus" | "blur" | "scrollIntoView" | "preventDefault" | "stopPropagation" => Ok(JsVal::Undefined),
@@ -4301,8 +4480,8 @@ impl<'a, 'h> Interp<'a, 'h> {
                 let ev = args.get(0).cloned().unwrap_or(JsVal::Undefined);
                 let ty = if let JsVal::Obj(o) = &ev { if let ObjKind::Plain(m) = &o.borrow().kind { m.get("type").map(|v| v.to_str()).unwrap_or_default() } else { String::new() } } else { String::new() };
                 let list: Vec<JsVal> = self.state.window_listeners.iter().filter(|(e, _)| *e == ty).map(|(_, f)| f.clone()).collect();
-                for f in list {
-                    let _ = self.invoke(f, Some(self.state.window_obj.clone()), ty.clone(), alloc::vec![ev.clone()]);
+                for f in list.iter().cloned() {
+                    let rr = self.invoke(f, Some(self.state.window_obj.clone()), ty.clone(), alloc::vec![ev.clone()]);
                 }
                 let prevented = if let JsVal::Obj(o) = &ev { if let ObjKind::Plain(m) = &o.borrow().kind { matches!(m.get("defaultPrevented"), Some(JsVal::Bool(true))) } else { false } } else { false };
                 return Ok(JsVal::Bool(!prevented));
@@ -4489,7 +4668,7 @@ impl JsState {
             let f = Func { name: format!("\u{1}glob\u{1}{}", tname), params: Vec::new(), body: Vec::new(), env: env.clone(), is_async: false };
             env.declare(tname, JsVal::Func(Rc::new(f)));
         }
-        JsState { dom: Dom::new(), env, window_obj, doc_obj, timers: Vec::new(), now: 0.0, modules: BTreeMap::new(), last_resolved: None, storage: BTreeMap::new(), func_protos: BTreeMap::new(), cookies: String::new(), bound_funcs: BTreeMap::new(), native_receivers: BTreeMap::new(), node_refs: RefCell::new(BTreeMap::new()), class_defs: BTreeMap::new(), class_statics: BTreeMap::new(), window_props: BTreeMap::new(), current_module: None, loaded_modules: Vec::new(), last_module_path: None, window_listeners: Vec::new(), symbol_intern: BTreeMap::new(), symbol_seq: 0 }
+        JsState { dom: Dom::new(), env, window_obj, doc_obj, timers: Vec::new(), now: 0.0, modules: BTreeMap::new(), last_resolved: None, storage: BTreeMap::new(), func_protos: BTreeMap::new(), cookies: String::new(), bound_funcs: BTreeMap::new(), native_receivers: BTreeMap::new(), node_refs: RefCell::new(BTreeMap::new()), class_defs: BTreeMap::new(), class_statics: BTreeMap::new(), window_props: BTreeMap::new(), current_module: None, loaded_modules: Vec::new(), last_module_path: None, window_listeners: Vec::new(), symbol_intern: BTreeMap::new(), symbol_seq: 0, pending_thens: Vec::new() }
     }
 }
 
@@ -4518,10 +4697,18 @@ pub fn eval_script(vm: &mut Vm, state: &mut JsState, script: &str, bridges: &BTr
             let _ = (before_exports, after_exports_of(&it));
             // Run queued timers (bounded).
             let mut guard = 0;
-            while !it.state.timers.is_empty() && guard < 1000 {
-                guard += 1;
-                let (_, f) = it.state.timers.remove(0);
-                let _ = it.invoke(f, None, String::new(), Vec::new());
+            loop {
+                guard += 1; if guard > 2000 { break; }
+                // Run queued timers/microtasks (bounded); inside a module body
+                // defer only the drains (load_module drains after exports).
+                if !it.state.timers.is_empty() {
+                    let (_, f) = it.state.timers.remove(0);
+                    it.steps = 0;
+                    let _ = it.invoke(f, None, String::new(), Vec::new());
+                    continue;
+                }
+                if it.state.current_module.is_none() { it.drain_pending_thens(); }
+                if it.state.timers.is_empty() { break; }
             }
             v
         }
@@ -4571,6 +4758,25 @@ fn parse_bridge_list(vm: &Vm, names: Val, objs: Val) -> BTreeMap2<String, Val> {
 
 /// Native: parse HTML and run a list of scripts, returning a JSON object:
 /// {"text": "...", "title": "...", "url": "...", "error": "..."}
+fn visible_text(dom: &Dom, id: usize) -> String {
+    match &dom.nodes[id] {
+        ObjKind::Node { kind, tag, children, text, .. } => {
+            if *kind == NodeKind::Text { return text.clone(); }
+            let t = tag.to_ascii_lowercase();
+            if t == "style" || t == "script" || t == "noscript" || t == "template" { return String::new(); }
+            let mut out = String::new();
+            for c in children {
+                let s = visible_text(dom, *c);
+                let st = s.trim();
+                if st.is_empty() { continue; }
+                if !out.is_empty() { out.push('\n'); }
+                out.push_str(st);
+            }
+            out
+        }
+        _ => String::new(),
+    }
+}
 pub fn native_webview_load(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     // args: receiver, html, scripts (String[]), scriptSrcs (String[]), baseUrl,
     //       bridgeNames (String[]), bridgeObjs (Object[])
@@ -4619,25 +4825,6 @@ pub fn native_webview_load(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
         let _ = eval_script(vm, &mut state, s, &bridges);
     }
     let _ = err_msg.drain(..);
-    fn visible_text(dom: &Dom, id: usize) -> String {
-        match &dom.nodes[id] {
-            ObjKind::Node { kind, tag, children, text, .. } => {
-                if *kind == NodeKind::Text { return text.clone(); }
-                let t = tag.to_ascii_lowercase();
-                if t == "style" || t == "script" || t == "noscript" || t == "template" { return String::new(); }
-                let mut out = String::new();
-                for c in children {
-                    let s = visible_text(dom, *c);
-                    let st = s.trim();
-                    if st.is_empty() { continue; }
-                    if !out.is_empty() { out.push('\n'); }
-                    out.push_str(st);
-                }
-                out
-            }
-            _ => String::new(),
-        }
-    }
     let text = visible_text(&state.dom, 3);
     // Document title: the first <title> element in <head> (structural tags are
     // mapped to nodes 1/2/3; other head children live under node 2).
@@ -4652,10 +4839,17 @@ pub fn native_webview_load(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
             if !title.is_empty() { break; }
         }
     }
+    // Persist the page state so later taps/evaluateJavascript operate on the
+    // same DOM (React state, event listeners, localStorage-backed stores).
+    let sid = web_states().len() + 1;
+    let bridges_saved = bridges.clone();
+    web_states().push(state);
+    web_bridges().push(bridges_saved);
     let mut out = String::from("{");
     out.push_str("\"text\":"); out.push_str(&crate::jsbridge::escape_json(&text));
     out.push_str(",\"title\":"); out.push_str(&crate::jsbridge::escape_json(&title));
     out.push_str(",\"html\":\"\"");
+    out.push_str(&alloc::format!(",\"sid\":{}", sid));
     out.push('}');
     let r = vm.alloc_string(&out);
     Ok(Val::Ref(r))
@@ -5039,6 +5233,19 @@ fn load_module(vm: &mut Vm, state: &mut JsState, bridges: &BTreeMap<String, Val>
     // reaching appended export calls.
     let exp_script = export_script(path, &body);
     if !exp_script.is_empty() { let r = eval_script(vm, state, &exp_script, bridges); let _ = r; }
+    // Resolve deferred dynamic import() promises now that exports exist.
+    {
+        let mut it = Interp { vm, state, depth: 0, steps: 0, last_returned: false, pending_throw: None, call_stack: Vec::new(), loop_label: None, current_module: None };
+        let mut guard = 0;
+        loop {
+            guard += 1; if guard > 500 { break; }
+            it.drain_pending_thens();
+                        if it.state.timers.is_empty() { break; }
+            let (_, f) = it.state.timers.remove(0);
+            it.steps = 0;
+            let _ = it.invoke(f, None, String::new(), Vec::new());
+        }
+    }
     state.env = prev_env;
 }
 
@@ -5070,6 +5277,106 @@ fn resolve_asset_path(base: &str, src: &str) -> String {
 
 /// Native: evaluate a JavaScript expression in a fresh DOM-less state and
 /// return the result as JSON (used by WebView.evaluateJavascript).
+/// Find the deepest element node whose text content (trimmed) equals `label`.
+fn find_node_by_text(dom: &Dom, root: usize, label: &str) -> Option<usize> {
+    let mut best: Option<usize> = None;
+    fn walk(dom: &Dom, id: usize, label: &str, best: &mut Option<usize>) {
+        if let ObjKind::Node { kind, tag, children, .. } = &dom.nodes[id] {
+            if *kind == NodeKind::Element {
+                let t = dom.text_content(id);
+                if t.trim() == label { *best = Some(id); }
+            }
+            let _ = tag;
+            for c in children { walk(dom, *c, label, best); }
+        }
+    }
+    walk(dom, root, label, &mut best);
+    best
+}
+// Persistent WebView page states (single-threaded VM): the Kotlin WebView
+// keeps the state id returned by nativeLoadHtml and passes it back for taps
+// and evaluateJavascript calls.
+static mut WEB_STATES: Vec<JsState> = Vec::new();
+static mut WEB_BRIDGES: Vec<BTreeMap<String, Val>> = Vec::new();
+
+fn web_states() -> &'static mut Vec<JsState> { unsafe { &mut *core::ptr::addr_of_mut!(WEB_STATES) } }
+fn web_bridges() -> &'static mut Vec<BTreeMap<String, Val>> { unsafe { &mut *core::ptr::addr_of_mut!(WEB_BRIDGES) } }
+
+/// Click the element containing the given visible line text (used by the
+/// Kotlin WebView fallback when a tap lands on a line of rendered DOM text).
+pub fn native_webview_tap_line(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let sid = args.get(1).copied().unwrap_or(Val::Ref(0)).as_int() as usize;
+    let line = vm.str_of(args.get(2).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let idx = sid.saturating_sub(1);
+    let bridges = web_bridges().get(idx).cloned().unwrap_or_default();
+    let mut out = String::from("{}");
+    let mut state_opt = web_states().get_mut(idx).map(|st| core::mem::replace(st, JsState::new()));
+    if let Some(mut state) = state_opt.take() {
+        // Find the deepest element whose text matches (preferred) or contains
+        // the clicked line. Compute text once per node bottom-up: calling
+        // text_content for every element is O(n^2) on large React trees.
+        let want = line.trim().to_string();
+        let mut target: Option<usize> = None;
+        if !want.is_empty() {
+            let n = state.dom.nodes.len();
+            let mut texts: Vec<String> = alloc::vec![String::new(); n];
+            // Nodes are appended after their parents in most cases; iterate in
+            // reverse so children are computed before parents, then a forward
+            // pass fixes any remaining ordering (inserted nodes).
+            for _pass in 0..2 {
+                for id in (0..n).rev() {
+                    let (kind, own, kids, tag) = match &state.dom.nodes[id] {
+                        ObjKind::Node { kind, text, children, tag, .. } => (*kind, text.clone(), children.clone(), tag.clone()),
+                        _ => continue,
+                    };
+                    let t = tag.to_ascii_lowercase();
+                    let mut out = String::new();
+                    if kind == NodeKind::Text { out = own; }
+                    else if t != "style" && t != "script" && t != "noscript" && t != "template" {
+                        for c in kids { let cs = texts[c].trim(); if cs.is_empty() { continue; } if !out.is_empty() { out.push('\n'); } out.push_str(cs); }
+                    }
+                    texts[id] = out;
+                }
+            }
+            // Deepest exact match: walk attached tree from the root.
+            fn find_exact(dom: &Dom, texts: &[String], id: usize, want: &str, best: &mut Option<usize>) {
+                if let ObjKind::Node { kind, children, .. } = &dom.nodes[id] {
+                    if *kind == NodeKind::Element && texts[id].trim() == want { *best = Some(id); }
+                    for c in children { find_exact(dom, texts, *c, want, best); }
+                }
+            }
+            find_exact(&state.dom, &texts, 3, &want, &mut target);
+            if target.is_none() {
+                fn find_contains(dom: &Dom, texts: &[String], id: usize, want: &str, best: &mut Option<usize>) {
+                    if best.is_some() { return; }
+                    if let ObjKind::Node { kind, children, .. } = &dom.nodes[id] {
+                        if *kind == NodeKind::Element && texts[id].contains(want) && !texts[id].trim().is_empty() { *best = Some(id); return; }
+                        for c in children { find_contains(dom, texts, *c, want, best); }
+                    }
+                }
+                find_contains(&state.dom, &texts, 3, &want, &mut target);
+            }
+        }
+        if let Some(tid) = target {
+            let mut it = Interp { vm, state: &mut state, depth: 0, steps: 0, last_returned: false, pending_throw: None, call_stack: Vec::new(), loop_label: None, current_module: None };
+            let _ = it.fire_click(tid);
+            // Drain timers (effects scheduled by the click handler).
+            let mut guard = 0;
+            while !it.state.timers.is_empty() && guard < 1000 {
+                guard += 1;
+                let (_, f) = it.state.timers.remove(0);
+                it.steps = 0;
+                let _ = it.invoke(f, None, String::new(), Vec::new());
+            }
+        }
+        let text = visible_text(&state.dom, 3);
+        out = alloc::format!("{{\"text\":{}}}", crate::jsbridge::escape_json(&text));
+        if idx < web_states().len() { web_states()[idx] = state; }
+    }
+    let r = vm.alloc_string(&out);
+    let _ = bridges;
+    Ok(Val::Ref(r))
+}
 pub fn native_webview_eval(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     // args: receiver, html (current document), script, bridgeNames[], bridgeObjs[]
     let html = vm.str_of(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
@@ -5100,10 +5407,34 @@ pub fn count_top_stmts(script: &str) -> usize {
     n
 }
 
-
-
-
-
 pub fn load_module_pub(vm: &mut Vm, state: &mut JsState, bridges: &BTreeMap<String, Val>, path: &str, visited: &mut Vec<String>, depth: usize) { load_module(vm, state, bridges, path, visited, depth) }
 
 
+
+
+/// Click the DOM element whose trimmed text equals `label` (headless test helper).
+pub fn debug_tap_label(vm: &mut Vm, state: &mut JsState, label: &str) -> String {
+    let mut target = None;
+    for id in 0..state.dom.nodes.len() {
+        if let ObjKind::Node { kind, .. } = &state.dom.nodes[id] {
+            if *kind == NodeKind::Element {
+                let t = state.dom.text_content(id);
+                if t.trim() == label { target = Some(id); }
+            }
+        }
+    }
+    let _bridges: BTreeMap<String, Val> = BTreeMap::new();
+    if let Some(tid) = target {
+        let mut it = Interp { vm, state, depth: 0, steps: 0, last_returned: false, pending_throw: None, call_stack: Vec::new(), loop_label: None, current_module: None };
+        let _ = it.fire_click(tid);
+        let mut guard = 0;
+        while !it.state.timers.is_empty() && guard < 1000 {
+            guard += 1; let (_, f) = it.state.timers.remove(0);
+            it.steps = 0;
+            let _ = it.invoke(f, None, String::new(), Vec::new());
+        }
+        it.drain_pending_thens();
+        alloc::format!("clicked {}", tid)
+    } else { String::from("notfound") }
+    .to_string() + &format!("|text={}", state.dom.text_content(3).chars().take(200).collect::<String>())
+}
