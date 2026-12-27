@@ -1763,3 +1763,33 @@ host regressions (`phase7`..`phase17`) green.
   (id 2131362504) fires `checkOcServer()`, which attempts a network check
   (offline -> `Critical error: Unable to perform operations` snackbar and
   activity finish). All corpora still pass.
+
+## JS engine: Object.defineProperty / descriptors, Function.prototype.call/apply/bind, symbols, fix new-constructor return semantics (2026-12-27)
+
+- `Object.defineProperty` now records accessor descriptors (`get`/`set`) on the
+  target object; property reads invoke getters with the receiver as `this`,
+  property writes invoke setters. `Object.getOwnPropertyDescriptor(s)`,
+  `getOwnPropertyNames`, `getPrototypeOf`, `Object.create(proto, props)`,
+  `Object.setPrototypeOf`, `Object.prototype.hasOwnProperty`,
+  `Object.prototype.toString`, `Object.hasOwn`, `Symbol.for` /
+  `Symbol.toStringTag` added. `Object.prototype.hasOwnProperty.call(...)` works.
+- `Function.prototype.call/apply/bind` implemented (bind records target, this and
+  bound args; scheduler's `ng.bind(null, e)` now actually schedules work).
+- **Constructor return semantics**: `new F()` previously treated the last
+  expression value of `F` as an explicitly returned object, so
+  `function Zu(e){this._internalRoot=e}` returned `e` itself (`createRoot`'s
+  `rt._internalRoot` became `false`). Now only an explicit `return` of an
+  object from the constructor overrides the new instance (`Interp.last_returned`).
+- Compound assignment operators `|= &= ^= <<= >>= >>>= %= **=` and `**` added
+  (React's `n|=24` inside `&&(...)` desynchronized expression parsing).
+- Globals: `queueMicrotask`, `setTimeout`, `setInterval`, `requestAnimationFrame`,
+  `setImmediate`, `requestIdleCallback`, `parseInt`... are real callable function
+  values (`typeof ... === "function"`); `document.ownerDocument`/`nodeType`/
+  `nodeName`/`defaultView`, node `ownerDocument`, text-node `nodeValue`/`data`
+  writes update node text, `nodeType` = 3 and `nodeName` = `#TEXT` for text nodes.
+- StudyDesk: React 19's `createRoot(root).render(<div>HELLO</div>)` now actually
+  runs the renderer and commits DOM (root gains a child text node via scheduler
+  microtask/MessageChannel path); output text extraction is still empty because
+  the committed text node's value is captured before the renderer's text
+  write in this synchronous interpreter — a remaining detail. Countforme and
+  the JS bridge test pass; all corpora pass.

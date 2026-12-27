@@ -86,8 +86,19 @@ pub enum NodeKind {
     Document,
 }
 
+#[derive(Clone, Default)]
+pub struct PropDesc {
+    pub getter: Option<JsVal>,
+    pub setter: Option<JsVal>,
+    pub writable: bool,
+    pub enumerable: bool,
+    pub configurable: bool,
+}
+
 pub struct Obj {
     pub kind: ObjKind,
+    /// Accessor descriptors (from Object.defineProperty get/set).
+    pub desc: BTreeMap<String, PropDesc>,
 }
 
 pub enum ObjKind {
@@ -159,7 +170,7 @@ impl JsVal {
 }
 
 fn obj(k: ObjKind) -> JsVal {
-    JsVal::Obj(Rc::new(RefCell::new(Obj { kind: k })))
+    JsVal::Obj(Rc::new(RefCell::new(Obj { kind: k, desc: BTreeMap::new() })))
 }
 
 fn promise_val(v: JsVal) -> JsVal {
@@ -610,7 +621,7 @@ fn lex(src: &str) -> Vec<Tok> {
         if three == "===" || three == "!==" || three == "..." || three == ">>>" || three == "<<=" || three == ">>=" || three == "**=" {
             out.push(Tok::Punct(three.to_string())); i += 3; continue;
         }
-        if ["==", "!=", "<=", ">=", "&&", "||", "++", "--", "+=", "-=", "*=", "/=", "=>", "??", "<<", ">>", "&=", "|=", "^="].contains(&two) {
+        if ["==", "!=", "<=", ">=", "&&", "||", "++", "--", "+=", "-=", "*=", "/=", "=>", "??", "<<", ">>", "&=", "|=", "^=", "**"].contains(&two) {
             out.push(Tok::Punct(two.to_string())); i += 2; continue;
         }
         out.push(Tok::Punct(c.to_string()));
@@ -1093,7 +1104,7 @@ impl Parser {
         if let Some(f) = self.try_arrow() { return f; }
         let lhs = self.ternary();
         if let Tok::Punct(p) = self.peek().clone() {
-            if ["=", "+=", "-=", "*=", "/="].contains(&p.as_str()) {
+            if ["=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", ">>>=", "**="].contains(&p.as_str()) {
                 self.pos += 1;
                 let rhs = self.assign();
                 return Expr::Assign(Box::new(lhs), p, Box::new(rhs));
@@ -1348,6 +1359,8 @@ pub struct JsState {
     pub func_protos: BTreeMap<usize, JsVal>,
     /// document.cookie string.
     pub cookies: String,
+    /// Bound functions: wrapper Func pointer -> (target, this_val, bound_args).
+    pub bound_funcs: BTreeMap<usize, (JsVal, JsVal, Vec<JsVal>)>,
 }
 
 fn node_val(id: usize) -> JsVal {
@@ -1377,6 +1390,8 @@ pub struct Interp<'a, 'h> {
     pub state: &'a mut JsState,
     pub depth: usize,
     pub steps: u64,
+    /// Set by run_program when the last statement executed was an explicit return.
+    pub last_returned: bool,
 }
 
 impl<'a, 'h> Interp<'a, 'h> {
@@ -1387,13 +1402,15 @@ impl<'a, 'h> Interp<'a, 'h> {
         let mut last = JsVal::Undefined;
         let top = self.depth == 0;
         let mut idx = 0usize;
+        self.last_returned = false;
         for s in stmts {
             match self.exec(s)? {
-                Flow::Normal(v) => last = v,
+                Flow::Normal(v) => { last = v; self.last_returned = false; }
                 // A top-level return/break (mis-parsed constructs in large
                 // bundles) must not abort the rest of the module: exports at
                 // the end of the file still have to run.
                 Flow::Return(v) => {
+                    self.last_returned = true;
                     if top { last = v; }
                     else { return Ok(v); }
                 }
@@ -1713,7 +1730,7 @@ impl<'a, 'h> Interp<'a, 'h> {
                 let r = self.eval(rhs)?;
                 let v = if op == "=" { r } else {
                     let cur = self.eval(lhs)?;
-                    let bop = &op[..1];
+                    let bop = &op[..op.len() - 1];
                     self.binop(bop, cur, r)?
                 };
                 self.assign_to(lhs, v.clone())?;
@@ -1733,6 +1750,11 @@ impl<'a, 'h> Interp<'a, 'h> {
                     "+" => Ok(JsVal::Num(self.eval(inner)?.to_num())),
                     "~" => Ok(JsVal::Num((!(self.eval(inner)?.to_num() as i64)) as f64)),
                     "typeof" => {
+                        if let Expr::Ident(n) = &**inner {
+                            if self.state.env.get(n).is_none() && matches!(n.as_str(), "queueMicrotask" | "setTimeout" | "setInterval" | "clearTimeout" | "clearInterval" | "requestAnimationFrame" | "cancelAnimationFrame" | "setImmediate" | "requestIdleCallback" | "parseInt" | "parseFloat" | "isNaN" | "encodeURIComponent" | "decodeURIComponent" | "alert" | "confirm" | "prompt") {
+                                return Ok(JsVal::Str(String::from("function")));
+                            }
+                        }
                         let v = self.eval(inner)?;
                         let t = match v { JsVal::Undefined => "undefined", JsVal::Null => "object", JsVal::Bool(_) => "boolean", JsVal::Num(_) => "number", JsVal::Str(_) => "string", JsVal::Func(_) => "function", JsVal::Obj(_) => "object" };
                         Ok(JsVal::Str(String::from(t)))
@@ -1856,8 +1878,8 @@ impl<'a, 'h> Interp<'a, 'h> {
                             if let JsVal::Obj(io) = &inst {
                                 if let ObjKind::Plain(ref mut im) = io.borrow_mut().kind { im.insert(String::from("__proto__"), obj(ObjKind::Plain(proto_props))); }
                             }
-                            let rv = self.invoke(JsVal::Func(f), Some(inst.clone()), String::from("constructor"), vals)?;
-                            if matches!(rv, JsVal::Obj(_)) { return Ok(rv); }
+                            let rv = self.invoke(JsVal::Func(f.clone()), Some(inst.clone()), String::from("constructor"), vals)?;
+                            if self.last_returned && matches!(rv, JsVal::Obj(_) | JsVal::Func(_)) { return Ok(rv); }
                             return Ok(inst);
                         }
                         return Ok(obj(ObjKind::Plain(BTreeMap::new())));
@@ -1885,6 +1907,7 @@ impl<'a, 'h> Interp<'a, 'h> {
             "*" => Ok(JsVal::Num(l.to_num() * r.to_num())),
             "/" => Ok(JsVal::Num(l.to_num() / r.to_num())),
             "%" => Ok(JsVal::Num(l.to_num() % r.to_num())),
+            "**" => Ok(JsVal::Num(crate::mathutil::pow(l.to_num(), r.to_num()))),
             "&" => Ok(JsVal::Num(((l.to_num() as i64) & (r.to_num() as i64)) as f64)),
             "|" => Ok(JsVal::Num(((l.to_num() as i64) | (r.to_num() as i64)) as f64)),
             "^" => Ok(JsVal::Num(((l.to_num() as i64) ^ (r.to_num() as i64)) as f64)),
@@ -2026,6 +2049,59 @@ impl<'a, 'h> Interp<'a, 'h> {
                     }
                     return Ok(JsVal::Undefined);
                 }
+                if let Some(m) = f.name.strip_prefix("\u{1}objp\u{1}") {
+                    let nm = String::from(m);
+                    if nm == "hasOwnProperty" {
+                        let k = args.get(0).map(|v| v.to_str()).unwrap_or_default();
+                        if let Some(JsVal::Obj(o)) = &recv {
+                            let b = o.borrow();
+                            return Ok(JsVal::Bool(match &b.kind { ObjKind::Plain(m) => m.contains_key(&k) || b.desc.contains_key(&k), _ => false }));
+                        }
+                    }
+                    if nm == "toString" { return Ok(JsVal::Str(String::from("[object Object]"))); }
+                    if nm == "valueOf" { return Ok(recv.unwrap_or(JsVal::Undefined)); }
+                    return Ok(JsVal::Undefined);
+                }
+                if f.name.starts_with("\u{1}bound\u{1}") {
+                    let key = Rc::as_ptr(&f) as usize;
+                    if let Some((target, this, bound)) = self.state.bound_funcs.get(&key).cloned() {
+                        let mut all = bound;
+                        all.extend(args.iter().cloned());
+                        let recv2 = if matches!(this, JsVal::Undefined | JsVal::Null) { None } else { Some(this) };
+                        return self.invoke(target, recv2, String::new(), all);
+                    }
+                    return Ok(JsVal::Undefined);
+                }
+                if let Some(m) = f.name.strip_prefix("\u{1}fn\u{1}") {
+                    let nm = String::from(m);
+                    if let Some(target) = &recv {
+                        match nm.as_str() {
+                            "call" => {
+                                let this = args.get(0).cloned().unwrap_or(JsVal::Undefined);
+                                let rest: Vec<JsVal> = args.iter().skip(1).cloned().collect();
+                                return self.invoke(target.clone(), if matches!(this, JsVal::Undefined | JsVal::Null) { None } else { Some(this) }, String::new(), rest);
+                            }
+                            "apply" => {
+                                let this = args.get(0).cloned().unwrap_or(JsVal::Undefined);
+                                let mut rest: Vec<JsVal> = Vec::new();
+                                if let Some(JsVal::Obj(ao)) = args.get(1) {
+                                    if let ObjKind::Array(arr) = &ao.borrow().kind { rest = arr.clone(); }
+                                }
+                                return self.invoke(target.clone(), if matches!(this, JsVal::Undefined | JsVal::Null) { None } else { Some(this) }, String::new(), rest);
+                            }
+                            "bind" => {
+                                let this = args.get(0).cloned().unwrap_or(JsVal::Undefined);
+                                let bound: Vec<JsVal> = args.iter().skip(1).cloned().collect();
+                                let bf = Rc::new(Func { name: format!("\u{1}bound\u{1}{}", match target { JsVal::Func(tf) => tf.name.clone(), _ => String::new() }), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false });
+                                let key = Rc::as_ptr(&bf) as usize;
+                                self.state.bound_funcs.insert(key, (target.clone(), this, bound));
+                                return Ok(JsVal::Func(bf));
+                            }
+                            _ => {}
+                        }
+                    }
+                    return Ok(JsVal::Undefined);
+                }
                 if f.name.starts_with("\u{1}mo\u{1}") {
                     return Ok(JsVal::Undefined);
                 }
@@ -2090,7 +2166,9 @@ impl<'a, 'h> Interp<'a, 'h> {
                 let prev = self.state.env.clone();
                 self.state.env = env;
                 self.depth += 1;
+                let dbg = false;
                 let r = self.run_program(&f.body);
+                let _ = dbg;
                 self.depth -= 1;
                 self.state.env = prev;
                 let out = match r { Ok(v) => v, Err(e) => return Err(e) };
@@ -2181,6 +2259,26 @@ impl<'a, 'h> Interp<'a, 'h> {
                         _ => return Ok(JsVal::Undefined),
                     }
                 }
+                if kind_tag == "Symbol" {
+                    return Ok(match name.as_str() {
+                        "for" => JsVal::Str(format!("Symbol({})", args.get(0).map(|v| v.to_str()).unwrap_or_default())),
+                        "keyFor" => JsVal::Undefined,
+                        _ => JsVal::Undefined,
+                    });
+                }
+                if kind_tag == "objproto" {
+                    if name == "hasOwnProperty" {
+                        let k = args.get(0).map(|v| v.to_str()).unwrap_or_default();
+                        if let Some(JsVal::Obj(o)) = &recv {
+                            let b = o.borrow();
+                            return Ok(JsVal::Bool(match &b.kind { ObjKind::Plain(m) => m.contains_key(&k) || b.desc.contains_key(&k), _ => false }));
+                        }
+                        return Ok(JsVal::Bool(false));
+                    }
+                    if name == "toString" { return Ok(JsVal::Str(String::from("[object Object]"))); }
+                    if name == "valueOf" { return Ok(recv.unwrap_or(JsVal::Undefined)); }
+                    return Ok(JsVal::Undefined);
+                }
                 if kind_tag == "Object" {
                     match name.as_str() {
                         "keys" => {
@@ -2221,13 +2319,110 @@ impl<'a, 'h> Interp<'a, 'h> {
                             }
                             return Ok(args.get(0).cloned().unwrap_or(JsVal::Undefined));
                         }
-                        "create" => return Ok(obj(ObjKind::Plain(BTreeMap::new()))),
+                        "create" => {
+                            let mut m = BTreeMap::new();
+                            if let Some(JsVal::Obj(po)) = args.get(0) {
+                                if let ObjKind::Plain(pm) = &po.borrow().kind {
+                                    m.insert(String::from("__proto__"), args.get(0).cloned().unwrap_or(JsVal::Null));
+                                    let _ = pm;
+                                }
+                            } else { m.insert(String::from("__proto__"), JsVal::Null); }
+                            let mut o = obj(ObjKind::Plain(m.clone()));
+                            if let Some(JsVal::Obj(do_)) = args.get(1) {
+                                let props: Vec<(String, JsVal)> = match &do_.borrow().kind { ObjKind::Plain(pm) => pm.iter().map(|(k, v)| (k.clone(), v.clone())).collect(), _ => Vec::new() };
+                                for (k, d) in props {
+                                    if let JsVal::Obj(dd) = d { self.define_property_desc(&o, &k, &dd); }
+                                }
+                            }
+                            let _ = &mut m;
+                            return Ok(o);
+                        }
                         "freeze" | "seal" | "preventExtensions" => return Ok(args.get(0).cloned().unwrap_or(JsVal::Undefined)),
                         "isFrozen" | "isSealed" => return Ok(JsVal::Bool(false)),
-                        "getPrototypeOf" => return Ok(JsVal::Null),
-                        "getOwnPropertyNames" | "getOwnPropertySymbols" => return Ok(obj(ObjKind::Array(Vec::new()))),
-                        "getOwnPropertyDescriptor" => return Ok(JsVal::Undefined),
-                        "defineProperty" | "defineProperties" => return Ok(args.get(0).cloned().unwrap_or(JsVal::Undefined)),
+                        "getPrototypeOf" => {
+                            if let Some(JsVal::Obj(o)) = args.get(0) {
+                                if let ObjKind::Plain(m) = &o.borrow().kind {
+                                    if let Some(p) = m.get("__proto__") { return Ok(p.clone()); }
+                                    if m.get("__proto_null").is_some() { return Ok(JsVal::Null); }
+                                }
+                            }
+                            return Ok(obj(ObjKind::Native(String::from("objproto"))));
+                        }
+                        "getOwnPropertyNames" => {
+                            let mut out = Vec::new();
+                            if let Some(JsVal::Obj(o)) = args.get(0) {
+                                match &o.borrow().kind {
+                                    ObjKind::Plain(m) => { for k in m.keys() { if k != "__proto__" && k != "__proto_null" && k != "__promise" && k != "__value" { out.push(JsVal::Str(k.clone())); } } }
+                                    ObjKind::Array(a) => { for i in 0..a.len() { out.push(JsVal::Str(i.to_string())); } }
+                                    _ => {}
+                                }
+                            }
+                            return Ok(obj(ObjKind::Array(out)));
+                        }
+                        "getOwnPropertySymbols" => return Ok(obj(ObjKind::Array(Vec::new()))),
+                        "getOwnPropertyDescriptor" => {
+                            if let (Some(JsVal::Obj(o)), Some(kv)) = (args.get(0), args.get(1)) {
+                                let k = kv.to_str();
+                                let (val, is_accessor) = {
+                                    let b = o.borrow();
+                                    let v = match &b.kind { ObjKind::Plain(m) => m.get(&k).cloned(), _ => None };
+                                    (v, b.desc.get(&k).cloned())
+                                };
+                                if let Some(d) = is_accessor {
+                                    let mut dm = BTreeMap::new();
+                                    dm.insert(String::from("configurable"), JsVal::Bool(d.configurable));
+                                    dm.insert(String::from("enumerable"), JsVal::Bool(d.enumerable));
+                                    if let Some(g) = d.getter { dm.insert(String::from("get"), g); }
+                                    if let Some(st) = d.setter { dm.insert(String::from("set"), st); }
+                                    return Ok(obj(ObjKind::Plain(dm)));
+                                }
+                                if let Some(v) = val {
+                                    let mut dm = BTreeMap::new();
+                                    dm.insert(String::from("value"), v);
+                                    dm.insert(String::from("writable"), JsVal::Bool(true));
+                                    dm.insert(String::from("enumerable"), JsVal::Bool(true));
+                                    dm.insert(String::from("configurable"), JsVal::Bool(true));
+                                    return Ok(obj(ObjKind::Plain(dm)));
+                                }
+                            }
+                            return Ok(JsVal::Undefined);
+                        }
+                        "getOwnPropertyDescriptors" => {
+                            let mut out = BTreeMap::new();
+                            if let Some(JsVal::Obj(o)) = args.get(0) {
+                                let keys: Vec<String> = match &o.borrow().kind { ObjKind::Plain(m) => m.keys().cloned().collect(), _ => Vec::new() };
+                                for k in keys {
+                                    if k == "__proto__" || k == "__original" { continue; }
+                                    if let Some(d) = self.own_descriptor(args.get(0).unwrap(), &k) { out.insert(k, d); }
+                                }
+                            }
+                            return Ok(obj(ObjKind::Plain(out)));
+                        }
+                        "defineProperty" => {
+                            if let (Some(JsVal::Obj(o)), Some(kv), Some(JsVal::Obj(dd))) = (args.get(0), args.get(1), args.get(2)) {
+                                let k = kv.to_str();
+                                self.define_property_desc(&args.get(0).cloned().unwrap(), &k, &dd);
+                                let _ = o;
+                            }
+                            return Ok(args.get(0).cloned().unwrap_or(JsVal::Undefined));
+                        }
+                        "defineProperties" => {
+                            if let (Some(JsVal::Obj(o)), Some(JsVal::Obj(dd))) = (args.get(0), args.get(1)) {
+                                let props: Vec<(String, JsVal)> = match &dd.borrow().kind { ObjKind::Plain(m) => m.iter().map(|(k, v)| (k.clone(), v.clone())).collect(), _ => Vec::new() };
+                                let target = args.get(0).cloned().unwrap();
+                                for (k, d) in props {
+                                    if let JsVal::Obj(dobj) = d { self.define_property_desc(&target, &k, &dobj); }
+                                }
+                                let _ = o;
+                            }
+                            return Ok(args.get(0).cloned().unwrap_or(JsVal::Undefined));
+                        }
+                        "setPrototypeOf" => {
+                            if let (Some(JsVal::Obj(o)), Some(proto)) = (args.get(0), args.get(1)) {
+                                if let ObjKind::Plain(ref mut m) = o.borrow_mut().kind { m.insert(String::from("__proto__"), proto.clone()); }
+                            }
+                            return Ok(args.get(0).cloned().unwrap_or(JsVal::Undefined));
+                        }
                         "fromEntries" => {
                             let mut m = BTreeMap::new();
                             if let Some(JsVal::Obj(o)) = args.get(0) {
@@ -2245,7 +2440,7 @@ impl<'a, 'h> Interp<'a, 'h> {
                         }
                         "hasOwn" => {
                             if let (Some(JsVal::Obj(o)), Some(k)) = (args.get(0), args.get(1)) {
-                                if let ObjKind::Plain(m) = &o.borrow().kind { return Ok(JsVal::Bool(m.contains_key(&k.to_str()))); }
+                                return Ok(JsVal::Bool(self.own_descriptor(&args.get(0).cloned().unwrap(), &k.to_str()).is_some()));
                             }
                             return Ok(JsVal::Bool(false));
                         }
@@ -2363,7 +2558,7 @@ impl<'a, 'h> Interp<'a, 'h> {
     fn get_prop(&mut self, base: &JsVal, name: &str) -> Result<JsVal, VmError> {
         if let JsVal::Func(f) = base {
             if name == "prototype" {
-                let key = Rc::as_ptr(f) as usize;
+                let key = Rc::as_ptr(&f) as usize;
                 if let Some(p) = self.state.func_protos.get(&key) { return Ok(p.clone()); }
                 let p = obj(ObjKind::Plain(BTreeMap::new()));
                 self.state.func_protos.insert(key, p.clone());
@@ -2371,6 +2566,10 @@ impl<'a, 'h> Interp<'a, 'h> {
             }
             if name == "name" { return Ok(JsVal::Str(f.name.clone())); }
             if name == "length" { return Ok(JsVal::Num(f.params.len() as f64)); }
+            if matches!(name, "call" | "apply" | "bind") {
+                let bf = Func { name: format!("\u{1}fn\u{1}{}", name), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false };
+                return Ok(JsVal::Func(Rc::new(bf)));
+            }
             return Ok(JsVal::Undefined);
         }
         match base {
@@ -2410,9 +2609,17 @@ impl<'a, 'h> Interp<'a, 'h> {
                         let t = self.state.dom.text_content(id);
                         return Ok(JsVal::Str(t));
                     }
-                    if name == "nodeType" { return Ok(JsVal::Num(1.0)); }
+                    if name == "nodeType" {
+                        let is_text = matches!(&self.state.dom.nodes[id], ObjKind::Node { kind: NodeKind::Text, .. });
+                        return Ok(JsVal::Num(if is_text { 3.0 } else { 1.0 }));
+                    }
                     if name == "tagName" || name == "nodeName" {
                         let t = match &self.state.dom.nodes[id] { ObjKind::Node { tag, .. } => tag.to_ascii_uppercase(), _ => String::new() };
+                        return Ok(JsVal::Str(t));
+                    }
+                    if name == "ownerDocument" { return Ok(self.state.doc_obj.clone()); }
+                    if name == "nodeValue" || name == "data" {
+                        let t = match &self.state.dom.nodes[id] { ObjKind::Node { kind: NodeKind::Text, text, .. } => text.clone(), _ => String::new() };
                         return Ok(JsVal::Str(t));
                     }
                     // attributes
@@ -2443,6 +2650,14 @@ impl<'a, 'h> Interp<'a, 'h> {
                     }
                     return Ok(JsVal::Undefined);
                 }
+                if let ObjKind::Native(n) = &o.borrow().kind {
+                    let n = n.clone();
+                    if n == "Object" && name == "prototype" {
+                        return Ok(obj(ObjKind::Native(String::from("objproto"))));
+                    }
+                    if n == "Symbol" && name == "toStringTag" { return Ok(JsVal::Str(String::from("Symbol(Symbol.toStringTag)"))); }
+                    if n == "Symbol" && name == "iterator" { return Ok(JsVal::Str(String::from("Symbol(Symbol.iterator)"))); }
+                }
                 match &o.borrow().kind {
                     ObjKind::Array(a) => {
                         if name == "length" { return Ok(JsVal::Num(a.len() as f64)); }
@@ -2452,6 +2667,18 @@ impl<'a, 'h> Interp<'a, 'h> {
                     }
                     ObjKind::Plain(m) => {
                         if let Some(v) = m.get(name) { return Ok(v.clone()); }
+                        if name == "hasOwnProperty" || name == "toString" || name == "valueOf" {
+                            let f = Func { name: format!("\u{1}objp\u{1}{}", name), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false };
+                            return Ok(JsVal::Func(Rc::new(f)));
+                        }
+                        let getter = { drop(m); let b = o.borrow(); b.desc.get(name).and_then(|d| d.getter.clone()) };
+                        if let Some(g) = getter {
+                            return self.invoke(g, Some(base.clone()), String::from(name), Vec::new());
+                        }
+                        // Re-check after drop
+                        if let ObjKind::Plain(m2) = &o.borrow().kind {
+                            if let Some(v) = m2.get(name) { return Ok(v.clone()); }
+                        }
                         if m.contains_key("__port_of") && name == "postMessage" {
                             let f = Func { name: String::from("\u{1}port\u{1}postMessage"), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false };
                             return Ok(JsVal::Func(Rc::new(f)));
@@ -2497,6 +2724,10 @@ impl<'a, 'h> Interp<'a, 'h> {
                             let f = Func { name: String::from(name), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false };
                             return Ok(JsVal::Func(Rc::new(f)));
                         }
+                        if n == "objproto" {
+                            let f = Func { name: format!("\u{1}objp\u{1}{}", name), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false };
+                            return Ok(JsVal::Func(Rc::new(f)));
+                        }
                         // Static methods on builtin namespaces (Math.*, JSON.*,
                         // Promise.*, Object.*, console.*): return a marker function
                         // dispatched by `invoke` with the namespace receiver.
@@ -2511,6 +2742,11 @@ impl<'a, 'h> Interp<'a, 'h> {
     }
     fn set_prop(&mut self, base: &JsVal, name: &str, v: JsVal) -> Result<(), VmError> {
         if let JsVal::Obj(o) = base {
+            let setter = { let b = o.borrow(); b.desc.get(name).and_then(|d| d.setter.clone()) };
+            if let Some(st) = setter {
+                let _ = self.invoke(st, Some(base.clone()), String::from(name), alloc::vec![v]);
+                return Ok(());
+            }
             if matches!(&o.borrow().kind, ObjKind::Native(n) if n == "document") && name == "cookie" {
                 self.state.cookies = v.to_str();
                 return Ok(());
@@ -2518,7 +2754,7 @@ impl<'a, 'h> Interp<'a, 'h> {
         }
         if let JsVal::Func(f) = base {
             if name == "prototype" {
-                let key = Rc::as_ptr(f) as usize;
+                let key = Rc::as_ptr(&f) as usize;
                 self.state.func_protos.insert(key, v);
             }
             return Ok(());
@@ -2529,8 +2765,10 @@ impl<'a, 'h> Interp<'a, 'h> {
                     let t = v.to_str();
                     let kids = self.child_all(id);
                     for k in kids { self.state.dom.remove_child(id, k); }
-                    let tn = self.state.dom.new_node(ObjKind::Node { kind: NodeKind::Text, tag: String::from("#text"), attrs: BTreeMap::new(), children: Vec::new(), parent: id, text: t });
-                    self.state.dom.append_child(id, tn);
+                    if !t.is_empty() {
+                        let tn = self.state.dom.new_node(ObjKind::Node { kind: NodeKind::Text, tag: String::from("#text"), attrs: BTreeMap::new(), children: Vec::new(), parent: id, text: t });
+                        self.state.dom.append_child(id, tn);
+                    }
                     return Ok(());
                 }
                 "innerHTML" => {
@@ -2544,6 +2782,13 @@ impl<'a, 'h> Interp<'a, 'h> {
                     for bk in bkids {
                         let copy = self.clone_node(&tmp, bk, id);
                         self.state.dom.append_child(id, copy);
+                    }
+                    return Ok(());
+                }
+                "nodeValue" | "data" => {
+                    let vv = v.to_str();
+                    if let ObjKind::Node { kind, text, .. } = &mut self.state.dom.nodes[id] {
+                        if *kind == NodeKind::Text { *text = vv; }
                     }
                     return Ok(());
                 }
@@ -2623,6 +2868,10 @@ impl<'a, 'h> Interp<'a, 'h> {
             "visibilityState" => JsVal::Str(String::from("visible")),
             "readyState" => JsVal::Str(String::from("complete")),
             "cookie" => JsVal::Str(self.state.cookies.clone()),
+            "nodeType" => JsVal::Num(9.0),
+            "nodeName" => JsVal::Str(String::from("#document")),
+            "ownerDocument" => JsVal::Null,
+            "defaultView" => self.state.window_obj.clone(),
             "activeElement" => self.wrap_node(3),
             _ => JsVal::Undefined,
         }
@@ -2939,6 +3188,49 @@ impl<'a, 'h> Interp<'a, 'h> {
             _ => JsVal::Undefined,
         }
     }
+    fn define_property_desc(&mut self, target: &JsVal, key: &str, dd: &Rc<RefCell<Obj>>) {
+        let (value, getter, setter, has_get, has_set) = {
+            let b = dd.borrow();
+            if let ObjKind::Plain(dm) = &b.kind {
+                let has_get = dm.contains_key("get") || dm.contains_key("set");
+                (dm.get("value").cloned(), dm.get("get").cloned(), dm.get("set").cloned(), has_get, has_get)
+            } else { (None, None, None, false, false) }
+        };
+        if let JsVal::Obj(o) = target {
+            if has_get {
+                let d = PropDesc { getter, setter, writable: false, enumerable: true, configurable: true };
+                o.borrow_mut().desc.insert(String::from(key), d);
+                return;
+            }
+            if let Some(v) = value {
+                if let ObjKind::Plain(ref mut m) = o.borrow_mut().kind { m.insert(String::from(key), v); }
+            }
+        }
+    }
+    fn own_descriptor(&self, target: &JsVal, key: &str) -> Option<JsVal> {
+        if let JsVal::Obj(o) = target {
+            let b = o.borrow();
+            if let Some(d) = b.desc.get(key) {
+                let mut dm = BTreeMap::new();
+                dm.insert(String::from("configurable"), JsVal::Bool(d.configurable));
+                dm.insert(String::from("enumerable"), JsVal::Bool(d.enumerable));
+                if let Some(g) = &d.getter { dm.insert(String::from("get"), g.clone()); }
+                if let Some(st) = &d.setter { dm.insert(String::from("set"), st.clone()); }
+                return Some(obj(ObjKind::Plain(dm)));
+            }
+            if let ObjKind::Plain(m) = &b.kind {
+                if let Some(v) = m.get(key) {
+                    let mut dm = BTreeMap::new();
+                    dm.insert(String::from("value"), v.clone());
+                    dm.insert(String::from("writable"), JsVal::Bool(true));
+                    dm.insert(String::from("enumerable"), JsVal::Bool(true));
+                    dm.insert(String::from("configurable"), JsVal::Bool(true));
+                    return Some(obj(ObjKind::Plain(dm)));
+                }
+            }
+        }
+        None
+    }
     fn dispatch_document_call(&mut self, name: &str, args: &[JsVal]) -> Result<JsVal, VmError> {
         match name {
             "getElementById" => {
@@ -3119,6 +3411,7 @@ impl JsState {
         env.declare("__export", helper);
         env.declare("Promise", obj(ObjKind::Native(String::from("Promise"))));
         env.declare("Object", obj(ObjKind::Native(String::from("Object"))));
+        env.declare("Symbol", obj(ObjKind::Native(String::from("Symbol"))));
         env.declare("localStorage", obj(ObjKind::Native(String::from("storage"))));
         env.declare("sessionStorage", obj(ObjKind::Native(String::from("storage"))));
         env.declare("navigator", obj(ObjKind::Native(String::from("navigator"))));
@@ -3126,7 +3419,13 @@ impl JsState {
         env.declare("performance", obj(ObjKind::Native(String::from("performance"))));
         env.declare("MessageChannel", obj(ObjKind::Native(String::from("MessageChannel"))));
         env.declare("location", obj(ObjKind::Native(String::from("location"))));
-        JsState { dom: Dom::new(), env, window_obj, doc_obj, timers: Vec::new(), now: 0.0, modules: BTreeMap::new(), last_resolved: None, storage: BTreeMap::new(), func_protos: BTreeMap::new(), cookies: String::new() }
+        // Timers / scheduling globals: real callable function values so
+        // `typeof queueMicrotask === "function"` and `var q = queueMicrotask`.
+        for tname in ["setTimeout", "setInterval", "clearTimeout", "clearInterval", "queueMicrotask", "requestAnimationFrame", "cancelAnimationFrame", "setImmediate", "requestIdleCallback", "alert", "confirm", "prompt", "parseInt", "parseFloat", "isNaN", "encodeURIComponent", "decodeURIComponent"] {
+            let f = Func { name: format!("\u{1}glob\u{1}{}", tname), params: Vec::new(), body: Vec::new(), env: env.clone(), is_async: false };
+            env.declare(tname, JsVal::Func(Rc::new(f)));
+        }
+        JsState { dom: Dom::new(), env, window_obj, doc_obj, timers: Vec::new(), now: 0.0, modules: BTreeMap::new(), last_resolved: None, storage: BTreeMap::new(), func_protos: BTreeMap::new(), cookies: String::new(), bound_funcs: BTreeMap::new() }
     }
 }
 
@@ -3145,10 +3444,10 @@ pub fn eval_script(vm: &mut Vm, state: &mut JsState, script: &str, bridges: &BTr
     let _unconsumed = p.toks.len().saturating_sub(p.pos);
     // Register bridge objects as globals.
     for (name, objref) in bridges {
-        let v = JsVal::Obj(Rc::new(RefCell::new(Obj { kind: ObjKind::Bridge(*objref) })));
+        let v = JsVal::Obj(Rc::new(RefCell::new(Obj { kind: ObjKind::Bridge(*objref), desc: BTreeMap::new() })));
         state.env.declare(name, v);
     }
-    let mut it = Interp { vm, state, depth: 0, steps: 0 };
+    let mut it = Interp { vm, state, depth: 0, steps: 0, last_returned: false };
     let before_exports: usize = it.state.modules.values().map(|m| match m { JsVal::Obj(o) => match &o.borrow().kind { ObjKind::Plain(p) => p.len(), _ => 0 }, _ => 0 }).sum();
     match it.run_program(&prog) {
         Ok(v) => {
@@ -3169,7 +3468,7 @@ pub fn eval_script(vm: &mut Vm, state: &mut JsState, script: &str, bridges: &BTr
 /// Dispatch a method call on a document/window native object (used when the
 /// evaluator calls `document.getElementById(...)` etc.).
 pub fn call_native_method(vm: &mut Vm, state: &mut JsState, kind: &str, name: &str, args: &[JsVal]) -> JsVal {
-    let mut it = Interp { vm, state, depth: 0, steps: 0 };
+    let mut it = Interp { vm, state, depth: 0, steps: 0, last_returned: false };
     let r = if kind == "document" { it.dispatch_document_call(name, args) } else { it.dispatch_global_call(name, args) };
     r.unwrap_or(JsVal::Undefined)
 }
