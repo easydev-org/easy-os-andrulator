@@ -5838,7 +5838,363 @@ fn native_double_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 
 // ---- framework natives (android.*) -----------------------------------------
 
+fn kotlin_intrinsics(vm: &mut Vm) {
+    use crate::vm::Val as V;
+    // --- kotlin.jvm.internal.Intrinsics -------------------------------------
+    let k_void_noop = |vm: &mut Vm, _a: &[V]| -> Result<V, VmError> { let _ = vm; Ok(V::Int(0)) };
+    for c in ["Lkotlin/jvm/internal/Intrinsics;", "Lkotlin/ResultKt;"] {
+        for (n, key) in [
+            ("checkNotNullParameter", "(Ljava/lang/Object;Ljava/lang/String;)V"),
+            ("checkParameterIsNotNull", "(Ljava/lang/Object;Ljava/lang/String;)V"),
+            ("checkNotNullExpressionValue", "(Ljava/lang/Object;Ljava/lang/String;)V"),
+            ("checkExpressionValueIsNotNull", "(Ljava/lang/Object;Ljava/lang/String;)V"),
+            ("checkFieldIsNotNull", "(Ljava/lang/Object;Ljava/lang/String;)V"),
+            ("checkFieldIsNotNull", "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)V"),
+            ("checkNotNull", "(Ljava/lang/Object;)V"),
+            ("checkNotNull", "(Ljava/lang/Object;Ljava/lang/String;)V"),
+        ] {
+            vm.reg_intrinsic(c, n, key, k_void_noop);
+        }
+    }
+    // Intrinsics.compare(II)I and (JJ)I
+    vm.reg_intrinsic("Lkotlin/jvm/internal/Intrinsics;", "compare", "(II)I", |_vm, a| {
+        let x = a[0].as_int(); let y = a[1].as_int();
+        Ok(V::Int(if x < y { -1 } else if x > y { 1 } else { 0 }))
+    });
+    vm.reg_intrinsic("Lkotlin/jvm/internal/Intrinsics;", "compare", "(JJ)I", |_vm, a| {
+        let x = a[0].as_long(); let y = a[1].as_long();
+        Ok(V::Int(if x < y { -1 } else if x > y { 1 } else { 0 }))
+    });
+    vm.reg_intrinsic("Lkotlin/jvm/internal/Intrinsics;", "areEqual", "(Ljava/lang/Object;Ljava/lang/Object;)Z", crate::javautil::native_objects_equals_pub);
+    // --- kotlin.text.CharsKt__CharJVMKt ------------------------------------
+    vm.reg_intrinsic("Lkotlin/text/CharsKt__CharJVMKt;", "checkRadix", "(I)I", |_vm, a| {
+        let r = a[0].as_int();
+        if r < 2 || r > 36 { return Err(VmError::Fatal(String::from("radix out of range"))); }
+        Ok(V::Int(r))
+    });
+    vm.reg_intrinsic("Lkotlin/text/CharsKt__CharJVMKt;", "digitOf", "(CI)I", |_vm, a| {
+        Ok(V::Int(char_digit(a[0].as_int(), a[1].as_int())))
+    });
+    // --- kotlin.text.StringsKt__StringNumberConversionsKt -------------------
+    fn to_int_or_null(vm: &mut Vm, s: &str, radix: i32) -> Val {
+        if radix < 2 || radix > 36 { return Val::Ref(0); }
+        let t = s;
+        if t.is_empty() { return Val::Ref(0); }
+        let mut it = t.chars().peekable();
+        let mut neg = false;
+        if let Some(&c) = it.peek() { if c == '-' { neg = true; it.next(); } else if c == '+' { it.next(); } }
+        let mut acc: i64 = 0;
+        let mut any = false;
+        for c in it {
+            let d = match c { '0'..='9' => c as i64 - '0' as i64, 'a'..='z' => c as i64 - 'a' as i64 + 10, 'A'..='Z' => c as i64 - 'A' as i64 + 10, _ => return Val::Ref(0) };
+            if d >= radix as i64 { return Val::Ref(0); }
+            acc = acc * radix as i64 + d;
+            if acc > i32::MAX as i64 + 1 { return Val::Ref(0); }
+            any = true;
+        }
+        if !any { return Val::Ref(0); }
+        let v = if neg { -acc } else { acc };
+        if v < i32::MIN as i64 || v > i32::MAX as i64 { return Val::Ref(0); }
+        match vm.alloc_obj("Ljava/lang/Integer;") {
+            Ok(o) => { let _ = vm.set_instance_field(o, "value", Val::Int(v as i32)); Val::Ref(o) }
+            Err(_) => Val::Ref(0),
+        }
+    }
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringNumberConversionsKt;", "toIntOrNull", "(Ljava/lang/String;I)Ljava/lang/Integer;", |vm, a| {
+        let s = vm.str_of(a[0].as_ref()).map(String::from).unwrap_or_default();
+        let r = a.get(1).map(|v| v.as_int()).unwrap_or(10);
+        Ok(to_int_or_null(vm, &s, r))
+    });
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringNumberConversionsKt;", "toIntOrNull", "(Ljava/lang/String;)Ljava/lang/Integer;", |vm, a| {
+        let s = vm.str_of(a[0].as_ref()).map(String::from).unwrap_or_default();
+        Ok(to_int_or_null(vm, &s, 10))
+    });
+    fn to_long_or_null(vm: &mut Vm, s: &str, radix: i32) -> Val {
+        if radix < 2 || radix > 36 || s.is_empty() { return Val::Ref(0); }
+        let mut it = s.chars().peekable();
+        let mut neg = false;
+        if let Some(&c) = it.peek() { if c == '-' { neg = true; it.next(); } else if c == '+' { it.next(); } }
+        let mut acc: i128 = 0;
+        let mut any = false;
+        for c in it {
+            let d = match c { '0'..='9' => c as i128 - '0' as i128, 'a'..='z' => c as i128 - 'a' as i128 + 10, 'A'..='Z' => c as i128 - 'A' as i128 + 10, _ => return Val::Ref(0) };
+            if d >= radix as i128 { return Val::Ref(0); }
+            acc = acc * radix as i128 + d;
+            if acc > i64::MAX as i128 + 1 { return Val::Ref(0); }
+            any = true;
+        }
+        if !any { return Val::Ref(0); }
+        let v = if neg { -acc } else { acc };
+        if v < i64::MIN as i128 || v > i64::MAX as i128 { return Val::Ref(0); }
+        match vm.alloc_obj("Ljava/lang/Long;") {
+            Ok(o) => { let _ = vm.set_instance_field(o, "value", Val::Long(v as i64)); Val::Ref(o) }
+            Err(_) => Val::Ref(0),
+        }
+    }
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringNumberConversionsKt;", "toLongOrNull", "(Ljava/lang/String;I)Ljava/lang/Long;", |vm, a| {
+        let s = vm.str_of(a[0].as_ref()).map(String::from).unwrap_or_default();
+        let r = a.get(1).map(|v| v.as_int()).unwrap_or(10);
+        Ok(to_long_or_null(vm, &s, r))
+    });
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringNumberConversionsKt;", "toLongOrNull", "(Ljava/lang/String;)Ljava/lang/Long;", |vm, a| {
+        let s = vm.str_of(a[0].as_ref()).map(String::from).unwrap_or_default();
+        Ok(to_long_or_null(vm, &s, 10))
+    });
+    // --- kotlin.text.StringsKt__StringsJVMKt --------------------------------
+    fn starts_with_impl(s: &str, p: &str, ignore_case: bool, start: i32) -> bool {
+        if start < 0 { return false; }
+        let chars: Vec<char> = s.chars().collect();
+        let at = start as usize;
+        let pcs: Vec<char> = p.chars().collect();
+        if at + pcs.len() > chars.len() { return false; }
+        if !ignore_case { return chars[at..at + pcs.len()] == pcs[..]; }
+        chars[at..at + pcs.len()].iter().zip(pcs.iter()).all(|(a, b)| a.to_lowercase().eq(b.to_lowercase()))
+    }
+    fn ends_with_impl(s: &str, p: &str, ignore_case: bool) -> bool {
+        let chars: Vec<char> = s.chars().collect();
+        let pcs: Vec<char> = p.chars().collect();
+        if pcs.len() > chars.len() { return false; }
+        let at = chars.len() - pcs.len();
+        if !ignore_case { return chars[at..] == pcs[..]; }
+        chars[at..].iter().zip(pcs.iter()).all(|(a, b)| a.to_lowercase().eq(b.to_lowercase()))
+    }
+    let stw3 = |vm: &mut Vm, a: &[V]| -> Result<V, VmError> {
+        let s = vm.str_of(a[0].as_ref()).map(String::from).unwrap_or_default();
+        let p = vm.str_of(a[1].as_ref()).map(String::from).unwrap_or_default();
+        let ic = a.get(2).map(|v| v.as_int() != 0).unwrap_or(false);
+        Ok(V::Int(if starts_with_impl(&s, &p, ic, 0) { 1 } else { 0 }))
+    };
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsJVMKt;", "startsWith", "(Ljava/lang/String;Ljava/lang/String;Z)Z", stw3);
+    let stw4 = |vm: &mut Vm, a: &[V]| -> Result<V, VmError> {
+        let s = vm.str_of(a[0].as_ref()).map(String::from).unwrap_or_default();
+        let p = vm.str_of(a[1].as_ref()).map(String::from).unwrap_or_default();
+        let st = a.get(2).map(|v| v.as_int()).unwrap_or(0);
+        let ic = a.get(3).map(|v| v.as_int() != 0).unwrap_or(false);
+        Ok(V::Int(if starts_with_impl(&s, &p, ic, st) { 1 } else { 0 }))
+    };
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsJVMKt;", "startsWith", "(Ljava/lang/String;Ljava/lang/String;IZ)Z", stw4);
+    // $default variants: (String, String, Z, I, Object) and (String, String, I, Z, I, Object)
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsJVMKt;", "startsWith$default", "(Ljava/lang/String;Ljava/lang/String;ZILjava/lang/Object;)Z", |vm, a| {
+        let s = vm.str_of(a[0].as_ref()).map(String::from).unwrap_or_default();
+        let p = vm.str_of(a[1].as_ref()).map(String::from).unwrap_or_default();
+        let flags = a.get(3).map(|v| v.as_int()).unwrap_or(0);
+        let ic = if flags & 2 != 0 { false } else { a.get(2).map(|v| v.as_int() != 0).unwrap_or(false) };
+        Ok(V::Int(if starts_with_impl(&s, &p, ic, 0) { 1 } else { 0 }))
+    });
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsJVMKt;", "startsWith$default", "(Ljava/lang/String;Ljava/lang/String;IZILjava/lang/Object;)Z", |vm, a| {
+        let s = vm.str_of(a[0].as_ref()).map(String::from).unwrap_or_default();
+        let p = vm.str_of(a[1].as_ref()).map(String::from).unwrap_or_default();
+        let flags = a.get(4).map(|v| v.as_int()).unwrap_or(0);
+        let st = if flags & 2 != 0 { 0 } else { a.get(2).map(|v| v.as_int()).unwrap_or(0) };
+        let ic = if flags & 4 != 0 { false } else { a.get(3).map(|v| v.as_int() != 0).unwrap_or(false) };
+        Ok(V::Int(if starts_with_impl(&s, &p, ic, st) { 1 } else { 0 }))
+    });
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsJVMKt;", "endsWith", "(Ljava/lang/String;Ljava/lang/String;Z)Z", |vm, a| {
+        let s = vm.str_of(a[0].as_ref()).map(String::from).unwrap_or_default();
+        let p = vm.str_of(a[1].as_ref()).map(String::from).unwrap_or_default();
+        let ic = a.get(2).map(|v| v.as_int() != 0).unwrap_or(false);
+        Ok(V::Int(if ends_with_impl(&s, &p, ic) { 1 } else { 0 }))
+    });
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsJVMKt;", "endsWith$default", "(Ljava/lang/String;Ljava/lang/String;ZILjava/lang/Object;)Z", |vm, a| {
+        let s = vm.str_of(a[0].as_ref()).map(String::from).unwrap_or_default();
+        let p = vm.str_of(a[1].as_ref()).map(String::from).unwrap_or_default();
+        let flags = a.get(3).map(|v| v.as_int()).unwrap_or(0);
+        let ic = if flags & 2 != 0 { false } else { a.get(2).map(|v| v.as_int() != 0).unwrap_or(false) };
+        Ok(V::Int(if ends_with_impl(&s, &p, ic) { 1 } else { 0 }))
+    });
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsJVMKt;", "equals", "(Ljava/lang/String;Ljava/lang/String;Z)Z", |vm, a| {
+        let x = vm.str_of(a[0].as_ref()).map(String::from);
+        let y = vm.str_of(a[1].as_ref()).map(String::from);
+        let ic = a.get(2).map(|v| v.as_int() != 0).unwrap_or(false);
+        let eq = match (x, y) {
+            (None, None) => true,
+            (Some(x), Some(y)) => if ic { x.eq_ignore_ascii_case(&y) || x.to_lowercase() == y.to_lowercase() } else { x == y },
+            _ => false,
+        };
+        Ok(V::Int(if eq { 1 } else { 0 }))
+    });
+    // --- kotlin.text.StringsKt__StringsKt -----------------------------------
+    fn cs_char_seq(vm: &Vm, r: u32) -> String {
+        if let Some(s) = vm.str_of(r) { return String::from(s); }
+        if let Ok(o) = vm.obj(r) {
+            // StringBuffer/StringBuilder hold the text in `value` or are CharSequence impls
+            if let Ok(V::Ref(v)) = vm.get_instance_field(r, "value") { if v != 0 { if let Some(s) = vm.str_of(v) { return String::from(s); } } }
+            let _ = o;
+        }
+        String::new()
+    }
+    let idx_c = |vm: &mut Vm, a: &[V]| -> Result<V, VmError> {
+        let s = cs_char_seq(vm, a[0].as_ref());
+        let c = char::from_u32(a[1].as_int() as u32).unwrap_or(' ');
+        let ic = a.get(2).map(|v| v.as_int() != 0).unwrap_or(false);
+        let chars: Vec<char> = s.chars().collect();
+        let pos = chars.iter().position(|x| if ic { x.eq_ignore_ascii_case(&c) || x.to_lowercase().eq(c.to_lowercase()) } else { *x == c });
+        Ok(V::Int(pos.map(|i| i as i32).unwrap_or(-1)))
+    };
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsKt;", "indexOf", "(Ljava/lang/CharSequence;CIZ)I", idx_c);
+    let idx_c_default = |vm: &mut Vm, a: &[V]| -> Result<V, VmError> {
+        let s = cs_char_seq(vm, a[0].as_ref());
+        let c = char::from_u32(a[1].as_int() as u32).unwrap_or(' ');
+        let flags = a.get(3).map(|v| v.as_int()).unwrap_or(0);
+        let ic = if flags & 2 != 0 { false } else { a.get(2).map(|v| v.as_int() != 0).unwrap_or(false) };
+        let chars: Vec<char> = s.chars().collect();
+        let pos = chars.iter().position(|x| if ic { x.eq_ignore_ascii_case(&c) || x.to_lowercase().eq(c.to_lowercase()) } else { *x == c });
+        Ok(V::Int(pos.map(|i| i as i32).unwrap_or(-1)))
+    };
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsKt;", "indexOf$default", "(Ljava/lang/CharSequence;CIZILjava/lang/Object;)I", idx_c_default);
+    let idx_s = |vm: &mut Vm, a: &[V]| -> Result<V, VmError> {
+        let s = cs_char_seq(vm, a[0].as_ref());
+        let sub = cs_char_seq(vm, a[1].as_ref());
+        let start = a.get(2).map(|v| v.as_int()).unwrap_or(0);
+        let ic = a.get(3).map(|v| v.as_int() != 0).unwrap_or(false);
+        if start < 0 { return Ok(V::Int(-1)); }
+        let chars: Vec<char> = s.chars().collect();
+        let at = start as usize;
+        if at > chars.len() { return Ok(V::Int(-1)); }
+        let subc: Vec<char> = sub.chars().collect();
+        if subc.is_empty() { return Ok(V::Int(start)); }
+        let mut i = at;
+        while i + subc.len() <= chars.len() {
+            let m = chars[i..i + subc.len()].iter().zip(subc.iter()).all(|(x, y)| if ic { x.eq_ignore_ascii_case(y) || x.to_lowercase().eq(y.to_lowercase()) } else { x == y });
+            if m { return Ok(V::Int(i as i32)); }
+            i += 1;
+        }
+        Ok(V::Int(-1))
+    };
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsKt;", "indexOf", "(Ljava/lang/CharSequence;Ljava/lang/String;IZ)I", idx_s);
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsKt;", "indexOf$default", "(Ljava/lang/CharSequence;Ljava/lang/String;IZILjava/lang/Object;)I", |vm, a| {
+        let s = cs_char_seq(vm, a[0].as_ref());
+        let sub = cs_char_seq(vm, a[1].as_ref());
+        let flags = a.get(4).map(|v| v.as_int()).unwrap_or(0);
+        let start = if flags & 2 != 0 { 0 } else { a.get(2).map(|v| v.as_int()).unwrap_or(0) };
+        let ic = if flags & 4 != 0 { false } else { a.get(3).map(|v| v.as_int() != 0).unwrap_or(false) };
+        if start < 0 { return Ok(V::Int(-1)); }
+        let chars: Vec<char> = s.chars().collect();
+        let at = start as usize;
+        if at > chars.len() { return Ok(V::Int(-1)); }
+        let subc: Vec<char> = sub.chars().collect();
+        if subc.is_empty() { return Ok(V::Int(start)); }
+        let mut i = at;
+        while i + subc.len() <= chars.len() {
+            let m = chars[i..i + subc.len()].iter().zip(subc.iter()).all(|(x, y)| if ic { x.eq_ignore_ascii_case(y) || x.to_lowercase().eq(y.to_lowercase()) } else { x == y });
+            if m { return Ok(V::Int(i as i32)); }
+            i += 1;
+        }
+        Ok(V::Int(-1))
+    });
+    let last_idx_c = |vm: &mut Vm, a: &[V]| -> Result<V, VmError> {
+        let s = cs_char_seq(vm, a[0].as_ref());
+        let c = char::from_u32(a[1].as_int() as u32).unwrap_or(' ');
+        let ic = a.get(2).map(|v| v.as_int() != 0).unwrap_or(false);
+        let chars: Vec<char> = s.chars().collect();
+        let pos = chars.iter().rposition(|x| if ic { x.eq_ignore_ascii_case(&c) || x.to_lowercase().eq(c.to_lowercase()) } else { *x == c });
+        Ok(V::Int(pos.map(|i| i as i32).unwrap_or(-1)))
+    };
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsKt;", "lastIndexOf", "(Ljava/lang/CharSequence;CIZ)I", last_idx_c);
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsKt;", "lastIndexOf$default", "(Ljava/lang/CharSequence;CIZILjava/lang/Object;)I", |vm, a| {
+        let s = cs_char_seq(vm, a[0].as_ref());
+        let c = char::from_u32(a[1].as_int() as u32).unwrap_or(' ');
+        let flags = a.get(3).map(|v| v.as_int()).unwrap_or(0);
+        let ic = if flags & 2 != 0 { false } else { a.get(2).map(|v| v.as_int() != 0).unwrap_or(false) };
+        let chars: Vec<char> = s.chars().collect();
+        let pos = chars.iter().rposition(|x| if ic { x.eq_ignore_ascii_case(&c) || x.to_lowercase().eq(c.to_lowercase()) } else { *x == c });
+        Ok(V::Int(pos.map(|i| i as i32).unwrap_or(-1)))
+    });
+    let last_idx_s = |vm: &mut Vm, a: &[V]| -> Result<V, VmError> {
+        let s = cs_char_seq(vm, a[0].as_ref());
+        let sub = cs_char_seq(vm, a[1].as_ref());
+        let start = a.get(2).map(|v| v.as_int()).unwrap_or(0);
+        let ic = a.get(3).map(|v| v.as_int() != 0).unwrap_or(false);
+        let chars: Vec<char> = s.chars().collect();
+        let subc: Vec<char> = sub.chars().collect();
+        if subc.is_empty() { return Ok(V::Int(start.min(chars.len() as i32).max(0))); }
+        if start < 0 { return Ok(V::Int(-1)); }
+        let max_start = (start as usize).min(chars.len().saturating_sub(subc.len()));
+        let mut i = max_start as i64;
+        while i >= 0 {
+            let iu = i as usize;
+            if iu + subc.len() <= chars.len() {
+                let m = chars[iu..iu + subc.len()].iter().zip(subc.iter()).all(|(x, y)| if ic { x.eq_ignore_ascii_case(y) || x.to_lowercase().eq(y.to_lowercase()) } else { x == y });
+                if m { return Ok(V::Int(i as i32)); }
+            }
+            i -= 1;
+        }
+        Ok(V::Int(-1))
+    };
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsKt;", "lastIndexOf", "(Ljava/lang/CharSequence;Ljava/lang/String;IZ)I", last_idx_s);
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsKt;", "lastIndexOf$default", "(Ljava/lang/CharSequence;Ljava/lang/String;IZILjava/lang/Object;)I", |vm, a| {
+        let s = cs_char_seq(vm, a[0].as_ref());
+        let sub = cs_char_seq(vm, a[1].as_ref());
+        let flags = a.get(4).map(|v| v.as_int()).unwrap_or(0);
+        let start = if flags & 2 != 0 { s.chars().count() as i32 } else { a.get(2).map(|v| v.as_int()).unwrap_or(0) };
+        let ic = if flags & 4 != 0 { false } else { a.get(3).map(|v| v.as_int() != 0).unwrap_or(false) };
+        let chars: Vec<char> = s.chars().collect();
+        let subc: Vec<char> = sub.chars().collect();
+        if subc.is_empty() { return Ok(V::Int(start.min(chars.len() as i32).max(0))); }
+        if start < 0 { return Ok(V::Int(-1)); }
+        let max_start = (start as usize).min(chars.len().saturating_sub(subc.len()));
+        let mut i = max_start as i64;
+        while i >= 0 {
+            let iu = i as usize;
+            if iu + subc.len() <= chars.len() {
+                let m = chars[iu..iu + subc.len()].iter().zip(subc.iter()).all(|(x, y)| if ic { x.eq_ignore_ascii_case(y) || x.to_lowercase().eq(y.to_lowercase()) } else { x == y });
+                if m { return Ok(V::Int(i as i32)); }
+            }
+            i -= 1;
+        }
+        Ok(V::Int(-1))
+    });
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsKt;", "getLastIndex", "(Ljava/lang/CharSequence;)I", |vm, a| {
+        let s = cs_char_seq(vm, a[0].as_ref());
+        Ok(V::Int(s.chars().count() as i32 - 1))
+    });
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsKt;", "contains", "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;Z)Z", |vm, a| {
+        let s = cs_char_seq(vm, a[0].as_ref());
+        let sub = cs_char_seq(vm, a[1].as_ref());
+        let ic = a.get(2).map(|v| v.as_int() != 0).unwrap_or(false);
+        let ok = if ic { s.to_lowercase().contains(&sub.to_lowercase()) } else { s.contains(&sub) };
+        Ok(V::Int(if ok { 1 } else { 0 }))
+    });
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsKt;", "contains$default", "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;ZILjava/lang/Object;)Z", |vm, a| {
+        let s = cs_char_seq(vm, a[0].as_ref());
+        let sub = cs_char_seq(vm, a[1].as_ref());
+        let flags = a.get(3).map(|v| v.as_int()).unwrap_or(0);
+        let ic = if flags & 2 != 0 { false } else { a.get(2).map(|v| v.as_int() != 0).unwrap_or(false) };
+        let ok = if ic { s.to_lowercase().contains(&sub.to_lowercase()) } else { s.contains(&sub) };
+        Ok(V::Int(if ok { 1 } else { 0 }))
+    });
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsKt;", "startsWith", "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;Z)Z", |vm, a| {
+        let s = cs_char_seq(vm, a[0].as_ref());
+        let p = cs_char_seq(vm, a[1].as_ref());
+        let ic = a.get(2).map(|v| v.as_int() != 0).unwrap_or(false);
+        Ok(V::Int(if starts_with_impl(&s, &p, ic, 0) { 1 } else { 0 }))
+    });
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsKt;", "startsWith", "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;IZ)Z", |vm, a| {
+        let s = cs_char_seq(vm, a[0].as_ref());
+        let p = cs_char_seq(vm, a[1].as_ref());
+        let st = a.get(2).map(|v| v.as_int()).unwrap_or(0);
+        let ic = a.get(3).map(|v| v.as_int() != 0).unwrap_or(false);
+        Ok(V::Int(if starts_with_impl(&s, &p, ic, st) { 1 } else { 0 }))
+    });
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsKt;", "startsWith$default", "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;ZILjava/lang/Object;)Z", |vm, a| {
+        let s = cs_char_seq(vm, a[0].as_ref());
+        let p = cs_char_seq(vm, a[1].as_ref());
+        let flags = a.get(3).map(|v| v.as_int()).unwrap_or(0);
+        let ic = if flags & 2 != 0 { false } else { a.get(2).map(|v| v.as_int() != 0).unwrap_or(false) };
+        Ok(V::Int(if starts_with_impl(&s, &p, ic, 0) { 1 } else { 0 }))
+    });
+    vm.reg_intrinsic("Lkotlin/text/StringsKt__StringsKt;", "startsWith$default", "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;IZILjava/lang/Object;)Z", |vm, a| {
+        let s = cs_char_seq(vm, a[0].as_ref());
+        let p = cs_char_seq(vm, a[1].as_ref());
+        let flags = a.get(4).map(|v| v.as_int()).unwrap_or(0);
+        let st = if flags & 2 != 0 { 0 } else { a.get(2).map(|v| v.as_int()).unwrap_or(0) };
+        let ic = if flags & 4 != 0 { false } else { a.get(3).map(|v| v.as_int() != 0).unwrap_or(false) };
+        Ok(V::Int(if starts_with_impl(&s, &p, ic, st) { 1 } else { 0 }))
+    });
+}
+
 pub fn register_android_natives(vm: &mut Vm) {
+    kotlin_intrinsics(vm);
     crate::net::register_android_net(vm);
     // `android.*` classes are defined by our own Kotlin framework DEX; here we
     // only register the native hooks their `external` methods resolve to.

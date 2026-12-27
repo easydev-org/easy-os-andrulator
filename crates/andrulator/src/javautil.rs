@@ -1069,7 +1069,7 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Thread;", "isInterrupted", "()Z", ACC_PUBLIC, native_false);
     vm.reg_method("Ljava/lang/Thread;", "interrupt", "()V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/lang/Thread;", "interrupted", "()Z", ACC_PUBLIC | ACC_STATIC, native_false);
-    vm.reg_method("Ljava/lang/Thread;", "sleep", "(J)V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/lang/Thread;", "sleep", "(J)V", ACC_PUBLIC | ACC_STATIC, native_thread_sleep);
     vm.reg_method("Ljava/lang/Thread;", "getName", "()Ljava/lang/String;", ACC_PUBLIC, native_thread_get_name);
     vm.reg_method("Ljava/lang/Thread;", "setName", "(Ljava/lang/String;)V", ACC_PUBLIC, native_thread_set_name);
     vm.reg_method("Ljava/lang/Thread;", "getId", "()J", ACC_PUBLIC, native_thread_get_id);
@@ -3625,6 +3625,23 @@ fn native_thread_init_name_only(vm: &mut Vm, args: &[Val]) -> Result<Val, VmErro
     vm.set_instance_field(r, "tid", Val::Int(tid))?;
     Ok(Val::Int(0))
 }
+fn native_thread_sleep(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let ms = args.get(0).map(|v| v.as_long()).unwrap_or(0).max(0);
+    if ms > 0 { vm.host.sleep_ms(ms); }
+    // Single-threaded VM: a worker Thread that sleeps repeatedly (e.g. OsMand's
+    // tile loader polling its empty request queue every 50ms) is a yield point.
+    // Let the worker make a few passes so one-shot sleep-and-continue workers
+    // (e.g. Notes' loaders) still complete, then abandon it instead of spinning
+    // until the inline budget is exhausted, burning millions of interpreter
+    // steps the main thread needs. The main loop continues without it.
+    if vm.thread_step_deadline != 0 {
+        vm.thread_sleep_count += 1;
+        if vm.thread_sleep_count >= 12 {
+            return Err(VmError::Fatal(String::from("inline thread budget exceeded")));
+        }
+    }
+    Ok(Val::Int(0))
+}
 fn native_thread_start(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     // Single-threaded VM: run the Thread's run() inline. A Thread subclass
     // (e.g. kotlinx.coroutines scheduling Worker) overrides run(); the default
@@ -3654,11 +3671,14 @@ fn native_thread_start(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     // not block the main loop forever. Run it with a bounded step budget and
     // abandon the thread when it is exhausted.
     let prev_deadline = vm.thread_step_deadline;
+    let prev_sleeps = vm.thread_sleep_count;
     if prev_deadline == 0 {
         vm.thread_step_deadline = vm.steps.saturating_add(5_000_000);
+        vm.thread_sleep_count = 0;
     }
     let res = vm.invoke_virtual(r, "run()V", &[]);
     vm.thread_step_deadline = prev_deadline;
+    vm.thread_sleep_count = prev_sleeps;
     if let Err(VmError::Fatal(ref msg)) = res {
         if !msg.contains("inline thread budget exceeded") {
             vm.current_thread = prev;
@@ -7490,3 +7510,5 @@ fn native_message_parse_pos(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     }
     native_message_parse(vm, args)
 }
+
+pub fn native_objects_equals_pub(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { native_objects_equals(vm, args) }

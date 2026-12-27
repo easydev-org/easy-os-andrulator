@@ -46,6 +46,19 @@ open class WebView : android.view.ViewGroup {
                 } else null
             } catch (e: Throwable) { null }
         }
+        if (html == null && u.startsWith("file:///android_asset/")) {
+            val assetPath = u.substring("file:///android_asset/".length).substringBefore('#').substringBefore('?')
+            html = try {
+                val st = context?.getAssets()?.open(assetPath)
+                if (st != null) {
+                    val b = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
+                    while (true) { val n = st.read(buf); if (n <= 0) break; b.write(buf, 0, n) }
+                    st.close()
+                    String(b.toByteArray(), java.nio.charset.StandardCharsets.UTF_8)
+                } else null
+            } catch (e: Throwable) { null }
+        }
         if (html == null && (u.startsWith("file://") || u.startsWith("/"))) {
             html = try { java.io.File(if (u.startsWith("file://")) u.substring(7) else u).readText() } catch (e: Throwable) { null }
         }

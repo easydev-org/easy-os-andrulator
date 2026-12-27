@@ -3,6 +3,27 @@ package android.content.res
 import android.util.DisplayMetrics
 import android.util.TypedValue
 
+/** Global caches shared across Theme instances: resource style bags and
+ * framework->app attribute aliases are immutable per APK. */
+private val styleAttrsCache: HashMap<Int, HashMap<Int, TypedValue>> = HashMap()
+private val styleOwnCache: HashMap<Int, HashMap<Int, TypedValue>> = HashMap()
+private val applyStyleCache: HashMap<Long, HashMap<Int, TypedValue>> = HashMap()
+private val attrAliasCache: HashMap<Int, Int> = HashMap()
+/** Resolved theme attribute values keyed by the identity of an immutable
+ * theme attr map (copy-on-write: every theme mutation installs a new map). */
+private var nextThemeId: Int = 1
+private fun frameworkAttrAliasFor(res: Resources, attr: Int): Int {
+    val c = attrAliasCache[attr]
+    if (c != null) return c
+    val nm = try { res.nativeGetEntryName(attr) } catch (e: Throwable) { "" }
+    var appAttr = 0
+    if (nm.isNotEmpty()) appAttr = try { res.nativeFindIdentifier("attr", nm) } catch (e: Throwable) { 0 }
+    attrAliasCache[attr] = appAttr
+    return appAttr
+}
+private val MISSING_TV = TypedValue()
+private val EMPTY_STYLE_MAP = HashMap<Int, TypedValue>()
+
 /** Real resource access backed by the APK's resources.arsc (host hooks). */
 open class Resources {
     private val metrics: DisplayMetrics = DisplayMetrics().also {
@@ -405,15 +426,32 @@ open class Resources {
 
     /** Resolve an attribute in a theme (used by Theme/TypedArray). */
     open class Theme(val res: Resources) {
-        private val attrs: HashMap<Int, TypedValue> = HashMap()
+        /** Immutable after construction (copy-on-write on every mutation). */
+        private var attrs: HashMap<Int, TypedValue> = HashMap()
         private val styles = ArrayList<Int>()
         var appliedStyle: Int = 0
-        private val resolvedCache: HashMap<Int, TypedValue?> = HashMap()
-        private fun invalidateCache() { resolvedCache.clear() }
+        /** Cache identity: themes cloned via setTo() share the same immutable
+         * attrs map (copy-on-write), so TypedArray results can be shared too. */
+        var themeId: Int = nextThemeId++
+            private set
+        private var resolvedMap: HashMap<Int, TypedValue?> = HashMap()
+        private var rawMap: HashMap<String, String> = HashMap()
+        private var typedThemeCache: HashMap<Any, Array<Any?>> = HashMap()
+        private fun bindAttrs(next: HashMap<Int, TypedValue>) {
+            attrs = next
+            // Any theme mutation (applyStyle/setTo) invalidates cached TypedArrays.
+            themeId = nextThemeId++
+            resolvedMap = HashMap()
+            rawMap = HashMap()
+            typedThemeCache = HashMap()
+        }
+        private fun invalidateCache() { typedThemeCache.clear() }
+        private fun ownResolved(): HashMap<Int, TypedValue?> = resolvedMap
+        private fun ownRaw(): HashMap<String, String> = rawMap
         constructor() : this(Resources())
 
         fun setTo(other: Theme) {
-            attrs.clear(); attrs.putAll(other.attrs)
+            bindAttrs(other.attrs)
             styles.clear(); styles.addAll(other.styles)
             appliedStyle = other.appliedStyle
             invalidateCache()
@@ -423,13 +461,37 @@ open class Resources {
             if (style == 0) return
             styles.add(style)
             appliedStyle = style
-            mergeStyle(style, true, 0)
+            // Android mergeStyle(style, top=true): the style's own items
+            // override existing attrs; parent-chain items only fill gaps.
+            // Cache the result by (immutable attrs map identity, style):
+            // ContextThemeWrappers cloned via setTo() apply the same styles.
+            val key = (System.identityHashCode(attrs).toLong() shl 32) or (style.toLong() and 0xffffffffL)
+            val cached = applyStyleCache[key]
+            if (cached != null) {
+                bindAttrs(cached)
+                invalidateCache()
+                return
+            }
+            val own = collectStyleOwnAttrs(style)
+            val chain = collectStyleAttrs(style)
+            val next = HashMap(attrs)
+            next.putAll(own)
+            for ((k, v) in chain) if (!next.containsKey(k)) next[k] = v
+            if (applyStyleCache.size < 2048) applyStyleCache[key] = next
+            bindAttrs(next)
             invalidateCache()
         }
         /** Fill attributes not already present from a fallback/inherited style. */
         fun applyStyleIfMissing(style: Int) {
             if (style == 0) return
-            mergeStyle(style, false, 0)
+            val merged = collectStyleAttrs(style)
+            var changed = false
+            for (k in merged.keys) if (!attrs.containsKey(k)) { changed = true; break }
+            if (changed) {
+                val next = HashMap(attrs)
+                for ((k, v) in merged) if (!next.containsKey(k)) next[k] = v
+                bindAttrs(next)
+            }
             invalidateCache()
         }
         private fun mergeStyle(style: Int, top: Boolean, depth: Int) {
@@ -449,16 +511,13 @@ open class Resources {
                     // the same name (AppCompat's compatibility attrs); AppCompat
                     // checks its own attr id via hasValue.
                     if (attr < 0x02000000) {
-                        val nm = try { res.nativeGetEntryName(attr) } catch (e: Throwable) { "" }
-                        if (nm.isNotEmpty()) {
-                            val appAttr = try { res.nativeFindIdentifier("attr", nm) } catch (e: Throwable) { 0 }
-                            // An "(attribute) appAttr" value is an alias from the
-                            // framework attr to the app attr; mapping the key would
-                            // create a self-reference that shadows the real app attr.
-                            val selfAlias = type == 2 && data == appAttr
-                            if (appAttr != 0 && appAttr != attr && !selfAlias) {
-                                if (top || !attrs.containsKey(appAttr)) attrs.put(appAttr, tv)
-                            }
+                        val appAttr = frameworkAttrAlias(attr)
+                        // An "(attribute) appAttr" value is an alias from the
+                        // framework attr to the app attr; mapping the key would
+                        // create a self-reference that shadows the real app attr.
+                        val selfAlias = type == 2 && data == appAttr
+                        if (appAttr != 0 && appAttr != attr && !selfAlias) {
+                            if (top || !attrs.containsKey(appAttr)) attrs.put(appAttr, tv)
                         }
                     }
                 }
@@ -513,16 +572,66 @@ open class Resources {
             resolveValue(tv, outValue, resolveRefs, 0)
             return true
         }
+        internal fun resolveRawString(raw: String): String {
+            val c = rawMap[raw]
+            if (c != null) return c
+            val v = resolveRawStringUncached(raw)
+            val own = ownRaw()
+            if (own.size < 4096) own[raw] = v
+            return v
+        }
+        private fun resolveRawStringUncached(raw: String): String {
+            if (raw.startsWith("@")) {
+                val id = raw.substring(1).toIntOrNull() ?: return ""
+                val r = res
+                val tn = try { r.nativeGetTypeName(id) } catch (e: Throwable) { "" }
+                if (tn == "id") return id.toString()
+                val t = try { r.nativeResolveType(id) } catch (e: Throwable) { 0 }
+                val d = try { r.nativeResolveData(id) } catch (e: Throwable) { 0 }
+                if (t == 2) {
+                    val tv = try { resolveAttrValue(id) } catch (e: Throwable) { null }
+                    if (tv != null) {
+                        if (tv.type == 3) return (tv.string ?: "").toString()
+                        if (tv.type in 0x1c..0x1f) return "#" + tv.data.toUInt().toString(16).padStart(8, '0')
+                        return tv.data.toString()
+                    }
+                    return ""
+                }
+                if (id >= 0x01000000 && id < 0x02000000) {
+                    if (t == 3) return try { r.nativeResolveString(id) } catch (e: Throwable) { "" }
+                    if (t in 0x1c..0x1f) return "#" + d.toUInt().toString(16).padStart(8, '0')
+                    return id.toString()
+                }
+                if (t == 3) return try { r.nativeResolveString(id) } catch (e: Throwable) { "" }
+                if (t in 0x1c..0x1f) return "#" + d.toUInt().toString(16).padStart(8, '0')
+                if (t == 1 && d == 0) return id.toString()
+                if (t == 1 && r.nativeGetTypeName(id) == "id") return d.toString()
+                return d.toString()
+            }
+            if (raw.startsWith("?")) {
+                val id = raw.substring(1).toIntOrNull() ?: return ""
+                val tv = try { resolveAttrValue(id) } catch (e: Throwable) { null }
+                if (tv != null) {
+                    if (tv.type == 3) return (tv.string ?: "").toString()
+                    if (tv.type in 0x1c..0x1f) return "#" + tv.data.toUInt().toString(16).padStart(8, '0')
+                    return tv.data.toString()
+                }
+                return ""
+            }
+            return raw
+        }
         internal fun resolveRaw(raw: TypedValue): TypedValue {
             val out = TypedValue()
             resolveValue(raw, out, true, 0)
             return out
         }
         fun resolveAttrValue(attr: Int): TypedValue? {
-            if (resolvedCache.containsKey(attr)) {
-                val c = resolvedCache[attr] ?: return null
+            val resolvedCache = resolvedMap
+            val cached = resolvedCache.get(attr)
+            if (cached != null) {
+                if (cached === MISSING_TV) return null
                 val ret = TypedValue()
-                ret.type = c.type; ret.data = c.data; ret.resourceId = c.resourceId; ret.string = c.string
+                ret.type = cached.type; ret.data = cached.data; ret.resourceId = cached.resourceId; ret.string = cached.string
                 return ret
             }
             val tv = attrs.get(attr)
@@ -531,15 +640,14 @@ open class Resources {
                 resolveValue(tv, out, true, 0)
                 out
             }
+            val own = ownResolved()
             if (res != null) {
-                val copy = TypedValue()
-                copy.type = res.type; copy.data = res.data; copy.resourceId = res.resourceId; copy.string = res.string
-                resolvedCache[attr] = copy
+                own[attr] = res
                 val ret = TypedValue()
                 ret.type = res.type; ret.data = res.data; ret.resourceId = res.resourceId; ret.string = res.string
                 return ret
             }
-            resolvedCache[attr] = null
+            own[attr] = MISSING_TV
             return null
         }
         /**
@@ -548,6 +656,7 @@ open class Resources {
          * package is not bundled. Only consulted when the attribute is absent
          * from the applied style chain.
          */
+        private fun frameworkAttrAlias(attr: Int): Int = frameworkAttrAliasFor(res, attr)
         private fun frameworkAttrDefault(attr: Int): TypedValue? {
             // Style-valued framework attributes: point at themselves so the
             // value is a valid non-zero resource reference (ThemeEnforcement
@@ -587,12 +696,59 @@ open class Resources {
             ta.initAttrSet(this, set, attrs, defStyleAttr, defStyleRes)
             return ta
         }
-        /** Merge a style (and its parent chain) into a fresh attr map (first wins). */
-        internal fun collectStyleAttrs(style: Int): HashMap<Int, TypedValue> {
+        private val mergedStyleCache: HashMap<Long, HashMap<Int, TypedValue>> = HashMap()
+        internal fun collectMergedStyles(xs: Int, defStyleAttr: Int, defStyleRes: Int): HashMap<Int, TypedValue> {
+            val key = (xs.toLong() shl 40) or ((defStyleAttr.toLong() and 0xfffff) shl 20) or (defStyleRes.toLong() and 0xfffff)
+            val c = mergedStyleCache[key]
+            if (c != null) return c
+            val styled = HashMap<Int, TypedValue>()
+            if (xs != 0) styled.putAll(collectStyleAttrs(xs))
+            if (defStyleAttr != 0) {
+                val ds = resolveStyleAttr(defStyleAttr)
+                if (ds != 0) {
+                    val m = collectStyleAttrs(ds)
+                    for ((k, v) in m) if (!styled.containsKey(k)) styled[k] = v
+                }
+            }
+            if (defStyleRes != 0) {
+                val m = collectStyleAttrs(defStyleRes)
+                for ((k, v) in m) if (!styled.containsKey(k)) styled[k] = v
+            }
+            if (mergedStyleCache.size < 1024) mergedStyleCache[key] = styled
+            return styled
+        }
+        /** The style bag's own items only (no parent chain), cached. */
+        internal fun collectStyleOwnAttrs(style: Int): HashMap<Int, TypedValue> {
+            val cached = styleOwnCache[style]
+            if (cached != null) return cached
             val m = HashMap<Int, TypedValue>()
-            mergeStyleInto(m, style, 0)
+            val items = res.nativeBagItems(style)
+            var i = 0
+            while (i + 2 < items.size) {
+                val attr = items[i]; val type = items[i + 1]; val data = items[i + 2]
+                val tv = TypedValue(); tv.type = type; tv.data = data
+                if (type == 1) tv.resourceId = data
+                m[attr] = tv
+                if (attr < 0x02000000) {
+                    val appAttr = frameworkAttrAliasFor(res, attr)
+                    val selfAlias = type == 2 && data == appAttr
+                    if (appAttr != 0 && appAttr != attr && !selfAlias && !m.containsKey(appAttr)) m[appAttr] = tv
+                }
+                i += 3
+            }
+            if (styleOwnCache.size < 2048) styleOwnCache[style] = m
             return m
         }
+        /** Merge a style (and its parent chain) into a fresh attr map (first wins). */
+        internal fun collectStyleAttrs(style: Int): HashMap<Int, TypedValue> {
+            val cached = styleAttrsCache[style]
+            if (cached != null) return cached
+            val m = HashMap<Int, TypedValue>()
+            mergeStyleInto(m, style, 0)
+            if (styleAttrsCache.size < 2048) styleAttrsCache[style] = m
+            return m
+        }
+
         private fun mergeStyleInto(target: HashMap<Int, TypedValue>, style: Int, depth: Int) {
             if (style == 0 || depth > 80) return
             val parent = res.nativeBagParent(style)
@@ -604,6 +760,14 @@ open class Resources {
                     val tv = TypedValue(); tv.type = type; tv.data = data
                     if (type == 1) tv.resourceId = data
                     target[attr] = tv
+                    // Framework style items also satisfy an app-defined attr of
+                    // the same name (AppCompat compatibility attrs), exactly as
+                    // Theme.mergeStyle does.
+                    if (attr < 0x02000000) {
+                        val appAttr = frameworkAttrAliasFor(res, attr)
+                        val selfAlias = type == 2 && data == appAttr
+                        if (appAttr != 0 && appAttr != attr && !selfAlias && !target.containsKey(appAttr)) target[appAttr] = tv
+                    }
                 }
                 i += 3
             }
@@ -643,6 +807,10 @@ open class Resources {
             return false
         }
         fun hasAttribute(attr: Int): Boolean = attrs.containsKey(attr)
+        internal fun typedThemeCacheGet(attrs: IntArray): Array<Any?>? = typedThemeCache[attrs]
+        internal fun typedThemeCachePut(attrs: IntArray, v: Array<Any?>) {
+            if (typedThemeCache.size < 512) typedThemeCache[attrs] = v
+        }
     }
 }
 
@@ -720,7 +888,25 @@ class TypedArray {
         }
         resRef = r
     }
+    internal fun adopt(theme: Resources.Theme, attrs: IntArray, cached: Array<Any?>) {
+        resRef = theme.res; themeRef = theme
+        attrIds = attrs
+        length = attrs.size
+        @Suppress("UNCHECKED_CAST")
+        types = cached[0] as IntArray
+        @Suppress("UNCHECKED_CAST")
+        datas = cached[1] as IntArray
+        @Suppress("UNCHECKED_CAST")
+        strings = cached[2] as Array<String?>
+        @Suppress("UNCHECKED_CAST")
+        resourceIds = cached[3] as IntArray
+        @Suppress("UNCHECKED_CAST")
+        values = cached[4] as Array<TypedValue?>
+    }
+    internal fun snapshot(): Array<Any?> = arrayOf(types, datas, strings, resourceIds, values)
     internal fun initTheme(theme: Resources.Theme, attrs: IntArray) {
+        val cached = theme.typedThemeCacheGet(attrs)
+        if (cached != null) { adopt(theme, attrs, cached); return }
         resRef = theme.res; themeRef = theme
         attrIds = attrs
         val n = attrs.size
@@ -735,17 +921,50 @@ class TypedArray {
                 types[i] = 0; datas[i] = 0
             }
         }
+        theme.typedThemeCachePut(attrs, snapshot())
     }
     internal fun initAttrSet(theme: Resources.Theme, set: Any?, attrs: IntArray, defStyleAttr: Int = 0, defStyleRes: Int = 0) {
+        // Cache identity: an AttributeSetImpl is created fresh for each view
+        // inflation, but its underlying LayoutNode tree is shared (layout tree
+        // cache), so key by the node to reuse resolved TypedArrays across
+        // repeated inflations of the same layout.
+        // Cache identity: an AttributeSetImpl is created fresh for each view
+        // inflation, but its underlying LayoutNode tree is shared (layout tree
+        // cache), so store resolved TypedArrays on the node and reuse them
+        // across repeated inflations of the same layout.
+        val nodeKey: android.view.LayoutNode? = if (set is android.view.AttributeSetImpl) set.node else null
+        if (nodeKey != null) {
+            val cached = nodeKey.getTypedArrayCache(theme.themeId, attrs, defStyleAttr, defStyleRes)
+            if (cached != null) { adopt(theme, attrs, cached); return }
+        }
         resRef = theme.res; themeRef = theme
         attrIds = attrs
         val n = attrs.size
         length = n
         types = IntArray(n); datas = IntArray(n); strings = arrayOfNulls(n); resourceIds = IntArray(n); values = arrayOfNulls(n)
         // 1) explicit attributes from the XML AttributeSet
-        if (set is android.view.AttributeSetImpl || set is android.content.res.XmlResourceParserImpl) {
+        if (set is android.view.AttributeSetImpl) {
+            val nodeAttrs = set.node.attrs
             for (i in 0 until n) {
-                val a = if (set is android.view.AttributeSetImpl) set.getAttr(attrs[i]) else (set as android.content.res.XmlResourceParserImpl).getAttr(attrs[i])
+                val aid = attrs[i]
+                if (!nodeAttrs.containsKey(aid)) continue
+                val a = set.getAttr(aid)
+                if (a != null) {
+                    val tv = TypedValue()
+                    if (a.type == 1) { tv.type = 1; tv.data = a.data; tv.resourceId = a.data }
+                    else { tv.type = a.type; tv.data = a.data }
+                    if (a.type == 3) tv.string = a.string
+                    types[i] = tv.type; datas[i] = tv.data; resourceIds[i] = tv.resourceId; strings[i] = a.string
+                    values[i] = tv
+                    if (a.type == 2) {
+                        val t = theme.resolveAttrValue(a.data)
+                        if (t != null) { types[i] = t.type; datas[i] = t.data; resourceIds[i] = t.resourceId; values[i] = t }
+                    }
+                }
+            }
+        } else if (set is android.content.res.XmlResourceParserImpl) {
+            for (i in 0 until n) {
+                val a = set.getAttr(attrs[i])
                 if (a != null) {
                     val tv = TypedValue()
                     if (a.type == 1) { tv.type = 1; tv.data = a.data; tv.resourceId = a.data }
@@ -763,22 +982,8 @@ class TypedArray {
         }
         // 2) styles: XML android:style attribute, then defStyleAttr, then
         // defStyleRes (each merged with its parent chain, earlier wins).
-        val styled = HashMap<Int, TypedValue>()
-        if (set is android.util.AttributeSet) {
-            val xs = try { set.getStyleAttribute() } catch (e: Throwable) { 0 }
-            if (xs != 0) styled.putAll(theme.collectStyleAttrs(xs))
-        }
-        if (defStyleAttr != 0) {
-            val ds = theme.resolveStyleAttr(defStyleAttr)
-            if (ds != 0) {
-                val m = theme.collectStyleAttrs(ds)
-                for ((k, v) in m) if (!styled.containsKey(k)) styled[k] = v
-            }
-        }
-        if (defStyleRes != 0) {
-            val m = theme.collectStyleAttrs(defStyleRes)
-            for ((k, v) in m) if (!styled.containsKey(k)) styled[k] = v
-        }
+        val xs = if (set is android.util.AttributeSet) try { set.getStyleAttribute() } catch (e: Throwable) { 0 } else 0
+        val styled: HashMap<Int, TypedValue> = if (xs == 0 && defStyleAttr == 0 && defStyleRes == 0) EMPTY_STYLE_MAP else theme.collectMergedStyles(xs, defStyleAttr, defStyleRes)
         for (i in 0 until n) {
             if (types[i] == 0) {
                 val raw = styled[attrs[i]]
@@ -786,6 +991,7 @@ class TypedArray {
                 if (tv != null) { types[i] = tv.type; datas[i] = tv.data; resourceIds[i] = tv.resourceId; strings[i] = tv.string?.toString(); values[i] = tv }
             }
         }
+        if (nodeKey != null) nodeKey.putTypedArrayCache(theme.themeId, attrs, defStyleAttr, defStyleRes, snapshot())
     }
     fun getIndexCount(): Int {
         var c = 0
@@ -797,7 +1003,7 @@ class TypedArray {
         for (k in types.indices) if (types[k] != 0) { if (c == i) return k; c++ }
         return -1
     }
-    fun hasValue(i: Int): Boolean = i in types.indices && types[i] != 0
+    fun hasValue(i: Int): Boolean = i >= 0 && i < types.size && types[i] != 0
     fun getValue(i: Int, outValue: android.util.TypedValue?): Boolean {
         if (!hasValue(i)) return false
         if (outValue != null) {

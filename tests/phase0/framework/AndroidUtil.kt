@@ -85,11 +85,11 @@ class DisplayMetrics {
 }
 
 class TypedValue {
-    var type: Int = 0
-    var data: Int = 0
-    var assetCookie: Int = 0
-    var resourceId: Int = 0
-    var string: CharSequence? = null
+    @JvmField var type: Int = 0
+    @JvmField var data: Int = 0
+    @JvmField var assetCookie: Int = 0
+    @JvmField var resourceId: Int = 0
+    @JvmField var string: CharSequence? = null
     companion object {
         @JvmField val TYPE_NULL: Int = 0
         @JvmField val TYPE_REFERENCE: Int = 1
@@ -206,9 +206,9 @@ object Xml {
 }
 
 class AttrValue {
-    var type: Int = 0
-    var data: Int = 0
-    var string: String? = null
+    @JvmField var type: Int = 0
+    @JvmField var data: Int = 0
+    @JvmField var string: String? = null
     companion object {
         @JvmStatic fun of(v: String): AttrValue {
             val a = AttrValue()

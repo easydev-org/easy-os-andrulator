@@ -617,6 +617,7 @@ fn main() {
         if std::env::var("ANDR_STUB_TRACE").is_ok() { vm.stub_trace = true; }
         if std::env::var("ANDR_INSN_TRACE").is_ok() { vm.insn_trace = true; }
         if std::env::var("ANDR_STAT_TRACE").is_ok() { vm.stat_trace = true; }
+        if std::env::var("ANDR_PROFILE").is_ok() { vm.profile = true; }
         if let Ok(v) = std::env::var("ANDR_STAT_FROM") { if let Ok(n) = v.parse::<u64>() { vm.stat_from = n; } }
         if let Ok(v) = std::env::var("ANDR_STAT_EVERY") { if let Ok(n) = v.parse::<u64>() { if n > 0 { vm.stat_every = n; } } }
         if let Ok(v) = std::env::var("ANDR_TRACE_FROM") { if let Ok(n) = v.parse::<u64>() { vm.trace_from = n; } }
@@ -637,6 +638,11 @@ fn main() {
             }
         }
         let r = vm.run_main_class(&main_class);
+        if vm.profile {
+            let mut v: Vec<(&String, &u64)> = vm.profile_counts.iter().collect();
+            v.sort_by(|a, b| b.1.cmp(a.1));
+            for (k, n) in v.iter().take(400) { eprintln!("PROF {:10} {:8} {}", n, vm.profile_calls.get(*k).copied().unwrap_or(0), k); }
+        }
         if let Err(andrulator::vm::VmError::Throw(ex)) = &r { exc_msg = vm.exc_message(*ex); }
         let mut lines = vm.log_lines.clone();
         if std::env::var("ANDR_STUB_TRACE").is_ok() {

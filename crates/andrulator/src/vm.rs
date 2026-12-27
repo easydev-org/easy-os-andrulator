@@ -500,6 +500,12 @@ pub struct Vm<'h> {
     /// Native fallback methods keyed by `class.name(params)ret`; used when a
     /// DEX class does not define the method (Android API stubs for Compose/AndroidX).
     pub native_methods: BTreeMap<String, u32>,
+    /// Native intrinsic overrides keyed by `class.name(params)ret`: used for
+    /// hot, pure Kotlin-stdlib helpers (Intrinsics.checkNotNullParameter,
+    /// CharsKt.digitOf, toIntOrNull, ...) that are otherwise interpreted from
+    /// the vendored stdlib DEX. Only consulted when the DEX method resolves to
+    /// that exact owner.
+    pub intrinsics: BTreeMap<String, u32>,
     pub native_funcs: Vec<NativeFn>,
     pub builtin_classes: Vec<String>,
     pub log_lines: Vec<String>,
@@ -511,6 +517,11 @@ pub struct Vm<'h> {
     pub insn_trace: bool,
     /// Periodic GC/step statistics to stderr (ANDR_STAT_TRACE).
     pub stat_trace: bool,
+    /// Per-method interpreted-step profile (ANDR_PROFILE).
+    pub profile: bool,
+    pub profile_counts: BTreeMap<String, u64>,
+    pub profile_calls: BTreeMap<String, u64>,
+    pub profile_current: String,
     pub last_call: String,
     pub stat_from: u64,
     /// Only emit trace lines once `steps` reaches this value (windowed tracing).
@@ -524,6 +535,8 @@ pub struct Vm<'h> {
     /// (0 = none). Single-threaded VM: an endless render loop in a worker
     /// thread is aborted after this budget so the main loop can proceed.
     pub thread_step_deadline: u64,
+    /// Sleep count in the currently inline-run worker thread (Thread.sleep).
+    pub thread_sleep_count: u32,
     /// Cached Thread object for the VM's main thread (Thread.currentThread()).
     pub main_thread: Option<Ref>,
     pub current_thread: Option<Ref>,
@@ -734,6 +747,7 @@ impl<'h> Vm<'h> {
             objs: Vec::new(),
             natives: BTreeMap::new(),
             native_methods: BTreeMap::new(),
+            intrinsics: BTreeMap::new(),
             native_funcs: Vec::new(),
             builtin_classes: Vec::new(),
             log_lines: Vec::new(),
@@ -743,12 +757,17 @@ impl<'h> Vm<'h> {
             stub_trace: false,
             insn_trace: false,
             stat_trace: false,
+            profile: false,
+            profile_counts: BTreeMap::new(),
+            profile_calls: BTreeMap::new(),
+            profile_current: String::new(),
             last_call: String::new(),
             stat_from: 0,
             trace_from: 0,
             stat_every: 50000,
             idle_wait_budget: 0,
             thread_step_deadline: 0,
+            thread_sleep_count: 0,
             main_thread: None,
             current_thread: None,
             trace_match: None,
@@ -864,6 +883,15 @@ impl<'h> Vm<'h> {
         // Native fallback stub: resolvable when the DEX class lacks the method.
         self.native_methods.insert(format!("{}.{}{}", class, name, suffix), id);
         id
+    }
+
+    /// Register a native intrinsic that overrides an existing DEX method on
+    /// the exact declaring class (used for hot Kotlin stdlib helpers).
+    pub fn reg_intrinsic(&mut self, class: &str, name: &str, key: &str, func: NativeFn) {
+        let id = self.native_funcs.len() as u32;
+        self.native_funcs.push(func);
+        let suffix = proto_key_of(name, key);
+        self.intrinsics.insert(format!("{}.{}{}", class, name, suffix), id);
     }
 
     /// Record a call that fell through to the generic API stub.
@@ -2075,6 +2103,9 @@ impl<'h> Vm<'h> {
             self.trace_push(format!("CALL {}.{} [{}]", owner, key, a));
         }
         self.compose_dbg_log(owner, key, args);
+        if let Some(&iid) = self.intrinsics.get(&format!("{}.{}", owner, key)) {
+            return crate::java::call_native(self, iid, args);
+        }
         if is_native {
             let nid = if native_id == u32::MAX {
                 match self.native_methods.get(&format!("{}.{}", owner, key)) {
@@ -2119,6 +2150,7 @@ impl<'h> Vm<'h> {
         if trace_names && self.call_names.len() < 256 {
             self.call_names.push(format!("{}.{}", owner, key));
         }
+        self.profile_current = if self.profile { format!("{}.{}", owner, key) } else { String::new() };
         let res = self.exec_method(dex_idx, owner, &code, &proto, args);
         if trace_names && !self.call_names.is_empty() {
             self.call_names.pop();
@@ -2300,6 +2332,10 @@ impl<'h> Vm<'h> {
     fn run_code_inner(&mut self, dex_idx: usize, owner: &str, code: &CodeItem, proto: &Proto, fr: &mut Frame) -> Result<(), VmError> {
         let insns = &code.insns;
         let len = insns.len() as u32;
+        let prof_key = if self.profile { Some(self.profile_current.clone()) } else { None };
+        if let Some(k) = &prof_key { *self.profile_calls.entry(k.clone()).or_insert(0) += 1; }
+        let mut prof_local: u64 = 0;
+        let profile_res = (|| -> Result<(), VmError> {
         loop {
             if fr.pc >= len { return Err(VmError::Fatal(String::from("pc out of bounds"))); }
             // Interpreter step accounting: each executed DEX instruction counts
@@ -2308,6 +2344,7 @@ impl<'h> Vm<'h> {
             // native Rust and therefore cost zero interpreter steps; the step
             // budget bounds interpreted work only.
             self.steps += 1;
+            if self.profile { prof_local += 1; }
             if self.steps > self.step_limit {
                 let mut ctx = String::new();
                 for f in self.call_names.iter().rev().take(8) { ctx.push_str(" <- "); ctx.push_str(f); }
@@ -3182,6 +3219,9 @@ impl<'h> Vm<'h> {
                 _ => { return Err(VmError::Fatal(format!("unimplemented opcode 0x{:02x} at pc={} in {}", op, pc, owner))); }
             }
         }
+        })();
+        if let Some(k) = prof_key { *self.profile_counts.entry(k).or_insert(0) += prof_local; }
+        profile_res
     }
 
     fn npe_or_err(&self, class: &str, key: &str, cls: &str) -> VmError {

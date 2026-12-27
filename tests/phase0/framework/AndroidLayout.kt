@@ -17,13 +17,55 @@ import android.widget.TextView
  * exposed through LayoutInflater.inflateLayout(resId) as a tree of
  * [LayoutNode]s carrying resolved attributes.
  */
-class LayoutNode(val name: String, val attrs: HashMap<Int, String>, val children: ArrayList<LayoutNode>) {
-    val named: HashMap<String, String> = HashMap()
+class LayoutNode(val name: String, @JvmField val attrs: HashMap<Int, String>, @JvmField val children: ArrayList<LayoutNode>) {
+    @JvmField val attrsId: Int = System.identityHashCode(attrs)
+    @JvmField val named: HashMap<String, String> = HashMap()
     /** Raw Res_value type per attribute resource id (0 = unknown). */
-    val attrTypes: HashMap<Int, Int> = HashMap()
+    @JvmField val attrTypes: HashMap<Int, Int> = HashMap()
     /** Raw Res_value type per named attribute (0 = unknown). */
-    val namedTypes: HashMap<String, Int> = HashMap()
+    @JvmField val namedTypes: HashMap<String, Int> = HashMap()
+    /** Shared per-node AttrValue cache (AttributeSetImpl is created several times per node). */
+    @JvmField val attrValueCache: HashMap<Int, android.util.AttrValue> = HashMap()
+    // Resolved TypedArray snapshots for obtainStyledAttributes(node, attrs, defStyleAttr, defStyleRes)
+    // (identity of attrs array + defStyleAttr + defStyleRes).
+    // Cache entries: [attrsArray(ref), themeId, defStyleAttr, defStyleRes] -> snapshot.
+    // attrs is compared by reference identity (===), never by hash.
+    // Cache entries keyed by (attrs reference identity hash, themeId, def styles)
+    // in a HashMap; the stored entry re-checks reference identity on hit so hash
+    // collisions can never return another array's snapshot.
+    @JvmField val typedArrays: HashMap<Long, Array<Any?>> = HashMap()
+    private var lastKeyAttrs: IntArray? = null
+    private var lastKeyTheme: Int = -1
+    private var lastKeyAttr: Int = 0
+    private var lastKeyRes: Int = 0
+    private var lastKeyVal: Array<Any?>? = null
+    private fun keyOf(themeId: Int, attrs: IntArray, defStyleAttr: Int, defStyleRes: Int): Long =
+        ((System.identityHashCode(attrs).toLong() and 0xffffffffL) shl 32) or
+            ((themeId.toLong() and 0xffffL) shl 16) or
+            ((defStyleAttr.toLong() and 0xffL) shl 8) or (defStyleRes.toLong() and 0xffL)
+    fun getTypedArrayCache(themeId: Int, attrs: IntArray, defStyleAttr: Int, defStyleRes: Int): Array<Any?>? {
+        if (lastKeyVal != null && lastKeyAttrs === attrs && lastKeyTheme == themeId && lastKeyAttr == defStyleAttr && lastKeyRes == defStyleRes) return lastKeyVal
+        val e = typedArrays[keyOf(themeId, attrs, defStyleAttr, defStyleRes)] ?: return null
+        if ((e[0] as IntArray) !== attrs || e[1] != themeId || e[2] != defStyleAttr || e[3] != defStyleRes) return null
+        @Suppress("UNCHECKED_CAST")
+        val v = e[4] as Array<Any?>
+        lastKeyAttrs = attrs; lastKeyTheme = themeId; lastKeyAttr = defStyleAttr; lastKeyRes = defStyleRes; lastKeyVal = v
+        return v
+    }
+    fun putTypedArrayCache(themeId: Int, attrs: IntArray, defStyleAttr: Int, defStyleRes: Int, snap: Array<Any?>) {
+        if (typedArrays.size >= 32) return
+        typedArrays[keyOf(themeId, attrs, defStyleAttr, defStyleRes)] = arrayOf(attrs, themeId, defStyleAttr, defStyleRes, snap)
+        lastKeyAttrs = attrs; lastKeyTheme = themeId; lastKeyAttr = defStyleAttr; lastKeyRes = defStyleRes; lastKeyVal = snap
+    }
+    // Resolved XML attribute strings per Theme instance (or a sentinel for null theme).
+    @JvmField val resolvedAttrCache: HashMap<Int, HashMap<Int, String>> = HashMap()
 }
+
+private val MISSING_ATTR = android.util.AttrValue()
+
+/** Parsed layout trees by raw host encoding (immutable; shared across
+ * LayoutInflater instances). */
+private val layoutTreeCache: HashMap<String, LayoutNode> = HashMap()
 
 object XmlAttrs {
     // android:* attribute resource ids
@@ -129,16 +171,20 @@ object XmlAttrs {
 class LayoutAttrResolver(val context: Context?, val node: LayoutNode) {
     private val theme: Resources.Theme? = try { context?.getTheme() } catch (e: Throwable) { null }
     private val res: Resources? = try { context?.resources } catch (e: Throwable) { null }
-    private val typed: HashMap<Int, String> = HashMap()
-
-    init {
-        // resolve each attribute: value from XML if present, else theme
-        // store raw strings for every attr (resolved through the theme when ?attr)
-        for ((k, v) in node.attrs) {
-            typed.put(k, resolveRaw(k, v))
-        }
+    private val typed: HashMap<Int, String> = node.resolvedAttrCache.get(themeKey()) ?: HashMap<Int, String>().also { node.resolvedAttrCache[themeKey()] = it }
+    private fun themeKey(): Int = theme?.themeId ?: 0
+    private fun value(attr: Int): String? {
+        val c = typed[attr]
+        if (c != null) return c
+        val raw = node.attrs[attr]
+        if (raw == null) { typed[attr] = ""; return null }
+        val v = resolveRaw(attr, raw)
+        typed[attr] = v
+        return v
     }
     private fun resolveRaw(attr: Int, raw: String): String {
+        val th = theme
+        if (th != null) return th.resolveRawString(raw)
         if (raw.startsWith("@")) {
             val id = raw.substring(1).toIntOrNull() ?: return ""
             val r = res ?: return ""
@@ -187,21 +233,21 @@ class LayoutAttrResolver(val context: Context?, val node: LayoutNode) {
         }
         return raw
     }
-    fun has(attr: Int): Boolean = typed.containsKey(attr) && typed[attr] != ""
-    fun str(attr: Int): String = typed[attr] ?: ""
-    fun int(attr: Int, def: Int): Int = typed[attr]?.toIntOrNull() ?: def
+    fun has(attr: Int): Boolean { val v = value(attr); return v != null && v != "" }
+    fun str(attr: Int): String = value(attr) ?: ""
+    fun int(attr: Int, def: Int): Int = value(attr)?.toIntOrNull() ?: def
     /** Integer attribute that may also be a dimension (layout_width/height, margins). */
     fun dimenInt(attr: Int, def: Int): Int {
-        val s = typed[attr] ?: return def
+        val s = value(attr) ?: return def
         val vt = node.attrTypes[attr] ?: 0
         if (vt == 0x10 || vt == 0x11) return s.toIntOrNull() ?: def
         val r = res ?: return s.toIntOrNull() ?: def
         return try { parseDim(s, r).toInt() } catch (e: Throwable) { s.toIntOrNull() ?: def }
     }
-    fun bool(attr: Int, def: Boolean): Boolean = typed[attr]?.let { it == "true" || it == "1" } ?: def
-    fun float(attr: Int, def: Float): Float = typed[attr]?.toFloatOrNull() ?: def
+    fun bool(attr: Int, def: Boolean): Boolean = value(attr)?.let { it == "true" || it == "1" } ?: def
+    fun float(attr: Int, def: Float): Float = value(attr)?.toFloatOrNull() ?: def
     fun dimen(attr: Int, def: Float): Float {
-        val s = typed[attr] ?: return def
+        val s = value(attr) ?: return def
         val vt = node.attrTypes[attr] ?: 0
         if (vt == 0x10 || vt == 0x11) return s.toIntOrNull()?.toFloat() ?: def
         if (vt == 0x04) return s.toFloatOrNull() ?: def
@@ -239,7 +285,7 @@ class LayoutAttrResolver(val context: Context?, val node: LayoutNode) {
         }
     }
     fun color(attr: Int, def: Int): Int {
-        val s = typed[attr] ?: return def
+        val s = value(attr) ?: return def
         if (!s.startsWith("#")) return s.toIntOrNull() ?: s.toLongOrNull()?.toInt() ?: def
         return parseColorString(s) ?: def
     }
@@ -256,7 +302,7 @@ class LayoutAttrResolver(val context: Context?, val node: LayoutNode) {
         } catch (e: Throwable) { null }
     }
     fun drawableId(attr: Int): Int {
-        val s = typed[attr] ?: return 0
+        val s = value(attr) ?: return 0
         if (s.startsWith("@")) return s.substring(1).toIntOrNull() ?: 0
         return 0
     }
@@ -267,11 +313,15 @@ open class AttributeSetImpl(val node: LayoutNode, private val contextRef: Contex
     var ids: IntArray = IntArray(0)
     // Deterministic attribute ordering: named (android:*/app:*) attributes
     // first (sorted by name), then numeric resource-id attributes.
-    internal val names: ArrayList<String> = ArrayList<String>()
-    internal val nameAt: ArrayList<String> = ArrayList<String>()
-    init {
-        for (k in node.named.keys) { nameAt.add(k); names.add(k) }
-        for (k in node.attrs.keys) { nameAt.add(k.toString()); names.add("") }
+    internal var names: ArrayList<String>? = null
+    internal var nameAt: ArrayList<String>? = null
+    private fun ensureNames() {
+        if (names != null) return
+        val n = ArrayList<String>(node.named.size + node.attrs.size)
+        val na = ArrayList<String>(node.named.size + node.attrs.size)
+        for (k in node.named.keys) { na.add(k); n.add(k) }
+        for (k in node.attrs.keys) { na.add(k.toString()); n.add("") }
+        names = n; nameAt = na
     }
     private fun resolveAttrInt(v: String, vt: Int = 0): Int {
         if (v.isEmpty()) return 0
@@ -328,8 +378,8 @@ open class AttributeSetImpl(val node: LayoutNode, private val contextRef: Contex
         if (v.startsWith("#")) return parseHexColor(v)
         return v.toLongOrNull()?.toInt() ?: v.toDoubleOrNull()?.toInt() ?: 0
     }
-    override fun getAttributeCount(): Int = nameAt.size
-    override fun getAttributeName(index: Int): String? = if (index in nameAt.indices) nameAt[index] else null
+    override fun getAttributeCount(): Int { ensureNames(); return nameAt!!.size }
+    override fun getAttributeName(index: Int): String? { ensureNames(); val na = nameAt!!; return if (index in na.indices) na[index] else null }
     override fun getAttributeNamespace(index: Int): String? = "http://schemas.android.com/apk/res/android"
     override fun getAttributeNameResource(index: Int): Int {
         val n = getAttributeName(index) ?: return 0
@@ -342,8 +392,9 @@ open class AttributeSetImpl(val node: LayoutNode, private val contextRef: Contex
     }
     override fun getAttributeIntValue(index: Int, defaultValue: Int): Int {
         val v = getAttributeValue(index) ?: return defaultValue
-        val vt = if (index < node.named.size) node.namedTypes[nameAt[index]] ?: 0
-                 else node.attrTypes[nameAt[index].toIntOrNull() ?: 0] ?: 0
+        ensureNames(); val na = nameAt!!
+        val vt = if (index < node.named.size) node.namedTypes[na[index]] ?: 0
+                 else node.attrTypes[na[index].toIntOrNull() ?: 0] ?: 0
         return resolveAttrInt(v, vt)
     }
     override fun getAttributeBooleanValue(namespace: String?, attribute: String?, defaultValue: Boolean): Boolean {
@@ -369,12 +420,13 @@ open class AttributeSetImpl(val node: LayoutNode, private val contextRef: Contex
         return node.named[a]
     }
     override fun getAttributeValue(index: Int): String? {
-        if (index !in nameAt.indices) return null
+        ensureNames(); val na = nameAt!!
+        if (index !in na.indices) return null
         if (index < node.named.size) {
-            val k = nameAt[index]
+            val k = na[index]
             return node.named[k]
         }
-        val k = nameAt[index].toIntOrNull() ?: return null
+        val k = na[index].toIntOrNull() ?: return null
         return node.attrs[k]
     }
     override fun getAttributeListValue(namespace: String?, attribute: String?, options: Array<String>?, defaultValue: Int): Int = defaultValue
@@ -392,13 +444,16 @@ open class AttributeSetImpl(val node: LayoutNode, private val contextRef: Contex
     override fun getClassAttribute(): String? = node.named["class"]
     override fun getPositionDescription(): String? = null
     fun getAttr(attrId: Int): android.util.AttrValue? {
-        val v = node.attrs[attrId] ?: return null
+        val cached = node.attrValueCache[attrId]
+        if (cached != null) return if (cached === MISSING_ATTR) null else cached
+        val v = node.attrs[attrId]
+        if (v == null) { node.attrValueCache[attrId] = MISSING_ATTR; return null }
         val vt = node.attrTypes[attrId] ?: 0
-        if (vt != 0) return android.util.AttrValue.ofTyped(v, vt)
-        if (v.startsWith("#")) {
-            val a = android.util.AttrValue(); a.type = 0x1c; a.data = parseHexColor(v); return a
-        }
-        return android.util.AttrValue.of(v)
+        val a: android.util.AttrValue = if (vt != 0) android.util.AttrValue.ofTyped(v, vt)
+            else if (v.startsWith("#")) { val x = android.util.AttrValue(); x.type = 0x1c; x.data = parseHexColor(v); x }
+            else android.util.AttrValue.of(v)
+        node.attrValueCache[attrId] = a
+        return a
     }
     private fun parseHexColor(s: String): Int {
         val h = s.substring(1)
@@ -452,7 +507,6 @@ open class LayoutInflater(val context: Context?) {
     external fun nativeInflate(resId: Int): String?
     fun nativeParseLayout(parser: Any?): LayoutNode? = null
 
-    private val layoutTreeCache: HashMap<String, LayoutNode> = HashMap()
     /** Parse the host's line-based layout encoding into a LayoutNode tree. */
     fun parseLayoutTree(raw: String): LayoutNode? {
         val cached = layoutTreeCache[raw]
@@ -759,7 +813,6 @@ open class LayoutInflater(val context: Context?) {
         return null
     }
     private fun createView(name: String, context: Context?, attrs: AttributeSet?, node: LayoutNode): View? {
-        val ar = LayoutAttrResolver(context, node)
         // Apps cast inflated ImageViews to AppCompatImageView (AppCompat
         // normally substitutes its subclasses); instantiate the real DEX class
         // when available so the cast and AppCompat-specific APIs work.
@@ -776,7 +829,7 @@ open class LayoutInflater(val context: Context?) {
         if (name.contains('.')) {
             if (name.startsWith("android.widget.") || name.startsWith("android.view.") || name.startsWith("android.app.") ||
                 name.startsWith("android.webkit.")) {
-                return createFrameworkView(name, context, ar)
+                return createFrameworkView(name, context, LayoutAttrResolver(context, node))
             }
             // Custom / app-DEX classes (including androidx.* / material defined in
             // the APK) are instantiated through their real (Context, AttributeSet)
@@ -791,18 +844,18 @@ open class LayoutInflater(val context: Context?) {
                 }
             } catch (e: Throwable) { }
             if (name.startsWith("androidx.") || name.startsWith("com.google.android.") || name.startsWith("android.support.")) {
-                return createFrameworkView(name, context, ar)
+                return createFrameworkView(name, context, LayoutAttrResolver(context, node))
             }
             return null
         }
         // Shorthand names (TextView, LinearLayout, ...): android.widget then android.view,
         // then android.webkit (WebView).
-        if (name == "WebView") return createFrameworkView("android.webkit.WebView", context, ar)
-        val w = createFrameworkView("android.widget.$name", context, ar)
+        if (name == "WebView") return createFrameworkView("android.webkit.WebView", context, LayoutAttrResolver(context, node))
+        val w = createFrameworkView("android.widget.$name", context, LayoutAttrResolver(context, node))
         if (w != null) return w
-        val v = createFrameworkView("android.view.$name", context, ar)
+        val v = createFrameworkView("android.view.$name", context, LayoutAttrResolver(context, node))
         if (v != null) return v
-        return createFrameworkView("android.webkit.$name", context, ar)
+        return createFrameworkView("android.webkit.$name", context, LayoutAttrResolver(context, node))
     }
 
     private fun createFrameworkView(name: String, context: Context?, ar: LayoutAttrResolver): View? {
