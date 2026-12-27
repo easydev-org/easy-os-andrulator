@@ -2618,6 +2618,11 @@ fn native_class_is_instance(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 fn native_class_is_assignable(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let sup = vm.class_obj_desc(args[0].as_ref()).unwrap_or_default();
     let sub = vm.class_obj_desc(args.get(1).map(|v| v.as_ref()).unwrap_or(0)).unwrap_or_default();
+    // Ensure both class hierarchies are loaded: is_instance_of walks the
+    // loaded superclass/interface graph, and a Class.forName'd class may not
+    // have its ancestors loaded yet (e.g. FragmentFactory.isFragmentClass).
+    if !sub.is_empty() { let _ = vm.ensure_hierarchy(&sub); }
+    if !sup.is_empty() { let _ = vm.ensure_hierarchy(&sup); }
     Ok(Val::Int(if vm.is_instance_of(&sub, &sup) { 1 } else { 0 }))
 }
 fn native_class_get_superclass(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -2995,9 +3000,12 @@ fn native_string_split_limit(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> 
         }
         parts.push(String::from(rest));
     } else {
-        // limit == 0: drop trailing empty strings like Java's String.split.
         let mut v: Vec<String> = s.split(&pat).map(String::from).collect();
-        while v.last().map(|x| x.is_empty()).unwrap_or(false) { v.pop(); }
+        if limit == 0 {
+            // limit == 0: drop trailing empty strings like Java's String.split.
+            while v.last().map(|x| x.is_empty()).unwrap_or(false) { v.pop(); }
+        }
+        // limit < 0: keep all parts including trailing empty strings.
         parts = v;
     }
     let arr = vm.alloc_array("[Ljava/lang/String;", parts.len(), Val::Ref(0))?;

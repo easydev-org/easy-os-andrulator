@@ -1659,3 +1659,25 @@ host regressions (`phase7`..`phase17`) green.
   instead of 2 static texts. StudyDesk's bundled React app parses/runs
   partially but produces no rendered text yet (falls back to static "StudyDesk").
 - All corpora pass: baseline 10/10, corpus2 15/15, corpus4 7/7, corpus10 11/11.
+
+## FIXED: `<fragment>` tag inflation + VLC MainTvFragment renders (2026-12-27)
+
+- `Class.isAssignableFrom` (and `isInstanceOf`) now calls `ensure_hierarchy`
+  on both classes before walking the graph. `FragmentFactory.isFragmentClass`
+  loads `MainTvFragment` via `Class.forName` (which does not load ancestors)
+  and asks `Fragment.class.isAssignableFrom(cls)`; without the hierarchy the
+  answer was false, the `<fragment>` inflater factory returned null, and the
+  LayoutInflater fell back to a `GenericWidget("android.widget.fragment")`.
+- `Resources.getDrawable` resolves color resources (`type == "color"`) to a
+  `ColorDrawable` (Android's loadDrawable handles TYPE_COLOR); leanback
+  `BackgroundContinuityService.getThemeDrawable` dereferences the result.
+- `String.split(pattern, limit)` with negative limit keeps trailing empty
+  strings (IconCompat.getResPackage splits "pkg:id" with limit -1).
+- `Throwable.getStackTrace()` returns a synthetic one-element stack trace and
+  `StackTraceElement` has real fields/constructors/getters (`_COROUTINE`
+  debugging helpers index stackTrace[0]).
+- Verified with synthetic taps (`ANDR_TAPS="5:180,300;10:180,300;15:180,300;22:180,560"`):
+  VLC onboarding -> MainTvActivity -> `<fragment>` creates a real
+  `MainTvFragment` (view tree shows `BrowseFrameLayout` / `VerticalGridView` /
+  `TitleView`, no `GenericWidget`), and the main TV UI renders text ("Video").
+  All corpora still pass.

@@ -161,10 +161,18 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Throwable;", "<init>", "(Ljava/lang/String;Ljava/lang/Throwable;)V", ACC_PUBLIC, native_throwable_init_msg);
     vm.reg_method("Ljava/lang/Throwable;", "<init>", "(Ljava/lang/Throwable;)V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/lang/Throwable;", "<init>", "()V", ACC_PUBLIC, native_noop);
-    vm.reg_method("Ljava/lang/StackTraceElement;", "getClassName", "()Ljava/lang/String;", ACC_PUBLIC, native_null_ref);
-    vm.reg_method("Ljava/lang/StackTraceElement;", "getMethodName", "()Ljava/lang/String;", ACC_PUBLIC, native_null_ref);
-    vm.reg_method("Ljava/lang/StackTraceElement;", "getFileName", "()Ljava/lang/String;", ACC_PUBLIC, native_null_ref);
-    vm.reg_method("Ljava/lang/StackTraceElement;", "getLineNumber", "()I", ACC_PUBLIC, native_false2);
+    vm.reg_inst_field("Ljava/lang/StackTraceElement;", "declaringClass", "Ljava/lang/String;");
+    vm.reg_inst_field("Ljava/lang/StackTraceElement;", "methodName", "Ljava/lang/String;");
+    vm.reg_inst_field("Ljava/lang/StackTraceElement;", "fileName", "Ljava/lang/String;");
+    vm.reg_inst_field("Ljava/lang/StackTraceElement;", "lineNumber", "I");
+    vm.reg_method("Ljava/lang/StackTraceElement;", "<init>", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V", ACC_PUBLIC, native_ste_init);
+    vm.reg_method("Ljava/lang/StackTraceElement;", "<init>", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V", ACC_PUBLIC, native_ste_init3);
+    vm.reg_method("Ljava/lang/StackTraceElement;", "getClassName", "()Ljava/lang/String;", ACC_PUBLIC, native_ste_class);
+    vm.reg_method("Ljava/lang/StackTraceElement;", "getMethodName", "()Ljava/lang/String;", ACC_PUBLIC, native_ste_method);
+    vm.reg_method("Ljava/lang/StackTraceElement;", "getFileName", "()Ljava/lang/String;", ACC_PUBLIC, native_ste_file);
+    vm.reg_method("Ljava/lang/StackTraceElement;", "getLineNumber", "()I", ACC_PUBLIC, native_ste_line);
+    vm.reg_method("Ljava/lang/StackTraceElement;", "isNativeMethod", "()Z", ACC_PUBLIC, native_false2);
+    vm.reg_method("Ljava/lang/StackTraceElement;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_ste_tostring);
     vm.reg_class("Ljava/lang/Error;", Some("Ljava/lang/Throwable;"), &[], ACC_PUBLIC);
     vm.reg_class("Ljava/lang/AssertionError;", Some("Ljava/lang/Error;"), &[], ACC_PUBLIC);
     vm.reg_method("Ljava/lang/AssertionError;", "<init>", "(Ljava/lang/Object;)V", ACC_PUBLIC, |vm, a| {
@@ -2874,7 +2882,47 @@ fn native_throwable_message(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Ref(0))
 }
 fn native_empty_stacktrace(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
-    let r = vm.alloc_array("[Ljava/lang/StackTraceElement;", 0, Val::Ref(0))?; Ok(Val::Ref(r))
+    // Exceptions carry a synthetic single frame (coroutine debugging helpers
+    // index stackTrace[0] without checking length).
+    let r = vm.alloc_array("[Ljava/lang/StackTraceElement;", 1, Val::Ref(0))?;
+    let ste = vm.alloc_obj("Ljava/lang/StackTraceElement;")?;
+    let cls = vm.alloc_string("java.lang.Thread"); let m = vm.alloc_string("run");
+    let f = vm.alloc_string("Thread.java");
+    vm.set_instance_field(ste, "declaringClass", Val::Ref(cls))?;
+    vm.set_instance_field(ste, "methodName", Val::Ref(m))?;
+    vm.set_instance_field(ste, "fileName", Val::Ref(f))?;
+    vm.set_instance_field(ste, "lineNumber", Val::Int(-1))?;
+    if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(r)?.data { a[0] = Val::Ref(ste); }
+    Ok(Val::Ref(r))
+}
+fn native_ste_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    vm.set_instance_field(r, "declaringClass", args.get(1).copied().unwrap_or(Val::Ref(0)))?;
+    vm.set_instance_field(r, "methodName", args.get(2).copied().unwrap_or(Val::Ref(0)))?;
+    vm.set_instance_field(r, "fileName", args.get(3).copied().unwrap_or(Val::Ref(0)))?;
+    vm.set_instance_field(r, "lineNumber", args.get(4).copied().unwrap_or(Val::Int(0)))?;
+    Ok(Val::Int(0))
+}
+fn native_ste_init3(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    native_ste_init(vm, &[args[0], args.get(1).copied().unwrap_or(Val::Ref(0)), args.get(2).copied().unwrap_or(Val::Ref(0)), args.get(3).copied().unwrap_or(Val::Ref(0)), Val::Int(-1)])
+}
+fn native_ste_class(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    Ok(match vm.get_instance_field(args[0].as_ref(), "declaringClass") { Ok(v) => v, Err(_) => Val::Ref(0) })
+}
+fn native_ste_method(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    Ok(match vm.get_instance_field(args[0].as_ref(), "methodName") { Ok(v) => v, Err(_) => Val::Ref(0) })
+}
+fn native_ste_file(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    Ok(match vm.get_instance_field(args[0].as_ref(), "fileName") { Ok(v) => v, Err(_) => Val::Ref(0) })
+}
+fn native_ste_line(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    Ok(match vm.get_instance_field(args[0].as_ref(), "lineNumber") { Ok(v) => v, Err(_) => Val::Int(0) })
+}
+fn native_ste_tostring(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let c = match vm.get_instance_field(args[0].as_ref(), "declaringClass") { Ok(v) => String::from(vm.str_of(v.as_ref()).unwrap_or("")), Err(_) => String::new() };
+    let m = match vm.get_instance_field(args[0].as_ref(), "methodName") { Ok(v) => String::from(vm.str_of(v.as_ref()).unwrap_or("")), Err(_) => String::new() };
+    let s = format!("{}.{}", c, m);
+    let sr = vm.alloc_string(&s); Ok(Val::Ref(sr))
 }
 fn native_identity_self(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(args[0].as_ref())) }
 pub fn native_throwable_init_msg_pub(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { native_throwable_init_msg(vm, args) }

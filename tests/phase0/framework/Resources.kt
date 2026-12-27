@@ -166,6 +166,12 @@ open class Resources {
         }
         val type = nativeGetTypeName(id)
         val entry = nativeGetEntryName(id)
+        // A color resource loaded through getDrawable() yields a ColorDrawable
+        // (Android Resources.loadDrawable handles TYPE_COLOR).
+        if (type == "color") {
+            val c = try { getColor(id, theme) } catch (e: Throwable) { 0 }
+            return android.graphics.drawable.ColorDrawable(c)
+        }
         if (type == "drawable" || type == "mipmap") {
             val raw = try { nativeInflateXml(id) } catch (e: Throwable) { null }
             if (raw != null && raw.length > 0) {
