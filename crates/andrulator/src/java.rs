@@ -1174,6 +1174,62 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_class("Ljava/util/AbstractCollection;", Some("Ljava/lang/Object;"), &["Ljava/util/Collection;"], ACC_PUBLIC | ACC_ABSTRACT);
     vm.reg_method("Ljava/util/AbstractCollection;", "<init>", "()V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/util/AbstractCollection;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_abstract_coll_to_string);
+    vm.reg_method("Ljava/util/AbstractCollection;", "isEmpty", "()Z", ACC_PUBLIC, native_abstract_coll_is_empty);
+    vm.reg_method("Ljava/util/AbstractCollection;", "contains", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_abstract_coll_contains);
+    vm.reg_method("Ljava/util/AbstractCollection;", "size", "()I", ACC_PUBLIC, native_abstract_coll_size);
+    vm.reg_method("Ljava/util/AbstractCollection;", "toArray", "()[Ljava/lang/Object;", ACC_PUBLIC, native_abstract_coll_to_array);
+    // java.util.Observable (legacy observer pattern, still used by some libs)
+    vm.reg_class("Ljava/util/Observable;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_inst_field("Ljava/util/Observable;", "changed", "Z");
+    vm.reg_inst_field("Ljava/util/Observable;", "obs", "Ljava/util/Vector;");
+    vm.reg_method("Ljava/util/Observable;", "<init>", "()V", ACC_PUBLIC, |vm, a| {
+        let r = a[0].as_ref();
+        vm.set_instance_field(r, "changed", Val::Int(0))?;
+        let v = vm.alloc_obj("Ljava/util/Vector;")?;
+        vm.invoke_virtual(v, "<init>()V", &[])?;
+        vm.set_instance_field(r, "obs", Val::Ref(v))?;
+        Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/util/Observable;", "addObserver", "(Ljava/util/Observer;)V", ACC_PUBLIC, |vm, a| {
+        let r = a[0].as_ref();
+        let o = a.get(1).copied().unwrap_or(Val::Ref(0));
+        let obs = vm.get_instance_field(r, "obs").map(|v| v.as_ref()).unwrap_or(0);
+        if obs != 0 { vm.invoke_virtual(obs, "addElement(Ljava/lang/Object;)V", &[o])?; }
+        Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/util/Observable;", "deleteObserver", "(Ljava/util/Observer;)V", ACC_PUBLIC, |vm, a| {
+        let r = a[0].as_ref();
+        let o = a.get(1).copied().unwrap_or(Val::Ref(0));
+        let obs = vm.get_instance_field(r, "obs").map(|v| v.as_ref()).unwrap_or(0);
+        if obs != 0 { let _ = vm.invoke_virtual(obs, "removeElement(Ljava/lang/Object;)V", &[o]); }
+        Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/util/Observable;", "deleteObservers", "()V", ACC_PUBLIC, |vm, a| {
+        let r = a[0].as_ref();
+        let obs = vm.get_instance_field(r, "obs").map(|v| v.as_ref()).unwrap_or(0);
+        if obs != 0 { let _ = vm.invoke_virtual(obs, "clear()V", &[]); }
+        Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/util/Observable;", "setChanged", "()V", ACC_PROTECTED, |vm, a| {
+        vm.set_instance_field(a[0].as_ref(), "changed", Val::Int(1))?;
+        Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/util/Observable;", "clearChanged", "()V", ACC_PROTECTED, |vm, a| {
+        vm.set_instance_field(a[0].as_ref(), "changed", Val::Int(0))?;
+        Ok(Val::Int(0))
+    });
+    vm.reg_method("Ljava/util/Observable;", "hasChanged", "()Z", ACC_PUBLIC, |vm, a| {
+        Ok(Val::Int(vm.get_instance_field(a[0].as_ref(), "changed").map(|v| v.as_int()).unwrap_or(0)))
+    });
+    vm.reg_method("Ljava/util/Observable;", "countObservers", "()I", ACC_PUBLIC, |vm, a| {
+        let obs = vm.get_instance_field(a[0].as_ref(), "obs").map(|v| v.as_ref()).unwrap_or(0);
+        if obs == 0 { return Ok(Val::Int(0)); }
+        Ok(Val::Int(vm.invoke_virtual(obs, "size()I", &[]).map(|v| v.as_int()).unwrap_or(0)))
+    });
+    vm.reg_method("Ljava/util/Observable;", "notifyObservers", "()V", ACC_PUBLIC, native_observable_notify);
+    vm.reg_method("Ljava/util/Observable;", "notifyObservers", "(Ljava/lang/Object;)V", ACC_PUBLIC, native_observable_notify);
+    vm.reg_class("Ljava/util/Observer;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_method("Ljava/util/Observer;", "update", "(Ljava/util/Observable;Ljava/lang/Object;)V", ACC_PUBLIC | ACC_ABSTRACT, native_abstract);
     vm.reg_class("Ljava/util/AbstractList;", Some("Ljava/util/ArrayList;"), &["Ljava/util/List;"], ACC_PUBLIC | ACC_ABSTRACT);
     vm.reg_inst_field("Ljava/util/AbstractList;", "modCount", "I");
     vm.reg_inst_field("Ljava/util/AbstractList;", "size", "I");
@@ -4610,6 +4666,70 @@ fn native_submit(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     }
     Ok(Val::Ref(r))
 }
+fn native_observable_notify(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let arg = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let changed = vm.get_instance_field(r, "changed").map(|v| v.as_int()).unwrap_or(0);
+    if changed == 0 { return Ok(Val::Int(0)); }
+    vm.set_instance_field(r, "changed", Val::Int(0))?;
+    let obs = vm.get_instance_field(r, "obs").map(|v| v.as_ref()).unwrap_or(0);
+    if obs != 0 {
+        let snap = vm.invoke_virtual(obs, "toArray()[Ljava/lang/Object;", &[])?;
+        let items: Vec<Val> = match vm.obj(snap.as_ref()) { Ok(o) => match &o.data { crate::vm::ObjData::Array(a) => a.clone(), _ => Vec::new() }, Err(_) => Vec::new() };
+        for o in items {
+            if o.as_ref() != 0 {
+                let _ = vm.invoke_virtual(o.as_ref(), "update(Ljava/util/Observable;Ljava/lang/Object;)V", &[Val::Ref(r), arg]);
+            }
+        }
+    }
+    Ok(Val::Int(0))
+}
+fn native_abstract_coll_size(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    // Subclasses of AbstractCollection implement size(); use the virtual call.
+    vm.invoke_virtual(r, "size()I", &[])
+}
+fn native_abstract_coll_is_empty(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let n = vm.invoke_virtual(r, "size()I", &[]).map(|v| v.as_int()).unwrap_or(0);
+    Ok(Val::Int(if n == 0 { 1 } else { 0 }))
+}
+fn native_abstract_coll_contains(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let needle = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let it = vm.invoke_virtual(r, "iterator()Ljava/util/Iterator;", &[])?;
+    let ir = it.as_ref();
+    if ir == 0 { return Ok(Val::Int(0)); }
+    let mut guard = 0;
+    loop {
+        guard += 1; if guard > 1_000_000 { break; }
+        let has = vm.invoke_virtual(ir, "hasNext()Z", &[])?.as_int();
+        if has == 0 { break; }
+        let v = vm.invoke_virtual(ir, "next()Ljava/lang/Object;", &[])?;
+        if al_eq(vm, v, needle) { return Ok(Val::Int(1)); }
+    }
+    Ok(Val::Int(0))
+}
+fn native_abstract_coll_to_array(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let it = vm.invoke_virtual(r, "iterator()Ljava/util/Iterator;", &[])?;
+    let ir = it.as_ref();
+    let mut items: Vec<Val> = Vec::new();
+    if ir != 0 {
+        let mut guard = 0;
+        loop {
+            guard += 1; if guard > 1_000_000 { break; }
+            let has = vm.invoke_virtual(ir, "hasNext()Z", &[])?.as_int();
+            if has == 0 { break; }
+            items.push(vm.invoke_virtual(ir, "next()Ljava/lang/Object;", &[])?);
+        }
+    }
+    let arr = vm.alloc_array("[Ljava/lang/Object;", items.len(), Val::Ref(0))?;
+    if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data {
+        for (i, v) in items.into_iter().enumerate() { a[i] = v; }
+    }
+    Ok(Val::Ref(arr))
+}
 fn native_abstract_coll_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let (size, data) = al_state(vm, r);
@@ -7983,6 +8103,13 @@ fn register_reflection_natives(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/reflect/Method;", "getParameterAnnotations", "()[[Ljava/lang/annotation/Annotation;", ACC_PUBLIC, jv_empty_annotations);
     vm.reg_method("Ljava/lang/reflect/Method;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_method_to_string);
     vm.reg_method("Ljava/lang/reflect/Field;", "isSynthetic", "()Z", ACC_PUBLIC, native_zero);
+    vm.reg_method("Ljava/lang/reflect/Method;", "isDefault", "()Z", ACC_PUBLIC, native_zero);
+    vm.reg_method("Ljava/lang/reflect/Method;", "isBridge", "()Z", ACC_PUBLIC, native_zero);
+    vm.reg_method("Ljava/lang/reflect/Method;", "isVarArgs", "()Z", ACC_PUBLIC, native_zero);
+    vm.reg_method("Ljava/lang/reflect/Method;", "getExceptionTypes", "()[Ljava/lang/Class;", ACC_PUBLIC, native_empty_classes);
+    vm.reg_method("Ljava/lang/reflect/Method;", "isSynthetic", "()Z", ACC_PUBLIC, native_zero);
+    vm.reg_method("Ljava/lang/reflect/Constructor;", "isSynthetic", "()Z", ACC_PUBLIC, native_zero);
+    vm.reg_method("Ljava/lang/reflect/Constructor;", "isVarArgs", "()Z", ACC_PUBLIC, native_zero);
 
     // java.lang.reflect.Proxy / InvocationHandler
     vm.reg_class("Ljava/lang/reflect/InvocationHandler;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
@@ -8117,6 +8244,28 @@ fn native_class_get_constructor(vm: &mut Vm, args: &[Val]) -> Result<Val, VmErro
     }
     let arr = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
     let params = class_array_param_sig(vm, arr);
+    // Java semantics: getConstructor throws NoSuchMethodException when no
+    // matching public constructor exists. Desugaring code (e.g. j$.util
+    // DesugarCollections) probes constructors reflectively and expects null /
+    // exception on mismatch. Android stub classes keep permissive behaviour.
+    let key = alloc::format!("<init>({})V", params);
+    let has_ctor = if desc.is_empty() { true } else {
+        let mut found = false;
+        let mut cur = Some(desc.clone());
+        let mut depth = 0;
+        while let Some(d) = cur {
+            depth += 1;
+            if depth > 32 { break; }
+            if let Some(c) = vm.class_info(&d) {
+                if c.methods.contains_key(&key) { found = true; break; }
+                cur = c.superclass.clone();
+            } else { break; }
+        }
+        found || desc.starts_with("Landroid/") || vm.class_info(&desc).map(|c| c.auto_stub).unwrap_or(true)
+    };
+    if !has_ctor {
+        return Err(vm.make_exception("Ljava/lang/NoSuchMethodException;", &alloc::format!("{}.{}", desc, key)));
+    }
     let r = vm.alloc_obj("Ljava/lang/reflect/Constructor;")?;
     let ds = vm.alloc_string(&desc);
     let ps = vm.alloc_string(&params);

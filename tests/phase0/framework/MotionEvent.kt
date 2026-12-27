@@ -280,9 +280,76 @@ class ActionMode {
 interface Menu { fun findItem(id: Int): MenuItem?; fun removeItem(id: Int); fun add(title: CharSequence?): MenuItem }
 interface MenuItem { fun setShowAsAction(action: Int); fun getItemId(): Int }
 open class ContextThemeWrapper : android.content.ContextWrapper {
+    private var mTheme: android.content.res.Resources.Theme? = null
+    private var mThemeResource: Int = 0
+    private var mManifestThemeResource: Int = 0
+    private var mOwnTheme: Boolean = false
     constructor() : super(null)
     constructor(context: android.content.Context?) : super(context)
-    constructor(context: android.content.Context?, themeResId: Int) : super(context) { if (themeResId != 0) setTheme(themeResId) }
+    constructor(context: android.content.Context?, themeResId: Int) : super(context) {
+        if (themeResId != 0) { mThemeResource = themeResId; mOwnTheme = true }
+    }
+    private fun initializeTheme() {
+        val first = mTheme == null
+        if (first) {
+            val t = resources.newTheme()
+            val base = getBaseContext()
+            val bt = if (base != null && base !== this) try { base.getTheme() } catch (e: Throwable) { null } else null
+            if (mThemeResource != 0) {
+                t.applyStyle(mThemeResource)
+                if (bt != null) t.applyThemeIfMissing(bt)
+                if (mManifestThemeResource != 0 && mManifestThemeResource != mThemeResource) {
+                    t.applyStyleIfMissing(mManifestThemeResource)
+                }
+            } else if (bt != null) {
+                t.setTo(bt)
+            }
+            mTheme = t
+        }
+        if (mThemeResource != 0) onApplyThemeResource(mTheme!!, mThemeResource, first)
+    }
+    protected open fun onApplyThemeResource(theme: android.content.res.Resources.Theme, resid: Int, first: Boolean) {
+        if (resid != 0) theme.applyStyle(resid, true)
+    }
+    override fun getTheme(): android.content.res.Resources.Theme {
+        var t = mTheme
+        if (t == null) {
+            if (!mOwnTheme && mThemeResource == 0) {
+                return super.getTheme()
+            }
+            initializeTheme()
+            t = mTheme
+        }
+        return t!!
+    }
+    override fun setTheme(resid: Int) {
+        if (mThemeResource != resid || !mOwnTheme) {
+            mOwnTheme = true
+            mThemeResource = resid
+            if (mTheme == null) {
+                initializeTheme()
+            } else {
+                val nt = resources.newTheme()
+                nt.applyStyle(mThemeResource)
+                val base = getBaseContext()
+                if (base != null && base !== this) {
+                    val bt = try { base.getTheme() } catch (e: Throwable) { null }
+                    if (bt != null) nt.applyThemeIfMissing(bt)
+                }
+                if (mManifestThemeResource != 0 && mManifestThemeResource != mThemeResource) {
+                    nt.applyStyleIfMissing(mManifestThemeResource)
+                }
+                mTheme = nt
+            }
+        }
+    }
+    override fun setThemeFromManifest(id: Int) {
+        if (id != 0) { mThemeResource = id; mManifestThemeResource = id; mOwnTheme = true; mTheme = null }
+    }
+    override fun setThemeFromManifest() {
+        val id = try { resources.nativeGetThemeResId() } catch (e: Throwable) { 0 }
+        if (id != 0) { mThemeResource = id; mManifestThemeResource = id; mOwnTheme = true; mTheme = null }
+    }
 }
 class Surface {
     // Bind the Surface's software canvas to the host framebuffer handle so

@@ -1045,6 +1045,22 @@ open class LayoutInflater(val context: Context?) {
         if (name.startsWith("androidx.") || name.startsWith("com.google.android.material.") ||
             name.startsWith("com.google.android.") || name.startsWith("android.support.")) {
             val simple = name.substringAfterLast('.')
+            // Toolbar subclasses (androidx.appcompat.widget.Toolbar,
+            // com.google.android.material.appbar.MaterialToolbar) exist in the
+            // APK DEX and app code casts the inflated view to them; instantiate
+            // the real class when available (falling back to the mapped widget).
+            if (simple.endsWith("Toolbar")) {
+                try {
+                    val cls = Class.forName(name)
+                    val attrSet = AttributeSetImpl(ar.node, context)
+                    val ctor = try { cls.getConstructor(Context::class.java, AttributeSet::class.java) } catch (e: Throwable) { null }
+                        ?: try { cls.getConstructor(Context::class.java) } catch (e: Throwable) { null }
+                    if (ctor != null) {
+                        val obj = if (ctor.getParameterTypes().size >= 2) ctor.newInstance(context, attrSet) else ctor.newInstance(context)
+                        if (obj is View) return obj
+                    }
+                } catch (e: Throwable) { }
+            }
             val mapped = when {
                 simple.endsWith("FloatingActionButton") -> "android.widget.ImageView"
                 simple.endsWith("TextView") || simple.endsWith("Button") || simple.endsWith("EditText") ||

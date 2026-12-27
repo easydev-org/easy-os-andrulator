@@ -357,8 +357,6 @@ open class Context {
             resources.newTheme()
         }
         val cur = if (manifestThemeId != 0) manifestThemeId else try { resources.nativeGetThemeResId() } catch (e: Throwable) { 0 }
-        // The explicitly requested style wins; the manifest/inherited theme
-        // only fills attributes the requested style doesn't define.
         if (resid != 0) t.applyStyle(resid)
         if (cur != 0 && cur != resid) t.applyStyleIfMissing(cur)
         themeValue = t
@@ -371,8 +369,8 @@ open class Context {
     fun obtainStyledAttributes(attrs: IntArray, defStyleAttr: Int, defStyleRes: Int): android.content.res.TypedArray = getTheme().obtainStyledAttributes(null, attrs, defStyleAttr, defStyleRes)
     fun obtainStyledAttributes(style: Int, attrs: IntArray): android.content.res.TypedArray = getTheme().obtainStyledAttributes(style, attrs)
     fun applyTheme(resid: Int) { if (resid != 0) getTheme().applyStyle(resid) }
-    fun setThemeFromManifest() { manifestThemeId = try { resources.nativeGetThemeResId() } catch (e: Throwable) { 0 }; if (themeValue == null) getTheme() }
-    fun setThemeFromManifest(id: Int) {
+    open fun setThemeFromManifest() { manifestThemeId = try { resources.nativeGetThemeResId() } catch (e: Throwable) { 0 }; if (themeValue == null) getTheme() }
+    open fun setThemeFromManifest(id: Int) {
         if (id != 0) manifestThemeId = id
         val t = resources.newTheme()
         if (id != 0) t.applyStyle(id)

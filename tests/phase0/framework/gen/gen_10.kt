@@ -91,14 +91,17 @@ open class ShortcutManager {
     open fun updateShortcuts(ljavautillist: MutableList<Any?>): Boolean = false
 }
 
-open class Signature {
-    constructor(b: ByteArray)
-    open fun toByteArray(): ByteArray = Stub.make("[B", 2) as ByteArray
+open class Signature(b: ByteArray?) {
+    private val data: ByteArray = b ?: ByteArray(0)
+    open fun toByteArray(): ByteArray = data
+    override fun hashCode(): Int = data.contentHashCode()
+    override fun equals(other: Any?): Boolean = other is Signature && data.contentEquals(other.data)
+    open fun toCharsString(): String = data.joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
 }
 
 open class SigningInfo {
     constructor()
-    open fun getApkContentsSigners(): Array<Any?> = Stub.make("[Landroid/content/pm/Signature;", 2) as Array<Any?>
-    open fun getSigningCertificateHistory(): Array<Any?> = Stub.make("[Landroid/content/pm/Signature;", 2) as Array<Any?>
+    open fun getApkContentsSigners(): Array<Any?> = arrayOf(Signature(byteArrayOf(1, 2, 3, 4)) as Any?)
+    open fun getSigningCertificateHistory(): Array<Any?> = getApkContentsSigners()
     open fun hasMultipleSigners(): Boolean = false
 }

@@ -1161,6 +1161,7 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/util/StringJoiner;", "add", "(Ljava/lang/CharSequence;)Ljava/util/StringJoiner;", ACC_PUBLIC, native_identity);
     vm.reg_method("Ljava/util/StringJoiner;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_empty_string);
     vm.reg_class("Ljava/util/Optional;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
+    vm.reg_inst_field("Ljava/util/Optional;", "value", "Ljava/lang/Object;");
     vm.reg_method("Ljava/util/Optional;", "empty", "()Ljava/util/Optional;", ACC_PUBLIC | ACC_STATIC, native_optional_empty);
     vm.reg_method("Ljava/util/Optional;", "of", "(Ljava/lang/Object;)Ljava/util/Optional;", ACC_PUBLIC | ACC_STATIC, native_optional_of);
     vm.reg_method("Ljava/util/Optional;", "ofNullable", "(Ljava/lang/Object;)Ljava/util/Optional;", ACC_PUBLIC | ACC_STATIC, native_optional_of);

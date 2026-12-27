@@ -1810,10 +1810,12 @@ impl<'h> Vm<'h> {
                 // Arrays are covariant: T[] is assignable to U[] when T is
                 // assignable to U.  Elements that are themselves arrays (e.g.
                 // [[Ljava/lang/Class; -> [Ljava/lang/Object;) are reference
-                // types, so recurse on the element descriptors.
+                // types, so recurse on the element descriptors. Primitive
+                // arrays (e.g. [S, [I) are NOT assignable to [Ljava/lang/Object;.
                 let se = &sub[1..];
                 let ue = &sup[1..];
-                if ue == "Ljava/lang/Object;" { return true; }
+                let se_ref = se.starts_with('L') || se.starts_with('[');
+                if ue == "Ljava/lang/Object;" { return se_ref; }
                 if se == ue { return true; }
                 if se.starts_with('L') && ue.starts_with('L') {
                     // arrays of reference types are covariant; the VM does not

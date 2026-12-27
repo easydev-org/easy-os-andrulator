@@ -389,6 +389,8 @@ class PackageInfo(packageName: String?) {
     var activities: Array<ActivityInfo>? = null
     var permissions: Array<Any?>? = null
     var requestedPermissions: Array<String>? = null
+    var signatures: Array<Signature>? = arrayOf(Signature(byteArrayOf(1, 2, 3, 4)))
+    fun getSigningInfo(): SigningInfo = SigningInfo()
     @JvmField var firstInstallTime: Long = 0L
     @JvmField var lastUpdateTime: Long = 0L
     @JvmField var installTime: Long = 0L

@@ -1402,6 +1402,54 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/nio/channels/FileLock;", "position", "()J", ACC_PUBLIC, lock_pos);
     vm.reg_method("Ljava/nio/channels/FileLock;", "size", "()J", ACC_PUBLIC, lock_size);
 
+    // java.nio.channels.spi.SelectorProvider (used by OkHttp/Netty for socket readiness)
+    vm.reg_class("Ljava/nio/channels/spi/SelectorProvider;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_method("Ljava/nio/channels/spi/SelectorProvider;", "provider", "()Ljava/nio/channels/spi/SelectorProvider;", ACC_PUBLIC | ACC_STATIC, |vm, _a| {
+        vm.reg_class("Lsun/nio/ch/DefaultSelectorProvider;", Some("Ljava/nio/channels/spi/SelectorProvider;"), &[], ACC_PUBLIC);
+        let o = vm.alloc_obj("Lsun/nio/ch/DefaultSelectorProvider;")?;
+        Ok(Val::Ref(o))
+    });
+    vm.reg_method("Ljava/nio/channels/spi/SelectorProvider;", "openSocketChannel", "()Ljava/nio/channels/SocketChannel;", ACC_PUBLIC | ACC_ABSTRACT, |vm, _a| {
+        vm.reg_class("Ljava/nio/channels/SocketChannel;", Some("Ljava/nio/channels/spi/AbstractInterruptibleChannel;"), &["Ljava/nio/channels/ByteChannel;"], ACC_PUBLIC | ACC_ABSTRACT);
+        let o = vm.alloc_obj("Ljava/nio/channels/SocketChannel;")?;
+        Ok(Val::Ref(o))
+    });
+    vm.reg_method("Ljava/nio/channels/spi/SelectorProvider;", "openServerSocketChannel", "()Ljava/nio/channels/ServerSocketChannel;", ACC_PUBLIC | ACC_ABSTRACT, |vm, _a| {
+        vm.reg_class("Ljava/nio/channels/ServerSocketChannel;", Some("Ljava/nio/channels/spi/AbstractInterruptibleChannel;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+        let o = vm.alloc_obj("Ljava/nio/channels/ServerSocketChannel;")?;
+        Ok(Val::Ref(o))
+    });
+    vm.reg_method("Ljava/nio/channels/spi/SelectorProvider;", "openSelector", "()Ljava/nio/channels/spi/AbstractSelector;", ACC_PUBLIC | ACC_ABSTRACT, |vm, _a| {
+        vm.reg_class("Ljava/nio/channels/spi/AbstractSelector;", Some("Ljava/nio/channels/spi/AbstractInterruptibleChannel;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+        let o = vm.alloc_obj("Ljava/nio/channels/spi/AbstractSelector;")?;
+        Ok(Val::Ref(o))
+    });
+    vm.reg_class("Ljava/nio/channels/SocketChannel;", Some("Ljava/nio/channels/spi/AbstractInterruptibleChannel;"), &["Ljava/nio/channels/ByteChannel;"], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_method("Ljava/nio/channels/SocketChannel;", "open", "()Ljava/nio/channels/SocketChannel;", ACC_PUBLIC | ACC_STATIC, |vm, _a| { let o = vm.alloc_obj("Ljava/nio/channels/SocketChannel;")?; Ok(Val::Ref(o)) });
+    vm.reg_method("Ljava/nio/channels/SocketChannel;", "isConnected", "()Z", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(0)));
+    vm.reg_method("Ljava/nio/channels/SocketChannel;", "isBlocking", "()Z", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(1)));
+    vm.reg_method("Ljava/nio/channels/SocketChannel;", "configureBlocking", "(Z)Ljava/nio/channels/SocketChannel;", ACC_PUBLIC, |_vm, a| Ok(a.get(0).copied().unwrap_or(Val::Ref(0))));
+    vm.reg_method("Ljava/nio/channels/SocketChannel;", "close", "()V", ACC_PUBLIC, ch_close);
+    vm.reg_method("Ljava/nio/channels/SocketChannel;", "connect", "(Ljava/net/SocketAddress;)Z", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(0)));
+    vm.reg_method("Ljava/nio/channels/SocketChannel;", "finishConnect", "()Z", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(0)));
+    vm.reg_method("Ljava/nio/channels/SocketChannel;", "read", "(Ljava/nio/ByteBuffer;)I", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(-1)));
+    vm.reg_method("Ljava/nio/channels/SocketChannel;", "write", "(Ljava/nio/ByteBuffer;)I", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(0)));
+    vm.reg_class("Ljava/nio/channels/spi/AbstractSelector;", Some("Ljava/nio/channels/spi/AbstractInterruptibleChannel;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_method("Ljava/nio/channels/spi/AbstractSelector;", "close", "()V", ACC_PUBLIC, ch_close);
+    vm.reg_method("Ljava/nio/channels/spi/AbstractSelector;", "isOpen", "()Z", ACC_PUBLIC, |_vm, _a| Ok(Val::Int(0)));
+    vm.reg_class("Ljava/nio/channels/Selector;", Some("Ljava/lang/Object;"), &["Ljava/io/Closeable;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_class("Ljava/nio/channels/SelectionKey;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_class("Ljava/nio/channels/ServerSocketChannel;", Some("Ljava/nio/channels/spi/AbstractInterruptibleChannel;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_method("Ljava/nio/channels/ServerSocketChannel;", "open", "()Ljava/nio/channels/ServerSocketChannel;", ACC_PUBLIC | ACC_STATIC, |vm, _a| { let o = vm.alloc_obj("Ljava/nio/channels/ServerSocketChannel;")?; Ok(Val::Ref(o)) });
+    vm.reg_method("Ljava/nio/channels/ServerSocketChannel;", "accept", "()Ljava/nio/channels/SocketChannel;", ACC_PUBLIC, nullref);
+    vm.reg_method("Ljava/nio/channels/ServerSocketChannel;", "close", "()V", ACC_PUBLIC, ch_close);
+    vm.reg_method("Ljava/nio/channels/ServerSocketChannel;", "bind", "(Ljava/net/SocketAddress;I)Ljava/nio/channels/ServerSocketChannel;", ACC_PUBLIC, |_vm, a| Ok(a.get(0).copied().unwrap_or(Val::Ref(0))));
+    vm.reg_method("Ljava/nio/channels/ServerSocketChannel;", "setOption", "(Ljava/net/SocketOption;Ljava/lang/Object;)Ljava/nio/channels/ServerSocketChannel;", ACC_PUBLIC, |_vm, a| Ok(a.get(0).copied().unwrap_or(Val::Ref(0))));
+    vm.reg_class("Ljava/nio/channels/DatagramChannel;", Some("Ljava/nio/channels/spi/AbstractInterruptibleChannel;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+    vm.reg_method("Ljava/nio/channels/DatagramChannel;", "open", "()Ljava/nio/channels/DatagramChannel;", ACC_PUBLIC | ACC_STATIC, |vm, _a| { let o = vm.alloc_obj("Ljava/nio/channels/DatagramChannel;")?; Ok(Val::Ref(o)) });
+    vm.reg_method("Ljava/nio/channels/DatagramChannel;", "close", "()V", ACC_PUBLIC, ch_close);
+    vm.reg_method("Ljava/nio/channels/DatagramChannel;", "configureBlocking", "(Z)Ljava/nio/channels/DatagramChannel;", ACC_PUBLIC, |_vm, a| Ok(a.get(0).copied().unwrap_or(Val::Ref(0))));
+    vm.reg_class("Ljava/net/SocketOption;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_class("Ljava/nio/channels/Channels;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     vm.reg_method("Ljava/nio/channels/Channels;", "newChannel", "(Ljava/io/InputStream;)Ljava/nio/channels/ReadableByteChannel;", ACC_PUBLIC | ACC_STATIC, nullref);
     vm.reg_method("Ljava/nio/channels/Channels;", "newChannel", "(Ljava/io/OutputStream;)Ljava/nio/channels/WritableByteChannel;", ACC_PUBLIC | ACC_STATIC, nullref);

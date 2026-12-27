@@ -472,7 +472,18 @@ open class Resources {
             appliedStyle = other.appliedStyle
             invalidateCache()
         }
-        fun applyStyle(style: Int, force: Boolean) { applyStyle(style) }
+        /** Android Theme.applyStyle(resid, force): force=true lets the style
+         * chain override existing attributes; force=false only fills attrs
+         * not already present (overlay semantics). */
+        fun applyStyle(style: Int, force: Boolean) {
+            if (style == 0) return
+            if (force) { applyStyle(style); return }
+            styles.add(style)
+            appliedStyle = style
+            applyStyleIfMissingInternal(style)
+        }
+        /** Android Theme.rebase(): no-op (our attribute map keeps its base). */
+        fun rebase() { }
         fun applyStyle(style: Int) {
             if (style == 0) return
             styles.add(style)
@@ -488,17 +499,28 @@ open class Resources {
                 invalidateCache()
                 return
             }
-            val own = collectStyleOwnAttrs(style)
-            val chain = collectStyleAttrs(style)
+            // Android mergeStyle(style, top=true): the style's own items
+            // override existing attrs; parent-chain items only fill gaps.
             val next = HashMap(attrs)
-            next.putAll(own)
-            for ((k, v) in chain) if (!next.containsKey(k)) next[k] = v
+            mergeStyleInto(next, style, 0)
             if (applyStyleCache.size < 2048) applyStyleCache[key] = next
             bindAttrs(next)
             invalidateCache()
         }
         /** Fill attributes not already present from a fallback/inherited style. */
-        fun applyStyleIfMissing(style: Int) {
+        fun applyStyleIfMissing(style: Int) { applyStyleIfMissingInternal(style) }
+        /** Fill attributes not already present from another theme. */
+        fun applyThemeIfMissing(other: Theme) {
+            var changed = false
+            for (k in other.attrs.keys) if (!attrs.containsKey(k)) { changed = true; break }
+            if (changed) {
+                val next = HashMap(attrs)
+                for ((k, v) in other.attrs) if (!next.containsKey(k)) next[k] = v
+                bindAttrs(next)
+                invalidateCache()
+            }
+        }
+        private fun applyStyleIfMissingInternal(style: Int) {
             if (style == 0) return
             val merged = collectStyleAttrs(style)
             var changed = false
@@ -1186,7 +1208,16 @@ class TypedArray {
     }
     fun getLayoutDimension(i: Int, name: String?): Int = if (hasValue(i)) valueToFloat(i).toInt() else -2
     fun getLayoutDimension(i: Int, defValue: Int): Int = if (hasValue(i)) valueToFloat(i).toInt() else defValue
-    fun getTextArray(i: Int): Array<CharSequence>? = null
+    fun getTextArray(i: Int): Array<CharSequence>? {
+        if (!hasValue(i)) return null
+        val t = types[i]
+        if (t == 1 && resourceIds[i] != 0) {
+            val r = resRef
+            if (r != null) return try { r.getTextArray(resourceIds[i]) } catch (e: Throwable) { null }
+        }
+        if (t == 3) return arrayOf(strings[i] ?: "")
+        return null
+    }
     fun peekValue(i: Int): android.util.TypedValue? = if (hasValue(i)) values[i] else null
     fun recycle() { }
     fun close() { }
