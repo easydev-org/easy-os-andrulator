@@ -1793,3 +1793,50 @@ host regressions (`phase7`..`phase17`) green.
   the committed text node's value is captured before the renderer's text
   write in this synchronous interpreter — a remaining detail. Countforme and
   the JS bridge test pass; all corpora pass.
+
+## JS engine: class grammar (extends dotted path, class expressions, `super()`, `super.x()`, static fields), labelled break/continue, `throw`/try-catch, Proxy, variable hoisting, DOM node identity (2026-12-27)
+
+- **DOM node identity**: `wrap_node()` now caches one wrapper per DOM node id, so
+  `document.getElementById("root") === root` holds. React's reconciler checks
+  `container === stateNode`; previously every lookup created a new Rc and all
+  such checks failed (text children were never attached to the container).
+- **`var` hoisting**: `Interp::invoke` now hoists function-scoped `var`
+  declarations (including inside blocks, if/else, loops, switches, try/catch)
+  into the function scope before executing the body. Without this, a `var a`
+  inside a nested block created a block-local binding, and assignments there
+  could leak into / shadow the module-scope `a` JSX runtime used by main.js.
+- **Classes**: classes are now constructor `Func`s (not plain objects), with
+  `extend`s resolving dotted superclass paths, class expressions
+  (`Expr::ClassExpr`), `constructor`, instance fields evaluated at construction
+  time, static members (`C.x = ...`, `static m()`), a prototype object stored in
+  `func_protos`, and proper `super(...)` / `super.method()` support. `instanceof`
+  and `in` operators implemented via prototype chain walk.
+- **Parsing fixes**: `class` keyword as an expression; `extends` dotted path
+  (e.g. `extends u.Component`) was previously truncated after the first
+  identifier, so `vd extends u.Component` had no superclass; labelled
+  statements (`label: stmt`) and labelled `break`/`continue` stored the label
+  and Switch now distinguishes unlabeled `break` from labelled `break label`
+  (React relies on `e:switch(...){case ...: m=10; break e}`; swallowing it
+  caused "Minified React error #130" and the Provider fiber to fail).
+- **Exceptions**: `throw` statement and try/catch implemented (`Stmt::Throw`,
+  `pending_throw` carrying the thrown JS value); `Error(...)` callable as a
+  function (not only `new Error(...)`), returning `{message, name}` objects;
+  `try` only catches JS throws, not internal VM fatal errors; async functions
+  convert throws to rejected promises.
+- **Promises**: rejected promises represented, `.then(onFulfilled, onRejected)`
+  / `.catch` / `.finally` implemented; unhandled rejection propagates.
+- **Proxy** constructor (`new Proxy(target, handler)` with `get`/`set` traps),
+  `Proxy.revocable`, and `Array.isArray`/`Array.from`/`Array.of` added. Capacitor's
+  plugin proxy (`new Proxy({},{get:...})`) depends on this.
+- **Number/Math**: `Number.prototype.toString(radix)` implements bases 2..36;
+  `Math.clz32`/`imul`/`sign`/`trunc`/`log`/`log2`/`log10`.
+- **window**: unknown `window.*` properties now return `undefined` (not a
+  function marker), while known window methods stay callable; properties
+  assigned to `window` (`window.foo = x`) are stored and readable. Capacitor's
+  platform detection (`window.CapacitorCustomPlatform`) now correctly sees web.
+- StudyDesk: `vd` (error boundary class component) and `wd` (confirm provider
+  using Context, useState, useId, useCallback, useMemo) now mount and render
+  their real DOM. `Sd` (main app) reaches the renderer and hits dynamic-import
+  chunks (`u.lazy`/`import(...)` returning undefined because the chunk files
+  are not loaded), which is the remaining gap for the full app UI. All corpora
+  pass.

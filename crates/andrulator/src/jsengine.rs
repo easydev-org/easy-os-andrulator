@@ -77,6 +77,9 @@ impl Env {
     pub fn declare(&self, name: &str, v: JsVal) {
         self.0.borrow_mut().vars.insert(String::from(name), v);
     }
+    pub fn has_own(&self, name: &str) -> bool {
+        self.0.borrow().vars.contains_key(name)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -188,6 +191,21 @@ fn is_promise(v: &JsVal) -> Option<JsVal> {
         }
     }
     None
+}
+fn rejected_val(v: JsVal) -> JsVal {
+    let mut m = BTreeMap::new();
+    m.insert(String::from("__promise"), JsVal::Bool(true));
+    m.insert(String::from("__rejected"), JsVal::Bool(true));
+    m.insert(String::from("__value"), v);
+    obj(ObjKind::Plain(m))
+}
+fn promise_rejected(v: &JsVal) -> bool {
+    if let JsVal::Obj(o) = v {
+        if let ObjKind::Plain(m) = &o.borrow().kind {
+            return matches!(m.get("__rejected"), Some(JsVal::Bool(true)));
+        }
+    }
+    false
 }
 
 // ---------------------------------------------------------------------------
@@ -621,7 +639,10 @@ fn lex(src: &str) -> Vec<Tok> {
         if three == "===" || three == "!==" || three == "..." || three == ">>>" || three == "<<=" || three == ">>=" || three == "**=" {
             out.push(Tok::Punct(three.to_string())); i += 3; continue;
         }
-        if ["==", "!=", "<=", ">=", "&&", "||", "++", "--", "+=", "-=", "*=", "/=", "=>", "??", "<<", ">>", "&=", "|=", "^=", "**"].contains(&two) {
+        if two == "?." && i + 2 < b.len() && (b[i + 2] as char).is_ascii_digit() {
+            out.push(Tok::Punct(String::from("?"))); i += 1; continue;
+        }
+        if ["==", "!=", "<=", ">=", "&&", "||", "++", "--", "+=", "-=", "*=", "/=", "=>", "??", "<<", ">>", "&=", "|=", "^=", "**", "?."].contains(&two) {
             out.push(Tok::Punct(two.to_string())); i += 2; continue;
         }
         out.push(Tok::Punct(c.to_string()));
@@ -654,9 +675,11 @@ enum Stmt {
     Switch(Expr, Vec<(Vec<Expr>, Vec<Stmt>)>, Option<Vec<Stmt>>),
     Try(Vec<Stmt>, Option<(String, Vec<Stmt>)>, Option<Vec<Stmt>>),
     Return(Option<Expr>),
+    Throw(Expr),
     Block(Vec<Stmt>),
-    Break,
-    Continue,
+    Break(Option<String>),
+    Continue(Option<String>),
+    Labeled(String, Box<Stmt>),
 }
 
 #[derive(Clone, Debug)]
@@ -669,6 +692,8 @@ enum Expr {
     Ident(String),
     This,
     Member(Box<Expr>, String),
+    OptMember(Box<Expr>, String),
+    OptCall(Box<Expr>, Vec<Expr>),
     Index(Box<Expr>, Box<Expr>),
     Call(Box<Expr>, Vec<Expr>),
     New(Box<Expr>, Vec<Expr>),
@@ -683,6 +708,7 @@ enum Expr {
     Object(Vec<(String, Expr)>),
     Func(Vec<String>, Vec<Stmt>),
     AsyncFunc(Vec<String>, Vec<Stmt>),
+    ClassExpr(String, Option<String>, Vec<ClassMember>),
     Spread(Box<Expr>),
     Seq(Vec<Expr>),
 }
@@ -746,9 +772,12 @@ impl Parser {
         let name = if matches!(self.peek(), Tok::Ident(_)) { self.ident_name() } else { String::new() };
         let mut sup: Option<String> = None;
         if self.eat_ident("extends") {
-            // superclass: identifier (possibly dotted member)
-            if let Tok::Ident(_) = self.peek() { sup = Some(self.ident_name()); }
-            while self.eat_punct(".") { let _ = self.ident_name(); }
+            // superclass: identifier, possibly dotted member path.
+            if let Tok::Ident(_) = self.peek() {
+                let mut path = self.ident_name();
+                while self.eat_punct(".") { path.push('.'); path.push_str(&self.ident_name()); }
+                sup = Some(path);
+            }
         }
         let mut members = Vec::new();
         if !self.eat_punct("{") { return Stmt::ClassDecl(name, sup, members); }
@@ -790,8 +819,8 @@ impl Parser {
             if self.is_punct("(") {
                 let params = self.params();
                 let body = self.block();
-                let _ = (is_async, is_getset);
-                members.push(ClassMember::Method(mname, params, body, is_static));
+                let stored = if is_async { format!("\u{1}async\u{1}{}", mname) } else if is_getset { mname.clone() } else { mname.clone() };
+                members.push(ClassMember::Method(stored, params, body, is_static));
             } else {
                 // class field: `name = expr;` or `name;`
                 let init = if self.eat_punct("=") { Some(self.assign()) } else { None };
@@ -941,8 +970,10 @@ impl Parser {
         }
         // Labeled statement: `name: stmt`
         if matches!(self.peek(), Tok::Ident(_)) && matches!(self.toks.get(self.pos + 1), Some(Tok::Punct(p)) if p == ":") {
-            self.pos += 2;
-            return self.stmt();
+            let label = self.ident_name();
+            self.pos += 1; // ':'
+            let inner = self.stmt();
+            return Stmt::Labeled(label, Box::new(inner));
         }
         if self.eat_ident("return") {
             if self.is_punct(";") || self.is_punct("}") { self.eat_punct(";"); return Stmt::Return(None); }
@@ -950,8 +981,23 @@ impl Parser {
             self.eat_punct(";");
             return Stmt::Return(Some(e));
         }
-        if self.eat_ident("break") { self.eat_punct(";"); return Stmt::Break; }
-        if self.eat_ident("continue") { self.eat_punct(";"); return Stmt::Continue; }
+        if self.eat_ident("throw") {
+            let e = self.expr();
+            self.eat_punct(";");
+            return Stmt::Throw(e);
+        }
+        if self.eat_ident("break") {
+            let mut lbl = None;
+            if let Tok::Ident(n) = self.peek().clone() { if !self.is_punct(";") { self.pos += 1; lbl = Some(n); } }
+            self.eat_punct(";");
+            return Stmt::Break(lbl);
+        }
+        if self.eat_ident("continue") {
+            let mut lbl = None;
+            if let Tok::Ident(n) = self.peek().clone() { self.pos += 1; lbl = Some(n); }
+            self.eat_punct(";");
+            return Stmt::Continue(lbl);
+        }
         if self.is_punct("{") { return Stmt::Block(self.block()); }
         let e = self.expr();
         self.eat_punct(";");
@@ -1040,9 +1086,10 @@ impl Parser {
         self.expect_punct("(");
         while !self.is_punct(")") && *self.peek() != Tok::Eof {
             if self.is_punct("[") || self.is_punct("{") {
-                // Destructuring parameter: flatten to binding names (best effort).
+                // Destructuring parameter: encode pattern for invoke-time binding.
                 let names = self.binding_pattern();
-                for (n, _) in names { out.push(n); }
+                let enc: Vec<String> = names.iter().map(|(n, k)| format!("{}:{}", k, n)).collect();
+                out.push(format!("\u{1}pat\u{1}{}", enc.join(",")));
             } else {
                 let mut n = self.ident_name();
                 if self.eat_punct("=") { let _ = self.assign(); }
@@ -1170,7 +1217,11 @@ impl Parser {
     fn comparison(&mut self) -> Expr {
         let mut l = self.shift();
         loop {
-            let op = match self.peek() { Tok::Punct(p) if ["<", ">", "<=", ">="].contains(&p.as_str()) => p.clone(), _ => break };
+            let op = match self.peek() {
+                Tok::Punct(p) if ["<", ">", "<=", ">="].contains(&p.as_str()) => p.clone(),
+                Tok::Ident(k) if k == "instanceof" || k == "in" => k.clone(),
+                _ => break,
+            };
             self.pos += 1;
             let r = self.shift();
             l = Expr::Binary(op, Box::new(l), Box::new(r));
@@ -1223,6 +1274,25 @@ impl Parser {
             if self.eat_punct(".") {
                 let name = self.ident_name();
                 e = Expr::Member(Box::new(e), name);
+            } else if self.eat_punct("?.") {
+                if self.eat_punct("(") {
+                    let mut args = Vec::new();
+                    while !self.is_punct(")") && *self.peek() != Tok::Eof {
+                        if self.eat_punct("...") { let a = self.assign(); args.push(Expr::Spread(Box::new(a))); }
+                        else { args.push(self.assign()); }
+                        if !self.eat_punct(",") { break; }
+                    }
+                    self.expect_punct(")");
+                    e = Expr::OptCall(Box::new(e), args);
+                } else if self.eat_punct("[") {
+                    let idx = self.expr();
+                    self.expect_punct("]");
+                    e = Expr::OptMember(Box::new(e), String::from("[]"));
+                    let _ = idx;
+                } else {
+                    let name = self.ident_name();
+                    e = Expr::OptMember(Box::new(e), name);
+                }
             } else if self.eat_punct("[") {
                 let idx = self.expr();
                 self.expect_punct("]");
@@ -1255,6 +1325,10 @@ impl Parser {
                 "null" => Expr::Null,
                 "undefined" => Expr::Undefined,
                 "this" => Expr::This,
+                "class" => {
+                    let st = self.parse_class();
+                    if let Stmt::ClassDecl(name, sup, members) = st { Expr::ClassExpr(name, sup, members) } else { Expr::Undefined }
+                }
                 "function" => {
                     let mut name = String::new();
                     if let Tok::Ident(n) = self.peek().clone() { name = n; self.pos += 1; }
@@ -1340,7 +1414,7 @@ impl Parser {
 // Interpreter
 // ---------------------------------------------------------------------------
 
-enum Flow { Normal(JsVal), Return(JsVal), Break, Continue }
+enum Flow { Normal(JsVal), Return(JsVal), Break(Option<String>), Continue(Option<String>) }
 
 pub struct JsState {
     pub dom: Dom,
@@ -1361,6 +1435,25 @@ pub struct JsState {
     pub cookies: String,
     /// Bound functions: wrapper Func pointer -> (target, this_val, bound_args).
     pub bound_funcs: BTreeMap<usize, (JsVal, JsVal, Vec<JsVal>)>,
+    /// Native namespace methods captured with their receiver object
+    /// (`var assign = Object.assign; assign(...)`).
+    pub native_receivers: BTreeMap<usize, JsVal>,
+    /// Canonical wrapper objects for DOM node ids so that
+    /// `document.getElementById("x") === root` holds (React relies on
+    /// `container === stateNode`).
+    pub node_refs: RefCell<BTreeMap<usize, JsVal>>,
+    /// Class constructor metadata keyed by the constructor Func pointer.
+    pub class_defs: BTreeMap<usize, ClassDef>,
+    /// Static members of classes keyed by constructor Func pointer.
+    pub class_statics: BTreeMap<usize, BTreeMap<String, JsVal>>,
+    /// Properties assigned on the `window` object (window.__x = ...).
+    pub window_props: BTreeMap<String, JsVal>,
+}
+
+#[derive(Clone)]
+pub struct ClassDef {
+    pub super_ctor: Option<JsVal>,
+    pub fields: Vec<(String, Option<Expr>)>,
 }
 
 fn node_val(id: usize) -> JsVal {
@@ -1392,11 +1485,43 @@ pub struct Interp<'a, 'h> {
     pub steps: u64,
     /// Set by run_program when the last statement executed was an explicit return.
     pub last_returned: bool,
+    /// JS thrown value for the in-flight VmError::Fatal(JS_THROW marker).
+    pub pending_throw: Option<JsVal>,
+    /// Function name call stack (diagnostics).
+    pub call_stack: Vec<String>,
+    /// Label attached to the loop/switch about to execute (for labeled break/continue).
+    pub loop_label: Option<String>,
 }
 
 impl<'a, 'h> Interp<'a, 'h> {
     fn wrap_node(&self, id: usize) -> JsVal {
-        obj(ObjKind::Node { kind: NodeKind::Element, tag: String::from("\u{1}ref"), attrs: BTreeMap::new(), children: Vec::new(), parent: usize::MAX, text: format!("\u{1}node{}", id) })
+        if let Some(v) = self.state.node_refs.borrow().get(&id) { return v.clone(); }
+        let v = obj(ObjKind::Node { kind: NodeKind::Element, tag: String::from("\u{1}ref"), attrs: BTreeMap::new(), children: Vec::new(), parent: usize::MAX, text: format!("\u{1}node{}", id) });
+        self.state.node_refs.borrow_mut().insert(id, v.clone());
+        v
+    }
+    fn hoist_vars(stmts: &[Stmt], env: &Env) {
+        for s in stmts { Self::hoist_stmt(s, env); }
+    }
+    fn hoist_stmt(s: &Stmt, env: &Env) {
+        match s {
+            Stmt::Var(name, _) => { if !env.has_own(name) { env.declare(name, JsVal::Undefined); } }
+            Stmt::Block(b) => Self::hoist_vars(b, env),
+            Stmt::If(_, t, e) => { Self::hoist_vars(t, env); Self::hoist_vars(e, env); }
+            Stmt::While(_, b) | Stmt::DoWhile(b, _) | Stmt::ForIn(_, _, b) => Self::hoist_vars(b, env),
+            Stmt::For(init, _, _, b) => { Self::hoist_stmt(init, env); Self::hoist_vars(b, env); }
+            Stmt::Switch(_, cases, d) => {
+                for (_, b) in cases { Self::hoist_vars(b, env); }
+                if let Some(b) = d { Self::hoist_vars(b, env); }
+            }
+            Stmt::Try(b, c, f) => {
+                Self::hoist_vars(b, env);
+                if let Some((_, cb)) = c { Self::hoist_vars(cb, env); }
+                if let Some(fb) = f { Self::hoist_vars(fb, env); }
+            }
+            Stmt::Labeled(_, inner) => Self::hoist_stmt(inner, env),
+            _ => {}
+        }
     }
     fn run_program(&mut self, stmts: &[Stmt]) -> Result<JsVal, VmError> {
         let mut last = JsVal::Undefined;
@@ -1406,15 +1531,12 @@ impl<'a, 'h> Interp<'a, 'h> {
         for s in stmts {
             match self.exec(s)? {
                 Flow::Normal(v) => { last = v; self.last_returned = false; }
-                // A top-level return/break (mis-parsed constructs in large
-                // bundles) must not abort the rest of the module: exports at
-                // the end of the file still have to run.
                 Flow::Return(v) => {
                     self.last_returned = true;
                     if top { last = v; }
                     else { return Ok(v); }
                 }
-                Flow::Break | Flow::Continue => { if !top { break; } }
+                Flow::Break(_) | Flow::Continue(_) => { if !top { break; } }
             }
             idx += 1;
         }
@@ -1457,28 +1579,7 @@ impl<'a, 'h> Interp<'a, 'h> {
                 Ok(Flow::Normal(JsVal::Undefined))
             }
             Stmt::ClassDecl(name, sup, members) => {
-                // Represent a class as a plain object: `__class` marker plus
-                // methods (and a constructor) as function values. `new C()`
-                // creates a plain object with those methods and runs the
-                // constructor with `this` bound to it.
-                let mut m = BTreeMap::new();
-                m.insert(String::from("__class"), JsVal::Bool(true));
-                if let Some(s) = sup { m.insert(String::from("__super"), JsVal::Str(s.clone())); }
-                let mut proto = BTreeMap::new();
-                for mem in members {
-                    match mem {
-                        ClassMember::Method(mn, params, body, is_static) => {
-                            let f = JsVal::Func(Rc::new(Func { name: mn.clone(), params: params.clone(), body: body.clone(), env: self.state.env.clone(), is_async: false }));
-                            if *is_static { m.insert(mn.clone(), f.clone()); } else { proto.insert(mn.clone(), f.clone()); }
-                            m.insert(mn.clone(), f);
-                        }
-                        ClassMember::Field(fn_, init, is_static) => {
-                            if let Some(e) = init { let v = self.eval(e)?; if *is_static { m.insert(fn_.clone(), v); } else { proto.insert(fn_.clone(), v); } } else { proto.insert(fn_.clone(), JsVal::Undefined); }
-                        }
-                    }
-                }
-                m.insert(String::from("prototype"), obj(ObjKind::Plain(proto)));
-                let cv = obj(ObjKind::Plain(m));
+                let cv = self.make_class(name, sup.clone(), members.clone())?;
                 if !name.is_empty() { self.state.env.declare(name, cv.clone()); }
                 Ok(Flow::Normal(cv))
             }
@@ -1488,11 +1589,13 @@ impl<'a, 'h> Interp<'a, 'h> {
             }
             Stmt::While(c, body) => {
                 let mut iters = 0;
-                while self.eval(c)?.truthy() {
+                loop {
+                    if !self.eval(c)?.truthy() { break; }
                     iters += 1; if iters > 5_000 { break; }
                     match self.run_block(body)? {
                         Flow::Return(v) => return Ok(Flow::Return(v)),
-                        Flow::Break => break,
+                        Flow::Break(lbl) => { if self.label_matches(&lbl) { break; } return Ok(Flow::Break(lbl)); }
+                        Flow::Continue(lbl) => { if !self.label_matches(&lbl) { return Ok(Flow::Continue(lbl)); } }
                         _ => {}
                     }
                 }
@@ -1506,7 +1609,8 @@ impl<'a, 'h> Interp<'a, 'h> {
                     if let Some(c) = cond { if !self.eval(c)?.truthy() { break; } }
                     match self.run_block(body)? {
                         Flow::Return(v) => return Ok(Flow::Return(v)),
-                        Flow::Break => break,
+                        Flow::Break(lbl) => { if self.label_matches(&lbl) { break; } return Ok(Flow::Break(lbl)); }
+                        Flow::Continue(lbl) => { if !self.label_matches(&lbl) { return Ok(Flow::Continue(lbl)); } }
                         _ => {}
                     }
                     if let Some(i) = inc { self.eval(i)?; }
@@ -1535,7 +1639,8 @@ impl<'a, 'h> Interp<'a, 'h> {
                     self.state.env.set(vname, k);
                     match self.run_block(body)? {
                         Flow::Return(v) => return Ok(Flow::Return(v)),
-                        Flow::Break => break,
+                        Flow::Break(lbl) => { if self.label_matches(&lbl) { break; } return Ok(Flow::Break(lbl)); }
+                        Flow::Continue(lbl) => { if !self.label_matches(&lbl) { return Ok(Flow::Continue(lbl)); } }
                         _ => {}
                     }
                 }
@@ -1547,7 +1652,8 @@ impl<'a, 'h> Interp<'a, 'h> {
                     iters += 1; if iters > 5_000 { break; }
                     match self.run_block(body)? {
                         Flow::Return(v) => return Ok(Flow::Return(v)),
-                        Flow::Break => break,
+                        Flow::Break(lbl) => { if self.label_matches(&lbl) { break; } return Ok(Flow::Break(lbl)); }
+                        Flow::Continue(lbl) => { if !self.label_matches(&lbl) { return Ok(Flow::Continue(lbl)); } }
                         _ => {}
                     }
                     if !self.eval(cond)?.truthy() { break; }
@@ -1568,21 +1674,26 @@ impl<'a, 'h> Interp<'a, 'h> {
                 if let Some(mi) = matched {
                     for i in mi..cases.len() {
                         match self.run_block(&cases[i].1)? {
+                            Flow::Normal(_) => {}
                             Flow::Return(v) => return Ok(Flow::Return(v)),
-                            Flow::Break => return Ok(Flow::Normal(JsVal::Undefined)),
-                            _ => {}
+                            Flow::Break(lbl) => { if lbl.is_none() { return Ok(Flow::Normal(JsVal::Undefined)); } return Ok(Flow::Break(lbl)); }
+                            Flow::Continue(lbl) => return Ok(Flow::Continue(lbl)),
                         }
                     }
                     if let Some(db) = default_body {
                         match self.run_block(db)? {
+                            Flow::Normal(_) => {}
                             Flow::Return(v) => return Ok(Flow::Return(v)),
-                            _ => {}
+                            Flow::Break(lbl) => { if lbl.is_none() { return Ok(Flow::Normal(JsVal::Undefined)); } return Ok(Flow::Break(lbl)); }
+                            Flow::Continue(lbl) => return Ok(Flow::Continue(lbl)),
                         }
                     }
                 } else if let Some(db) = default_body {
                     match self.run_block(db)? {
+                        Flow::Normal(_) => {}
                         Flow::Return(v) => return Ok(Flow::Return(v)),
-                        _ => {}
+                        Flow::Break(lbl) => { if self.label_matches(&lbl) { return Ok(Flow::Normal(JsVal::Undefined)); } return Ok(Flow::Break(lbl)); }
+                        Flow::Continue(lbl) => return Ok(Flow::Continue(lbl)),
                     }
                 }
                 Ok(Flow::Normal(JsVal::Undefined))
@@ -1590,16 +1701,15 @@ impl<'a, 'h> Interp<'a, 'h> {
             Stmt::Try(body, catch, fin) => {
                 let r = self.run_block(body);
                 let out = match r {
-                    Ok(f) => match f {
-                        Flow::Normal(_) | Flow::Return(_) => Ok(f),
-                        Flow::Break | Flow::Continue => Ok(f),
-                    },
+                    Ok(f) => Ok(f),
                     Err(e) => {
                         if let Some((cname, cbody)) = catch {
-                            // Bind the thrown value (or a generic error object).
-                            let ev = match &e {
-                                VmError::Throw(r) => JsVal::Str(format!("Error(ref {})", r)),
-                                VmError::Fatal(m) => JsVal::Str(m.clone()),
+                            let ev = if let Some(v) = self.pending_throw.take() { v } else {
+                                let mut m = BTreeMap::new();
+                                let msg = match &e { VmError::Fatal(m) => m.clone(), VmError::Throw(r) => format!("Error(ref {})", r) };
+                                m.insert(String::from("message"), JsVal::Str(msg));
+                                m.insert(String::from("name"), JsVal::Str(String::from("Error")));
+                                obj(ObjKind::Plain(m))
                             };
                             let saved = self.state.env.clone();
                             let env = saved.child();
@@ -1623,10 +1733,27 @@ impl<'a, 'h> Interp<'a, 'h> {
                 let v = match e { Some(x) => self.eval(x)?, None => JsVal::Undefined };
                 Ok(Flow::Return(v))
             }
+            Stmt::Throw(e) => {
+                let v = self.eval(e)?;
+                self.pending_throw = Some(v);
+                Err(VmError::Fatal(String::from("js-throw")))
+            }
             Stmt::Block(b) => self.run_block(b),
-            Stmt::Break => Ok(Flow::Break),
-            Stmt::Continue => Ok(Flow::Continue),
+            Stmt::Break(lbl) => Ok(Flow::Break(lbl.clone())),
+            Stmt::Continue(lbl) => Ok(Flow::Continue(lbl.clone())),
+            Stmt::Labeled(label, inner) => {
+                let prev = self.loop_label.replace(label.clone());
+                let r = self.exec(inner);
+                self.loop_label = prev;
+                match r? {
+                    Flow::Break(Some(l)) if &l == label => Ok(Flow::Normal(JsVal::Undefined)),
+                    other => Ok(other),
+                }
+            }
         }
+    }
+    fn label_matches(&self, lbl: &Option<String>) -> bool {
+        match lbl { None => true, Some(l) => self.loop_label.as_deref() == Some(l.as_str()) }
     }
     fn run_block(&mut self, b: &[Stmt]) -> Result<Flow, VmError> {
         let mut last = JsVal::Undefined;
@@ -1705,11 +1832,31 @@ impl<'a, 'h> Interp<'a, 'h> {
                 }
                 Ok(obj(ObjKind::Plain(m)))
             }
+            Expr::ClassExpr(name, sup, members) => self.make_class(name, sup.clone(), members.clone()),
             Expr::Func(params, body) => Ok(JsVal::Func(Rc::new(Func { name: String::from("anonymous"), params: params.clone(), body: body.clone(), env: self.state.env.clone(), is_async: false }))),
             Expr::AsyncFunc(params, body) => Ok(JsVal::Func(Rc::new(Func { name: String::from("anonymous"), params: params.clone(), body: body.clone(), env: self.state.env.clone(), is_async: true }))),
             Expr::Member(base, name) => {
                 let b = self.eval(base)?;
                 self.get_prop(&b, name)
+            }
+            Expr::OptMember(base, name) => {
+                let b = self.eval(base)?;
+                if b.is_nullish() { return Ok(JsVal::Undefined); }
+                self.get_prop(&b, name)
+            }
+            Expr::OptCall(callee, args) => {
+                let f = self.eval(callee)?;
+                if f.is_nullish() { return Ok(JsVal::Undefined); }
+                let mut vals = Vec::new();
+                for a in args {
+                    if let Expr::Spread(inner) = a {
+                        let v = self.eval(inner)?;
+                        if let JsVal::Obj(o) = &v { if let ObjKind::Array(arr) = &o.borrow().kind { for x in arr { vals.push(x.clone()); } } }
+                    } else { vals.push(self.eval(a)?); }
+                }
+                // Optional call preserves receiver for method calls: `obj.m?.()`.
+                let recv = match &**callee { Expr::Member(b, _) | Expr::OptMember(b, _) => self.eval(b).ok(), _ => None };
+                self.invoke(f, recv, String::new(), vals)
             }
             Expr::Index(base, idx) => {
                 let b = self.eval(base)?;
@@ -1838,6 +1985,14 @@ impl<'a, 'h> Interp<'a, 'h> {
                         }));
                         return Ok(m);
                     }
+                    "Proxy" => {
+                        let target = vals.get(0).cloned().unwrap_or_else(|| obj(ObjKind::Plain(BTreeMap::new())));
+                        let handler = vals.get(1).cloned().unwrap_or_else(|| obj(ObjKind::Plain(BTreeMap::new())));
+                        let mut m = BTreeMap::new();
+                        m.insert(String::from("__proxy_target"), target);
+                        m.insert(String::from("__proxy_handler"), handler);
+                        return Ok(obj(ObjKind::Plain(m)));
+                    }
                     "Array" => Ok(obj(ObjKind::Array(Vec::new()))),
                     _ => {
                         // User-defined class: `new C(args)`.
@@ -1866,17 +2021,27 @@ impl<'a, 'h> Interp<'a, 'h> {
                                 return Ok(inst);
                             }
                         }
-                        // Function used as a constructor: `new F(args)`.
+                        // Function / class used as a constructor: `new F(args)`.
                         let ctor_val = match &**callee { Expr::Ident(n) => self.state.env.get(n), Expr::Member(b, m) => { let bv = self.eval(b)?; self.get_prop(&bv, m).ok() }, _ => None };
                         if let Some(JsVal::Func(f)) = ctor_val {
-                            let inst = obj(ObjKind::Plain(BTreeMap::new()));
                             let key = Rc::as_ptr(&f) as usize;
-                            let proto_props: BTreeMap<String, JsVal> = match self.state.func_protos.get(&key) {
-                                Some(JsVal::Obj(po)) => match &po.borrow().kind { ObjKind::Plain(pm) => pm.clone(), _ => BTreeMap::new() },
-                                _ => BTreeMap::new(),
-                            };
+                            let proto = self.state.func_protos.get(&key).cloned().unwrap_or_else(|| obj(ObjKind::Plain(BTreeMap::new())));
+                            let inst = obj(ObjKind::Plain(BTreeMap::new()));
                             if let JsVal::Obj(io) = &inst {
-                                if let ObjKind::Plain(ref mut im) = io.borrow_mut().kind { im.insert(String::from("__proto__"), obj(ObjKind::Plain(proto_props))); }
+                                if let ObjKind::Plain(ref mut im) = io.borrow_mut().kind { im.insert(String::from("__proto__"), proto.clone()); }
+                            }
+                            if let Some(def) = self.state.class_defs.get(&key).cloned() {
+                                // Super constructor chain first (unless the subclass
+                                // constructor explicitly calls super()).
+                                if let Some(JsVal::Func(sf)) = &def.super_ctor {
+                                    let skey = Rc::as_ptr(sf) as usize;
+                                    if let Some(sdef) = self.state.class_defs.get(&skey).cloned() {
+                                        self.init_class_fields(&inst, &sdef)?;
+                                        let sargs = if f.body.is_empty() { vals.clone() } else { Vec::new() };
+                                        let _ = self.invoke(JsVal::Func(sf.clone()), Some(inst.clone()), String::from("constructor"), sargs)?;
+                                    }
+                                }
+                                self.init_class_fields(&inst, &def)?;
                             }
                             let rv = self.invoke(JsVal::Func(f.clone()), Some(inst.clone()), String::from("constructor"), vals)?;
                             if self.last_returned && matches!(rv, JsVal::Obj(_) | JsVal::Func(_)) { return Ok(rv); }
@@ -1908,6 +2073,50 @@ impl<'a, 'h> Interp<'a, 'h> {
             "/" => Ok(JsVal::Num(l.to_num() / r.to_num())),
             "%" => Ok(JsVal::Num(l.to_num() % r.to_num())),
             "**" => Ok(JsVal::Num(crate::mathutil::pow(l.to_num(), r.to_num()))),
+            "instanceof" => {
+                // Walk the prototype chain of the left-hand object.
+                let mut cur = if let JsVal::Obj(o) = &l {
+                    let b = o.borrow();
+                    match &b.kind { ObjKind::Plain(m) => m.get("__proto__").cloned(), _ => None }
+                } else { None };
+                let target = if let JsVal::Func(rf) = &r {
+                    let k = Rc::as_ptr(rf) as usize;
+                    self.state.func_protos.get(&k).cloned()
+                } else { None };
+                let mut guard = 0;
+                while let Some(v) = cur {
+                    guard += 1; if guard > 32 { break; }
+                    if let Some(JsVal::Obj(t)) = &target {
+                        if let JsVal::Obj(c) = &v {
+                            if Rc::ptr_eq(c, t) { return Ok(JsVal::Bool(true)); }
+                        }
+                    }
+                    cur = if let JsVal::Obj(o) = &v {
+                        let b = o.borrow();
+                        match &b.kind { ObjKind::Plain(m) => m.get("__proto__").cloned(), _ => None }
+                    } else { None };
+                }
+                Ok(JsVal::Bool(false))
+            }
+            "in" => {
+                let key = l.to_str();
+                if let JsVal::Obj(o) = &r {
+                    let b = o.borrow();
+                    if let ObjKind::Plain(m) = &b.kind {
+                        let mut cur = Some(JsVal::Obj(o.clone()));
+                        let mut guard = 0;
+                        while let Some(JsVal::Obj(co)) = cur {
+                            guard += 1; if guard > 32 { break; }
+                            let bb = co.borrow();
+                            if let ObjKind::Plain(mm) = &bb.kind {
+                                if mm.contains_key(&key) { return Ok(JsVal::Bool(true)); }
+                                cur = mm.get("__proto__").cloned();
+                            } else { break; }
+                        }
+                    }
+                }
+                Ok(JsVal::Bool(false))
+            }
             "&" => Ok(JsVal::Num(((l.to_num() as i64) & (r.to_num() as i64)) as f64)),
             "|" => Ok(JsVal::Num(((l.to_num() as i64) | (r.to_num() as i64)) as f64)),
             "^" => Ok(JsVal::Num(((l.to_num() as i64) ^ (r.to_num() as i64)) as f64)),
@@ -1973,6 +2182,28 @@ impl<'a, 'h> Interp<'a, 'h> {
         let func: JsVal;
         match callee {
             Expr::Member(base, m) => {
+                if matches!(&**base, Expr::Ident(n) if n == "super") {
+                    let this_val = self.state.env.get("this");
+                    let super_ctor: Option<JsVal> = self.state.env.get("__class_ctor").and_then(|cv| match cv {
+                        JsVal::Func(cf) => { let k = Rc::as_ptr(&cf) as usize; self.state.class_defs.get(&k).and_then(|d| d.super_ctor.clone()) }
+                        _ => None,
+                    });
+                    let mut method = JsVal::Undefined;
+                    if let Some(JsVal::Func(sf)) = &super_ctor {
+                        let k = Rc::as_ptr(sf) as usize;
+                        if let Some(JsVal::Obj(po)) = self.state.func_protos.get(&k) {
+                            method = self.get_prop(&JsVal::Obj(po.clone()), m)?;
+                        }
+                    }
+                    let mut vals = Vec::new();
+                    for a in args {
+                        if let Expr::Spread(inner) = a {
+                            let v = self.eval(inner)?;
+                            if let JsVal::Obj(o) = &v { if let ObjKind::Array(arr) = &o.borrow().kind { for x in arr { vals.push(x.clone()); } } }
+                        } else { vals.push(self.eval(a)?); }
+                    }
+                    return self.invoke(method, this_val, m.clone(), vals);
+                }
                 let b = self.eval(base)?;
                 name = m.clone();
                 recv = Some(b.clone());
@@ -1988,31 +2219,55 @@ impl<'a, 'h> Interp<'a, 'h> {
                 } else { func = fv; }
                 if n == "super" {
                     // Call the parent class constructor with the current `this`.
-                    if let Some(JsVal::Obj(inst)) = self.state.env.get("this") {
-                        let sup_name = if let ObjKind::Plain(m) = &inst.borrow().kind {
-                            match m.get("__super") { Some(JsVal::Str(s)) => Some(s.clone()), _ => None }
-                        } else { None };
-                        let sup_name = sup_name.or_else(|| self.state.env.get("__current_class_super").and_then(|v| match v { JsVal::Str(s) => Some(s), _ => None }));
-                        if let Some(sn) = sup_name {
-                            if let Some(JsVal::Obj(co)) = self.state.env.get(&sn) {
-                                let ctor = if let ObjKind::Plain(m) = &co.borrow().kind { m.get("constructor").cloned() } else { None };
-                                let mut vals = Vec::new();
-                                for a in args {
-                                    if let Expr::Spread(inner) = a {
-                                        let v = self.eval(inner)?;
-                                        if let JsVal::Obj(o) = &v { if let ObjKind::Array(arr) = &o.borrow().kind { for x in arr { vals.push(x.clone()); } } }
-                                    } else { vals.push(self.eval(a)?); }
-                                }
-                                if let Some(c) = ctor {
-                                    return self.invoke(c, Some(JsVal::Obj(inst.clone())), String::from("constructor"), vals);
-                                }
-                            }
+                    let this_val = self.state.env.get("this");
+                    let super_ctor: Option<JsVal> = if let Some(JsVal::Func(cf)) = self.state.env.get("__class_ctor") {
+                        let key = Rc::as_ptr(&cf) as usize;
+                        self.state.class_defs.get(&key).and_then(|d| d.super_ctor.clone())
+                    } else { None };
+                    let mut vals = Vec::new();
+                    for a in args {
+                        if let Expr::Spread(inner) = a {
+                            let v = self.eval(inner)?;
+                            if let JsVal::Obj(o) = &v { if let ObjKind::Array(arr) = &o.borrow().kind { for x in arr { vals.push(x.clone()); } } }
+                        } else { vals.push(self.eval(a)?); }
+                    }
+                    if let (Some(JsVal::Func(sf)), Some(inst)) = (super_ctor, this_val) {
+                        // Initialize the superclass fields before running its ctor.
+                        let skey = Rc::as_ptr(&sf) as usize;
+                        if let Some(sdef) = self.state.class_defs.get(&skey).cloned() {
+                            let _ = self.init_class_fields(&inst, &sdef);
                         }
+                        return self.invoke(JsVal::Func(sf), Some(inst), String::from("constructor"), vals);
                     }
                     return Ok(JsVal::Undefined);
                 }
             }
             other => { func = self.eval(other)?; }
+        }
+        if let JsVal::Obj(co) = &func {
+            let apply_info: Option<(JsVal, JsVal)> = if let ObjKind::Plain(m) = &co.borrow().kind {
+                match (m.get("__proxy_target").cloned(), m.get("__proxy_handler").cloned()) {
+                    (Some(t), Some(JsVal::Obj(h))) => {
+                        let applyf = if let ObjKind::Plain(hm) = &h.borrow().kind { hm.get("apply").cloned() } else { None };
+                        applyf.map(|f| (t, f))
+                    }
+                    _ => None,
+                }
+            } else { None };
+            if let Some((target, applyf)) = apply_info {
+                let mut vals = Vec::new();
+                for a in args {
+                    if let Expr::Spread(inner) = a {
+                        let v = self.eval(inner)?;
+                        if let JsVal::Obj(o) = &v { if let ObjKind::Array(arr) = &o.borrow().kind { for x in arr { vals.push(x.clone()); } } }
+                    } else { vals.push(self.eval(a)?); }
+                }
+                let mut hv = BTreeMap::new();
+                hv.insert(String::from("__proxy_target"), target.clone());
+                hv.insert(String::from("__proxy_handler"), obj(ObjKind::Plain(BTreeMap::new())));
+                let _ = hv;
+                return self.invoke(applyf, Some(JsVal::Obj(co.clone())), String::from("apply"), alloc::vec![target, recv.unwrap_or(JsVal::Undefined), obj(ObjKind::Array(vals))]);
+            }
         }
         let mut vals = Vec::new();
         for a in args {
@@ -2026,7 +2281,8 @@ impl<'a, 'h> Interp<'a, 'h> {
     fn invoke(&mut self, func: JsVal, recv: Option<JsVal>, name: String, args: Vec<JsVal>) -> Result<JsVal, VmError> {
         match func {
             JsVal::Func(f) => {
-                if self.depth > 64 { return Ok(JsVal::Undefined); }
+                if self.depth > 512 { return Ok(JsVal::Undefined); }
+
                 if let Some(m) = f.name.strip_prefix("\u{1}node\u{1}") {
                     let nm = String::from(m);
                     if let Some(r) = &recv {
@@ -2107,7 +2363,8 @@ impl<'a, 'h> Interp<'a, 'h> {
                 }
                 if let Some(m) = f.name.strip_prefix("\u{1}nat\u{1}") {
                     let nm = String::from(m);
-                    if let Some(JsVal::Obj(no)) = &recv {
+                    let rec = recv.clone().or_else(|| self.state.native_receivers.get(&(Rc::as_ptr(&f) as usize)).cloned());
+                    if let Some(JsVal::Obj(no)) = &rec {
                         let kind = match &no.borrow().kind { ObjKind::Native(n) => n.clone(), _ => String::new() };
                         return self.invoke(obj(ObjKind::Native(kind)), None, nm, args);
                     }
@@ -2144,12 +2401,40 @@ impl<'a, 'h> Interp<'a, 'h> {
                     let nm = String::from(m);
                     return self.dispatch_global_call(&nm, &args);
                 }
-                if f.name == "__promise_then" {
-                    // args[0] = onFulfilled callback
-                    let val = recv.clone().and_then(|r| is_promise(&r)).unwrap_or(JsVal::Undefined);
+                if f.name == "__promise_then" || f.name == "__promise_catch" || f.name == "__promise_finally" {
+                    let recv_v = recv.clone().unwrap_or(JsVal::Undefined);
+                    let rejected = promise_rejected(&recv_v);
+                    let val = is_promise(&recv_v).unwrap_or(JsVal::Undefined);
+                    if f.name == "__promise_finally" {
+                        let cb = args.get(0).cloned().unwrap_or(JsVal::Undefined);
+                        let _ = self.invoke(cb, None, String::new(), Vec::new());
+                        return Ok(recv_v);
+                    }
+                    if rejected {
+                        if f.name == "__promise_catch" {
+                            let cb = args.get(0).cloned().unwrap_or(JsVal::Undefined);
+                            match self.invoke(cb, None, String::new(), alloc::vec![val]) {
+                                Ok(r) => return Ok(promise_val(r)),
+                                Err(_) => return Ok(rejected_val(self.pending_throw.take().unwrap_or(JsVal::Str(String::from("rejected"))))),
+                            }
+                        }
+                        // then(): optional rejection handler as 2nd arg.
+                        if let Some(cb) = args.get(1).cloned() {
+                            if !matches!(cb, JsVal::Undefined | JsVal::Null) {
+                                match self.invoke(cb, None, String::new(), alloc::vec![val]) {
+                                    Ok(r) => return Ok(promise_val(r)),
+                                    Err(_) => return Ok(rejected_val(self.pending_throw.take().unwrap_or(JsVal::Str(String::from("rejected"))))),
+                                }
+                            }
+                        }
+                        return Ok(recv_v);
+                    }
                     let cb = args.get(0).cloned().unwrap_or(JsVal::Undefined);
-                    let r = self.invoke(cb, None, String::new(), alloc::vec![val])?;
-                    return Ok(promise_val(r));
+                    if matches!(cb, JsVal::Undefined | JsVal::Null) { return Ok(promise_val(val)); }
+                    match self.invoke(cb, None, String::new(), alloc::vec![val]) {
+                        Ok(r) => return Ok(promise_val(r)),
+                        Err(_) => return Ok(rejected_val(self.pending_throw.take().unwrap_or(JsVal::Str(String::from("rejected"))))),
+                    }
                 }
                 if f.name == "__promise_resolve" {
                     self.state.last_resolved = Some(args.get(0).cloned().unwrap_or(JsVal::Undefined));
@@ -2161,17 +2446,56 @@ impl<'a, 'h> Interp<'a, 'h> {
                 }
                 let env = f.env.child();
                 if let Some(r) = &recv { env.declare("this", r.clone()); } else { env.declare("this", self.state.window_obj.clone()); }
-                for (i, p) in f.params.iter().enumerate() { env.declare(p, args.get(i).cloned().unwrap_or(JsVal::Undefined)); }
+                {
+                    let fkey = Rc::as_ptr(&f) as usize;
+                    if self.state.class_defs.contains_key(&fkey) {
+                        env.declare("__class_ctor", JsVal::Func(f.clone()));
+                    }
+                }
+                for (i, p) in f.params.iter().enumerate() {
+                    if let Some(pat) = p.strip_prefix("\u{1}pat\u{1}") {
+                        let base = args.get(i).cloned().unwrap_or(JsVal::Undefined);
+                        for item in pat.split(',') {
+                            let mut it = item.splitn(2, ':');
+                            let key = it.next().unwrap_or("");
+                            let name = it.next().unwrap_or("");
+                            if name.is_empty() { continue; }
+                            if key == "..." { env.declare(name, base.clone()); continue; }
+                            let mut cur = base.clone();
+                            for part in key.split('.') {
+                                cur = self.get_prop(&cur, part).unwrap_or(JsVal::Undefined);
+                            }
+                            env.declare(name, cur);
+                        }
+                    } else {
+                        env.declare(p, args.get(i).cloned().unwrap_or(JsVal::Undefined));
+                    }
+                }
                 env.declare("arguments", obj(ObjKind::Array(args.clone())));
+                // Function-scoped `var` declarations are hoisted so assignments
+                // inside blocks bind to the function's local scope.
+                Self::hoist_vars(&f.body, &env);
                 let prev = self.state.env.clone();
                 self.state.env = env;
                 self.depth += 1;
-                let dbg = false;
+                self.call_stack.push(f.name.clone());
                 let r = self.run_program(&f.body);
-                let _ = dbg;
+                self.call_stack.pop();
                 self.depth -= 1;
                 self.state.env = prev;
-                let out = match r { Ok(v) => v, Err(e) => return Err(e) };
+                let out = match r {
+                    Ok(v) => v,
+                    Err(e) => {
+                        if f.is_async {
+                            let ev = self.pending_throw.take().unwrap_or_else(|| match &e { VmError::Fatal(m) => JsVal::Str(m.clone()), VmError::Throw(r) => JsVal::Str(format!("Error(ref {})", r)) });
+                            return Ok(rejected_val(ev));
+                        }
+                        return Err(e);
+                    }
+                };
+                // JS completion semantics: a function that finishes without an
+                // explicit `return` yields undefined (not the last expression value).
+                let out = if self.last_returned { out } else { JsVal::Undefined };
                 if f.is_async { Ok(promise_val(out)) } else { Ok(out) }
             }
             JsVal::Obj(o) => {
@@ -2184,7 +2508,14 @@ impl<'a, 'h> Interp<'a, 'h> {
                 if kind_tag == "console" {
                     if name == "log" || name == "info" || name == "warn" || name == "error" || name == "debug" {
                         let mut parts = Vec::new();
-                        for a in &args { parts.push(a.to_str()); }
+                        for a in &args {
+                            let t = if let JsVal::Obj(o) = a {
+                                if let ObjKind::Plain(m) = &o.borrow().kind {
+                                    if let Some(msg) = m.get("message") { msg.to_str() } else { a.to_str() }
+                                } else { a.to_str() }
+                            } else { a.to_str() };
+                            parts.push(t);
+                        }
                         let msg = parts.join(" ");
                         self.vm.host.log("WebView", &msg);
                     }
@@ -2259,6 +2590,53 @@ impl<'a, 'h> Interp<'a, 'h> {
                         _ => return Ok(JsVal::Undefined),
                     }
                 }
+                if kind_tag == "Array" {
+                    match name.as_str() {
+                        "isArray" => {
+                            let v = args.get(0).cloned().unwrap_or(JsVal::Undefined);
+                            let is = matches!(&v, JsVal::Obj(o) if matches!(o.borrow().kind, ObjKind::Array(_)));
+                            return Ok(JsVal::Bool(is));
+                        }
+                        "from" => {
+                            let src = args.get(0).cloned().unwrap_or(JsVal::Undefined);
+                            let mut out = Vec::new();
+                            match &src {
+                                JsVal::Obj(o) => match &o.borrow().kind {
+                                    ObjKind::Array(a) => { out = a.clone(); }
+                                    ObjKind::Plain(m) => { if let Some(JsVal::Num(n)) = m.get("length") { for i in 0..(*n as usize) { out.push(self.get_prop(&src, &i.to_string()).unwrap_or(JsVal::Undefined)); } } }
+                                    _ => {}
+                                },
+                                JsVal::Str(sv) => { for c in sv.chars() { out.push(JsVal::Str(c.to_string())); } }
+                                _ => {}
+                            }
+                            if let Some(mapf) = args.get(1).cloned() {
+                                if !matches!(mapf, JsVal::Undefined | JsVal::Null) {
+                                    let mut mapped = Vec::new();
+                                    for (i, v) in out.into_iter().enumerate() { mapped.push(self.invoke(mapf.clone(), None, String::new(), alloc::vec![v, JsVal::Num(i as f64)]).unwrap_or(JsVal::Undefined)); }
+                                    out = mapped;
+                                }
+                            }
+                            return Ok(obj(ObjKind::Array(out)));
+                        }
+                        "of" => return Ok(obj(ObjKind::Array(args.clone()))),
+                        _ => return Ok(JsVal::Undefined),
+                    }
+                }
+                if kind_tag == "Proxy" {
+                    if name == "revocable" {
+                        let target = args.get(0).cloned().unwrap_or(JsVal::Undefined);
+                        let handler = args.get(1).cloned().unwrap_or(JsVal::Undefined);
+                        let mut m = BTreeMap::new();
+                        m.insert(String::from("__proxy_target"), target);
+                        m.insert(String::from("__proxy_handler"), handler);
+                        let proxy = obj(ObjKind::Plain(m));
+                        let mut res = BTreeMap::new();
+                        res.insert(String::from("proxy"), proxy);
+                        res.insert(String::from("revoke"), JsVal::Func(Rc::new(Func { name: String::from("__noop"), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false })));
+                        return Ok(obj(ObjKind::Plain(res)));
+                    }
+                    return Ok(JsVal::Undefined);
+                }
                 if kind_tag == "Symbol" {
                     return Ok(match name.as_str() {
                         "for" => JsVal::Str(format!("Symbol({})", args.get(0).map(|v| v.to_str()).unwrap_or_default())),
@@ -2313,9 +2691,17 @@ impl<'a, 'h> Interp<'a, 'h> {
                             return Ok(obj(ObjKind::Array(out)));
                         }
                         "assign" => {
-                            if let (Some(JsVal::Obj(t)), Some(JsVal::Obj(src))) = (args.get(0), args.get(1)) {
-                                let props: Vec<(String, JsVal)> = match &src.borrow().kind { ObjKind::Plain(m) => m.iter().map(|(k, v)| (k.clone(), v.clone())).collect(), _ => Vec::new() };
-                                if let ObjKind::Plain(ref mut tm) = t.borrow_mut().kind { for (k, v) in props { tm.insert(k, v); } }
+                            if let Some(JsVal::Obj(t)) = args.get(0) {
+                                // Copy all enumerable props from every source (in order).
+                                for src in args.iter().skip(1) {
+                                    let props: Vec<(String, JsVal)> = match src {
+                                        JsVal::Obj(so) => match &so.borrow().kind { ObjKind::Plain(m) => m.iter().map(|(k, v)| (k.clone(), v.clone())).collect(), _ => Vec::new() },
+                                        _ => Vec::new(),
+                                    };
+                                    if let ObjKind::Plain(ref mut tm) = t.borrow_mut().kind {
+                                        for (k, v) in props { if k != "__proto__" && k != "__proto_null" { tm.insert(k, v); } }
+                                    }
+                                }
                             }
                             return Ok(args.get(0).cloned().unwrap_or(JsVal::Undefined));
                         }
@@ -2512,6 +2898,14 @@ impl<'a, 'h> Interp<'a, 'h> {
                 }
                 if kind_tag == "Math" {
                     let n = args.get(0).map(|v| v.to_num()).unwrap_or(0.0);
+                    match name.as_str() {
+                        "clz32" => return Ok(JsVal::Num((n as u32).leading_zeros() as f64)),
+                        "imul" => { let a = n as i32; let b = args.get(1).map(|v| v.to_num() as i32).unwrap_or(0); return Ok(JsVal::Num(a.wrapping_mul(b) as f64)); }
+                        "sign" => return Ok(JsVal::Num(if n > 0.0 { 1.0 } else if n < 0.0 { -1.0 } else { 0.0 })),
+                        "trunc" => return Ok(JsVal::Num(if n < 0.0 { crate::mathutil::ceil(n) } else { crate::mathutil::floor(n) })),
+                        "log" => return Ok(JsVal::Num(crate::mathutil::ln(n))),
+                        _ => {}
+                    }
                     let r = match name.as_str() {
                         "floor" => crate::mathutil::floor(n), "ceil" => crate::mathutil::ceil(n), "round" => crate::mathutil::floor(n + 0.5), "abs" => if n < 0.0 { -n } else { n },
                         "max" => args.iter().map(|v| v.to_num()).fold(f64::NEG_INFINITY, f64::max),
@@ -2566,6 +2960,12 @@ impl<'a, 'h> Interp<'a, 'h> {
             }
             if name == "name" { return Ok(JsVal::Str(f.name.clone())); }
             if name == "length" { return Ok(JsVal::Num(f.params.len() as f64)); }
+            {
+                let key = Rc::as_ptr(&f) as usize;
+                if let Some(st) = self.state.class_statics.get(&key) {
+                    if let Some(v) = st.get(name) { return Ok(v.clone()); }
+                }
+            }
             if matches!(name, "call" | "apply" | "bind") {
                 let bf = Func { name: format!("\u{1}fn\u{1}{}", name), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false };
                 return Ok(JsVal::Func(Rc::new(bf)));
@@ -2644,7 +3044,8 @@ impl<'a, 'h> Interp<'a, 'h> {
                 }
                 if let Some(v) = is_promise(base) {
                     if name == "then" || name == "catch" || name == "finally" {
-                        let f = Func { name: String::from("__promise_then"), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false };
+                        let fname = if name == "catch" { "__promise_catch" } else if name == "finally" { "__promise_finally" } else { "__promise_then" };
+                        let f = Func { name: String::from(fname), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false };
                         let _ = v;
                         return Ok(JsVal::Func(Rc::new(f)));
                     }
@@ -2666,6 +3067,17 @@ impl<'a, 'h> Interp<'a, 'h> {
                         Ok(JsVal::Func(Rc::new(f)))
                     }
                     ObjKind::Plain(m) => {
+                        if let Some(tgt) = m.get("__proxy_target").cloned() {
+                            if let Some(JsVal::Obj(ho)) = m.get("__proxy_handler").cloned() {
+                                let getf = if let ObjKind::Plain(hm) = &ho.borrow().kind { hm.get("get").cloned() } else { None };
+                                if let Some(gf) = getf {
+                                    if let Ok(r) = self.invoke(gf, Some(JsVal::Obj(ho)), String::from("get"), alloc::vec![tgt.clone(), JsVal::Str(String::from(name))]) {
+                                        if !matches!(r, JsVal::Undefined) { return Ok(r); }
+                                    }
+                                }
+                            }
+                            return self.get_prop(&tgt, name);
+                        }
                         if let Some(v) = m.get(name) { return Ok(v.clone()); }
                         if name == "hasOwnProperty" || name == "toString" || name == "valueOf" {
                             let f = Func { name: format!("\u{1}objp\u{1}{}", name), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false };
@@ -2687,10 +3099,19 @@ impl<'a, 'h> Interp<'a, 'h> {
                             let f = Func { name: format!("\u{1}mo\u{1}{}", name), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false };
                             return Ok(JsVal::Func(Rc::new(f)));
                         }
-                        if let Some(JsVal::Obj(po)) = m.get("__proto__") {
-                            if let ObjKind::Plain(pm) = &po.borrow().kind {
-                                if let Some(v) = pm.get(name) { return Ok(v.clone()); }
-                            }
+                        let mut proto = m.get("__proto__").cloned();
+                        let mut guard = 0;
+                        while let Some(JsVal::Obj(po)) = proto {
+                            guard += 1; if guard > 32 { break; }
+                            let (found, next) = {
+                                let b = po.borrow();
+                                match &b.kind {
+                                    ObjKind::Plain(pm) => (pm.get(name).cloned(), pm.get("__proto__").cloned()),
+                                    _ => (None, None),
+                                }
+                            };
+                            if let Some(v) = found { return Ok(v); }
+                            proto = next;
                         }
                         Ok(JsVal::Undefined)
                     }
@@ -2715,8 +3136,14 @@ impl<'a, 'h> Interp<'a, 'h> {
                         if n == "window" {
                             let v = self.window_prop(name);
                             if !matches!(v, JsVal::Undefined) { return Ok(v); }
-                            let f = Func { name: format!("\u{1}win\u{1}{}", name), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false };
-                            return Ok(JsVal::Func(Rc::new(f)));
+                            // Known window methods keep returning callable markers;
+                            // unknown properties (e.g. CapacitorCustomPlatform) must
+                            // be undefined so feature detection works.
+                            if matches!(name, "addEventListener" | "removeEventListener" | "dispatchEvent" | "fetch" | "setTimeout" | "clearTimeout" | "setInterval" | "clearInterval" | "requestAnimationFrame" | "cancelAnimationFrame" | "requestIdleCallback" | "cancelIdleCallback" | "getComputedStyle" | "matchMedia" | "atob" | "btoa" | "scrollTo" | "scrollBy" | "open" | "close" | "focus" | "blur" | "postMessage" | "getSelection" | "queueMicrotask") {
+                                let f = Func { name: format!("\u{1}win\u{1}{}", name), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false };
+                                return Ok(JsVal::Func(Rc::new(f)));
+                            }
+                            return Ok(JsVal::Undefined);
                         }
                         if n == "modhelper" {
                             // `__export`, `__mod`, `__modns` are callable globals:
@@ -2731,8 +3158,9 @@ impl<'a, 'h> Interp<'a, 'h> {
                         // Static methods on builtin namespaces (Math.*, JSON.*,
                         // Promise.*, Object.*, console.*): return a marker function
                         // dispatched by `invoke` with the namespace receiver.
-                        let f = Func { name: format!("\u{1}nat\u{1}{}", name), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false };
-                        return Ok(JsVal::Func(Rc::new(f)));
+                        let f = Rc::new(Func { name: format!("\u{1}nat\u{1}{}", name), params: Vec::new(), body: Vec::new(), env: self.state.env.clone(), is_async: false });
+                        self.state.native_receivers.insert(Rc::as_ptr(&f) as usize, base.clone());
+                        return Ok(JsVal::Func(f));
                     }
                     ObjKind::Bridge(_) => Ok(JsVal::Undefined),
                 }
@@ -2751,13 +3179,33 @@ impl<'a, 'h> Interp<'a, 'h> {
                 self.state.cookies = v.to_str();
                 return Ok(());
             }
+            if matches!(&o.borrow().kind, ObjKind::Native(n) if n == "window") {
+                self.state.window_props.insert(String::from(name), v);
+                return Ok(());
+            }
         }
         if let JsVal::Func(f) = base {
+            let key = Rc::as_ptr(&f) as usize;
             if name == "prototype" {
-                let key = Rc::as_ptr(&f) as usize;
                 self.state.func_protos.insert(key, v);
+            } else {
+                self.state.class_statics.entry(key).or_insert_with(BTreeMap::new).insert(String::from(name), v);
             }
             return Ok(());
+        }
+        if let JsVal::Obj(o) = base {
+            if let ObjKind::Plain(m) = &o.borrow().kind {
+                if let Some(tgt) = m.get("__proxy_target").cloned() {
+                    if let Some(JsVal::Obj(ho)) = m.get("__proxy_handler").cloned() {
+                        let setf = if let ObjKind::Plain(hm) = &ho.borrow().kind { hm.get("set").cloned() } else { None };
+                        if let Some(sf) = setf {
+                            let _ = self.invoke(sf, Some(JsVal::Obj(ho)), String::from("set"), alloc::vec![tgt.clone(), JsVal::Str(String::from(name)), v.clone()]);
+                            return Ok(());
+                        }
+                    }
+                    return self.set_prop(&tgt, name, v);
+                }
+            }
         }
         if let Some(id) = node_id_of(base) {
             match name {
@@ -2877,6 +3325,7 @@ impl<'a, 'h> Interp<'a, 'h> {
         }
     }
     fn window_prop(&mut self, name: &str) -> JsVal {
+        if let Some(v) = self.state.window_props.get(name) { return v.clone(); }
         match name {
             "document" => self.state.doc_obj.clone(),
             "location" => {
@@ -2907,6 +3356,17 @@ impl<'a, 'h> Interp<'a, 'h> {
     }
     fn node_method(&mut self, id: usize, name: &str, args: &[JsVal]) -> Result<JsVal, VmError> {
         match name {
+            "getRootNode" => {
+                // The document root is the Document node, not <html>/<body>.
+                let mut cur = id;
+                loop {
+                    if cur == 1 || cur == 2 || cur == 3 { return Ok(self.state.doc_obj.clone()); }
+                    let p = match &self.state.dom.nodes[cur] { ObjKind::Node { parent, .. } => *parent, _ => usize::MAX };
+                    if p == usize::MAX || p == 0 { break; }
+                    cur = p;
+                }
+                return Ok(self.wrap_node(cur));
+            }
             "appendChild" => {
                 let c = args.get(0).and_then(node_id_of);
                 if let Some(c) = c { self.state.dom.append_child(id, c); }
@@ -3179,9 +3639,16 @@ impl<'a, 'h> Interp<'a, 'h> {
             }
             "toString" => {
                 let radix = args.get(0).map(|v| v.to_num() as i64).unwrap_or(10);
-                if radix == 10 { return JsVal::Str(JsVal::Num(n).to_str()); }
-                if radix == 16 { return JsVal::Str(format!("{:x}", n as i64)); }
-                JsVal::Str(JsVal::Num(n).to_str())
+                if radix == 10 || !(2..=36).contains(&radix) { return JsVal::Str(JsVal::Num(n).to_str()); }
+                let digits = b"0123456789abcdefghijklmnopqrstuvwxyz";
+                let neg = n < 0.0;
+                let mut v = if neg { -n } else { n } as u64;
+                if v == 0 { return JsVal::Str(String::from("0")); }
+                let mut out: Vec<u8> = Vec::new();
+                while v > 0 { out.push(digits[(v % radix as u64) as usize]); v /= radix as u64; }
+                if neg { out.push(b'-'); }
+                out.reverse();
+                JsVal::Str(String::from_utf8_lossy(&out).into_owned())
             }
             "toPrecision" => JsVal::Str(JsVal::Num(n).to_str()),
             "valueOf" => JsVal::Num(n),
@@ -3230,6 +3697,95 @@ impl<'a, 'h> Interp<'a, 'h> {
             }
         }
         None
+    }
+    /// Resolve a possibly dotted value path in the current environment.
+    fn resolve_path(&mut self, path: &str) -> Option<JsVal> {
+        let mut parts = path.split('.');
+        let first = parts.next()?;
+        let mut cur = self.state.env.get(first)?;
+        for part in parts {
+            cur = self.get_prop(&cur, part).ok()?;
+            if matches!(cur, JsVal::Undefined) { return None; }
+        }
+        Some(cur)
+    }
+    fn init_class_fields(&mut self, inst: &JsVal, def: &ClassDef) -> Result<(), VmError> {
+        if def.fields.is_empty() { return Ok(()); }
+        let prev = self.state.env.clone();
+        let env = prev.child();
+        env.declare("this", inst.clone());
+        self.state.env = env;
+        let mut vals: Vec<(String, JsVal)> = Vec::new();
+        for (nm, init) in &def.fields {
+            let v = match init { Some(e) => self.eval(e).unwrap_or(JsVal::Undefined), None => JsVal::Undefined };
+            vals.push((nm.clone(), v));
+        }
+        self.state.env = prev;
+        if let JsVal::Obj(io) = inst {
+            if let ObjKind::Plain(ref mut im) = io.borrow_mut().kind {
+                for (k, v) in vals { im.insert(k, v); }
+            }
+        }
+        Ok(())
+    }
+    fn make_class(&mut self, name: &str, sup: Option<String>, members: Vec<ClassMember>) -> Result<JsVal, VmError> {
+        let super_ctor: Option<JsVal> = match &sup { Some(path) => self.resolve_path(path), None => None };
+        // Prototype object with methods and accessors.
+        let proto = obj(ObjKind::Plain(BTreeMap::new()));
+        let super_proto: Option<JsVal> = match &super_ctor {
+            Some(JsVal::Func(sf)) => {
+                let k = Rc::as_ptr(sf) as usize;
+                self.state.func_protos.get(&k).cloned()
+            }
+            Some(JsVal::Obj(so)) => {
+                let b = so.borrow();
+                match &b.kind { ObjKind::Plain(m) => m.get("prototype").cloned(), _ => None }
+            }
+            _ => None,
+        };
+        if let Some(sp) = super_proto {
+            if let JsVal::Obj(po) = &proto { if let ObjKind::Plain(ref mut pm) = po.borrow_mut().kind { pm.insert(String::from("__proto__"), sp); } }
+        }
+        let mut ctor_member: Option<(Vec<String>, Vec<Stmt>)> = None;
+        let mut fields: Vec<(String, Option<Expr>)> = Vec::new();
+        let mut statics: BTreeMap<String, JsVal> = BTreeMap::new();
+        let mut accessors: Vec<(String, bool, JsVal)> = Vec::new();
+        let class_env = self.state.env.clone();
+        for mem in members {
+            match mem {
+                ClassMember::Method(mn, params, body, is_static) => {
+                    let is_async_m = mn.starts_with("\u{1}async\u{1}");
+                    let is_get = mn.starts_with("\u{1}get\u{1}");
+                    let is_set = mn.starts_with("\u{1}set\u{1}");
+                    let real = if is_async_m { mn[7..].to_string() } else if is_get || is_set { mn[3..].to_string() } else { mn.clone() };
+                    let f = JsVal::Func(Rc::new(Func { name: real.clone(), params: params.clone(), body: body.clone(), env: class_env.clone(), is_async: is_async_m }));
+                    if real == "constructor" && !is_static { ctor_member = Some((params, body)); continue; }
+                    if is_static { statics.insert(real.clone(), f); }
+                    else if is_get || is_set { accessors.push((real, is_get, f)); }
+                    else { if let JsVal::Obj(po) = &proto { if let ObjKind::Plain(ref mut pm) = po.borrow_mut().kind { pm.insert(real, f); } } }
+                }
+                ClassMember::Field(fn_, init, is_static) => {
+                    if is_static {
+                        let v = match &init { Some(e) => self.eval(e)?, None => JsVal::Undefined };
+                        statics.insert(fn_, v);
+                    } else { fields.push((fn_, init)); }
+                }
+            }
+        }
+        for (nm, is_get, f) in accessors {
+            if let JsVal::Obj(po) = &proto { if let ObjKind::Plain(ref mut pm) = po.borrow_mut().kind { pm.insert(nm, f); } }
+        }
+        // Constructor body: explicit constructor or implicit `super(...args)`.
+        let (params, body) = match ctor_member {
+            Some(c) => c,
+            None => (Vec::new(), Vec::new()),
+        };
+        let ctor = Rc::new(Func { name: String::from(name), params, body, env: class_env, is_async: false });
+        let key = Rc::as_ptr(&ctor) as usize;
+        self.state.func_protos.insert(key, proto);
+        self.state.class_statics.insert(key, statics);
+        self.state.class_defs.insert(key, ClassDef { super_ctor, fields });
+        Ok(JsVal::Func(ctor))
     }
     fn dispatch_document_call(&mut self, name: &str, args: &[JsVal]) -> Result<JsVal, VmError> {
         match name {
@@ -3311,6 +3867,12 @@ impl<'a, 'h> Interp<'a, 'h> {
                 Ok(JsVal::Str(o))
             }
             "decodeURIComponent" => Ok(JsVal::Str(args.get(0).map(|v| v.to_str()).unwrap_or_default())),
+            "Error" | "TypeError" | "RangeError" | "ReferenceError" | "SyntaxError" | "URIError" => {
+                let msg = args.get(0).map(|v| v.to_str()).unwrap_or_default();
+                Ok(obj(ObjKind::Plain({
+                    let mut m = BTreeMap::new(); m.insert(String::from("message"), JsVal::Str(msg)); m.insert(String::from("name"), JsVal::Str(String::from(name))); m
+                })))
+            }
             "String" => Ok(JsVal::Str(args.get(0).map(|v| v.to_str()).unwrap_or_default())),
             "Number" => Ok(JsVal::Num(args.get(0).map(|v| v.to_num()).unwrap_or(0.0))),
             "Boolean" => Ok(JsVal::Bool(args.get(0).map(|v| v.truthy()).unwrap_or(false))),
@@ -3411,6 +3973,8 @@ impl JsState {
         env.declare("__export", helper);
         env.declare("Promise", obj(ObjKind::Native(String::from("Promise"))));
         env.declare("Object", obj(ObjKind::Native(String::from("Object"))));
+        env.declare("Array", obj(ObjKind::Native(String::from("Array"))));
+        env.declare("Proxy", obj(ObjKind::Native(String::from("Proxy"))));
         env.declare("Symbol", obj(ObjKind::Native(String::from("Symbol"))));
         env.declare("localStorage", obj(ObjKind::Native(String::from("storage"))));
         env.declare("sessionStorage", obj(ObjKind::Native(String::from("storage"))));
@@ -3425,7 +3989,7 @@ impl JsState {
             let f = Func { name: format!("\u{1}glob\u{1}{}", tname), params: Vec::new(), body: Vec::new(), env: env.clone(), is_async: false };
             env.declare(tname, JsVal::Func(Rc::new(f)));
         }
-        JsState { dom: Dom::new(), env, window_obj, doc_obj, timers: Vec::new(), now: 0.0, modules: BTreeMap::new(), last_resolved: None, storage: BTreeMap::new(), func_protos: BTreeMap::new(), cookies: String::new(), bound_funcs: BTreeMap::new() }
+        JsState { dom: Dom::new(), env, window_obj, doc_obj, timers: Vec::new(), now: 0.0, modules: BTreeMap::new(), last_resolved: None, storage: BTreeMap::new(), func_protos: BTreeMap::new(), cookies: String::new(), bound_funcs: BTreeMap::new(), native_receivers: BTreeMap::new(), node_refs: RefCell::new(BTreeMap::new()), class_defs: BTreeMap::new(), class_statics: BTreeMap::new(), window_props: BTreeMap::new() }
     }
 }
 
@@ -3447,7 +4011,7 @@ pub fn eval_script(vm: &mut Vm, state: &mut JsState, script: &str, bridges: &BTr
         let v = JsVal::Obj(Rc::new(RefCell::new(Obj { kind: ObjKind::Bridge(*objref), desc: BTreeMap::new() })));
         state.env.declare(name, v);
     }
-    let mut it = Interp { vm, state, depth: 0, steps: 0, last_returned: false };
+    let mut it = Interp { vm, state, depth: 0, steps: 0, last_returned: false, pending_throw: None, call_stack: Vec::new(), loop_label: None };
     let before_exports: usize = it.state.modules.values().map(|m| match m { JsVal::Obj(o) => match &o.borrow().kind { ObjKind::Plain(p) => p.len(), _ => 0 }, _ => 0 }).sum();
     match it.run_program(&prog) {
         Ok(v) => {
@@ -3468,7 +4032,7 @@ pub fn eval_script(vm: &mut Vm, state: &mut JsState, script: &str, bridges: &BTr
 /// Dispatch a method call on a document/window native object (used when the
 /// evaluator calls `document.getElementById(...)` etc.).
 pub fn call_native_method(vm: &mut Vm, state: &mut JsState, kind: &str, name: &str, args: &[JsVal]) -> JsVal {
-    let mut it = Interp { vm, state, depth: 0, steps: 0, last_returned: false };
+    let mut it = Interp { vm, state, depth: 0, steps: 0, last_returned: false, pending_throw: None, call_stack: Vec::new(), loop_label: None };
     let r = if kind == "document" { it.dispatch_document_call(name, args) } else { it.dispatch_global_call(name, args) };
     r.unwrap_or(JsVal::Undefined)
 }
@@ -3970,3 +4534,21 @@ pub fn native_webview_eval(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = vm.alloc_string(&s);
     Ok(Val::Ref(r))
 }
+
+
+pub fn count_top_stmts(script: &str) -> usize {
+    let toks = lex(script);
+    let mut p = Parser { toks, pos: 0 };
+    let mut n = 0;
+    while *p.peek() != Tok::Eof {
+        let before = p.pos;
+        let _ = p.stmt();
+        if p.pos == before { p.pos += 1; }
+        n += 1;
+    }
+    n
+}
+
+
+
+
