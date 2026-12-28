@@ -104,6 +104,19 @@ open class AccountManager {
     open fun getAccounts(): Array<Account> = accountsValue.toTypedArray()
     open fun getAccountsByType(type: String?): Array<Account> = accountsValue.filter { it.type == type }.toTypedArray()
     open fun getAccountsByTypeAndFeatures(type: String?, features: Array<String>?, callback: AccountManagerCallback<Array<Account>>?, handler: Handler?) { }
+    open fun addAccountExplicitlyWithVisibility(account: Account?, password: String?, extras: Bundle?, visibility: java.util.Map<*, *>?): Boolean = addAccountExplicitly(account, password, extras)
+    open fun addAccountExplicitly(account: Account?, password: String?, userdata: Bundle?): Boolean {
+        if (account == null) return false
+        if (!accountsValue.contains(account)) accountsValue.add(account)
+        if (password != null) setPassword(account, password)
+        if (userdata != null) {
+            for (k in userdata.keySet()) {
+                val v = userdata.get(k)
+                if (v is String) userData[key(account, k)] = v
+            }
+        }
+        return true
+    }
     open fun getUserData(account: Account?, key: String?): String? = userData[key(account, key)]
     open fun setUserData(account: Account?, key: String?, value: String?) {
         if (account == null || key == null) return

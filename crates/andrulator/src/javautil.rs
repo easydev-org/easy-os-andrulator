@@ -1198,6 +1198,17 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/util/Optional;", "isEmpty", "()Z", ACC_PUBLIC, native_optional_is_empty);
     vm.reg_method("Ljava/util/Optional;", "get", "()Ljava/lang/Object;", ACC_PUBLIC, native_optional_get);
     vm.reg_method("Ljava/util/Optional;", "orElse", "(Ljava/lang/Object;)Ljava/lang/Object;", ACC_PUBLIC, native_optional_or_else);
+    vm.reg_method("Ljava/util/Optional;", "orElseGet", "(Ljava/util/function/Supplier;)Ljava/lang/Object;", ACC_PUBLIC, native_optional_or_else_get);
+    vm.reg_method("Ljava/util/Optional;", "orElseThrow", "()Ljava/lang/Object;", ACC_PUBLIC, native_optional_or_else_throw);
+    vm.reg_method("Ljava/util/Optional;", "filter", "(Ljava/util/function/Predicate;)Ljava/util/Optional;", ACC_PUBLIC, native_optional_filter);
+    vm.reg_method("Ljava/util/Optional;", "map", "(Ljava/util/function/Function;)Ljava/util/Optional;", ACC_PUBLIC, native_optional_map);
+    vm.reg_method("Ljava/util/Optional;", "flatMap", "(Ljava/util/function/Function;)Ljava/util/Optional;", ACC_PUBLIC, native_optional_flat_map);
+    vm.reg_method("Ljava/util/Optional;", "ifPresent", "(Ljava/util/function/Consumer;)V", ACC_PUBLIC, native_optional_if_present);
+    vm.reg_method("Ljava/util/Optional;", "ifPresentOrElse", "(Ljava/util/function/Consumer;Ljava/lang/Runnable;)V", ACC_PUBLIC, native_optional_if_present_or_else);
+    vm.reg_method("Ljava/util/Optional;", "stream", "()Ljava/util/stream/Stream;", ACC_PUBLIC, native_optional_stream);
+    vm.reg_method("Ljava/util/Optional;", "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_optional_equals);
+    vm.reg_method("Ljava/util/Optional;", "hashCode", "()I", ACC_PUBLIC, native_optional_hash);
+    vm.reg_method("Ljava/util/Optional;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_optional_to_string);
     vm.reg_class("Ljava/util/OptionalInt;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
     vm.reg_class("Ljava/util/OptionalLong;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
     vm.reg_class("Ljava/util/OptionalDouble;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);
@@ -6430,6 +6441,103 @@ fn native_optional_is_empty(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 fn native_optional_or_else(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let v = native_optional_get(vm, args)?;
     if v.as_ref() != 0 { Ok(v) } else { Ok(args.get(1).copied().unwrap_or(Val::Ref(0))) }
+}
+fn native_optional_or_else_get(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = native_optional_get(vm, args)?;
+    if v.as_ref() != 0 { return Ok(v); }
+    let sup = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    if sup == 0 { return Ok(Val::Ref(0)); }
+    vm.invoke_virtual(sup, "get()Ljava/lang/Object;", &[])
+}
+fn native_optional_or_else_throw(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = native_optional_get(vm, args)?;
+    if v.as_ref() != 0 { return Ok(v); }
+    Err(vm.make_exception("Ljava/util/NoSuchElementException;", "No value present"))
+}
+fn native_optional_filter(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let recv = args[0].as_ref();
+    let v = native_optional_get(vm, args)?;
+    if v.as_ref() == 0 { return Ok(Val::Ref(recv)); }
+    let pred = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    if pred == 0 { return Ok(Val::Ref(recv)); }
+    let keep = vm.invoke_virtual(pred, "test(Ljava/lang/Object;)Z", &[v])?.as_int() != 0;
+    if keep { Ok(Val::Ref(recv)) } else { native_optional_empty(vm, &[]) }
+}
+fn native_optional_map(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = native_optional_get(vm, args)?;
+    if v.as_ref() == 0 { return native_optional_empty(vm, &[]); }
+    let f = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    if f == 0 { return native_optional_empty(vm, &[]); }
+    let nv = vm.invoke_virtual(f, "apply(Ljava/lang/Object;)Ljava/lang/Object;", &[v])?;
+    if nv.as_ref() == 0 { return Ok(Val::Ref(vm.alloc_obj("Ljava/util/Optional;")?)); }
+    native_optional_of(vm, &[nv])
+}
+fn native_optional_flat_map(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = native_optional_get(vm, args)?;
+    if v.as_ref() == 0 { return native_optional_empty(vm, &[]); }
+    let f = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    if f == 0 { return native_optional_empty(vm, &[]); }
+    let res = vm.invoke_virtual(f, "apply(Ljava/lang/Object;)Ljava/lang/Object;", &[v])?;
+    if res.as_ref() == 0 { return Err(vm.make_exception("Ljava/lang/NullPointerException;", "flatMap returns null Optional")); }
+    Ok(res)
+}
+fn native_optional_if_present(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = native_optional_get(vm, args)?;
+    if v.as_ref() == 0 { return Ok(Val::Int(0)); }
+    let c = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    if c != 0 { let _ = vm.invoke_virtual(c, "accept(Ljava/lang/Object;)V", &[v]); }
+    Ok(Val::Int(0))
+}
+fn native_optional_if_present_or_else(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = native_optional_get(vm, args)?;
+    if v.as_ref() != 0 {
+        let c = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+        if c != 0 { let _ = vm.invoke_virtual(c, "accept(Ljava/lang/Object;)V", &[v]); }
+    } else {
+        let r = args.get(2).map(|v| v.as_ref()).unwrap_or(0);
+        if r != 0 { let _ = vm.invoke_virtual(r, "run()V", &[]); }
+    }
+    Ok(Val::Int(0))
+}
+fn native_optional_stream(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    use crate::vm::ObjData;
+    let v = native_optional_get(vm, args)?;
+    let list = vm.alloc_obj("Ljava/util/ArrayList;")?;
+    vm.invoke_virtual(list, "<init>()V", &[])?;
+    if v.as_ref() != 0 { let _ = vm.invoke_virtual(list, "add(Ljava/lang/Object;)Z", &[v]); }
+    let st = vm.alloc_obj("Ljava/util/stream/ReferencePipeline;")?;
+    let _ = vm.set_instance_field(st, "list", Val::Ref(list));
+    Ok(Val::Ref(st))
+}
+fn native_optional_equals(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let recv = args[0].as_ref();
+    let other = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    if recv == other { return Ok(Val::Int(1)); }
+    if other == 0 { return Ok(Val::Int(0)); }
+    let oc = vm.class_of(other).map(String::from).unwrap_or_default();
+    if oc != "Ljava/util/Optional;" { return Ok(Val::Int(0)); }
+    let a = vm.get_instance_field(recv, "value").ok().map(|v| v.as_ref()).unwrap_or(0);
+    let b = vm.get_instance_field(other, "value").ok().map(|v| v.as_ref()).unwrap_or(0);
+    if a == b { return Ok(Val::Int(1)); }
+    if a == 0 || b == 0 { return Ok(Val::Int(0)); }
+    let eq = vm.invoke_virtual(a, "equals(Ljava/lang/Object;)Z", &[Val::Ref(b)])?.as_int();
+    Ok(Val::Int(eq))
+}
+fn native_optional_hash(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = native_optional_get(vm, args)?;
+    if v.as_ref() == 0 { return Ok(Val::Int(0)); }
+    Ok(Val::Int(vm.invoke_virtual(v.as_ref(), "hashCode()I", &[])?.as_int()))
+}
+fn native_optional_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let v = native_optional_get(vm, args)?;
+    let s = if v.as_ref() == 0 { String::from("Optional.empty") } else {
+        let inner = match vm.invoke_virtual(v.as_ref(), "toString()Ljava/lang/String;", &[]) {
+            Ok(Val::Ref(r)) if r != 0 => vm.str_of(r).map(String::from).unwrap_or_default(),
+            _ => String::new(),
+        };
+        alloc::format!("Optional[{}]", inner)
+    };
+    let r = vm.alloc_string(&s); Ok(Val::Ref(r))
 }
 fn native_objects_require_non_null(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let o = args.get(0).copied().unwrap_or(Val::Ref(0));

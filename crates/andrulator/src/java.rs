@@ -884,7 +884,7 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_inst_field("Ljava/lang/Package;", "name", "Ljava/lang/String;");
     vm.reg_method("Ljava/lang/Package;", "getName", "()Ljava/lang/String;", ACC_PUBLIC, native_package_name);
     vm.reg_method("Ljava/lang/Package;", "getImplementationTitle", "()Ljava/lang/String;", ACC_PUBLIC, native_package_impl_title);
-    vm.reg_method("Ljava/lang/Class;", "getDeclaredMethods", "()[Ljava/lang/reflect/Method;", ACC_PUBLIC, native_class_get_methods);
+    vm.reg_method("Ljava/lang/Class;", "getDeclaredMethods", "()[Ljava/lang/reflect/Method;", ACC_PUBLIC, native_class_get_declared_methods);
     vm.reg_method("Ljava/lang/Class;", "getMethods", "()[Ljava/lang/reflect/Method;", ACC_PUBLIC, native_class_get_methods);
     vm.reg_method("Ljava/lang/Class;", "getDeclaredFields", "()[Ljava/lang/reflect/Field;", ACC_PUBLIC, native_class_get_fields);
     vm.reg_method("Ljava/lang/Class;", "getFields", "()[Ljava/lang/reflect/Field;", ACC_PUBLIC, native_class_get_fields);
@@ -9383,6 +9383,29 @@ fn native_class_get_fields(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
         vm.set_instance_field(f, "key", Val::Ref(ks))?;
         let _ = vm.set_instance_field(f, "modifiers", Val::Int(if *is_static { 0x0009 } else { 0x0001 }));
         if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data { a[i] = Val::Ref(f); }
+    }
+    Ok(Val::Ref(arr))
+}
+fn native_class_get_declared_methods(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // Class.getDeclaredMethods(): only methods declared by this class itself
+    // (no superclass methods). EventBus' SubscriberMethodFinder walks the
+    // superclass chain manually and treats duplicate subscriber methods as an
+    // error, so returning inherited methods here causes a spurious
+    // "already registered" exception.
+    let desc = vm.class_obj_desc(args[0].as_ref()).unwrap_or_default();
+    let _ = vm.ensure_hierarchy(&desc);
+    let mut out: Vec<(String, String, u32)> = Vec::new();
+    if let Some(c) = vm.class_info(&desc) {
+        for (k, m) in c.methods.iter() {
+            if k.starts_with('<') { continue; }
+            out.push((desc.clone(), k.clone(), m.access));
+        }
+    }
+    let arr = vm.alloc_array("[Ljava/lang/reflect/Method;", out.len(), Val::Ref(0))?;
+    for (i, (dc, k, acc)) in out.iter().enumerate() {
+        let m = make_method_obj(vm, dc, k)?;
+        let _ = vm.set_instance_field(m, "modifiers", Val::Int(*acc as i32));
+        if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data { a[i] = Val::Ref(m); }
     }
     Ok(Val::Ref(arr))
 }

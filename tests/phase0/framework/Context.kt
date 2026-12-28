@@ -134,6 +134,7 @@ open class Context {
         "jobscheduler" -> ensureService("Landroid/app/job/JobScheduler;")
         "connectivity" -> ensureService("Landroid/net/ConnectivityManager;")
         "storage" -> ensureService("Landroid/os/storage/StorageManager;")
+        "account" -> android.accounts.AccountManager.get(this)
         else -> ensureService("Landroid/content/" + name + ";")
     }
 
