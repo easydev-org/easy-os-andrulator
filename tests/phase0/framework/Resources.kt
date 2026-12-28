@@ -69,25 +69,82 @@ open class Resources {
     fun getColor(id: Int): Int = nativeGetColor(id)
     fun getString(id: Int, vararg args: Any?): String = formatString(nativeGetString(id), args)
     private fun formatString(fmt: String, args: Array<out Any?>): String {
-        val b = StringBuilder(); var i = 0; var ai = 0
+        val b = StringBuilder(); var i = 0; var nextArg = 0
         while (i < fmt.length) {
             val c = fmt[i]
             if (c == '%' && i + 1 < fmt.length) {
-                val n = fmt[i + 1]
-                when (n) {
-                    's' -> { if (ai < args.size) b.append(args[ai]?.toString() ?: "null"); ai++; i += 2 }
-                    'd' -> {
-                        var j = i + 2
-                        while (j < fmt.length && (fmt[j].isDigit() || fmt[j] == 'l')) j++
-                        val v = if (ai < args.size) (args[ai] as? Number)?.toLong() ?: 0L else 0L
-                        ai++; b.append(v.toString()); i = j
-                    }
-                    '%' -> { b.append('%'); i += 2 }
-                    else -> { b.append(c); i++ }
+                var j = i + 1
+                if (fmt[j] == '%') { b.append('%'); i = j + 1; continue }
+                if (fmt[j] == 'n') { b.append('\n'); i = j + 1; continue }
+                val specStart = j
+                // positional argument index: %1$s
+                var explicitIdx = -1
+                var k = j
+                while (k < fmt.length && fmt[k].isDigit()) k++
+                if (k > j && k < fmt.length && fmt[k] == '$') {
+                    explicitIdx = fmt.substring(j, k).toIntOrNull()?.minus(1) ?: -1
+                    j = k + 1
                 }
+                var left = false; var zero = false; var plus = false; var space = false
+                while (j < fmt.length) {
+                    when (fmt[j]) {
+                        '-' -> { left = true; j++ }
+                        '0' -> { zero = true; j++ }
+                        '+' -> { plus = true; j++ }
+                        ' ' -> { space = true; j++ }
+                        '#', ',', '(' -> { j++ }
+                        else -> { break }
+                    }
+                }
+                var width = 0
+                while (j < fmt.length && fmt[j].isDigit()) { width = width * 10 + (fmt[j] - '0'); j++ }
+                var prec = -1
+                if (j < fmt.length && fmt[j] == '.') {
+                    j++; prec = 0
+                    while (j < fmt.length && fmt[j].isDigit()) { prec = prec * 10 + (fmt[j] - '0'); j++ }
+                }
+                while (j < fmt.length && (fmt[j] == 'l' || fmt[j] == 't' || fmt[j] == 'T')) j++
+                if (j >= fmt.length) { b.append(fmt.substring(specStart - 1)); break }
+                val conv = fmt[j]; j++
+                val ai = if (explicitIdx >= 0) explicitIdx else { val a = nextArg; nextArg++; a }
+                val arg = if (ai >= 0 && ai < args.size) args[ai] else null
+                var out: String = when (conv) {
+                    's', 'S' -> arg?.toString() ?: "null"
+                    'd' -> ((arg as? Number)?.toLong() ?: arg?.toString()?.trim()?.toLongOrNull() ?: 0L).toString()
+                    'x', 'X' -> { val v = (arg as? Number)?.toLong() ?: 0L; val h = java.lang.Long.toHexString(v); if (conv == 'X') h.uppercase() else h }
+                    'o' -> java.lang.Long.toOctalString((arg as? Number)?.toLong() ?: 0L)
+                    'f' -> { val d = (arg as? Number)?.toDouble() ?: 0.0; val p = if (prec >= 0) prec else 6; fmtFixed(d, p) }
+                    'b', 'B' -> (arg?.let { if (it is Boolean) it else true } ?: false).toString()
+                    'c', 'C' -> arg?.toString() ?: ""
+                    else -> "%" + fmt.substring(specStart, j)
+                }
+                if (prec >= 0 && (conv == 's' || conv == 'S') && out.length > prec) out = out.substring(0, prec)
+                if (conv == 'S') out = out.uppercase()
+                if (conv == 'd' && arg is Number && arg.toLong() >= 0) {
+                    if (plus) out = "+" + out else if (space) out = " " + out
+                }
+                if (conv == 'f' && (arg as? Number)?.toDouble()?.let { it >= 0.0 && !it.isNaN() } == true) {
+                    if (plus) out = "+" + out else if (space) out = " " + out
+                }
+                if (width > out.length) {
+                    val pad = width - out.length
+                    out = if (left) out + " ".repeat(pad) else if (zero && conv in "dxXof") "0".repeat(pad) + out else " ".repeat(pad) + out
+                }
+                b.append(out); i = j
             } else { b.append(c); i++ }
         }
         return b.toString()
+    }
+    private fun fmtFixed(d: Double, p: Int): String {
+        // Minimal fixed-point formatting (avoids relying on Locale-aware APIs).
+        val neg = d < 0.0
+        val a = if (neg) -d else d
+        val scale = Math.pow(10.0, p.toDouble())
+        val scaled = Math.round(a * scale)
+        val ip = scaled / scale.toLong()
+        val fp = scaled % scale.toLong()
+        val fs = fp.toString().padStart(p, '0')
+        return (if (neg) "-" else "") + ip.toString() + (if (p > 0) "." + fs else "")
     }
     fun getDisplayMetrics(): DisplayMetrics = metrics
     fun getConfiguration(): Configuration = config
