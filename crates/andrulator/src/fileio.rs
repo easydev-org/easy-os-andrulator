@@ -401,6 +401,17 @@ fn fis_get_channel(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Ref(ch))
 }
 fn fd_valid(_vm: &mut Vm, _a: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(1)) }
+fn stream_get_fd(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    // FileOutputStream/FileInputStream.getFD(): return a stable non-null
+    // FileDescriptor per stream (DataStore/Okio call fd.sync() on it).
+    let r = a[0].as_ref();
+    if let Ok(Val::Ref(fd)) = vm.get_instance_field(r, "fd") {
+        if fd != 0 { return Ok(Val::Ref(fd)); }
+    }
+    let fd = vm.alloc_obj("Ljava/io/FileDescriptor;")?;
+    let _ = vm.set_instance_field(r, "fd", Val::Ref(fd));
+    Ok(Val::Ref(fd))
+}
 
 fn raf_init(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
     let recv = a[0].as_ref();
@@ -1166,7 +1177,8 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/io/FileOutputStream;", "flush", "()V", ACC_PUBLIC, fos_flush);
     vm.reg_method("Ljava/io/FileOutputStream;", "close", "()V", ACC_PUBLIC, fos_close);
     vm.reg_method("Ljava/io/FileOutputStream;", "getChannel", "()Ljava/nio/channels/FileChannel;", ACC_PUBLIC, fos_get_channel);
-    vm.reg_method("Ljava/io/FileOutputStream;", "getFD", "()Ljava/io/FileDescriptor;", ACC_PUBLIC, nullref);
+    vm.reg_inst_field("Ljava/io/FileOutputStream;", "fd", "Ljava/io/FileDescriptor;");
+    vm.reg_method("Ljava/io/FileOutputStream;", "getFD", "()Ljava/io/FileDescriptor;", ACC_PUBLIC, stream_get_fd);
 
     // FileInputStream
     vm.reg_class("Ljava/io/FileInputStream;", Some("Ljava/io/InputStream;"), &[], ACC_PUBLIC);
@@ -1185,7 +1197,8 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/io/FileInputStream;", "available", "()I", ACC_PUBLIC, fis_available);
     vm.reg_method("Ljava/io/FileInputStream;", "close", "()V", ACC_PUBLIC, fos_close);
     vm.reg_method("Ljava/io/FileInputStream;", "getChannel", "()Ljava/nio/channels/FileChannel;", ACC_PUBLIC, fis_get_channel);
-    vm.reg_method("Ljava/io/FileInputStream;", "getFD", "()Ljava/io/FileDescriptor;", ACC_PUBLIC, nullref);
+    vm.reg_inst_field("Ljava/io/FileInputStream;", "fd", "Ljava/io/FileDescriptor;");
+    vm.reg_method("Ljava/io/FileInputStream;", "getFD", "()Ljava/io/FileDescriptor;", ACC_PUBLIC, stream_get_fd);
 
     // RandomAccessFile
     vm.reg_class("Ljava/io/RandomAccessFile;", Some("Ljava/lang/Object;"), &["Ljava/io/Closeable;", "Ljava/io/DataOutput;", "Ljava/io/DataInput;"], ACC_PUBLIC);
