@@ -25,6 +25,12 @@ open class ActivityThread {
     private var frameTimeNanos: Long = 0
     private var frameCount: Int = 0
 
+    private val pendingResultStarts = HashMap<Activity, KeyedIntent>()
+    class KeyedIntent(val intent: Intent, val key: String)
+    fun deferResultStart(caller: Activity, intent: Intent) {
+        val comp = intent.getComponent()?.getClassName() ?: ""
+        pendingResultStarts[caller] = KeyedIntent(intent, comp)
+    }
     private val taskStack = ArrayList<String>()
     private val startedBy: ArrayList<Intent> = ArrayList()
     private fun application(): Application? = ActivityThread.currentApplication()
@@ -333,7 +339,15 @@ open class ActivityThread {
         if (tappedThisFrame) pumpWork(80)
         flushPendingStarts()
         while (top != null && top.isFinishing() && !top.isDestroyed()) {
+            val pending = pendingResultStarts.remove(top)
+            val wasRoot = activities.size > 0 && activities.get(0) === top
             finish(top)
+            if (pending != null && wasRoot) {
+                try {
+                    val target = Class.forName(pending.key).newInstance() as? Activity
+                    if (target != null) startActivityWith(null, pending.intent, target)
+                } catch (e: Throwable) { }
+            }
             worked = true
             break
         }

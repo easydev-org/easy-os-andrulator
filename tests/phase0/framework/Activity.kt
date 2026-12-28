@@ -232,10 +232,15 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
         val comp = compObj?.getClassName()
         val declared = try { android.content.pm.PackageManager(this).getActivities() } catch (e: Throwable) { emptyArray<String>() }
         val sameApp = comp != null && (comp.startsWith(packageName + ".") || declared.contains(comp))
-        // Same-app sub-activities started for a result (e.g. FirstRunActivity
-        // onboarding) are not launched here; legacy behavior keeps the caller
-        // active. External targets proceed below.
-        if (sameApp) return
+        // Same-app sub-activities started for a result (e.g. Nextcloud's
+        // FirstRunActivity onboarding) are deferred: legacy behavior keeps the
+        // caller active. If the caller immediately finishes itself (e.g. VLC's
+        // StartActivity launching OnboardingActivity), the pending target is
+        // launched when the caller finishes.
+        if (sameApp) {
+            if (comp != this.javaClass.name) android.app.ActivityThread.currentActivityThread().deferResultStart(this, intent)
+            return
+        }
         // External target (e.g. browser/Auth Tab): the current activity leaves
         // the foreground and returns when the external UI finishes. Simulate
         // that lifecycle so ProcessLifecycleOwner dispatches ON_START again

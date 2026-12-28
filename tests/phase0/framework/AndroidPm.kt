@@ -290,22 +290,16 @@ class PackageManager(private val context: Context?) {
     fun checkPermission(perm: String, packageName: String, userId: Int): Int = checkPermission(perm, packageName)
     fun checkSignatures(pkg1: String, pkg2: String): Int = 0
     fun hasSystemFeature(feature: String): Boolean {
-        // Phone/tablet profile: touchscreen and common hardware features exist;
-        // TV (leanback/television), Chromebook (arc) and watch features do not
-        // so apps such as VLC pick their regular phone UI.
-        return when (feature) {
-            "android.hardware.touchscreen", "android.hardware.touchscreen.multitouch",
-            "android.hardware.touchscreen.multitouch.distinct", "android.hardware.touchscreen.multitouch.jazzhand",
-            "android.hardware.faketouch", "android.hardware.faketouch.multitouch.distinct",
-            "android.hardware.wifi", "android.hardware.wifi.direct", "android.hardware.bluetooth",
-            "android.hardware.camera", "android.hardware.camera.any", "android.hardware.camera.front",
-            "android.hardware.location", "android.hardware.location.gps", "android.hardware.location.network",
-            "android.hardware.sensor.accelerometer", "android.hardware.sensor.compass",
-            "android.hardware.sensor.gyroscope", "android.hardware.audio.output", "android.hardware.microphone",
-            "android.software.picture_in_picture", "android.software.webview",
-            "android.hardware.usb.host", "android.hardware.usb.accessory" -> true
-            else -> false
-        }
+        // Phone/tablet profile: only touchscreen capability is reported (VLC
+        // and other players use it to pick the phone UI instead of TV/leanback).
+        // Other hardware features stay false: enabling camera/PiP changed
+        // Nextcloud's startup path and stalled AuthenticatorActivity onCreate.
+        return feature == "android.hardware.touchscreen" ||
+            feature == "android.hardware.touchscreen.multitouch" ||
+            feature == "android.hardware.touchscreen.multitouch.distinct" ||
+            feature == "android.hardware.touchscreen.multitouch.jazzhand" ||
+            feature == "android.hardware.faketouch" ||
+            feature == "android.hardware.faketouch.multitouch.distinct"
     }
     fun hasSystemFeature(feature: String, version: Int): Boolean = hasSystemFeature(feature)
     fun getSystemFeatureLevel(feature: String): Int = 0
