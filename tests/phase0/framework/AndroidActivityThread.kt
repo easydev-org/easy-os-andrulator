@@ -47,7 +47,16 @@ open class ActivityThread {
         // must not leave getIntent().getAction() null (apps call
         // getIntent().getAction().equals(...)).
         val launchIntent = if (intent == null || intent.getAction() == null)
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).also {
+                // Android's launcher intent carries the target component; apps
+                // (e.g. K-9's UpgradeDatabaseActivity) re-use getIntent() as
+                // mStartIntent and startActivity() it after finishing.
+                try {
+                    val pkg = android.content.pm.PackageManager(activity).nativeGetPackageName()
+                    val cn = activity.javaClass.name
+                    if (pkg.isNotEmpty()) it.setClassName(pkg, cn) else it.setClassName(activity.packageName, cn)
+                } catch (e: Throwable) { }
+            }
         else intent
         activity.setIntent(launchIntent)
         // Real Android calls Activity.attachBaseContext() before onCreate; apps

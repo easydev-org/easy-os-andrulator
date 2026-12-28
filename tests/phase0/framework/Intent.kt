@@ -2,7 +2,9 @@ package android.content
 
 import android.os.Bundle
 
-class Intent {
+class Intent : android.os.Parcelable {
+    override fun describeContents(): Int = 0
+    override fun writeToParcel(dest: android.os.Parcel, flags: Int) { }
     private var actionValue: String? = null
     private var componentValue: ComponentName? = null
     private var flagsValue: Int = 0
@@ -96,6 +98,11 @@ class Intent {
     fun getDoubleArrayExtra(name: String): DoubleArray? = extras.get(name) as? DoubleArray
     fun getCharSequenceArrayExtra(name: String): Array<CharSequence?>? = null
     fun getParcelableExtra(name: String): Any? = extras.get(name)
+    @Suppress("UNCHECKED_CAST") fun <T> getParcelableExtra(name: String, clazz: Class<T>?): T? {
+        val v = extras.get(name) ?: return null
+        if (clazz != null && clazz.isInstance(v)) return v as T
+        return null
+    }
     fun getSerializableExtra(name: String): java.io.Serializable? = extras.get(name) as? java.io.Serializable
     fun putExtra(name: String, value: android.os.Bundle?): Intent { extras.put(name, value); return this }
     fun putExtra(name: String, value: Array<String>?): Intent { extras.put(name, value); return this }
