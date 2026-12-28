@@ -289,8 +289,25 @@ class PackageManager(private val context: Context?) {
     fun checkPermission(perm: String, packageName: String): Int = nativeCheckPermission(packageName, perm)
     fun checkPermission(perm: String, packageName: String, userId: Int): Int = checkPermission(perm, packageName)
     fun checkSignatures(pkg1: String, pkg2: String): Int = 0
-    fun hasSystemFeature(feature: String): Boolean = false
-    fun hasSystemFeature(feature: String, version: Int): Boolean = false
+    fun hasSystemFeature(feature: String): Boolean {
+        // Phone/tablet profile: touchscreen and common hardware features exist;
+        // TV (leanback/television), Chromebook (arc) and watch features do not
+        // so apps such as VLC pick their regular phone UI.
+        return when (feature) {
+            "android.hardware.touchscreen", "android.hardware.touchscreen.multitouch",
+            "android.hardware.touchscreen.multitouch.distinct", "android.hardware.touchscreen.multitouch.jazzhand",
+            "android.hardware.faketouch", "android.hardware.faketouch.multitouch.distinct",
+            "android.hardware.wifi", "android.hardware.wifi.direct", "android.hardware.bluetooth",
+            "android.hardware.camera", "android.hardware.camera.any", "android.hardware.camera.front",
+            "android.hardware.location", "android.hardware.location.gps", "android.hardware.location.network",
+            "android.hardware.sensor.accelerometer", "android.hardware.sensor.compass",
+            "android.hardware.sensor.gyroscope", "android.hardware.audio.output", "android.hardware.microphone",
+            "android.software.picture_in_picture", "android.software.webview",
+            "android.hardware.usb.host", "android.hardware.usb.accessory" -> true
+            else -> false
+        }
+    }
+    fun hasSystemFeature(feature: String, version: Int): Boolean = hasSystemFeature(feature)
     fun getSystemFeatureLevel(feature: String): Int = 0
     fun isPermissionRevokedByPolicy(perm: String, packageName: String): Boolean = false
     fun getPermissionInfo(perm: String, flags: Int): PermissionInfo? = null
