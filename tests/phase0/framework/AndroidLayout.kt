@@ -722,7 +722,14 @@ open class LayoutInflater(val context: Context?) {
                 // @drawable/... or ?attr/... resolving to a drawable resource:
                 // Android always installs a non-null Drawable background so
                 // app code can call getBackground().mutate()/setColorFilter().
-                val id = if (bg.startsWith("@") || bg.startsWith("?")) bg.substring(1).toIntOrNull() ?: 0 else bg.toIntOrNull() ?: 0
+                // Prefer the raw reference id for @drawable/@color/@mipmap
+                // attributes: theme.resolveRawString resolves string-typed
+                // resource values to their data/string, which would lose the
+                // resource id for a drawable XML whose entry is type STRING.
+                val rawBg = node.attrs[XmlAttrs.BACKGROUND]
+                val id = if (rawBg != null && rawBg.startsWith("@")) rawBg.substring(1).toIntOrNull() ?: 0
+                    else if (bg.startsWith("@") || bg.startsWith("?")) bg.substring(1).toIntOrNull() ?: 0
+                    else bg.toIntOrNull() ?: 0
                 val r = try { ctx?.resources } catch (e: Throwable) { null }
                 val d = if (id != 0 && r != null) try { r.getDrawable(id, try { ctx?.getTheme() } catch (e: Throwable) { null }) } catch (e: Throwable) { null } else null
                 view.setBackground(d ?: android.graphics.drawable.RippleDrawable())
