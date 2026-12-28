@@ -459,6 +459,30 @@ open class ContextWrapper(base: Context?) : Context(base) {
     open fun checkCallingOrSelfPermission(permission: String?): Int = checkSelfPermission(permission ?: "")
     open fun getBaseContext(): Context? = baseValue
     fun setBaseContext(base: Context?) { baseValue = base; if (base != null) { packageName = base.packageName; applicationContext = base.applicationContext } }
+    open fun moveDatabaseFrom(sourceContext: Context?, name: String?): Boolean {
+        val src = sourceContext ?: return false
+        val nm = name ?: return false
+        return try {
+            val from = java.io.File(src.getDatabasePath(nm).getAbsolutePath())
+            val to = getDatabasePath(nm)
+            if (!from.exists()) return false
+            to.getParentFile()?.mkdirs()
+            from.copyTo(to, overwrite = true)
+            true
+        } catch (e: Throwable) { false }
+    }
+    open fun moveSharedPreferencesFrom(sourceContext: Context?, name: String?): Boolean {
+        val src = sourceContext ?: return false
+        val nm = name ?: return false
+        return try {
+            val from = java.io.File(src.getDataDirPath() + "/shared_prefs/" + nm + ".xml")
+            val to = java.io.File(getDataDirPath() + "/shared_prefs/" + nm + ".xml")
+            if (!from.exists()) return false
+            to.getParentFile()?.mkdirs()
+            from.copyTo(to, overwrite = true)
+            true
+        } catch (e: Throwable) { false }
+    }
     open fun attachBaseContext(base: Context?) { setBaseContext(base) }
     override fun getTheme(): android.content.res.Resources.Theme {
         val b = baseValue
