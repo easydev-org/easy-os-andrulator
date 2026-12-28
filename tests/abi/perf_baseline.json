@@ -1,0 +1,86 @@
+{
+ "com.bnyro.clock.apk": {
+  "fb_hash": null,
+  "lit_pixels": 0,
+  "rc": 1,
+  "wall_ms": 1359
+ },
+ "com.fsck.k9.apk": {
+  "fb_hash": "9def817d3f9d2325",
+  "lit_pixels": 230400,
+  "rc": 0,
+  "wall_ms": 5401
+ },
+ "com.ichi2.anki.apk": {
+  "fb_hash": "b3f01229fd7df325",
+  "lit_pixels": 230400,
+  "rc": 0,
+  "wall_ms": 5332
+ },
+ "com.kunzisoft.keepass.libre.apk": {
+  "fb_hash": "931fea7dac23ff1d",
+  "lit_pixels": 230400,
+  "rc": 0,
+  "wall_ms": 3200
+ },
+ "com.nextcloud.client.apk": {
+  "fb_hash": "b3f01229fd7df325",
+  "lit_pixels": 230400,
+  "rc": 0,
+  "wall_ms": 9541
+ },
+ "com.termux.tasker.apk": {
+  "fb_hash": "407f54a4adeba88e",
+  "lit_pixels": 230400,
+  "rc": 0,
+  "wall_ms": 1145
+ },
+ "de.danoeh.antennapod.apk": {
+  "fb_hash": "3d0e5cd011577674",
+  "lit_pixels": 230400,
+  "rc": 0,
+  "wall_ms": 4025
+ },
+ "io.github.domi04151309.home.apk": {
+  "fb_hash": "f2ac56302df42d38",
+  "lit_pixels": 230400,
+  "rc": 0,
+  "wall_ms": 1541
+ },
+ "me.zhanghai.android.files.apk": {
+  "fb_hash": "7524739b2764fe23",
+  "lit_pixels": 230400,
+  "rc": 0,
+  "wall_ms": 2809
+ },
+ "org.fdroid.fdroid.apk": {
+  "fb_hash": "ef33aebb15dc1293",
+  "lit_pixels": 230400,
+  "rc": 0,
+  "wall_ms": 5376
+ },
+ "org.fossify.clock.apk": {
+  "fb_hash": "81ba2d02c165dd50",
+  "lit_pixels": 230400,
+  "rc": 0,
+  "wall_ms": 2958
+ },
+ "org.schabi.newpipe.apk": {
+  "fb_hash": "aa96b9429b2394de",
+  "lit_pixels": 230400,
+  "rc": 0,
+  "wall_ms": 2734
+ },
+ "org.videolan.vlc.apk": {
+  "fb_hash": "63b195a1fdac889f",
+  "lit_pixels": 230400,
+  "rc": 0,
+  "wall_ms": 4404
+ },
+ "org.wikipedia.apk": {
+  "fb_hash": "d09031dd6f1b3d64",
+  "lit_pixels": 230400,
+  "rc": 0,
+  "wall_ms": 4242
+ }
+}
