@@ -65,6 +65,15 @@ def _norm_prefs(prefs):
     return ",".join(out)
 
 
+def _norm_texts(texts):
+    """Normalize live clock text (HH:MM) so time-dependent UI doesn't flap."""
+    out = []
+    for t in texts:
+        t2 = re.sub(r"\b\d{1,2}:\d{2}\b", "<time>", t)
+        out.append(t2)
+    return out
+
+
 def parse_snapshot(stdout):
     out = {"view": None, "rc_hash": None, "snap": {}, "texts": []}
     for line in stdout.splitlines():
@@ -259,14 +268,14 @@ def cmd_check(args):
                 errs.append("rc %s -> %s" % (old["rc"], cur["rc"]))
             if cur.get("fb_hash") != old.get("fb_hash"):
                 errs.append("fb_hash %s -> %s" % (old.get("fb_hash"), cur.get("fb_hash")))
-            if cur["texts"] != old["texts"]:
+            if _norm_texts(cur["texts"]) != _norm_texts(old["texts"]):
                 errs.append("texts %d -> %d" % (len(old["texts"]), len(cur["texts"])))
             for k in ("top", "stack", "life", "finishing", "restart_ok", "first_rc"):
                 if cur["snap"].get(k) != old["snap"].get(k):
                     errs.append("%s mismatch" % k)
             if _norm_prefs(cur["snap"].get("prefs", "")) != _norm_prefs(old["snap"].get("prefs", "")):
                 errs.append("prefs mismatch")
-            if cur["texts"] != old["texts"]:
+            if _norm_texts(cur["texts"]) != _norm_texts(old["texts"]):
                 # report first text difference for quick triage
                 old_t = old["texts"]; cur_t = cur["texts"]
                 for i in range(max(len(old_t), len(cur_t))):
