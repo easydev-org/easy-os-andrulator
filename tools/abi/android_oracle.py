@@ -128,6 +128,36 @@ def run_scenario(apk, scenario, workdir, timeout=90, install=True):
             break
         time.sleep(3)
     time.sleep(int(scenario.get("wait", 12)))
+    # Dismiss Android runtime-permission prompts (they don't exist in our VM).
+    for _ in range(3):
+        act = top_activity()
+        if "permissioncontroller" not in act:
+            break
+        nodes = dump_ui("perm")
+        tapped = False
+        for n in nodes:
+            t = (n["text"] or "").strip().lower()
+            if t in ("allow", "while using the app", "only this time"):
+                if n["bounds"]:
+                    x = (n["bounds"][0] + n["bounds"][2]) // 2
+                    y = (n["bounds"][1] + n["bounds"][3]) // 2
+                    adb("shell", "input", "tap", str(x), str(y), timeout=20)
+                    tapped = True
+                    time.sleep(4)
+                    break
+        if not tapped:
+            adb("shell", "input", "keyevent", "4", timeout=20)
+            time.sleep(3)
+    # relaunch the app in case permission dialog dismissed back to launcher
+    act = top_activity()
+    if not act.startswith(pkg + "/"):
+        adb("shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1", timeout=60)
+        t0 = time.time()
+        while time.time() - t0 < 60:
+            if top_activity().startswith(pkg + "/"):
+                break
+            time.sleep(3)
+        time.sleep(6)
     actions = []
     for act in scenario.get("actions", []):
         kind = act[0]

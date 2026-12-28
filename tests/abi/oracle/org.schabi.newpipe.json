@@ -3,7 +3,7 @@
   "actions": [
    "tap_text:Retry:MISS"
   ],
-  "activity": "com.android.permissioncontroller/.permission.ui.GrantPermissionsActivity",
+  "activity": "org.schabi.newpipe/.MainActivity",
   "apk": "org.schabi.newpipe.apk",
   "descs": [],
   "package": "org.schabi.newpipe",
@@ -11,14 +11,15 @@
   "screenshot_sha": "ef012f58fd4b8b7e",
   "tag": "click_retry",
   "texts": [
-   "Allow NewPipe to send you notifications?",
-   "ALLOW",
-   "DON\u2019T ALLOW"
+   "Keep Android Open",
+   "Google has started enforcing a new Android developer verification requirement that makes it harder to install NewPipe in Brazil, Indonesia, Singapore, and Thailand, with a global rollout planned for 2027.\n\nUnless the requirements are changed, NewPipe may become harder or impossible to install on certified Android devices in near future.",
+   "DETAILS",
+   "OK"
   ]
  },
  "launch": {
   "actions": [],
-  "activity": "com.android.permissioncontroller/.permission.ui.GrantPermissionsActivity",
+  "activity": "org.schabi.newpipe/.MainActivity",
   "apk": "org.schabi.newpipe.apk",
   "descs": [],
   "package": "org.schabi.newpipe",
@@ -26,9 +27,10 @@
   "screenshot_sha": "ef012f58fd4b8b7e",
   "tag": "launch",
   "texts": [
-   "Allow NewPipe to send you notifications?",
-   "ALLOW",
-   "DON\u2019T ALLOW"
+   "Keep Android Open",
+   "Google has started enforcing a new Android developer verification requirement that makes it harder to install NewPipe in Brazil, Indonesia, Singapore, and Thailand, with a global rollout planned for 2027.\n\nUnless the requirements are changed, NewPipe may become harder or impossible to install on certified Android devices in near future.",
+   "DETAILS",
+   "OK"
   ]
  }
 }
