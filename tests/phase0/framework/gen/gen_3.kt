@@ -32,7 +32,10 @@ open class AlarmManager {
     open fun setAlarmClock(landroidappalarmmanageralarmclockinfo: android.app.AlarmManager.AlarmClockInfo, landroidapppendingintent: android.app.PendingIntent): Unit { }
     open fun setAndAllowWhileIdle(i: Int, j: Long, landroidapppendingintent: android.app.PendingIntent): Unit { }
     open fun setExact(i: Int, j: Long, landroidapppendingintent: android.app.PendingIntent): Unit { }
+    open fun set(interval: Int, triggerAtMillis: Long, operation: android.app.PendingIntent?) { }
     open fun setExactAndAllowWhileIdle(i: Int, j: Long, landroidapppendingintent: android.app.PendingIntent): Unit { }
+    open fun setInexactRepeating(interval: Int, triggerAtMillis: Long, intervalMillis: Long, operation: android.app.PendingIntent?) { }
+    open fun cancel(operation: android.app.PendingIntent?) { }
 
     open class AlarmClockInfo {
         constructor(j: Long, landroidapppendingintent: android.app.PendingIntent)
@@ -51,6 +54,11 @@ open class AppComponentFactory {
 open class AppOpsManager {
     constructor()
     open fun checkOpNoThrow(ljavalangstring: String, i: Int, ljavalangstring2: String): Int = 0
+    open fun unsafeCheckOpNoThrow(op: String?, uid: Int, packageName: String?): Int = 0
+    open fun checkOp(op: String?, uid: Int, packageName: String?): Int = 0
+    open fun startOpNoThrow(op: String?, uid: Int, packageName: String?): Int = 0
+    open fun finishOp(op: String?, uid: Int, packageName: String?) { }
+    open fun isOpAllowed(op: String?): Boolean = true
     open fun noteOp(ljavalangstring: String, i: Int, ljavalangstring2: String): Int = 0
     open fun noteOpNoThrow(ljavalangstring: String, i: Int, ljavalangstring2: String): Int = 0
     open fun noteProxyOp(ljavalangstring: String, ljavalangstring2: String): Int = 0
@@ -61,6 +69,7 @@ open class AppOpsManager {
 }
 
 open class Dialog : android.view.Window.Callback {
+    open fun onContentChanged() { }
     internal var contextValue: android.content.Context? = null
     internal var windowValue: android.view.Window = android.view.Window()
     internal var contentView: android.view.View? = null
@@ -68,6 +77,7 @@ open class Dialog : android.view.Window.Callback {
     constructor() { windowValue.setCallback(this); windowValue.prepareContentRoot() }
     constructor(context: android.content.Context?, themeResId: Int) { contextValue = context; windowValue.setCallback(this); windowValue.attachContext(context); windowValue.prepareContentRoot() }
     constructor(context: android.content.Context?) { contextValue = context; windowValue.setCallback(this); windowValue.attachContext(context); windowValue.prepareContentRoot() }
+    constructor(context: android.content.Context?, cancelable: Boolean, cancelListener: android.content.DialogInterface.OnCancelListener?) { contextValue = context; windowValue.setCallback(this); windowValue.attachContext(context); windowValue.prepareContentRoot() }
     open fun addContentView(view: android.view.View?, params: android.view.ViewGroup.LayoutParams?) { }
     open fun getWindow(): android.view.Window = windowValue
     open fun getContext(): android.content.Context? = contextValue
@@ -126,6 +136,9 @@ open class DownloadManager {
 }
 
 open class Fragment {
+    private var argumentsValue: android.os.Bundle? = null
+    open fun setArguments(args: android.os.Bundle?) { argumentsValue = args }
+    open fun getArguments(): android.os.Bundle? = argumentsValue
     internal var activityValue: android.app.Activity? = null
     internal var viewValue: android.view.View? = null
     internal var tagValue: String? = null
@@ -179,6 +192,9 @@ open class FragmentManager {
     open fun findFragmentById(id: Int): android.app.Fragment? = byId.get(id) ?: fragments.firstOrNull { it.viewValue?.getId() == id }
     open fun getFragments(): MutableList<android.app.Fragment> = fragments
     open fun getFragmentCount(): Int = fragments.size
+    private val lifecycleCallbacks: ArrayList<Any?> = ArrayList()
+    open fun registerFragmentLifecycleCallbacks(cb: FragmentLifecycleCallbacks?, recursive: Boolean) { if (cb != null) lifecycleCallbacks.add(cb) }
+    open fun unregisterFragmentLifecycleCallbacks(cb: FragmentLifecycleCallbacks?) { lifecycleCallbacks.remove(cb) }
     open fun addOnBackStackChangedListener(l: Any?) { }
     open fun removeOnBackStackChangedListener(l: Any?) { }
     open fun popBackStack(): Boolean = false
@@ -210,6 +226,24 @@ open class FragmentManager {
         f.onDetach()
         fragments.remove(f)
         if (f.tagValue != null) tags.remove(f.tagValue)
+    }
+
+    open class FragmentLifecycleCallbacks {
+        constructor()
+        open fun onFragmentPreAttached(fm: FragmentManager, f: android.app.Fragment, context: android.content.Context?) { }
+        open fun onFragmentAttached(fm: FragmentManager, f: android.app.Fragment, context: android.content.Context?) { }
+        open fun onFragmentPreCreated(fm: FragmentManager, f: android.app.Fragment, savedInstanceState: android.os.Bundle?) { }
+        open fun onFragmentCreated(fm: FragmentManager, f: android.app.Fragment, savedInstanceState: android.os.Bundle?) { }
+        open fun onFragmentActivityCreated(fm: FragmentManager, f: android.app.Fragment, savedInstanceState: android.os.Bundle?) { }
+        open fun onFragmentViewCreated(fm: FragmentManager, f: android.app.Fragment, v: android.view.View, savedInstanceState: android.os.Bundle?) { }
+        open fun onFragmentStarted(fm: FragmentManager, f: android.app.Fragment) { }
+        open fun onFragmentResumed(fm: FragmentManager, f: android.app.Fragment) { }
+        open fun onFragmentPaused(fm: FragmentManager, f: android.app.Fragment) { }
+        open fun onFragmentStopped(fm: FragmentManager, f: android.app.Fragment) { }
+        open fun onFragmentSaveInstanceState(fm: FragmentManager, f: android.app.Fragment, outState: android.os.Bundle) { }
+        open fun onFragmentViewDestroyed(fm: FragmentManager, f: android.app.Fragment) { }
+        open fun onFragmentDestroyed(fm: FragmentManager, f: android.app.Fragment) { }
+        open fun onFragmentDetached(fm: FragmentManager, f: android.app.Fragment) { }
     }
 }
 
@@ -329,6 +363,12 @@ open class GrammaticalInflectionManager {
 
 open class KeyguardManager {
     constructor()
+    open fun isKeyguardLocked(): Boolean = false
+    open fun isKeyguardSecure(): Boolean = false
+    open fun inKeyguardRestrictedInputMode(): Boolean = false
+    open fun isDeviceLocked(): Boolean = false
+    open fun isDeviceSecure(): Boolean = false
+    open fun newKeyguardLock(tag: String?): Any? = null
 }
 
 open class LocaleManager {
@@ -338,34 +378,49 @@ open class LocaleManager {
 }
 
 open class NotificationChannel {
-    constructor(ljavalangstring: String, ljavalangcharsequence: CharSequence, i: Int)
-    open fun canBubble(): Boolean = false
+    private var idValue: String = ""
+    private var nameValue: CharSequence = ""
+    private var importanceValue: Int = 0
+    private var lockscreenVisibilityValue: Int = 0
+    private var allowBubblesValue: Boolean = false
+    constructor(id: String?, name: CharSequence?, importance: Int) { idValue = id ?: ""; nameValue = name ?: ""; importanceValue = importance }
+    open fun canBubble(): Boolean = allowBubblesValue
     open fun canBypassDnd(): Boolean = false
-    open fun canShowBadge(): Boolean = false
-    open fun enableLights(z: Boolean): Unit { }
-    open fun enableVibration(z: Boolean): Unit { }
+    private var lightsValue: Boolean = false
+    private var vibrationValue: Boolean = false
+    private var showBadgeValue: Boolean = true
+    private var lightColorValue: Int = 0
+    private var vibrationPatternValue: LongArray? = null
+    private var soundValue: android.net.Uri? = null
+    open fun enableLights(z: Boolean): Unit { lightsValue = z }
+    open fun enableVibration(z: Boolean): Unit { vibrationValue = z }
+    open fun shouldShowLights(): Boolean = lightsValue
+    open fun shouldVibrate(): Boolean = vibrationValue
+    open fun canShowBadge(): Boolean = showBadgeValue
+    open fun getLightColor(): Int = lightColorValue
+    open fun getSound(): android.net.Uri? = soundValue
+    open fun getVibrationPattern(): LongArray? = vibrationPatternValue
     open fun getAudioAttributes(): android.media.AudioAttributes = Stub.make("Landroid/media/AudioAttributes;", 2) as android.media.AudioAttributes
     open fun getConversationId(): String = ""
-    open fun getDescription(): String = ""
-    open fun getGroup(): String = ""
-    open fun getId(): String = ""
-    open fun getImportance(): Int = 0
-    open fun getLightColor(): Int = 0
-    open fun getLockscreenVisibility(): Int = 0
-    open fun getName(): CharSequence = Stub.make("Ljava/lang/CharSequence;", 2) as CharSequence
+    private var descriptionValue: String = ""
+    private var groupValue: String? = null
+    open fun getDescription(): String = descriptionValue
+    open fun getGroup(): String = groupValue ?: ""
+    open fun getId(): String = idValue
+    open fun getImportance(): Int = importanceValue
+    open fun getLockscreenVisibility(): Int = lockscreenVisibilityValue
+    open fun getName(): CharSequence = nameValue
     open fun getParentChannelId(): String = ""
-    open fun getSound(): android.net.Uri = Stub.make("Landroid/net/Uri;", 2) as android.net.Uri
-    open fun getVibrationPattern(): LongArray = Stub.make("[J", 2) as LongArray
     open fun isImportantConversation(): Boolean = false
     open fun setConversationId(ljavalangstring: String, ljavalangstring2: String): Unit { }
-    open fun setDescription(ljavalangstring: String): Unit { }
-    open fun setGroup(ljavalangstring: String): Unit { }
-    open fun setLightColor(i: Int): Unit { }
-    open fun setShowBadge(z: Boolean): Unit { }
-    open fun setSound(landroidneturi: android.net.Uri, landroidmediaaudioattributes: android.media.AudioAttributes): Unit { }
-    open fun setVibrationPattern(j: LongArray): Unit { }
-    open fun shouldShowLights(): Boolean = false
-    open fun shouldVibrate(): Boolean = false
+    open fun setDescription(ljavalangstring: String): Unit { descriptionValue = ljavalangstring ?: "" }
+    open fun setGroup(ljavalangstring: String): Unit { groupValue = ljavalangstring }
+    open fun setLightColor(i: Int): Unit { lightColorValue = i }
+    open fun setShowBadge(z: Boolean): Unit { showBadgeValue = z }
+    open fun setAllowBubbles(allow: Boolean): Unit { allowBubblesValue = allow }
+    open fun setLockscreenVisibility(visibility: Int): Unit { lockscreenVisibilityValue = visibility }
+    open fun setSound(landroidneturi: android.net.Uri, landroidmediaaudioattributes: android.media.AudioAttributes): Unit { soundValue = landroidneturi }
+    open fun setVibrationPattern(j: LongArray): Unit { vibrationPatternValue = j }
 }
 
 open class NotificationChannelGroup {
@@ -429,6 +484,11 @@ open class PictureInPictureParams {
         constructor()
         open fun build(): android.app.PictureInPictureParams = Stub.make("Landroid/app/PictureInPictureParams;", 2) as android.app.PictureInPictureParams
         open fun setSourceRectHint(landroidgraphicsrect: android.graphics.Rect): android.app.PictureInPictureParams.Builder = Stub.make("Landroid/app/PictureInPictureParams\$Builder;", 2) as android.app.PictureInPictureParams.Builder
+        open fun setActions(actions: MutableList<Any?>?): android.app.PictureInPictureParams.Builder = Stub.make("Landroid/app/PictureInPictureParams\$Builder;", 2) as android.app.PictureInPictureParams.Builder
+        open fun setAspectRatio(aspectRatio: android.util.Rational?): android.app.PictureInPictureParams.Builder = Stub.make("Landroid/app/PictureInPictureParams\$Builder;", 2) as android.app.PictureInPictureParams.Builder
+        open fun setAutoEnterEnabled(enabled: Boolean): android.app.PictureInPictureParams.Builder = Stub.make("Landroid/app/PictureInPictureParams\$Builder;", 2) as android.app.PictureInPictureParams.Builder
+        open fun setSeamlessResizeEnabled(enabled: Boolean): android.app.PictureInPictureParams.Builder = Stub.make("Landroid/app/PictureInPictureParams\$Builder;", 2) as android.app.PictureInPictureParams.Builder
+        open fun setCloseAction(closeAction: Any?): android.app.PictureInPictureParams.Builder = Stub.make("Landroid/app/PictureInPictureParams\$Builder;", 2) as android.app.PictureInPictureParams.Builder
     }
 }
 
@@ -497,3 +557,14 @@ open class UiModeManager {
 open class WallpaperManager {
     constructor()
 }
+
+open class ComponentCaller {
+    constructor()
+    open fun getUid(): Int = 0
+    open fun getPackage(): String = ""
+    open fun checkContentUriPermission(uri: android.net.Uri?, modeFlags: Int): Int = 0
+    override fun equals(other: Any?): Boolean = other is ComponentCaller
+    override fun hashCode(): Int = 0
+    override fun toString(): String = "ComponentCaller"
+}
+

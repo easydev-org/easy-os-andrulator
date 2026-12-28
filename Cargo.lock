@@ -30,4 +30,5 @@ name = "hosttest"
 version = "0.1.0"
 dependencies = [
  "andrulator",
+ "andrulator-apk",
 ]

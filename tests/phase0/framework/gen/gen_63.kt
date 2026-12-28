@@ -363,8 +363,14 @@ open class WebView : android.view.ViewGroup {
     open fun onPause() { }
     open fun onResume() { }
     open fun getSettings2(): Any? = getSettings()
+    open fun resumeTimers() { }
+    override fun onCreateContextMenu(menu: android.view.ContextMenu?) { }
+    open fun onOverScrolled(scrollX: Int, scrollY: Int, clampedX: Boolean, clampedY: Boolean) { }
+    open fun pauseTimers() { }
     companion object {
         @JvmStatic fun findAddress(ljavalangstring: String): String = ""
+        @JvmStatic fun setWebContentsDebuggingEnabled(enabled: Boolean) { }
+        @JvmStatic fun getCurrentWebViewPackage(): android.content.pm.PackageInfo = android.content.pm.PackageInfo("com.android.webview")
     }
 }
 
@@ -372,6 +378,7 @@ open class WebView : android.view.ViewGroup {
 open class WebSettings {
     constructor()
     private var javaScriptEnabled: Boolean = true
+    private var geolocationEnabled: Boolean = true
     private var domStorageEnabled: Boolean = true
     private var databaseEnabled: Boolean = true
     private var loadsImagesAutomatically: Boolean = true
@@ -385,6 +392,11 @@ open class WebSettings {
     private var loadWithOverviewMode: Boolean = true
     private var userAgentString: String? = null
     private var textZoom: Int = 100
+    open fun setGeolocationEnabled(b: Boolean) { geolocationEnabled = b }
+    open fun setAppCacheEnabled(flag: Boolean) { }
+    open fun setAppCachePath(appCachePath: String?) { }
+    open fun setAppCacheMaxSize(appCacheMaxSize: Long) { }
+    open fun getGeolocationEnabled(): Boolean = geolocationEnabled
     open fun setJavaScriptEnabled(b: Boolean) { javaScriptEnabled = b }
     open fun getJavaScriptEnabled(): Boolean = javaScriptEnabled
     open fun setDomStorageEnabled(b: Boolean) { domStorageEnabled = b }
@@ -479,9 +491,9 @@ interface WebResourceRequest {
     fun getRequestHeaders(): MutableMap<String, String>?
 }
 
-interface WebResourceError {
-    fun getErrorCode(): Int
-    fun getDescription(): CharSequence?
+abstract class WebResourceError {
+    abstract fun getErrorCode(): Int
+    abstract fun getDescription(): CharSequence?
 }
 
 open class WebResourceResponse {

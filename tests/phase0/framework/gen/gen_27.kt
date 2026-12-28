@@ -119,11 +119,18 @@ open class LocationManager {
     open fun getGpsStatus(landroidlocationgpsstatus: android.location.GpsStatus): android.location.GpsStatus = Stub.make("Landroid/location/GpsStatus;", 2) as android.location.GpsStatus
     open fun hasProvider(ljavalangstring: String): Boolean = false
     open fun isLocationEnabled(): Boolean = false
+    open fun isProviderEnabled(provider: String?): Boolean = provider == "gps" || provider == "network" || provider == "passive"
     open fun registerGnssMeasurementsCallback(landroidlocationgnssmeasurementseventcallback: android.location.GnssMeasurementsEvent.Callback): Boolean = false
     open fun registerGnssMeasurementsCallback(landroidlocationgnssmeasurementseventcallback: android.location.GnssMeasurementsEvent.Callback, landroidoshandler: android.os.Handler): Boolean = false
     open fun registerGnssStatusCallback(landroidlocationgnssstatuscallback: android.location.GnssStatus.Callback, landroidoshandler: android.os.Handler): Boolean = false
     open fun removeUpdates(landroidlocationlocationlistener: android.location.LocationListener): Unit { }
     open fun requestLocationUpdates(ljavalangstring: String, landroidlocationlocationrequest: android.location.LocationRequest, ljavautilconcurrentexecutor: java.util.concurrent.Executor, landroidlocationlocationlistener: android.location.LocationListener): Unit { }
+    open fun getProviders(enabledOnly: Boolean): MutableList<String> = if (enabledOnly) ArrayList(listOf("gps", "network")) else ArrayList(listOf("gps", "network", "passive"))
+    open fun sendExtraCommand(provider: String?, command: String?, extras: android.os.Bundle?): Boolean = false
+    open fun requestLocationUpdates(provider: String, minTimeMs: Long, minDistance: Float, listener: android.location.LocationListener?) { }
+    open fun requestSingleUpdate(provider: String?, listener: android.location.LocationListener?, looper: android.os.Looper?) { }
+    open fun getAllProviders(): MutableList<String> = ArrayList(listOf("gps", "network", "passive"))
+    open fun getLastKnownLocation(provider: String?): android.location.Location? = null
     open fun unregisterGnssMeasurementsCallback(landroidlocationgnssmeasurementseventcallback: android.location.GnssMeasurementsEvent.Callback): Unit { }
     open fun unregisterGnssStatusCallback(landroidlocationgnssstatuscallback: android.location.GnssStatus.Callback): Unit { }
 }

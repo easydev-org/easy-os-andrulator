@@ -27,6 +27,11 @@ open class Bundle : Parcelable {
     fun putSerializable(key: String, value: Any?) { map.put(key, value) }
     fun putBooleanArray(key: String, value: BooleanArray?) { map.put(key, value) }
     fun putParcelableArray(key: String, value: Array<Any?>?) { map.put(key, value) }
+    fun putIntegerArrayList(key: String, value: ArrayList<Int>?) { map.put(key, value) }
+    fun getIntegerArrayList(key: String): ArrayList<Int>? = map[key] as? ArrayList<Int>
+    fun putStringArrayList(key: String, value: ArrayList<String>?) { map.put(key, value) }
+    fun getStringArrayList(key: String): ArrayList<String>? = map[key] as? ArrayList<String>
+    fun putSerializable2(key: String, value: Any?) { map.put(key, value) }
     fun putLongArray(key: String, value: LongArray?) { map.put(key, value) }
     fun putFloatArray(key: String, value: FloatArray?) { map.put(key, value) }
     fun putDoubleArray(key: String, value: DoubleArray?) { map.put(key, value) }
@@ -34,7 +39,6 @@ open class Bundle : Parcelable {
     fun putShortArray(key: String, value: ShortArray?) { map.put(key, value) }
     fun putSparseParcelableArray(key: String, value: Any?) { map.put(key, value) }
     fun putParcelableArrayList(key: String, value: ArrayList<Any?>?) { map.put(key, value) }
-    fun putStringArrayList(key: String, value: ArrayList<String>?) { map.put(key, value) }
     fun putIntArray(key: String, value: IntArray?) { map.put(key, value) }
     fun putStringArray(key: String, value: Array<String>?) { map.put(key, value) }
     fun putByteArray(key: String, value: ByteArray?) { map.put(key, value) }
@@ -68,7 +72,6 @@ open class Bundle : Parcelable {
     fun getString(key: String): String? = map.get(key) as? String
     fun getString(key: String, defaultValue: String?): String? = (map.get(key) as? String) ?: defaultValue
     fun getCharSequence(key: String): CharSequence? = map.get(key) as? CharSequence
-    fun getStringArrayList(key: String): ArrayList<String>? = map.get(key) as? ArrayList<String>
     fun getIntArray(key: String): IntArray? = map.get(key) as? IntArray
     fun getStringArray(key: String): Array<String>? = map.get(key) as? Array<String>
     fun getByteArray(key: String): ByteArray? = map.get(key) as? ByteArray

@@ -247,6 +247,7 @@ fn stream_write_bytes(vm: &mut Vm, recv: u32, bytes: &[u8]) -> Result<(), VmErro
     let append = match vm.get_instance_field(recv, "append") { Ok(Val::Int(v)) => v != 0, _ => false };
     let np = write_at(vm, &path, pos, bytes, append);
     vm.set_instance_field(recv, "pos", Val::Long(np))?;
+    if has_inst_field(vm, recv, "fcid") { let _ = vm.set_instance_field(recv, "fcid", Val::Int(-1)); }
     Ok(())
 }
 
@@ -377,6 +378,25 @@ fn fis_read_range(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
     vm.set_instance_field(recv, "pos", Val::Long((pos + n) as i64))?;
     Ok(Val::Int(n as i32))
 }
+fn fis_read_fully(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let arr = a.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let len = byte_array_data(vm, arr).len() as i32;
+    fis_read_fully_range(vm, &[a[0], a.get(1).copied().unwrap_or(Val::Ref(0)), Val::Int(0), Val::Int(len)])
+}
+fn fis_read_fully_range(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let recv = a[0].as_ref();
+    let arr = a.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let off = a.get(2).map(|v| v.as_int()).unwrap_or(0).max(0);
+    let len = a.get(3).map(|v| v.as_int()).unwrap_or(0).max(0);
+    let pos = match vm.get_instance_field(recv, "pos") { Ok(Val::Long(p)) => p.max(0) as usize, Ok(Val::Int(p)) => p.max(0) as usize, _ => 0 };
+    let data = fis_cached(vm, recv);
+    if pos + (len as usize) > data.len() { return Err(vm.make_exception("Ljava/io/EOFException;", "readFully EOF")); }
+    if let ObjData::Array(ref mut v) = vm.obj_mut(arr)?.data {
+        for i in 0..(len as usize) { let di = off as usize + i; if di < v.len() { v[di] = Val::Int(data[pos + i] as i32); } }
+    }
+    vm.set_instance_field(recv, "pos", Val::Long((pos + len as usize) as i64))?;
+    Ok(Val::Int(0))
+}
 fn fis_skip(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
     let recv = a[0].as_ref();
     let n = a.get(1).map(|v| v.as_long()).unwrap_or(0).max(0);
@@ -423,6 +443,31 @@ fn raf_init(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
     vm.set_instance_field(recv, "mode", Val::Ref(s))?;
     if mode.contains('w') && !vm.host.fs_exists(&path) { let _ = vm.host.fs_write(&path, false, &[]); }
     Ok(Val::Int(0))
+}
+fn raf_read_line(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let recv = a[0].as_ref();
+    let path = file_path(vm, recv);
+    let pos = match vm.get_instance_field(recv, "pos") { Ok(Val::Long(p)) => p.max(0) as usize, Ok(Val::Int(p)) => p.max(0) as usize, _ => 0 };
+    let data = read_bytes(vm, &path);
+    if pos >= data.len() { return Ok(Val::Ref(0)); }
+    let mut p = pos;
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut saw_any = false;
+    while p < data.len() {
+        let b = data[p];
+        p += 1;
+        saw_any = true;
+        if b == b'\n' { break; }
+        if b == b'\r' {
+            if p < data.len() && data[p] == b'\n' { p += 1; }
+            break;
+        }
+        bytes.push(b);
+    }
+    vm.set_instance_field(recv, "pos", Val::Long(p as i64))?;
+    if !saw_any { return Ok(Val::Ref(0)); }
+    let s = String::from_utf8_lossy(&bytes).into_owned();
+    let r = vm.alloc_string(&s); Ok(Val::Ref(r))
 }
 fn raf_length(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
     let p = file_path(vm, a[0].as_ref());
@@ -1221,6 +1266,9 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/io/RandomAccessFile;", "write", "([BII)V", ACC_PUBLIC, fos_write_range);
     vm.reg_method("Ljava/io/RandomAccessFile;", "close", "()V", ACC_PUBLIC, fos_close);
     vm.reg_method("Ljava/io/RandomAccessFile;", "getChannel", "()Ljava/nio/channels/FileChannel;", ACC_PUBLIC, raf_get_channel);
+    vm.reg_method("Ljava/io/RandomAccessFile;", "readLine", "()Ljava/lang/String;", ACC_PUBLIC, raf_read_line);
+    vm.reg_method("Ljava/io/RandomAccessFile;", "readFully", "([B)V", ACC_PUBLIC, fis_read_fully);
+    vm.reg_method("Ljava/io/RandomAccessFile;", "readFully", "([BII)V", ACC_PUBLIC, fis_read_fully_range);
 
     // ByteOrder
     vm.reg_class("Ljava/nio/ByteOrder;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_FINAL);

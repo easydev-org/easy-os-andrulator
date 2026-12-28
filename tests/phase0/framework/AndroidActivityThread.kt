@@ -25,6 +25,11 @@ open class ActivityThread {
     private var frameTimeNanos: Long = 0
     private var frameCount: Int = 0
 
+    private val lifecycleLog = ArrayList<String>()
+    private fun recordLifecycle(a: Activity, event: String) {
+        if (lifecycleLog.size < 4000) lifecycleLog.add(a.javaClass.name.substringAfterLast('.') + ":" + event)
+    }
+    fun getLifecycleLog(): ArrayList<String> = lifecycleLog
     private val pendingResultStarts = HashMap<Activity, KeyedIntent>()
     class KeyedIntent(val intent: Intent, val key: String)
     fun deferResultStart(caller: Activity, intent: Intent) {
@@ -120,7 +125,10 @@ open class ActivityThread {
             // On Android the previous activity is stopped once the new one is
             // resumed (it is no longer visible). Keep Application lifecycle
             // counters (ProcessLifecycleOwner) consistent with that.
-            if (prev != null && prev !== target && !prev.isDestroyed()) { deliverStop(prev) }
+            if (prev != null && prev !== target && !prev.isDestroyed()) {
+                try { prev.onSaveInstanceState(Bundle()) } catch (e: Throwable) { }
+                deliverStop(prev)
+            }
             val root = target.rootView
             if (root != null) root.dispatchWindowFocusChanged(true)
             target.onWindowFocusChanged(true)
@@ -149,6 +157,7 @@ open class ActivityThread {
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(r, 1000)
     }
     fun deliverCreate(a: Activity) {
+        recordLifecycle(a, "create")
         a.markLifecycle("create")
         val app = ActivityThread.currentActivityThread().application()
         app?.dispatchActivityPreCreated(a, null)
@@ -159,6 +168,7 @@ open class ActivityThread {
         app?.dispatchActivityPostCreated(a, null)
     }
     fun deliverStart(a: Activity) {
+        recordLifecycle(a, "start")
         // An activity that is no longer on top (e.g. it started another
         // activity from onCreate) must not proceed to onStart/onPostCreate:
         // its content may never have been set and its UI is not visible.
@@ -171,6 +181,7 @@ open class ActivityThread {
         app?.dispatchActivityPostStarted(a)
     }
     fun deliverResume(a: Activity) {
+        recordLifecycle(a, "resume")
         if (a.isFinishing() || getTopActivity() !== a) return
         a.markLifecycle("resume")
         val app = ActivityThread.currentActivityThread().application()
@@ -180,6 +191,7 @@ open class ActivityThread {
         app?.dispatchActivityPostResumed(a)
     }
     fun deliverPause(a: Activity) {
+        recordLifecycle(a, "pause")
         a.markLifecycle("pause")
         val app = ActivityThread.currentActivityThread().application()
         app?.dispatchActivityPrePaused(a)
@@ -188,6 +200,7 @@ open class ActivityThread {
         app?.dispatchActivityPostPaused(a)
     }
     fun deliverStop(a: Activity) {
+        recordLifecycle(a, "stop")
         a.markLifecycle("stop")
         val app = ActivityThread.currentActivityThread().application()
         app?.dispatchActivityPreStopped(a)
@@ -196,6 +209,7 @@ open class ActivityThread {
         app?.dispatchActivityPostStopped(a)
     }
     fun deliverDestroy(a: Activity) {
+        recordLifecycle(a, "destroy")
         a.markLifecycle("destroy")
         ActivityThread.currentActivityThread().application()?.dispatchActivityDestroyed(a)
         a.onDestroy()
@@ -207,7 +221,9 @@ open class ActivityThread {
         activities.remove(a)
     }
     fun finish(a: Activity) {
-        a.onSaveInstanceState(Bundle())
+        // Android does not call onSaveInstanceState when an activity is
+        // finishing (docs: "If the activity is finishing, this method will not
+        // be called"); state is only saved when moved to the background.
         deliverPause(a)
         deliverStop(a)
         deliverDestroy(a)
@@ -315,6 +331,20 @@ open class ActivityThread {
                     v.setText(text)
                     worked = true
                 }
+            }
+        }
+        // Synthetic BACK presses (ANDR_BACKS="frame;..."): deliver KEYCODE_BACK
+        // to the top activity (BackPressedDispatcher / Activity.onBackPressed).
+        while (true) {
+            if (!nativeTakeBack(frameCount)) break
+            if (top != null) {
+                try {
+                    val key = android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_BACK)
+                    val handled = top.rootView?.dispatchKeyEvent(key) ?: false
+                    if (!handled) top.onBackPressed()
+                } catch (e: Throwable) { }
+                worked = true
+                tappedThisFrame = true
             }
         }
         // Headless WebView text tap (ANDR_WEBTAP="frame:label;..."): click the
@@ -437,7 +467,64 @@ open class ActivityThread {
             } else if (!Choreographer.hasCallbacks() && !nativeHasPendingTaps() && !hasDelayed && !pendingTraversal && !hasTimer && emptyRounds >= 2) break
         }
         pumpWork(4)
+        logSnapshot("end")
         return frames
+    }
+
+    /** Structured state snapshot for scenario regression testing. */
+    fun logSnapshot(tag: String) {
+        val top = getTopActivity()
+        val sb = StringBuilder()
+        sb.append("SNAP ").append(tag).append(" frame=").append(frameCount)
+        sb.append(" top=").append(top?.javaClass?.name ?: "none")
+        sb.append(" stack=").append(activities.joinToString(",") { it.javaClass.name + (if (it.isFinishing()) "!" else "") + (if (it.isDestroyed()) "#" else "") })
+        sb.append(" life=").append(getLifecycleLog().joinToString(","))
+        val texts = ArrayList<String>()
+        fun walk(v: View, depth: Int) {
+            if (depth > 24) return
+            if (v.getVisibility() != View.VISIBLE) return
+            if (v is android.widget.TextView) {
+                val t = v.getText()?.toString() ?: ""
+                if (t.isNotEmpty()) texts.add((if (v.getId() != -1) v.getId().toString() else "-") + "=" + t.replace("\n", "\\n"))
+            }
+            if (v is android.view.ViewGroup) {
+                for (i in 0 until v.getChildCount()) { val c = v.getChildAt(i); if (c != null) walk(c, depth + 1) }
+            }
+        }
+        // Walk the top activity's rendered window (decor view), falling back to
+        // the last activity that has a root view.
+        var target: View? = top?.rootView?.getView() ?: top?.getDecorView()
+        if (target == null) target = top?.getContentView()
+        // Prefer an attached root that actually has child views (the top
+        // activity may have finished content setup on a later frame).
+        if (target != null && target is ViewGroup && target.getChildCount() == 0) {
+            val r2 = top?.rootView?.getView()
+            if (r2 != null && r2 is ViewGroup && r2.getChildCount() > 0) target = r2
+        }
+        if (target != null) walk(target, 0)
+        sb.append(" texts=").append(texts.joinToString("|"))
+        // SharedPreferences snapshot for persistence scenarios: dump the
+        // process-wide store for this package (apps use named pref files).
+        try {
+            val ctx = top
+            if (ctx != null) {
+                val names = android.content.SharedPreferences.snapshotNames(ctx.packageName)
+                val parts = ArrayList<String>()
+                for (nm in names) {
+                    val sp = ctx.getSharedPreferences(nm, 0)
+                    val all: MutableMap<String, Any?>? = sp.getAll()
+                    if (all != null) for (k in all.keys) parts.add(nm + ":" + k + "=" + all[k])
+                }
+                parts.sort()
+                if (parts.isNotEmpty()) {
+                    val pj = StringBuilder()
+                    for (i in 0 until parts.size) { if (i > 0) pj.append(","); pj.append(parts[i]) }
+                    sb.append(" prefs=").append(pj.toString())
+                }
+            }
+        } catch (e: Throwable) { }
+        sb.append(" finishing=").append(top?.isFinishing() == true)
+        android.util.Log.i("SNAP", sb.toString())
     }
 
     fun getFrameCount(): Int = frameCount
@@ -449,6 +536,8 @@ open class ActivityThread {
     external fun nativeTakeText(frame: Int): String?
     external fun nativeScheduleText(frame: Int, id: Int, text: String)
     external fun nativeHasPendingTexts(): Boolean
+    external fun nativeTakeBack(frame: Int): Boolean
+    external fun nativeHasPendingBacks(): Boolean
     external fun nativeNextTimerMs(): Long
     external fun nativeFireNextTimerNow(): Boolean
 

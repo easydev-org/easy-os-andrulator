@@ -317,13 +317,50 @@ def read_gaps(paths):
             except ValueError:
                 continue
             k = o.get("kind")
+            contract = load_contract()
             if k == "method" and o.get("key"):
-                gaps[o["key"]] += int(o.get("x", 1))
+                # Runtime gap gate tracks the Android SDK contract surface:
+                # classes declared by android.jar, and methods declared on
+                # those classes/supertypes. App-bundled classes and non-SDK
+                # methods (OsmAnd's ViewChangeProvider extension overloads,
+                # generated anonymous holders, ...) are not contract symbols.
+                key = o["key"]
+                if key.startswith("Landroid/"):
+                    if contract is None:
+                        gaps[key] += int(o.get("x", 1))
+                    else:
+                        t = contract_gap(key)
+                        if t and contract_has_method(contract, t[0], t[1] + t[2]):
+                            gaps[key] += int(o.get("x", 1))
             elif k == "class" and o.get("cls"):
-                classes[o["cls"]] += int(o.get("x", 1))
+                cls = o["cls"]
+                if cls.startswith("Landroid/"):
+                    if contract is None or contract_class(contract, cls):
+                        classes[cls] += int(o.get("x", 1))
             elif k == "staticField" and o.get("key"):
-                fields[o["key"]] += int(o.get("x", 1))
+                if o["key"].startswith("Landroid/"):
+                    fields[o["key"]] += int(o.get("x", 1))
     return gaps, classes, fields
+
+
+def read_shallow(paths):
+    """Counter of calls into android.* DEX methods whose body is only a
+    return-default placeholder (generated stubs / empty implementations)."""
+    out = collections.Counter()
+    for p in paths:
+        if not os.path.isfile(p):
+            continue
+        for line in open(p, errors="replace"):
+            line = line.strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if o.get("kind") == "shallow" and o.get("key"):
+                out[o["key"]] += int(o.get("x", 1))
+    return out
 
 
 def contract_has_method(contract, cls_desc, full_key):
@@ -387,9 +424,11 @@ def run_apk_gap(apk_path, extra_args=None, timeout=120, frames=40):
     if not os.path.isfile(dump):
         return {}
     gaps, classes, fields = read_gaps([dump])
+    shallow = read_shallow([dump])
     return {"methods": dict(sorted(gaps.items(), key=lambda kv: -kv[1])),
             "classes": dict(sorted(classes.items(), key=lambda kv: -kv[1])),
-            "fields": dict(sorted(fields.items(), key=lambda kv: -kv[1]))}
+            "fields": dict(sorted(fields.items(), key=lambda kv: -kv[1])),
+            "shallow": dict(sorted(shallow.items(), key=lambda kv: -kv[1]))}
 
 
 # --------------------------------------------------------------------------
@@ -545,12 +584,198 @@ def boot_hierarchy(include_overlay=True):
                         break
                     hx = hier.get(x)
                     x = hx[0] if hx else None
+            # VM merges overlay interfaces into hand framework classes.
+            if cls in hier:
+                cur_ifaces = hier[cls][1]
+                for it in hv[1]:
+                    if it not in cur_ifaces:
+                        cur_ifaces.append(it)
     _BOOT_HIER_CACHE.update(hier)
     return hier
 
 
+_BOOT_META_CACHE = {}
+
+
+def _decode_encoded_array(data, off, strings):
+    """Decode DEX encoded_array -> python list of constant values."""
+    out = []
+    n, p = _uleb128(data, off)
+    for _ in range(n):
+        hdr = data[p]; p += 1
+        vtype = hdr & 0x1f
+        arg = (hdr >> 5) & 0x7
+        nbytes = arg + 1
+        if vtype == 0x00:  # byte
+            v = int.from_bytes(data[p:p+nbytes], "little", signed=True); p += nbytes
+            out.append(v)
+        elif vtype == 0x02:  # short
+            v = int.from_bytes(data[p:p+nbytes], "little", signed=True); p += nbytes
+            out.append(v)
+        elif vtype == 0x03:  # char
+            v = int.from_bytes(data[p:p+nbytes], "little", signed=False); p += nbytes
+            out.append(v)
+        elif vtype == 0x04:  # int
+            v = int.from_bytes(data[p:p+nbytes], "little", signed=True); p += nbytes
+            out.append(v)
+        elif vtype == 0x06:  # long
+            v = int.from_bytes(data[p:p+nbytes], "little", signed=True); p += nbytes
+            out.append(v)
+        elif vtype == 0x10:  # float (right-zero-extended)
+            b = data[p:p+nbytes] + b"\x00" * (4 - nbytes); p += nbytes
+            out.append(struct.unpack("<f", b[:4])[0])
+        elif vtype == 0x11:  # double
+            b = data[p:p+nbytes] + b"\x00" * (8 - nbytes); p += nbytes
+            out.append(struct.unpack("<d", b[:8])[0])
+        elif vtype == 0x17:  # string
+            sidx = int.from_bytes(data[p:p+nbytes], "little"); p += nbytes
+            out.append(strings[sidx] if sidx < len(strings) else None)
+        elif vtype == 0x1e:  # null
+            out.append(None)
+        elif vtype == 0x1f:  # boolean (value carried in header arg)
+            out.append(bool(arg))
+        else:
+            # unsupported (type/enum/array/annotation/method): stop conservatively
+            out.append(("other", vtype))
+            break
+    return out
+
+
+def boot_class_meta(include_overlay=True):
+    """desc -> {access, super, interfaces, static: {name: value}} from boot(+overlay)."""
+    if _BOOT_META_CACHE:
+        return _BOOT_META_CACHE
+    meta = {}
+    files = [BOOT_DEX]
+    if include_overlay and os.path.isfile(OVERLAY_DEX):
+        files.append(OVERLAY_DEX)
+    for path in files:
+        if not os.path.isfile(path):
+            continue
+        data = open(path, "rb").read()
+        (string_ids_size, string_ids_off, type_ids_size, type_ids_off,
+         proto_ids_size, proto_ids_off, field_ids_size, field_ids_off,
+         method_ids_size, method_ids_off, class_defs_size, class_defs_off) = struct.unpack_from(
+            "<IIIIIIIIIIII", data, 0x38)
+        def u32(off): return struct.unpack_from("<I", data, off)[0]
+        strings = []
+        for i in range(string_ids_size):
+            off = u32(string_ids_off + 4 * i)
+            _l, p = _uleb128(data, off)
+            end = data.index(b"\x00", p)
+            strings.append(data[p:end].decode("utf-8", "replace"))
+        types = [strings[u32(type_ids_off + 4 * i)] for i in range(type_ids_size)]
+        fields = []
+        for i in range(field_ids_size):
+            cls_i, typ_i, name_i = struct.unpack_from("<HHI", data, field_ids_off + 8 * i)
+            fields.append((types[cls_i], strings[name_i], types[typ_i]))
+        def read_type_list(off):
+            if off == 0: return []
+            n = u32(off)
+            return [types[struct.unpack_from("<H", data, off + 4 + 2 * k)[0]] for k in range(n)]
+        for i in range(class_defs_size):
+            base = class_defs_off + 32 * i
+            desc = types[u32(base)]
+            access = u32(base + 4)
+            sup_i = u32(base + 8)
+            superc = types[sup_i] if sup_i != 0xffffffff else None
+            ifaces = read_type_list(u32(base + 12))
+            cdata_off = u32(base + 24)
+            sv_off = u32(base + 28)
+            stat = {}
+            if cdata_off != 0:
+                p = cdata_off
+                sf, p = _uleb128(data, p)
+                inf, p = _uleb128(data, p)
+                dm, p = _uleb128(data, p)
+                vm, p = _uleb128(data, p)
+                idx = 0
+                sfields = []
+                for _ in range(sf):
+                    d, p = _uleb128(data, p)
+                    _acc, p = _uleb128(data, p)
+                    idx += d
+                    if idx < len(fields):
+                        c, n2, t = fields[idx]
+                        sfields.append(n2)
+                if sv_off != 0 and sfields:
+                    vals = _decode_encoded_array(data, sv_off, strings)
+                    for j, n2 in enumerate(sfields):
+                        if j < len(vals):
+                            stat[n2] = vals[j]
+            is_overlay = path == OVERLAY_DEX
+            if desc in meta:
+                # Overlay declarations are merged into boot classes by the VM
+                # (missing members only): fill in static constants the boot
+                # DEX lacks, keep the boot-declared members authoritative.
+                for k, v in stat.items():
+                    if k not in meta[desc]["static"]:
+                        meta[desc]["static"][k] = v
+                if is_overlay:
+                    # VM merges SDK structural shape (interface/abstract/enum)
+                    # and interfaces into hand framework classes.
+                    meta[desc]["access"] |= access & (0x0200 | 0x0400 | 0x4000)
+                    for i in ifaces:
+                        if i not in meta[desc]["interfaces"]:
+                            meta[desc]["interfaces"].append(i)
+                    if superc and meta[desc]["super"] in (None, "Ljava/lang/Object;") and superc != "Ljava/lang/Object;":
+                        meta[desc]["super"] = superc
+                continue
+            meta[desc] = {"access": access, "super": superc, "interfaces": ifaces, "static": stat}
+    _BOOT_META_CACHE.update(meta)
+    return meta
+
+
+OBJECT_METHODS = {
+    "toString()Ljava/lang/String;", "hashCode()I", "equals(Ljava/lang/Object;)Z",
+    "getClass()Ljava/lang/Class;", "clone()Ljava/lang/Object;", "notify()V",
+    "notifyAll()V", "wait()V", "wait(J)V", "wait(JI)V", "finalize()V",
+}
+ENUM_METHODS = {
+    "ordinal()I", "name()Ljava/lang/String;", "compareTo(Ljava/lang/Enum;)I",
+    "compareTo(Ljava/lang/Object;)I", "getDeclaringClass()Ljava/lang/Class;",
+    "valueOf(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;",
+    "valueOf(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Object;",
+}
+CHARSEQ_METHODS = {
+    "length()I", "charAt(I)C", "subSequence(II)Ljava/lang/CharSequence;",
+    "subSequence(II)Ljava/lang/Object;", "toString()Ljava/lang/String;",
+    "chars()Ljava/util/stream/IntStream;", "codePoints()Ljava/util/stream/IntStream;",
+    "compare(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)I",
+    "isEmpty()Z",
+}
+THROWABLE_METHODS = {
+    "getMessage()Ljava/lang/String;", "getLocalizedMessage()Ljava/lang/String;",
+    "printStackTrace()V", "printStackTrace(Ljava/io/PrintStream;)V",
+    "printStackTrace(Ljava/io/PrintWriter;)V",
+    "initCause(Ljava/lang/Throwable;)Ljava/lang/Throwable;",
+    "getCause()Ljava/lang/Throwable;",
+    "fillInStackTrace()Ljava/lang/Throwable;",
+    "getStackTrace()[Ljava/lang/StackTraceElement;",
+    "setStackTrace([Ljava/lang/StackTraceElement;)V",
+    "addSuppressed(Ljava/lang/Throwable;)V", "getSuppressed()[Ljava/lang/Throwable;",
+    "toString()Ljava/lang/String;", "getClass()Ljava/lang/Class;",
+    "hashCode()I", "equals(Ljava/lang/Object;)Z",
+}
+THROWABLE_TYPES = {
+    "Ljava/lang/Throwable;", "Ljava/lang/Exception;", "Ljava/lang/RuntimeException;",
+    "Ljava/lang/Error;", "Ljava/lang/IllegalArgumentException;",
+    "Ljava/lang/IllegalStateException;", "Ljava/lang/NullPointerException;",
+    "Ljava/lang/ClassCastException;", "Ljava/lang/IndexOutOfBoundsException;",
+    "Ljava/lang/UnsupportedOperationException;", "Ljava/lang/ArithmeticException;",
+    "Ljava/lang/NumberFormatException;", "Ljava/lang/SecurityException;",
+    "Ljava/lang/InterruptedException;", "Ljava/io/IOException;",
+    "Ljava/io/FileNotFoundException;", "Ljava/io/EOFException;",
+}
+
+
 def boot_has_member(boot_methods, hier, cls, full_key):
-    """True when boot defines full_key on cls or one of its supertypes."""
+    """True when boot defines full_key on cls or one of its supertypes.
+
+    The java.* builtin classes (Object/Enum) live in the Rust VM rather than
+    boot.dex; their inherited methods are always resolvable on framework
+    classes, so treat them as present when walking the hierarchy.
+    """
     seen = set()
     stack = [cls]
     while stack:
@@ -559,6 +784,14 @@ def boot_has_member(boot_methods, hier, cls, full_key):
             continue
         seen.add(c)
         if (c + "." + full_key) in boot_methods:
+            return True
+        if full_key in OBJECT_METHODS:
+            return True
+        if full_key in ENUM_METHODS and c == "Ljava/lang/Enum;":
+            return True
+        if full_key in CHARSEQ_METHODS and c == "Ljava/lang/CharSequence;":
+            return True
+        if full_key in THROWABLE_METHODS and c in THROWABLE_TYPES:
             return True
         h = hier.get(c)
         if h:
@@ -678,11 +911,14 @@ def cmd_baseline(apks, out_path):
         runtime[name] = g
     all_gap_methods = collections.Counter()
     all_gap_classes = collections.Counter()
+    all_shallow = collections.Counter()
     for g in runtime.values():
         for k, v in g.get("methods", {}).items():
             all_gap_methods[k] += v
         for k, v in g.get("classes", {}).items():
             all_gap_classes[k] += v
+        for k, v in g.get("shallow", {}).items():
+            all_shallow[k] += v
     bc, bm, bf = boot_defined()
     summary["boot_surface"] = {
         "classes": sorted(bc),
@@ -694,6 +930,7 @@ def cmd_baseline(apks, out_path):
         "runtime_gaps": {
             "methods": dict(sorted(all_gap_methods.items())),
             "classes": dict(sorted(all_gap_classes.items())),
+            "shallow": dict(sorted(all_shallow.items())),
             "per_apk": runtime,
         },
     }
@@ -709,6 +946,268 @@ def cmd_baseline(apks, out_path):
     return 0
 
 
+SURFACE_PATH = os.path.join(ABI_DIR, "android_surface.json.gz")
+
+
+def load_surface(path=SURFACE_PATH):
+    if not os.path.isfile(path):
+        return None
+    data = _load_json(path)
+    return data.get("classes", {})
+
+
+def surface_coverage(surface, boot_classes, boot_methods, boot_fields, hier):
+    """Full android.jar public surface vs boot surface coverage.
+
+    Returns (stats, per_pkg_missing, missing_classes, missing_methods, missing_fields)
+    where per_pkg_missing maps package dir (e.g. "android/view") to
+    [miss_classes, miss_methods, miss_fields].
+    """
+    miss_c = []
+    miss_m = []
+    miss_f = []
+    per_pkg = collections.defaultdict(lambda: [0, 0, 0])
+    tot = {"classes": 0, "methods": 0, "fields": 0}
+    cov = {"classes": 0, "methods": 0, "fields": 0}
+    for d, sc in surface.items():
+        parts = d[1:-1].split("/")
+        pkg = "/".join(parts[:2]) if len(parts) > 2 else parts[0]
+        tot["classes"] += 1
+        if d in boot_classes:
+            cov["classes"] += 1
+        else:
+            miss_c.append(d)
+            per_pkg[pkg][0] += 1
+        for k in sc["methods"]:
+            tot["methods"] += 1
+            if boot_has_member(boot_methods, hier, d, k):
+                cov["methods"] += 1
+            else:
+                miss_m.append(d + "." + k)
+                per_pkg[pkg][1] += 1
+        for k in sc["fields"]:
+            tot["fields"] += 1
+            if boot_has_member(boot_fields, hier, d, k):
+                cov["fields"] += 1
+            else:
+                miss_f.append(d + "." + k)
+                per_pkg[pkg][2] += 1
+    # class shape (interface/abstract/enum/final) + superclass/interface drift
+    meta = boot_class_meta()
+    shape = {"interface": 0, "enum": 0, "abstract": 0, "super": 0, "iface": 0}
+    shape_list = []
+    const_bad = []
+    const_ok = 0
+    const_missing = 0
+    const_clinit = 0
+
+    def hier_reaches(sub, sup):
+        """True if `sub` is or extends/implements `sup` in boot hierarchy."""
+        if sub == sup:
+            return True
+        seen = set()
+        stack = [sub]
+        while stack:
+            d = stack.pop()
+            if d in seen:
+                continue
+            seen.add(d)
+            if len(seen) > 512:
+                return False
+            h = hier.get(d)
+            if h:
+                if h[0]:
+                    if h[0] == sup:
+                        return True
+                    stack.append(h[0])
+                for it in h[1]:
+                    if it == sup:
+                        return True
+                    stack.append(it)
+        return False
+
+    def find_static_val(cls, fname):
+        """Look up a static field's encoded value on cls or its supertypes."""
+        seen = set()
+        stack = [cls]
+        while stack:
+            d = stack.pop()
+            if d in seen:
+                continue
+            seen.add(d)
+            m = meta.get(d)
+            if m:
+                if fname in m["static"]:
+                    return (True, m["static"][fname])
+                # overlay adds missing constants to boot classes (merged in meta)
+            h = hier.get(d)
+            if h:
+                if h[0]:
+                    stack.append(h[0])
+                stack.extend(h[1])
+        return (False, None)
+
+    for d, sc in surface.items():
+        m = meta.get(d)
+        if not m:
+            continue
+        ja = sc["access"]; oa = m["access"]
+        kinds = []
+        if bool(ja & 0x200) != bool(oa & 0x200): kinds.append("interface")
+        if bool(ja & 0x4000) != bool(oa & 0x4000): kinds.append("enum")
+        # abstract: concrete SDK class vs abstract ours (or vice versa); skip
+        # interfaces (they are implicitly abstract in dex) and enums.
+        if not (ja & 0x200) and not (ja & 0x4000):
+            if bool(ja & 0x400) != bool(oa & 0x400): kinds.append("abstract")
+        for k in kinds:
+            shape[k] += 1
+        if kinds:
+            shape_list.append((d, kinds, hex(ja), hex(oa)))
+        js = sc["super"]; os_ = m["super"]
+        if js and js != "Ljava/lang/Object;" and os_ != js:
+            # The VM keeps the hand superclass as primary and records the SDK
+            # superclass as an alternate; accept the SDK superclass when either
+            # side reaches the other in the hierarchy (hand frameworks often
+            # flatten, e.g. Service -> Context vs SDK ContextWrapper).
+            if not (hier_reaches(os_, js) or hier_reaches(js, os_)):
+                shape["super"] += 1
+        missing_ifaces = [x for x in sc["interfaces"] if not hier_reaches(d, x)]
+        if missing_ifaces:
+            shape["iface"] += 1
+    # constants: surface fields carry [access, cv]; compare via our static map
+    for d, sc in surface.items():
+        for key, fv in sc["fields"].items():
+            fname, ftyp = key.split(":", 1)
+            cv = fv[1]
+            if cv is None:
+                continue
+            found, ov = find_static_val(d, fname)
+            if not found:
+                # A field declared in boot DEX without an encoded value is
+                # initialised by <clinit> (or defaults to 0/false/null); the
+                # static surface scan cannot see clinit stores, so count it as
+                # unverified rather than comparing against zero.
+                fkey = fname + ":" + ftyp
+                if (d + "." + fkey) in boot_fields:
+                    const_clinit += 1
+                else:
+                    const_missing += 1
+                continue
+            if isinstance(cv, float) and isinstance(ov, (int, float)):
+                if cv != cv and ov != ov:  # NaN == NaN
+                    same = True
+                else:
+                    same = abs(float(cv) - float(ov)) < 1e-6
+            elif ftyp == "Z":
+                same = bool(cv) == bool(ov)
+            else:
+                same = (ov == cv)
+            if same:
+                const_ok += 1
+            else:
+                const_bad.append((d + "." + fname, cv, ov))
+    stats = {
+        "total": tot,
+        "covered": cov,
+        "missing": {"classes": len(miss_c), "methods": len(miss_m), "fields": len(miss_f)},
+        "shape": shape,
+        "constants": {"ok": const_ok, "bad": len(const_bad), "missing": const_missing, "clinit": const_clinit},
+        "per_pkg_missing": {k: v for k, v in sorted(per_pkg.items()) if any(v)},
+    }
+    return stats, per_pkg, miss_c, miss_m, miss_f, shape_list, const_bad
+
+
+def cmd_surface(baseline_path=None, write_baseline=False, top=25):
+    """Full-SDK ABI surface coverage report / gate.
+
+    Gate semantics (Android analogue of darwulator's conformance.py drift gate):
+      * total missing classes/methods/fields may only go down;
+      * per-package missing counts may only go down;
+      * removing a boot class/method/field is a hard failure (surface freeze).
+    """
+    surface = load_surface()
+    if surface is None:
+        print("ANDROID_SURFACE_MISSING (run: python3 tools/abi/android_surface.py)")
+        return 1
+    bc, bm, bf = boot_defined()
+    hier = boot_hierarchy()
+    stats, per_pkg, mc, mm, mf, shape_list, const_bad = surface_coverage(surface, bc, bm, bf, hier)
+    t, c, m = stats["total"], stats["covered"], stats["missing"]
+    print("ANDROID_SURFACE_CHECK classes=%d/%d (%.1f%%) methods=%d/%d (%.1f%%) fields=%d/%d (%.1f%%)" % (
+        c["classes"], t["classes"], 100.0 * c["classes"] / max(1, t["classes"]),
+        c["methods"], t["methods"], 100.0 * c["methods"] / max(1, t["methods"]),
+        c["fields"], t["fields"], 100.0 * c["fields"] / max(1, t["fields"])))
+    print("ANDROID_SURFACE_MISSING classes=%d methods=%d fields=%d" % (
+        m["classes"], m["methods"], m["fields"]))
+    sh = stats["shape"]; cc = stats["constants"]
+    print("ANDROID_SURFACE_SHAPE interface=%d enum=%d abstract=%d super=%d iface=%d" % (
+        sh["interface"], sh["enum"], sh["abstract"], sh["super"], sh["iface"]))
+    print("ANDROID_SURFACE_CONSTANTS ok=%d bad=%d missing=%d clinit=%d" % (
+        cc["ok"], cc["bad"], cc["missing"], cc.get("clinit", 0)))
+    for d, kinds, ja, oa in shape_list[:15]:
+        print("  SHAPE %s %s sdk=%s boot=%s" % (d, ",".join(kinds), ja, oa))
+    for k, exp, got in const_bad[:20]:
+        print("  CONST %s sdk=%r boot=%r" % (k, exp, got))
+    if top:
+        rows = sorted(per_pkg.items(), key=lambda kv: -(kv[1][0] * 100 + kv[1][1] + kv[1][2]))
+        print("-- top packages by missing surface:")
+        for pkg, (pc, pm, pf) in rows[:top]:
+            print("  %-34s classes=%-4d methods=%-5d fields=%d" % (pkg, pc, pm, pf))
+    if write_baseline:
+        out = baseline_path or BASELINE
+        base = {}
+        if os.path.isfile(out):
+            try:
+                base = _load_json(out)
+            except Exception:
+                base = {}
+        base["surface"] = stats
+        if out.endswith(".gz"):
+            import gzip
+            with gzip.open(out, "wt") as f:
+                json.dump(base, f, separators=(",", ":"), sort_keys=True)
+        else:
+            json.dump(base, open(out, "w"), indent=1, sort_keys=True)
+        print("ANDROID_SURFACE_BASELINE_WRITTEN -> %s" % out)
+        return 0
+    if baseline_path is None:
+        baseline_path = BASELINE
+    if not os.path.isfile(baseline_path):
+        print("ANDROID_SURFACE_GATE_SKIP (no baseline; run: gap_scan.py surface --write-baseline)")
+        return 0
+    base = _load_json(baseline_path).get("surface")
+    if not base:
+        print("ANDROID_SURFACE_GATE_SKIP (baseline has no surface section)")
+        return 0
+    fail = False
+    bm_missing = base.get("missing", {})
+    for k in ("classes", "methods", "fields"):
+        if m[k] > bm_missing.get(k, 0):
+            print("SURFACE REGRESSION %s missing %d -> %d" % (k, bm_missing.get(k, 0), m[k]))
+            fail = True
+    bsh = base.get("shape", {})
+    for k in ("interface", "enum", "abstract", "super", "iface"):
+        if sh[k] > bsh.get(k, 0):
+            print("SURFACE REGRESSION shape %s %d -> %d" % (k, bsh.get(k, 0), sh[k]))
+            fail = True
+    bc_const = base.get("constants", {})
+    if cc["bad"] > bc_const.get("bad", 0):
+        print("SURFACE REGRESSION constants bad %d -> %d" % (bc_const.get("bad", 0), cc["bad"]))
+        fail = True
+    bp = base.get("per_pkg_missing", {})
+    for pkg, cur in stats["per_pkg_missing"].items():
+        old = bp.get(pkg, [0, 0, 0])
+        for i, label in enumerate(("classes", "methods", "fields")):
+            if cur[i] > old[i]:
+                print("SURFACE REGRESSION %s %s missing %d -> %d" % (pkg, label, old[i], cur[i]))
+                fail = True
+    if fail:
+        print("ANDROID_SURFACE_GATE_FAIL")
+        return 1
+    print("ANDROID_SURFACE_GATE_PASS")
+    return 0
+
+
 def cmd_check(baseline_path, dump_paths, corpus_dir):
     if not os.path.isfile(baseline_path):
         print("SYMBOL_BASELINE_MISSING (run: gap_scan.py baseline ...)")
@@ -717,10 +1216,12 @@ def cmd_check(baseline_path, dump_paths, corpus_dir):
     # runtime gaps from explicit dumps or fresh apk runs
     cur_methods = collections.Counter()
     cur_classes = collections.Counter()
+    cur_shallow = collections.Counter()
     if dump_paths:
         m, c, _f = read_gaps(dump_paths)
         cur_methods.update(m)
         cur_classes.update(c)
+        cur_shallow.update(read_shallow(dump_paths))
     elif corpus_dir:
         apks = sorted(glob.glob(os.path.join(corpus_dir, "*.apk")))
         if not apks:
@@ -732,6 +1233,8 @@ def cmd_check(baseline_path, dump_paths, corpus_dir):
                 cur_methods[k] += v
             for k, v in g.get("classes", {}).items():
                 cur_classes[k] += v
+            for k, v in g.get("shallow", {}).items():
+                cur_shallow[k] += v
     else:
         print("SYMBOL_CHECK_SKIP (no --dump and no --corpus)")
         return 0
@@ -744,10 +1247,18 @@ def cmd_check(baseline_path, dump_paths, corpus_dir):
         len(cur_methods), len(base_m), len(new_m), len(fixed_m)))
     print("runtime gap classes: current=%d baseline=%d new=%d" % (
         len(cur_classes), len(base_c), len(new_c)))
+    base_s = set(base.get("runtime_gaps", {}).get("shallow", {}).keys())
+    new_s = sorted(k for k in cur_shallow if k not in base_s)
+    fixed_s = sorted(k for k in base_s if k not in cur_shallow)
+    print("shallow methods: current=%d baseline=%d new=%d fixed=%d" % (
+        len(cur_shallow), len(base_s), len(new_s), len(fixed_s)))
+    for k in new_s[:40]:
+        print("NEW SHALLOW METHOD %s x%d" % (k, cur_shallow[k]))
     for k in new_m[:60]:
         print("NEW GAP METHOD %s x%d" % (k, cur_methods[k]))
     for k in new_c[:40]:
         print("NEW GAP CLASS %s x%d" % (k, cur_classes[k]))
+    shallow_fail = bool(new_s)
     # static contract regression: boot must not lose defined classes/methods
     static_fail = False
     if os.path.isfile(BOOT_DEX):
@@ -777,7 +1288,7 @@ def cmd_check(baseline_path, dump_paths, corpus_dir):
     if static_fail:
         print("ANDROID_ABI_SURFACE_FAIL")
         return 1
-    if new_m or new_c:
+    if new_m or new_c or shallow_fail:
         print("ANDROID_SYMBOL_GATE_FAIL (set DW_ABI_REGEN=1 to accept the new gaps)")
         return 1
     print("ANDROID_SYMBOL_GATE_PASS")
@@ -837,6 +1348,22 @@ def main():
         return cmd_check(baseline, dumps, corpus)
     if cmd == "gaps":
         return cmd_gaps(argv[1:])
+    if cmd == "surface":
+        baseline = BASELINE
+        write = False
+        top = 25
+        i = 1
+        while i < len(argv):
+            a = argv[i]
+            if a in ("-b", "--baseline") and i + 1 < len(argv):
+                baseline = argv[i + 1]; i += 2
+            elif a == "--write-baseline":
+                write = True; i += 1
+            elif a == "--top" and i + 1 < len(argv):
+                top = int(argv[i + 1]); i += 2
+            else:
+                i += 1
+        return cmd_surface(baseline, write, top)
     if cmd == "report":
         dumps = []
         apks = []

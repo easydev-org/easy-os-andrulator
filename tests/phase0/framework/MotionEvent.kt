@@ -168,6 +168,7 @@ open class KeyEvent {
     fun isMetaPressed(): Boolean = (metaStateValue and META_META_ON) != 0
     fun isShiftPressed(): Boolean = (metaStateValue and META_SHIFT_ON) != 0
     override fun hashCode(): Int = keyCodeValue * 31 + actionValue
+    override fun toString(): String = "KeyEvent { action=" + actionValue + ", keyCode=" + keyCodeValue + " }"
 
     class DispatcherState {
         private var tracking: Boolean = false
@@ -195,6 +196,7 @@ open class KeyEvent {
         const val META_SYM_ON = 4
         const val META_CTRL_ON = 4096
         const val META_META_ON = 65536
+        @JvmStatic fun normalizeMetaState(metaState: Int): Int = metaState and (META_SHIFT_ON or META_ALT_ON or META_SYM_ON or META_CTRL_ON or META_META_ON)
     }
 }
 
@@ -218,15 +220,11 @@ class FocusFinder {
 
 class ViewConfiguration {
     fun getScaledTouchSlop(): Int = 8
+    fun getScaledWindowTouchSlop(): Int = 8
+    fun getScaledPagingTouchSlop(): Int = 16
     fun getScaledDoubleTapSlop(): Int = 100
     fun getScaledMinimumFlingVelocity(): Int = 50
     fun getScaledMaximumFlingVelocity(): Int = 8000
-    fun getScaledPagingTouchSlop(): Int = 16
-    fun getTapTimeout(): Int = 100
-    fun getLongPressTimeout(): Int = 400
-    fun getPressedStateDuration(): Int = 64
-    fun getKeyRepeatTimeout(): Int = 500
-    fun getKeyRepeatDelay(): Int = 50
     fun hasPermanentMenuKey(): Boolean = false
     fun getScaledHorizontalScrollFactor(): Float = 8f
     fun getScaledVerticalScrollFactor(): Float = 8f
@@ -236,11 +234,18 @@ class ViewConfiguration {
     fun shouldShowMenuShortcutsWhenKeyboardPresent(): Boolean = false
     companion object {
         @JvmStatic fun get(context: android.content.Context?): ViewConfiguration = ViewConfiguration()
+        @JvmStatic fun getDoubleTapTimeout(): Int = 300
+        @JvmStatic fun getKeyRepeatDelay(): Int = 50
+        @JvmStatic fun getKeyRepeatTimeout(): Int = 500
+        @JvmStatic fun getPressedStateDuration(): Int = 64
+        @JvmStatic fun getLongPressTimeout(): Int = 400
+        @JvmStatic fun getTapTimeout(): Int = 100
     }
 }
 
 class DisplayListCanvas(canvas: Any? = null) {
     fun drawRenderNode(node: android.graphics.RenderNode) { }
+    fun drawRenderNode(node: android.view.RenderNode?) { }
     fun end(canvas: Any?) { }
 }
 
@@ -249,7 +254,12 @@ open class HardwareCanvas {
 }
 
 class KeyCharacterMap {
-    fun getDeadChar(accent: Int, base: Int): Int = 0
+    fun getKeyboardType(): Int = 1
+    companion object {
+        @JvmStatic fun getDeadChar(accent: Int, base: Int): Int = 0
+        @JvmStatic fun load(deviceId: Int): KeyCharacterMap = KeyCharacterMap()
+        @JvmStatic fun getInstance(): KeyCharacterMap = KeyCharacterMap()
+    }
 }
 
 class DragEvent {
@@ -263,16 +273,44 @@ class DragEvent {
 class PointerIcon {
     companion object {
         @JvmStatic fun getSystemIcon(context: android.content.Context?, type: Int): PointerIcon = PointerIcon()
-        @JvmField val TYPE_NULL = PointerIcon()
-        @JvmField val TYPE_ARROW = PointerIcon()
-        @JvmField val TYPE_TEXT = PointerIcon()
-        @JvmField val TYPE_HAND = PointerIcon()
+        @JvmField val TYPE_NULL = 0
+        @JvmField val TYPE_ARROW = 1000
+        @JvmField val TYPE_TEXT = 1008
+        @JvmField val TYPE_HAND = 1002
+        @JvmField val TYPE_DEFAULT = 1000
+        @JvmField val TYPE_CONTEXT_MENU = 1001
+        @JvmField val TYPE_HELP = 1003
+        @JvmField val TYPE_WAIT = 1004
+        @JvmField val TYPE_CELL = 1006
+        @JvmField val TYPE_CROSSHAIR = 1007
+        @JvmField val TYPE_VERTICAL_TEXT = 1009
+        @JvmField val TYPE_ALIAS = 1010
+        @JvmField val TYPE_COPY = 1011
+        @JvmField val TYPE_NO_DROP = 1012
+        @JvmField val TYPE_ALL_SCROLL = 1013
+        @JvmField val TYPE_HORIZONTAL_DOUBLE_ARROW = 1014
+        @JvmField val TYPE_VERTICAL_DOUBLE_ARROW = 1015
+        @JvmField val TYPE_TOP_RIGHT_DIAGONAL_DOUBLE_ARROW = 1016
+        @JvmField val TYPE_TOP_LEFT_DIAGONAL_DOUBLE_ARROW = 1017
+        @JvmField val TYPE_ZOOM_IN = 1018
+        @JvmField val TYPE_ZOOM_OUT = 1019
+        @JvmField val TYPE_GRAB = 1020
+        @JvmField val TYPE_GRABBING = 1021
+        @JvmField val TYPE_HANDWRITING = 1022
     }
     override fun hashCode(): Int = 1
 }
 
 class ActionMode {
-    interface Callback2 { fun onActionItemClicked(mode: ActionMode?, item: MenuItem?): Boolean }
+    interface Callback {
+        fun onCreateActionMode(mode: ActionMode?, menu: Menu?): Boolean = false
+        fun onPrepareActionMode(mode: ActionMode?, menu: Menu?): Boolean = false
+        fun onActionItemClicked(mode: ActionMode?, item: MenuItem?): Boolean = false
+        fun onDestroyActionMode(mode: ActionMode?) { }
+    }
+    abstract class Callback2 : Callback {
+        open fun onGetContentRect(mode: ActionMode?, view: android.view.View?, outRect: android.graphics.Rect?) { }
+    }
     fun finish() { }
     fun invalidate() { }
     fun invalidateContentRect() { }
@@ -280,6 +318,7 @@ class ActionMode {
 interface Menu { fun findItem(id: Int): MenuItem?; fun removeItem(id: Int); fun add(title: CharSequence?): MenuItem }
 interface MenuItem { fun setShowAsAction(action: Int); fun getItemId(): Int }
 open class ContextThemeWrapper : android.content.ContextWrapper {
+    open fun applyOverrideConfiguration(overrideConfiguration: android.content.res.Configuration?) { }
     private var mTheme: android.content.res.Resources.Theme? = null
     private var mThemeResource: Int = 0
     private var mManifestThemeResource: Int = 0
@@ -393,6 +432,7 @@ class Display {
     fun getWidth(): Int = android.util.DisplayInfo.width()
     fun getHeight(): Int = android.util.DisplayInfo.height()
     fun getRealSize(size: android.graphics.Point) { size.x = android.util.DisplayInfo.width(); size.y = android.util.DisplayInfo.height() }
+    fun getSize(size: android.graphics.Point) { size.x = android.util.DisplayInfo.width(); size.y = android.util.DisplayInfo.height() }
     fun getRealMetrics2(outMetrics: android.util.DisplayMetrics) { fill(outMetrics) }
     fun getDisplayId(): Int = 0
     fun getSupportedModes(): Array<Mode> = arrayOf(getMode())

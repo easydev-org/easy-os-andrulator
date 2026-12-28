@@ -53,6 +53,8 @@ pub struct FramebufferHost {
     /// Log every drawn text run (ANDR_TEXT_LOG) useful for headless screen debugging.
     pub text_log: bool,
     pub drawn_text: Vec<alloc::string::String>,
+    /// Texts drawn in the current frame (x, y, text), reset at frame start.
+    pub frame_texts: Vec<(i32, i32, alloc::string::String)>,
     /// Optional host sleep (blocks the caller for ms).
     pub sleep_hook: Option<fn(i64)>,
     /// Queued touch inputs (phase: 0=down, 1=up, 2=move; x; y).
@@ -112,6 +114,7 @@ impl FramebufferHost {
             res: ResData::new(),
             text_log: false,
             drawn_text: Vec::new(),
+            frame_texts: Vec::new(),
             fs: None,
             sqlite: None,
             net: None,
@@ -175,6 +178,9 @@ impl Host for FramebufferHost {
     fn log(&mut self, tag: &str, msg: &str) {
         self.logs.push(alloc::format!("{}:{}", tag, msg));
     }
+    fn snapshot_texts(&mut self) -> Vec<alloc::string::String> {
+        self.frame_texts.iter().map(|(_, _, t)| t.clone()).collect()
+    }
     fn create_view(&mut self, width: i32, height: i32) -> i64 {
         // Views are commonly created first with 0x0 and then sized by layout();
         // do not reset the display size back to zero for those.
@@ -231,6 +237,18 @@ impl Host for FramebufferHost {
         }
         self.cross_requests.push((alloc::string::String::from(comp), alloc::string::String::from(intent)));
         Some(alloc::format!("scheduled:{}", comp))
+    }
+    fn get_string(&mut self, id: u32) -> Option<alloc::string::String> {
+        match self.res.values.get(&id) {
+            Some((t, _, s)) if *t == 3 => Some(s.clone()),
+            _ => None,
+        }
+    }
+    fn get_color(&mut self, id: u32) -> Option<u32> {
+        match self.res.values.get(&id) {
+            Some((t, d, _)) if (0x1c..=0x1f).contains(t) => Some(*d),
+            _ => crate::java::framework_color(id),
+        }
     }
     fn res_value(&mut self, id: u32) -> Option<(u8, u32, String)> { self.res.values.get(&id).cloned() }
     fn res_bag(&mut self, id: u32) -> Option<(u32, Vec<(u32, u8, u32)>)> { self.res.bags.get(&id).cloned() }
@@ -333,6 +351,7 @@ impl Host for FramebufferHost {
         }
     }
     fn clear_color(&mut self, _handle: i64, color: u32) {
+        self.frame_texts.clear();
         for p in self.pixels.iter_mut() { *p = color; }
     }
     fn set_frame(&mut self, _handle: i64, l: i32, t: i32, r: i32, b: i32) {
@@ -347,13 +366,17 @@ impl Host for FramebufferHost {
     }
     fn set_color(&mut self, _handle: i64, color: u32) {
         if color != 0 {
+            self.frame_texts.clear();
             for p in self.pixels.iter_mut() { *p = color; }
         }
     }
     fn draw_text(&mut self, _handle: i64, x: i32, y: i32, color: u32, text: &str, size: f32) {
-        if self.text_log {
+        {
             let t = text.trim();
-            if !t.is_empty() { self.drawn_text.push(alloc::format!("TEXT {} {} c={:08x} s={} {:?}", x, y, color, size, t)); }
+            if !t.is_empty() {
+                if self.text_log { self.drawn_text.push(alloc::format!("TEXT {} {} c={:08x} s={} {:?}", x, y, color, size, t)); }
+                self.frame_texts.push((x, y, alloc::string::String::from(t)));
+            }
         }
         let size = if size <= 0.0 { 12.0 } else { size };
         match crate::font::Font::new(crate::font::DEFAULT_TTF) {

@@ -71,12 +71,29 @@ open class PopupMenu {
 }
 
 open class PopupWindow {
+    private var backgroundDrawable: android.graphics.drawable.Drawable? = null
+    private var focusableValue: Boolean = false
+    private var inputMethodModeValue: Int = 0
     constructor()
+    constructor(contentView: android.view.View?) : this()
+    constructor(contentView: android.view.View?, width: Int, height: Int) : this(contentView)
     open fun getOverlapAnchor(): Boolean = false
     open fun getWindowLayoutType(): Int = 0
     open fun setOverlapAnchor(z: Boolean): Unit { }
     open fun setWindowLayoutType(i: Int): Unit { }
+    open fun setBackgroundDrawable(background: android.graphics.drawable.Drawable?) { backgroundDrawable = background }
+    open fun getBackground(): android.graphics.drawable.Drawable? = backgroundDrawable
+    open fun setFocusable(focusable: Boolean) { focusableValue = focusable }
+    open fun isFocusable(): Boolean = focusableValue
+    open fun setInputMethodMode(mode: Int) { inputMethodModeValue = mode }
+    open fun getInputMethodMode(): Int = inputMethodModeValue
     open fun showAsDropDown(landroidviewview: android.view.View, i: Int, i2: Int, i3: Int): Unit { }
+    open fun showAsDropDown(anchor: android.view.View?) { }
+    open fun dismiss() { }
+    open fun isShowing(): Boolean = false
+    private var onDismissListenerValue: OnDismissListener? = null
+    open fun setOnDismissListener(listener: OnDismissListener?) { onDismissListenerValue = listener }
+    open interface OnDismissListener { fun onDismiss() }
 }
 
 open class RemoteViews {

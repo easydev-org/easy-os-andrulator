@@ -545,6 +545,7 @@ open class LayoutInflater(val context: Context?) {
     fun getFactory(): Factory? = factory
     fun getFactory2(): Factory2? = factory2
     fun getPrivateFactory(): Factory2? = privateFactory
+    open fun onCreateView(name: String?, attrs: android.util.AttributeSet?): View? = null
     interface Factory { fun onCreateView(name: String, context: Context, attrs: android.util.AttributeSet?): View? }
     interface Factory2 : Factory { fun onCreateView(parent: View?, name: String, context: Context, attrs: android.util.AttributeSet?): View? }
     fun cloneInContext(newContext: Context?): LayoutInflater {

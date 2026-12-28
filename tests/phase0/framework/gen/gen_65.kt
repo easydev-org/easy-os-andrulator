@@ -8,6 +8,7 @@ open class BackEvent {
     open fun getSwipeEdge(): Int = 0
     open fun getTouchX(): Float = 0f
     open fun getTouchY(): Float = 0f
+    open fun getFrameTimeMillis(): Long = 0L
 }
 
 interface OnBackInvokedCallback {

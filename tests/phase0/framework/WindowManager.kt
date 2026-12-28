@@ -41,6 +41,7 @@ class WindowManager(private val context: Context?) {
     private var displayWidth: Int = android.util.DisplayInfo.width()
     private var displayHeight: Int = android.util.DisplayInfo.height()
 
+    fun getDefaultDisplay(): android.view.Display = android.view.Display()
     fun getDisplayWidth(): Int = displayWidth
     fun getDisplayHeight(): Int = displayHeight
     fun getCurrentWindowMetrics(): WindowMetrics = WindowMetrics(android.graphics.Rect(0, 0, displayWidth, displayHeight), android.util.DisplayInfo.densityDpi())

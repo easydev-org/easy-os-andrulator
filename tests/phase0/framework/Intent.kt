@@ -45,6 +45,9 @@ class Intent : android.os.Parcelable {
     fun setData(d: android.net.Uri?): Intent { dataValue = d; return this }
     fun setDataAndType(d: android.net.Uri?, t: String?): Intent { dataValue = d; typeValue = t; return this }
     fun getData(): android.net.Uri? = dataValue
+    fun getScheme(): String? = dataValue?.getScheme()
+    fun resolveTypeIfNeeded(resolver: ContentResolver?): String? = typeValue
+    fun setExtrasClassLoader(loader: ClassLoader?) { }
     fun getDataString(): String? = dataValue?.toString()
     fun setType(t: String?): Intent { typeValue = t; return this }
     fun getType(): String? = typeValue

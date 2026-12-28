@@ -101,6 +101,7 @@ open class Cursor : java.io.Closeable {
     open fun setExtras(extras: Bundle) { extrasValue = extras }
     open fun setNotificationUri(cr: android.content.ContentResolver?, uri: android.net.Uri?) { }
     open fun getNotificationUri(): android.net.Uri? = null
+    open fun getNotificationUris(): MutableList<android.net.Uri> = ArrayList()
     open fun registerContentObserver(observer: ContentObserver) { }
     open fun unregisterContentObserver(observer: ContentObserver) { }
     open fun registerDataSetObserver(observer: DataSetObserver) { }
@@ -191,4 +192,44 @@ open class MatrixCursor(columnNames: Array<String>, initialCapacity: Int = 0) : 
         fun addAll(values: Iterable<Any?>): RowBuilder { for (v in values) this.values.add(v); return this }
         fun build() { cursor.addRow(values) }
     }
+}
+
+open class CursorWrapper(private val cursor: Cursor?) {
+    fun getWrappedCursor(): Cursor? = cursor
+    fun getCount(): Int = cursor?.getCount() ?: 0
+    fun getColumnNames(): Array<String> = cursor?.getColumnNames() ?: emptyArray()
+    fun getColumnCount(): Int = cursor?.getColumnCount() ?: 0
+    fun getColumnName(index: Int): String = cursor?.getColumnName(index) ?: ""
+    fun getColumnIndex(name: String): Int = cursor?.getColumnIndex(name) ?: -1
+    fun getColumnIndexOrThrow(name: String): Int = cursor?.getColumnIndexOrThrow(name) ?: -1
+    fun moveToPosition(position: Int): Boolean = cursor?.moveToPosition(position) ?: false
+    fun getPosition(): Int = cursor?.getPosition() ?: -1
+    fun isClosed(): Boolean = cursor?.isClosed() ?: true
+    fun close() { cursor?.close() }
+    fun getString(columnIndex: Int): String? = cursor?.getString(columnIndex)
+    fun getInt(columnIndex: Int): Int = cursor?.getInt(columnIndex) ?: 0
+    fun getLong(columnIndex: Int): Long = cursor?.getLong(columnIndex) ?: 0L
+    fun getDouble(columnIndex: Int): Double = cursor?.getDouble(columnIndex) ?: 0.0
+    fun getFloat(columnIndex: Int): Float = cursor?.getFloat(columnIndex) ?: 0f
+    fun getBlob(columnIndex: Int): ByteArray? = cursor?.getBlob(columnIndex)
+    fun getType(columnIndex: Int): Int = cursor?.getType(columnIndex) ?: 0
+    fun isNull(columnIndex: Int): Boolean = cursor?.isNull(columnIndex) ?: true
+    fun getExtras(): Bundle = cursor?.getExtras() ?: Bundle()
+    fun getWantsAllOnMoveCalls(): Boolean = false
+    fun getNotificationUri(): android.net.Uri? = null
+    fun getNotificationUris(): MutableList<android.net.Uri> = ArrayList()
+    fun deactivate() { }
+    fun copyStringToBuffer(columnIndex: Int, buffer: CharArrayBuffer) { }
+}
+
+open class AbstractWindowedCursor : Cursor() {
+    private var windowValue: CursorWindow? = null
+    fun getWindow(): CursorWindow? = windowValue
+    fun setWindow(window: CursorWindow?) { windowValue = window }
+    fun hasWindow(): Boolean = windowValue != null
+    fun isBlob(columnIndex: Int): Boolean = getType(columnIndex) == 4
+    fun isString(columnIndex: Int): Boolean = getType(columnIndex) == 3
+    fun isLong(columnIndex: Int): Boolean = getType(columnIndex) == 1
+    fun isFloat(columnIndex: Int): Boolean = getType(columnIndex) == 2
+    override fun isNull(columnIndex: Int): Boolean = getType(columnIndex) == 0
 }

@@ -82,13 +82,16 @@ open class Paint {
     open fun setShader(s: Shader?): Shader? { val prev = mShader; mShader = s; return prev }
     open fun getShader(): Shader? = mShader
     open fun setPathEffect(e: PathEffect?): PathEffect? { val prev = mPathEffect; mPathEffect = e; return prev }
+    open fun getPathEffect(): PathEffect? = null
     open fun setXfermode(x: android.graphics.Xfermode?): android.graphics.Xfermode? { val prev = mXfermode as? android.graphics.Xfermode; mXfermode = x; return prev }
     open fun getXfermode(): android.graphics.Xfermode? = mXfermode as? android.graphics.Xfermode
     open fun setMaskFilter(mf: android.graphics.MaskFilter?): android.graphics.MaskFilter? { return null }
     open fun setTextAlign(a: Align) { mTextAlign = a }
     open fun getTextAlign(): Align = mTextAlign
-    open fun ascent(): Float { refreshMetrics(); return -mAscent }
+    open fun ascent(): Float { refreshMetrics(); return mAscent }
     open fun descent(): Float { refreshMetrics(); return mDescent }
+    open fun getFontSpacing(): Float { refreshMetrics(); return mDescent - mAscent }
+    open fun getLeading(): Float = 0f
     open fun getFontMetrics(): FontMetrics { refreshMetrics(); val fm = FontMetrics(); fm.ascent = mAscent; fm.descent = mDescent; fm.top = mAscent * 1.2f; fm.bottom = mDescent * 1.2f; return fm }
     open fun reset() { mColor = 0xFF000000.toInt(); mAlpha = 255; mStrokeWidth = 0f; mStyle = Style.FILL; mPathEffect = null; mXfermode = null; mColorFilter = null; mShader = null }
     open fun setBlendMode(m: BlendMode?) { }
@@ -100,7 +103,7 @@ open class Paint {
         if (metricsFor == mTextSize) return
         metricsFor = mTextSize
         val m = nativeTextMetrics(mTextSize)
-        if (m != null && m.size >= 3) { mAscent = -m[0]; mDescent = m[1] }
+        if (m != null && m.size >= 2 && (m[0] != 0f || m[1] != 0f)) { mAscent = -kotlin.math.abs(m[0]); mDescent = kotlin.math.abs(m[1]) }
         else { mAscent = -mTextSize * 0.8f; mDescent = mTextSize * 0.2f }
     }
     open fun setTextSize(s: Float) { mTextSize = s; metricsFor = -1f }
@@ -125,7 +128,9 @@ open class Paint {
     open fun setSubpixelText(b: Boolean) { }
     open fun setLinearText(b: Boolean) { }
     open fun setElegantTextHeight(b: Boolean) { }
-    open fun setHinting(h: Int) { }
+    private var mHinting: Int = 0
+    open fun setHinting(h: Int) { mHinting = h }
+    open fun getHinting(): Int = mHinting
     open fun setFlags(f: Int) { mFlags = f }
     open fun getFlags(): Int = mFlags
     open fun set(p: Paint) {
@@ -177,11 +182,24 @@ open class Paint {
         return 0f
     }
     open fun breakText(text: String, start: Int, end: Int, maxWidth: Float, measuredWidth: FloatArray?): Int {
-        return nativeBreakText(text, start, end, maxWidth, mTextSize, measuredWidth)
+        val r = nativeBreakText(text, start, end, maxWidth, mTextSize, measuredWidth)
+        if (r > 0) return r
+        // Fallback: estimate by measuring prefix so positive results are returned
+        // even when host font metrics are unavailable.
+        var best = 0
+        var i = start
+        while (i < end && measureText(text.substring(start, i + 1)) <= maxWidth) { best = i - start + 1; i++ }
+        if (best == 0 && end > start) best = 1
+        if (measuredWidth != null && measuredWidth.isNotEmpty()) measuredWidth[0] = if (best > 0) measureText(text.substring(start, start + best)) else 0f
+        return best
     }
     open fun breakText(text: CharArray, start: Int, length: Int, maxWidth: Float, measuredWidth: FloatArray?): Int {
         return nativeBreakText(String(text, start, length), 0, length, maxWidth, mTextSize, measuredWidth)
     }
+    open fun breakText(text: String, measureForwards: Boolean, maxWidth: Float, measuredWidth: FloatArray?): Int =
+        breakText(text, 0, text.length, maxWidth, measuredWidth)
+    open fun breakText(text: CharSequence, start: Int, end: Int, measureForwards: Boolean, maxWidth: Float, measuredWidth: FloatArray?): Int =
+        breakText(text.subSequence(start, end).toString(), 0, end - start, maxWidth, measuredWidth)
     open fun measureText(text: String, start: Int, end: Int): Float {
         if (end <= start) return 0f
         return nativeMeasureText(text.substring(start, end), mTextSize)
@@ -190,6 +208,7 @@ open class Paint {
     open fun measureText(text: CharSequence, start: Int, end: Int): Float = nativeMeasureText(text.subSequence(start, end).toString(), mTextSize)
     open fun measureText(text: CharSequence): Float = nativeMeasureText(text.toString(), mTextSize)
     open fun measureText(text: CharArray, index: Int, count: Int): Float = nativeMeasureText(String(text, index, count), mTextSize)
+    open fun getFillPath(src: Path?, dst: Path?): Boolean { if (src != null && dst != null && src !== dst) dst.set(src); return true }
     open fun getRunAdvance(text: CharArray, start: Int, end: Int, contextStart: Int, contextEnd: Int, isRtl: Boolean, offset: Int): Float {
         if (offset <= start) return 0f
         return nativeMeasureText(String(text, start, offset.coerceAtMost(end)), mTextSize)
@@ -215,7 +234,7 @@ open class LightingColorFilter(val mul: Int, val add: Int) : ColorFilter() {
     fun getColorMultiply(): Int = mul
     fun getColorAdd(): Int = add
 }
-class PorterDuffXfermode(mode: PorterDuff.Mode) : ColorFilter()
+class PorterDuffXfermode(mode: PorterDuff.Mode) : Xfermode()
 class BlendModeColorFilter(val colorValue2: Int, val modeValue2: BlendMode) : ColorFilter() {
     fun getColor(): Int = colorValue2
     fun getMode(): BlendMode = modeValue2
@@ -253,14 +272,33 @@ class ColorMatrix {
     constructor(src: FloatArray) { values = src.copyOf() }
     fun set(src: ColorMatrix) { values = src.values.copyOf() }
     fun getArray(): FloatArray = values
-    fun setSaturation(sat: Float) { }
-    fun setScale(r: Float, g: Float, b: Float, a: Float) { }
-    fun postConcat(m: ColorMatrix) { }
-    fun setConcat(a: ColorMatrix, b: ColorMatrix) { }
+    fun setSaturation(sat: Float) {
+        for (i in 0..19) values[i] = 0f
+        val r = 0.213f; val g = 0.715f; val b = 0.072f
+        val inv = 1f - sat
+        values[0] = inv * r + sat; values[1] = inv * g; values[2] = inv * b
+        values[5] = inv * r; values[6] = inv * g + sat; values[7] = inv * b
+        values[10] = inv * r; values[11] = inv * g; values[12] = inv * b + sat
+        values[18] = 1f
+    }
+    fun setScale(r: Float, g: Float, b: Float, a: Float) {
+        for (i in 0..19) values[i] = 0f
+        values[0] = r; values[6] = g; values[12] = b; values[18] = a
+    }
+    fun postConcat(m: ColorMatrix) { setConcat(m, this) }
+    fun setConcat(a: ColorMatrix, b: ColorMatrix) {
+        val out = FloatArray(20)
+        for (i in 0..3) for (j in 0..4) {
+            var sum = 0f
+            for (k in 0..4) sum += a.values[i * 5 + k] * b.values[k * 5 + j]
+            out[i * 5 + j] = sum
+        }
+        values = out
+    }
 }
 
 open class ColorSpace(val named: Named?) {
-    enum class Named { SRGB, LINEAR_SRGB, EXTENDED_SRGB, LINEAR_EXTENDED_SRGB, DISPLAY_P3, BT709, BT2020, ADOBE_RGB, PRO_PHOTO_RGB, ACES, ACESCG, DCI_P3, CIE_XYZ, CIE_LAB, NTSC_1953, SMPTE_C }
+    enum class Named { SRGB, LINEAR_SRGB, EXTENDED_SRGB, LINEAR_EXTENDED_SRGB, DISPLAY_P3, BT709, BT2020, ADOBE_RGB, PRO_PHOTO_RGB, ACES, ACESCG, DCI_P3, CIE_XYZ, CIE_LAB, NTSC_1953, SMPTE_C, BT2020_HLG, BT2020_PQ, OK_LAB }
     open class Rgb(name2: String, primaries: FloatArray, whitePoint: FloatArray, oetf: Any?, eotf: Any?, min: Float, max: Float) : ColorSpace(Named.SRGB) {
         constructor(name2: String, primaries: FloatArray, whitePoint: FloatArray, oetf: Any?, eotf: Any?, min: Float, max: Float, tp: TransferParameters) : this(name2, primaries, whitePoint, oetf, eotf, min, max)
         class TransferParameters(val a: Float, val b: Float, val c: Float, val d: Float, val e: Float, val f: Float, val g: Float)
@@ -304,6 +342,24 @@ class Matrix {
     fun setTranslate(dx: Float, dy: Float) { reset(); values[2] = dx; values[5] = dy }
     fun setScale(sx: Float, sy: Float, px: Float, py: Float) { setScale(sx, sy) }
     fun setScale(sx: Float, sy: Float) { reset(); values[0] = sx; values[4] = sy }
+    enum class ScaleToFit { CENTER, START, END, FILL }
+    fun setRectToRect(src: RectF?, dst: RectF?, stf: ScaleToFit?): Boolean {
+        if (src == null || dst == null) return false
+        val sw = src.width(); val sh = src.height()
+        if (sw == 0f || sh == 0f) { reset(); return false }
+        val sx = dst.width() / sw; val sy = dst.height() / sh
+        reset()
+        when (stf) {
+            ScaleToFit.FILL -> { values[0] = sx; values[4] = sy; values[2] = dst.left - src.left * sx; values[5] = dst.top - src.top * sy }
+            else -> {
+                val sc = minOf(sx, sy); values[0] = sc; values[4] = sc
+                val dx = dst.left - src.left * sc; val dy = dst.top - src.top * sc
+                values[2] = dx + if (stf == ScaleToFit.CENTER) (dst.width() - sw * sc) / 2f else if (stf == ScaleToFit.END) (dst.width() - sw * sc) else 0f
+                values[5] = dy + if (stf == ScaleToFit.CENTER) (dst.height() - sh * sc) / 2f else if (stf == ScaleToFit.END) (dst.height() - sh * sc) else 0f
+            }
+        }
+        return true
+    }
     fun setRotate(degrees: Float) {
         reset()
         val r = degrees * kotlin.math.PI.toFloat() / 180f
@@ -442,6 +498,7 @@ class Path {
     fun addPath(path: Path, dx: Float, dy: Float) { for (o in path.ops) ops.add(o) }
     fun addPath(path: Path, matrix: Matrix) { addPath(path, 0f, 0f) }
     fun addPath(path: Path) { addPath(path, 0f, 0f) }
+    fun set(src: Path) { ops.clear(); for (o in src.ops) ops.add(o); isEmptyFlag = src.isEmptyFlag; bounds = RectF(src.bounds.left, src.bounds.top, src.bounds.right, src.bounds.bottom); mFillType = src.mFillType }
     fun op(other: Path, op: Op): Boolean { return false }
     fun op(path1: Path, path2: Path, op: Op): Boolean { return false }
     fun transform(matrix: Matrix) { }
@@ -520,8 +577,14 @@ class Typeface {
     fun getStyle(): Int = styleValue
     fun getWeight(): Int = weightValue
     fun isBold(): Boolean = (styleValue and 1) != 0
+    fun isItalic(): Boolean = (styleValue and 2) != 0
     override fun equals(other: Any?): Boolean = other is Typeface && other.styleValue == styleValue && other.weightValue == weightValue
     override fun hashCode(): Int = styleValue * 31 + weightValue
+    class CustomFallbackBuilder(family: android.graphics.fonts.FontFamily?) {
+        fun setStyle(style: android.graphics.fonts.FontStyle?): CustomFallbackBuilder = this
+        fun setStyle(style: android.graphics.fonts.FontStyle?, weight: Int, italic: Boolean): CustomFallbackBuilder = this
+        fun build(): Typeface = Typeface()
+    }
     class Builder(family: Typeface?) {
         fun setWeight(w: Int): Builder { return this }
         fun setItalic(i: Boolean): Builder { return this }
@@ -542,6 +605,10 @@ class Typeface {
         @JvmStatic fun create(family: Typeface?, style: Int): Typeface = Typeface()
         @JvmStatic fun create(family: Typeface?, style: Int, italic: Boolean): Typeface = Typeface()
         @JvmStatic fun defaultFromStyle(style: Int): Typeface = Typeface()
+        @JvmStatic fun createFromAsset(assets: android.content.res.AssetManager?, path: String?): Typeface = Typeface()
+        @JvmStatic fun createFromFile(path: String?): Typeface = Typeface()
+        @JvmStatic fun createFromFile(file: java.io.File?): Typeface = Typeface()
+        @JvmStatic fun createFromResourcesFontFile(res: android.content.res.Resources?, id: Int, path: String?, style: Int): Typeface = Typeface()
     }
 }
 
@@ -550,6 +617,7 @@ class Bitmap {
     var widthValue: Int = 0
     var heightValue: Int = 0
     var configValue: Config = Config.ARGB_8888
+    var recycledValue: Boolean = false
     val pixels: IntArray
     constructor(w: Int, h: Int, cfg: Config) {
         widthValue = w; heightValue = h; configValue = cfg
@@ -565,13 +633,39 @@ class Bitmap {
     fun getColorSpace(): ColorSpace = ColorSpace.SRGB_CS
     fun hasAlpha(): Boolean = true
     fun prepareToDraw() { }
-    fun recycle() { }
-    fun copy(cfg: Config, mutable: Boolean): Bitmap = Bitmap(widthValue, heightValue, cfg)
-    fun getPixels(pixels: IntArray, offset: Int, stride: Int, x: Int, y: Int, width: Int, height: Int) { }
-    fun setPixels(pixels: IntArray, offset: Int, stride: Int, x: Int, y: Int, width: Int, height: Int) { }
+    fun recycle() { recycledValue = true }
+    fun isRecycled(): Boolean = recycledValue
+    fun getRowBytes(): Int = widthValue * 4
+    fun getByteCount(): Int = widthValue * heightValue * 4
+    fun getAllocationByteCount(): Int = getByteCount()
+    fun isMutable(): Boolean = true
+    fun setDensity(d: Int) { }
+    fun getDensity(): Int = 160
+    fun copy(cfg: Config, mutable: Boolean): Bitmap { val out = Bitmap(widthValue, heightValue, cfg); for (i in pixels.indices) if (i < out.pixels.size) out.pixels[i] = pixels[i]; return out }
+    fun getPixels(pixels: IntArray, offset: Int, stride: Int, x: Int, y: Int, width: Int, height: Int) {
+        for (yy in 0 until height) for (xx in 0 until width) {
+            val sx = x + xx; val sy = y + yy
+            val v = if (sx in 0 until widthValue && sy in 0 until heightValue) this.pixels[sy * widthValue + sx] else 0
+            val di = offset + yy * stride + xx
+            if (di in pixels.indices) pixels[di] = v
+        }
+    }
+    fun setPixels(pixels: IntArray, offset: Int, stride: Int, x: Int, y: Int, width: Int, height: Int) {
+        for (yy in 0 until height) for (xx in 0 until width) {
+            val sx = x + xx; val sy = y + yy
+            val di = offset + yy * stride + xx
+            if (sx in 0 until widthValue && sy in 0 until heightValue && di in pixels.indices) this.pixels[sy * widthValue + sx] = pixels[di]
+        }
+    }
     fun eraseColor(c: Int) { pixels.fill(c) }
     fun setPixel(x: Int, y: Int, c: Int) { if (x in 0 until widthValue && y in 0 until heightValue) pixels[y * widthValue + x] = c }
     fun getPixel(x: Int, y: Int): Int = if (x in 0 until widthValue && y in 0 until heightValue) pixels[y * widthValue + x] else 0
+    fun compress(format: CompressFormat, quality: Int, stream: java.io.OutputStream?): Boolean {
+        if (stream == null) return false
+        val bytes = nativeCompressPng(pixels, widthValue, heightValue)
+        return try { stream.write(bytes); stream.flush(); true } catch (e: Throwable) { false }
+    }
+    enum class CompressFormat { JPEG, PNG, WEBP, WEBP_LOSSY, WEBP_LOSSLESS }
 
     enum class Config { ARGB_8888, RGB_565, ARGB_4444, ALPHA_8, RGBA_F16, HARDWARE }
     companion object {
@@ -593,12 +687,20 @@ class Bitmap {
         }
         @JvmStatic fun createBitmap(src: Bitmap, x: Int, y: Int, w: Int, h: Int, m: Matrix?, filter: Boolean): Bitmap = createBitmap(src, x, y, w, h)
         @JvmStatic external fun nativeScaleBitmap(pixels: IntArray, w: Int, h: Int, dw: Int, dh: Int): IntArray
+        @JvmStatic external fun nativeCompressPng(pixels: IntArray, width: Int, height: Int): ByteArray
         @JvmStatic fun createScaledBitmap(src: Bitmap, dstWidth: Int, dstHeight: Int, filter: Boolean): Bitmap {
             if (src.widthValue == dstWidth && src.heightValue == dstHeight) return src
             val px = nativeScaleBitmap(src.pixels, src.widthValue, src.heightValue, dstWidth, dstHeight)
             return Bitmap(dstWidth, dstHeight, src.configValue, px)
         }
-        @JvmStatic fun createBitmap(colors: IntArray, width: Int, height: Int, config: Config): Bitmap = Bitmap(width, height, config)
+        @JvmStatic fun createBitmap(colors: IntArray, width: Int, height: Int, config: Config): Bitmap {
+            val b = Bitmap(width, height, config); for (i in 0 until minOf(width * height, colors.size)) b.pixels[i] = colors[i]; return b
+        }
+        @JvmStatic fun createBitmap(colors: IntArray, offset: Int, stride: Int, width: Int, height: Int, config: Config): Bitmap {
+            val b = Bitmap(width, height, config)
+            for (y in 0 until height) for (x in 0 until width) b.setPixel(x, y, colors[offset + y * stride + x])
+            return b
+        }
         @JvmStatic fun createBitmap(metrics: android.util.DisplayMetrics?, width: Int, height: Int, config: Config): Bitmap = Bitmap(width, height, config)
         @JvmStatic fun createBitmap(metrics: android.util.DisplayMetrics?, width: Int, height: Int, config: Config, hasAlpha: Boolean, colorSpace: ColorSpace?): Bitmap = Bitmap(width, height, config)
     }
@@ -618,10 +720,50 @@ class Rect {
     val height: Int get() = bottom - top
     fun width(): Int = right - left
     fun height(): Int = bottom - top
+    fun exactCenterX(): Float = (left + right) * 0.5f
+    fun exactCenterY(): Float = (top + bottom) * 0.5f
     fun isEmpty(): Boolean = left >= right || top >= bottom
     fun contains(x: Int, y: Int): Boolean = x >= left && x < right && y >= top && y < bottom
     fun contains(r: Rect): Boolean = r.left >= left && r.right <= right && r.top >= top && r.bottom <= bottom
-    fun intersect(r: Rect): Boolean { return false }
+    fun intersect(r: Rect): Boolean {
+        if (left < r.right && r.left < right && top < r.bottom && r.top < bottom) {
+            if (left < r.left) left = r.left
+            if (top < r.top) top = r.top
+            if (right > r.right) right = r.right
+            if (bottom > r.bottom) bottom = r.bottom
+            return true
+        }
+        return false
+    }
+    fun intersect(l: Int, t: Int, r: Int, b: Int): Boolean {
+        if (left < r && l < right && top < b && t < bottom) {
+            if (left < l) left = l
+            if (top < t) top = t
+            if (right > r) right = r
+            if (bottom > b) bottom = b
+            return true
+        }
+        return false
+    }
+    fun intersects(l: Int, t: Int, r: Int, b: Int): Boolean = left < r && l < right && top < b && t < bottom
+    fun intersects(r: Rect): Boolean = left < r.right && r.left < right && top < r.bottom && r.top < bottom
+    fun union(r: Rect) {
+        if (left > r.left) left = r.left
+        if (top > r.top) top = r.top
+        if (right < r.right) right = r.right
+        if (bottom < r.bottom) bottom = r.bottom
+    }
+    fun union(l: Int, t: Int, r: Int, b: Int) {
+        if (left > l) left = l
+        if (top > t) top = t
+        if (right < r) right = r
+        if (bottom < b) bottom = b
+    }
+    fun offsetTo(left2: Int, top2: Int) { right += left2 - left; bottom += top2 - top; left = left2; top = top2 }
+    fun sort() {
+        if (left > right) { val t = left; left = right; right = t }
+        if (top > bottom) { val t = top; top = bottom; bottom = t }
+    }
     fun offset(dx: Int, dy: Int) { left += dx; right += dx; top += dy; bottom += dy }
     fun inset(dx: Int, dy: Int) { left += dx; right -= dx; top += dy; bottom -= dy }
     fun setEmpty() { left = 0; top = 0; right = 0; bottom = 0 }
@@ -656,10 +798,30 @@ class RectF {
     fun width(): Float = right - left
     fun height(): Float = bottom - top
     fun isEmpty(): Boolean = left >= right || top >= bottom
+    fun centerX(): Float = (left + right) * 0.5f
+    fun centerY(): Float = (top + bottom) * 0.5f
     fun offset(dx: Float, dy: Float) { left += dx; right += dx; top += dy; bottom += dy }
     fun inset(dx: Float, dy: Float) { left += dx; right -= dx; top += dy; bottom -= dy }
     fun intersects(l: Float, t: Float, r: Float, b: Float): Boolean = left < r && l < right && top < b && t < bottom
-    fun intersect(r: RectF): Boolean { return false }
+    fun intersects(r: RectF): Boolean = left < r.right && r.left < right && top < r.bottom && r.top < bottom
+    fun intersect(r: RectF): Boolean {
+        if (left < r.right && r.left < right && top < r.bottom && r.top < bottom) {
+            if (left < r.left) left = r.left
+            if (top < r.top) top = r.top
+            if (right > r.right) right = r.right
+            if (bottom > r.bottom) bottom = r.bottom
+            return true
+        }
+        return false
+    }
+    fun union(r: RectF) {
+        if (left > r.left) left = r.left
+        if (top > r.top) top = r.top
+        if (right < r.right) right = r.right
+        if (bottom < r.bottom) bottom = r.bottom
+    }
+    override fun equals(other: Any?): Boolean = other is RectF && other.left == left && other.top == top && other.right == right && other.bottom == bottom
+    override fun hashCode(): Int = ((left.hashCode() * 31 + top.hashCode()) * 31 + right.hashCode()) * 31 + bottom.hashCode()
     fun round(out: Rect) { out.set(left.toInt(), top.toInt(), right.toInt(), bottom.toInt()) }
     override fun toString(): String = "RectF($left, $top, $right, $bottom)"
 }
@@ -673,22 +835,57 @@ class PointF {
     var x: Float = 0f; var y: Float = 0f
     constructor() { }
     constructor(x: Float, y: Float) { this.x = x; this.y = y }
+    fun set(x: Float, y: Float) { this.x = x; this.y = y }
+    fun set(p: PointF) { x = p.x; y = p.y }
+    fun length(): Float = kotlin.math.sqrt(x * x + y * y)
+    fun offset(dx: Float, dy: Float) { x += dx; y += dy }
+    override fun equals(other: Any?): Boolean = other is PointF && other.x == x && other.y == y
+    override fun hashCode(): Int = x.hashCode() * 31 + y.hashCode()
+    override fun toString(): String = "PointF($x, $y)"
 }
 
 class Region {
+    private var boundsValue: Rect = Rect()
+    private var emptyValue: Boolean = true
     constructor() { }
-    constructor(l: Int, t: Int, r: Int, b: Int) { }
-    constructor(rect: Rect) { }
-    constructor(region: Region) { }
+    constructor(l: Int, t: Int, r: Int, b: Int) { set(l, t, r, b) }
+    constructor(rect: Rect) { set(rect) }
+    constructor(region: Region) { set(region) }
     enum class Op { DIFFERENCE, INTERSECT, UNION, XOR, REVERSE_DIFFERENCE, REPLACE }
-    fun set(l: Int, t: Int, r: Int, b: Int): Boolean = true
-    fun set(rect: Rect): Boolean = true
-    fun set(region: Region): Boolean = true
-    fun union(rect: Rect): Boolean = true
-    fun op(other: Region, op: Op): Boolean = true
-    fun isEmpty(): Boolean = true
-    fun getBounds(): Rect = Rect()
-    fun getBounds(out: Rect) { }
+    fun set(l: Int, t: Int, r: Int, b: Int): Boolean {
+        if (l < r && t < b) { boundsValue.set(l, t, r, b); emptyValue = false } else { boundsValue.setEmpty(); emptyValue = true }
+        return true
+    }
+    fun set(rect: Rect): Boolean = set(rect.left, rect.top, rect.right, rect.bottom)
+    fun set(region: Region): Boolean {
+        if (region.emptyValue) { boundsValue.setEmpty(); emptyValue = true } else { boundsValue.set(region.boundsValue); emptyValue = false }
+        return true
+    }
+    fun union(rect: Rect): Boolean {
+        if (rect.isEmpty()) return false
+        if (emptyValue) { boundsValue.set(rect); emptyValue = false; return true }
+        boundsValue.union(rect)
+        return true
+    }
+    fun union(l: Int, t: Int, r: Int, b: Int): Boolean = union(Rect(l, t, r, b))
+    fun op(other: Region, op: Op): Boolean {
+        when (op) {
+            Op.UNION -> { if (!other.emptyValue) union(other.boundsValue) }
+            Op.INTERSECT -> { if (emptyValue || other.emptyValue) { emptyValue = true; boundsValue.setEmpty() } else boundsValue.intersect(other.boundsValue) }
+            Op.DIFFERENCE, Op.REVERSE_DIFFERENCE, Op.XOR -> {
+                if (op == Op.XOR && !emptyValue && !other.emptyValue) { boundsValue.union(other.boundsValue) }
+                else if (op == Op.DIFFERENCE && !emptyValue && !other.emptyValue) { if (!boundsValue.intersect(other.boundsValue)) { boundsValue.setEmpty(); emptyValue = true } }
+            }
+            Op.REPLACE -> { set(other) }
+        }
+        return true
+    }
+    fun contains(x: Int, y: Int): Boolean = !emptyValue && boundsValue.contains(x, y)
+    fun isEmpty(): Boolean = emptyValue
+    fun getBounds(): Rect = Rect(boundsValue)
+    fun getBounds(out: Rect) { out.set(boundsValue) }
+    fun setEmpty() { emptyValue = true; boundsValue.setEmpty() }
+    fun quickContains(l: Int, t: Int, r: Int, b: Int): Boolean = !emptyValue && boundsValue.contains(Rect(l, t, r, b))
 }
 
 class DrawCommand {
@@ -721,7 +918,10 @@ open class Canvas {
     }
 
     constructor() { }
-    constructor(bitmap: Bitmap) { canvasWidth = bitmap.widthValue; canvasHeight = bitmap.heightValue }
+    constructor(bitmap: Bitmap) {
+        canvasWidth = bitmap.widthValue; canvasHeight = bitmap.heightValue
+        clipRect = RectF(0f, 0f, canvasWidth.toFloat(), canvasHeight.toFloat())
+    }
 
     private fun mapX(x: Float, y: Float): Float { val v = canvasMatrix.values; return v[0] * x + v[1] * y + v[2] }
     private fun mapY(x: Float, y: Float): Float { val v = canvasMatrix.values; return v[3] * x + v[4] * y + v[5] }

@@ -4,6 +4,9 @@ import andru.stub.Stub
 
 open class BatteryManager {
     constructor()
+    open fun getIntProperty(id: Int): Int = if (id == 4) 100 else 1
+    open fun getLongProperty(id: Int): Long = 0L
+    open fun isCharging(): Boolean = false
 }
 
 open class DropBoxManager {
@@ -107,6 +110,8 @@ open class Process {
         @JvmStatic fun myTid(): Int = 1000
         @JvmStatic fun myUid(): Int = 0
         @JvmStatic fun setThreadPriority(i: Int): Unit { }
+        @JvmStatic fun isIsolated(): Boolean = false
+        @JvmStatic fun myUserHandle(): android.os.UserHandle = android.os.UserHandle()
     }
 }
 
@@ -126,14 +131,56 @@ open class StrictMode {
         @JvmStatic fun getThreadPolicy(): android.os.StrictMode.ThreadPolicy = threadPolicy
         @JvmStatic fun setVmPolicy(p: android.os.StrictMode.VmPolicy?) { if (p != null) vmPolicy = p }
         @JvmStatic fun getVmPolicy(): android.os.StrictMode.VmPolicy = vmPolicy
+        @JvmStatic fun noteSlowCall(name: String?) { }
     }
 
     open class ThreadPolicy {
         constructor()
+        open class Builder {
+            constructor()
+            constructor(policy: ThreadPolicy?)
+            fun build(): ThreadPolicy = ThreadPolicy()
+            fun permitAll(): Builder = this
+            fun permitDiskReads(): Builder = this
+            fun permitDiskWrites(): Builder = this
+            fun detectAll(): Builder = this
+            fun detectDiskReads(): Builder = this
+            fun detectDiskWrites(): Builder = this
+            fun detectNetwork(): Builder = this
+            fun detectCustomSlowCalls(): Builder = this
+            fun detectResourceMismatches(): Builder = this
+            fun detectUnbufferedIo(): Builder = this
+            fun detectExplicitGc(): Builder = this
+            fun penaltyDeath(): Builder = this
+            fun penaltyDeathOnNetwork(): Builder = this
+            fun penaltyDialog(): Builder = this
+            fun penaltyDropBox(): Builder = this
+            fun penaltyFlashScreen(): Builder = this
+            fun penaltyLog(): Builder = this
+            fun penaltyListener(executor: java.util.concurrent.Executor?, listener: Any?): Builder = this
+            fun threadPolicyMask(): Int = 0
+        }
     }
 
     open class VmPolicy {
         constructor()
+        open class Builder {
+            constructor()
+            constructor(policy: VmPolicy?)
+            fun build(): VmPolicy = VmPolicy()
+            fun detectAll(): Builder = this
+            fun penaltyLog(): Builder = this
+            fun penaltyDeath(): Builder = this
+            fun penaltyDropBox(): Builder = this
+            fun detectLeakedSqlLiteObjects(): Builder = this
+            fun detectLeakedClosableObjects(): Builder = this
+            fun detectLeakedRegistrationObjects(): Builder = this
+            fun detectFileUriExposure(): Builder = this
+            fun detectCleartextNetwork(): Builder = this
+            fun detectUntaggedSockets(): Builder = this
+            fun detectNonSdkApiUsage(): Builder = this
+            fun permitNonSdkApiUsage(): Builder = this
+        }
     }
 }
 
@@ -153,6 +200,11 @@ open class UserManager {
     open fun isManagedProfile(): Boolean = false
     open fun isDemoUser(): Boolean = false
     open fun isSystemUser(): Boolean = true
+    open fun getUserProfiles(): MutableList<android.os.UserHandle> = ArrayList(listOf(android.os.UserHandle()))
+    open fun getSerialNumberForUser(user: android.os.UserHandle?): Long = 0L
+    open fun getUserSerialNumber(userId: Int): Long = 0L
+    open fun getUserHandle(userId: Int): android.os.UserHandle = android.os.UserHandle()
+    open fun isUserAGoat(): Boolean = false
 }
 
 open class Vibrator {

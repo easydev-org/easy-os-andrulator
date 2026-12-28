@@ -205,8 +205,29 @@ open class SQLiteDatabase : SQLiteClosable() {
         insertWithOnConflict(table, nullColumnHack, values, 0)
     fun replace(table: String, nullColumnHack: String?, values: ContentValues?): Long =
         insertWithOnConflict(table, nullColumnHack, values, 1)
-    fun update(table: String, values: ContentValues?, whereClause: String?, whereArgs: Array<String>?): Int = 0
-    fun delete(table: String, whereClause: String?, whereArgs: Array<String>?): Int = 0
+    fun update(table: String, values: ContentValues?, whereClause: String?, whereArgs: Array<String>?): Int {
+        if (values == null || values.size() == 0) return 0
+        if (handle == 0L) return 0
+        val sb = StringBuilder("UPDATE ").append(table).append(" SET ")
+        val args = ArrayList<Any?>()
+        var first = true
+        for (k in values.keySet()) {
+            if (!first) sb.append(", "); first = false
+            sb.append(k).append(" = ?")
+            args.add(values.get(k))
+        }
+        if (!whereClause.isNullOrEmpty()) { sb.append(" WHERE ").append(whereClause) }
+        if (whereArgs != null) for (a in whereArgs) args.add(a)
+        return DatabaseSqliteNativeKt.nativeSqliteExec(handle, sb.toString(), args.toTypedArray()).toInt()
+    }
+    fun delete(table: String, whereClause: String?, whereArgs: Array<String>?): Int {
+        if (handle == 0L) return 0
+        val sb = StringBuilder("DELETE FROM ").append(table)
+        if (!whereClause.isNullOrEmpty()) { sb.append(" WHERE ").append(whereClause) }
+        val args: Array<Any?>? = if (whereArgs != null) Array(whereArgs.size) { i -> whereArgs[i] as Any? } else null
+        return DatabaseSqliteNativeKt.nativeSqliteExec(handle, sb.toString(), args).toInt()
+    }
+    fun getLastInsertRowId(): Long = if (handle == 0L) 0L else DatabaseSqliteNativeKt.nativeSqliteLastInsertRowId(handle)
 
     fun beginTransaction() { beginTransactionLocked(true) }
     fun beginTransactionNonExclusive() { beginTransactionLocked(false) }
@@ -289,6 +310,12 @@ open class SQLiteStatement : SQLiteProgram {
         val d = db ?: return 0
         if (d.handle == 0L) return 0
         return DatabaseSqliteNativeKt.nativeSqliteExec(d.handle, sql, bindArgs).toInt()
+    }
+    fun executeInsert(): Long {
+        val d = db ?: return -1L
+        if (d.handle == 0L) return -1L
+        DatabaseSqliteNativeKt.nativeSqliteExec(d.handle, sql, bindArgs)
+        return DatabaseSqliteNativeKt.nativeSqliteLastInsertRowId(d.handle)
     }
     fun simpleQueryForLong(): Long {
         ensureQuery()

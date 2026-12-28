@@ -26,6 +26,7 @@ open class FrameLayout : android.view.FrameLayout {
     override fun generateLayoutParams(attrs: AttributeSet?): ViewGroup.LayoutParams = LayoutParams(android.view.ViewGroup.LayoutParams.widthOf(attrs), android.view.ViewGroup.LayoutParams.heightOf(attrs))
     override fun generateLayoutParams(p: ViewGroup.LayoutParams?): ViewGroup.LayoutParams = if (p != null) LayoutParams(p) else LayoutParams(-2, -2)
     override fun checkLayoutParams(p: ViewGroup.LayoutParams?): Boolean = p is LayoutParams
+    override fun generateDefaultLayoutParams(): LayoutParams = LayoutParams(-2, -2)
 }
 
 open class LinearLayout : android.view.LinearLayout {
@@ -60,6 +61,7 @@ open class LinearLayout : android.view.LinearLayout {
         if (p != null) return LayoutParams(p)
         return LayoutParams(-2, -2)
     }
+    override fun generateDefaultLayoutParams(): LayoutParams = LayoutParams(-2, -2)
 }
 
 /** A real TextView: text, size, color, gravity, checked state, drawing. */
@@ -107,17 +109,56 @@ open class TextView : View {
     open fun addTextChangedListener(w: android.text.TextWatcher?) { if (w != null) textWatchers.add(w) }
     open fun removeTextChangedListener(w: android.text.TextWatcher?) { textWatchers.remove(w) }
     open fun addTextChangedListenerAny(w: Any?) { if (w != null) textWatchers.add(w) }
-    open fun setTransformationMethod(m: Any?) { }
-    open fun getTransformationMethod(): android.text.method.TransformationMethod? = null
+    private var transformationMethodValue: android.text.method.TransformationMethod? = null
+    private var transformationMethodAny: Any? = null
+    open fun setTransformationMethod(m: Any?) { transformationMethodAny = m; if (m is android.text.method.TransformationMethod) transformationMethodValue = m }
+    open fun getTransformationMethod(): android.text.method.TransformationMethod? = transformationMethodValue
     enum class BufferType { NORMAL, SPANNABLE, EDITABLE }
     open fun setText(t: CharSequence?, type: BufferType?) { setText(t) }
     open fun setText(t: CharSequence?, type: BufferType?, notify: Boolean) { setText(t) }
     open fun getBufferType(): BufferType = BufferType.NORMAL
-    internal fun setTextValue(t: CharSequence?) { textValue = t ?: ""; layoutValue = null; invalidate() }
+    internal fun setTextValue(t: CharSequence?) {
+        val old = textValue
+        val nv = t ?: ""
+        textValue = nv
+        layoutValue = null
+        invalidate()
+        // Dispatch TextWatcher callbacks when text changes (real Android
+        // notifies after setText; IME/editor action and reactive UIs rely on it).
+        if (old !== nv && (old.toString() != nv.toString() || textWatchers.isNotEmpty())) {
+            for (w in ArrayList(textWatchers)) {
+                try { (w as? android.text.TextWatcher)?.beforeTextChanged(old, 0, old.length, nv.length) } catch (e: Throwable) { }
+            }
+            try { onTextChanged(nv, 0, old.length, nv.length) } catch (e: Throwable) { }
+            for (w in ArrayList(textWatchers)) {
+                try { (w as? android.text.TextWatcher)?.onTextChanged(nv, 0, old.length, nv.length) } catch (e: Throwable) { }
+            }
+            for (w in ArrayList(textWatchers)) {
+                try { (w as? android.text.TextWatcher)?.afterTextChanged(null) } catch (e: Throwable) { }
+            }
+        }
+    }
     open fun setText(t: CharSequence?) { setTextValue(t) }
     open fun setText(resid: Int) { try { textValue = context!!.resources.getString(resid) } catch (e: Throwable) { } }
     open fun setText(resid: Int, type: BufferType?) { setText(resid) }
     open fun getText(): CharSequence = textValue
+    open fun length(): Int = textValue.length
+    open fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) { }
+    private var filtersValue: Array<android.text.InputFilter?> = emptyArray()
+    private var linkTextColorValue: Int = 0
+    private var autoSizeTextTypeValue: Int = 0
+    open fun setFilters(f: Array<out android.text.InputFilter?>?) {
+        if (f == null) { filtersValue = emptyArray(); return }
+        val out = Array<android.text.InputFilter?>(f.size) { i -> f[i] }
+        filtersValue = out
+    }
+    open fun getFilters(): Array<android.text.InputFilter?> = filtersValue
+    open fun setAutoSizeTextTypeWithDefaults(autoSizeTextType: Int) { autoSizeTextTypeValue = autoSizeTextType }
+    open fun getAutoSizeTextType(): Int = autoSizeTextTypeValue
+    open fun setAutoSizeTextTypeUniformWithConfiguration(min: Int, max: Int, step: Int, unit: Int) { autoSizeTextTypeValue = 1 }
+    open fun setAutoSizeTextTypeUniformWithPresetSizes(presetSizes: IntArray?, unit: Int) { autoSizeTextTypeValue = 1 }
+    open fun setLinkTextColor(color: Int) { linkTextColorValue = color }
+    open fun getLinkTextColor(): Int = linkTextColorValue
     open fun setHint(h: CharSequence?) { hintValue = h ?: "" }
     open fun getHint(): CharSequence = hintValue
     open fun setTextSize(size: Float) { textSizeValue = size; layoutValue = null; invalidate() }
@@ -170,16 +211,73 @@ open class TextView : View {
         return layoutValue
     }
     internal fun invalidateLayout() { layoutValue = null }
-    open fun setTextAppearance(style: Int) { }
+    private var textAppearanceRes: Int = 0
+    private var ellipsizeValue: Any? = null
+    open fun setTextAppearance(style: Int) { textAppearanceRes = style; try { val ctx = context; if (ctx != null) setTextAppearance(ctx, style) } catch (e: Throwable) { } }
+    open fun getTextAppearanceRes(): Int = textAppearanceRes
     open fun setLineSpacing(add: Float, mult: Float) { }
-    open fun setEllipsize(e: Any?) { }
     open fun setMovementMethod(m: Any?) { }
     open fun setLinksClickable(b: Boolean) { }
-    open fun setAllCaps(b: Boolean) { }
-    open fun setLetterSpacing(l: Float) { }
+    private var allCapsValue: Boolean = false
+    open fun setAllCaps(b: Boolean) { allCapsValue = b; invalidate() }
+    open fun isAllCaps(): Boolean = allCapsValue
+    private var letterSpacingValue: Float = 0f
+    private var highlightColorValue: Int = 0
+    private var hintTextColorValue: Int = 0
+    private var minWidthValue: Int = 0
+    private var lineHeightAdd: Int = 0
+    private var lineHeightMult: Float = 1f
+    private var textCursorDrawableValue: android.graphics.drawable.Drawable? = null
+    private var keyListenerValue: android.text.method.KeyListener? = null
+    private var editableFactoryValue: android.text.Editable.Factory? = null
+    private var showSoftInputOnFocusValue: Boolean = true
+    private var compoundDrawableTintListValue: android.content.res.ColorStateList? = null
+    open fun setEllipsize(where: Any?) { ellipsizeValue = where; invalidate() }
+    open fun getEllipsize(): Any? = ellipsizeValue
+    open fun setLetterSpacing(l: Float) { letterSpacingValue = l }
+    open fun getLetterSpacing(): Float = letterSpacingValue
+    open fun setHighlightColor(c: Int) { highlightColorValue = c }
+    open fun getHighlightColor(): Int = highlightColorValue
+    open fun setHintTextColor(c: Int) { hintTextColorValue = c }
+    open fun getHintTextColor(): Int = hintTextColorValue
+    open fun setMinWidth(min: Int) { minWidthValue = min }
+    open fun getMinWidth(): Int = minWidthValue
+    open fun setLineHeight(lineHeight: Int, fontMetrics: Float) { lineHeightAdd = lineHeight; lineHeightMult = fontMetrics }
+    open fun setShowSoftInputOnFocus(show: Boolean) { showSoftInputOnFocusValue = show }
+    open fun getShowSoftInputOnFocus(): Boolean = showSoftInputOnFocusValue
+    open fun setCompoundDrawableTintList(tint: android.content.res.ColorStateList?) { compoundDrawableTintListValue = tint }
+    open fun getCompoundDrawableTintList(): android.content.res.ColorStateList? = compoundDrawableTintListValue
+    private var paintValue: android.text.TextPaint? = null
+    private var minHeightValue: Int = 0
+    private var marqueeRepeatLimitValue: Int = 3
+    open fun getPaint(): android.text.TextPaint {
+        var p = paintValue
+        if (p == null) { p = android.text.TextPaint(); p.setTextSize(if (textSizeValue > 0f) textSizeValue else 14f); p.setColor(textColorValue); paintValue = p }
+        return p
+    }
+    open fun setMinHeight(min: Int) { minHeightValue = min }
+    open fun getMinHeight(): Int = minHeightValue
+    open fun setHintTextColors(colors: android.content.res.ColorStateList?) { if (colors != null) hintTextColorValue = colors.getDefaultColor() }
+    open fun getHintTextColors(): android.content.res.ColorStateList? = android.content.res.ColorStateList.valueOf(hintTextColorValue)
+    open fun setMarqueeRepeatLimit(limit: Int) { marqueeRepeatLimitValue = limit }
+    open fun getMarqueeRepeatLimit(): Int = marqueeRepeatLimitValue
+    override fun onCheckIsTextEditor(): Boolean = true
+    open fun onSelectionChanged(selStart: Int, selEnd: Int) { }
+    open fun getTextCursorDrawable(): android.graphics.drawable.Drawable? = textCursorDrawableValue
+    open fun setTextCursorDrawable(d: android.graphics.drawable.Drawable?) { textCursorDrawableValue = d }
+    open fun getKeyListener(): android.text.method.KeyListener? = keyListenerValue
+    open fun setKeyListener(l: android.text.method.KeyListener?) { keyListenerValue = l }
+    open fun setEditableFactory(f: android.text.Editable.Factory?) { editableFactoryValue = f }
+    open fun getAutoSizeStepGranularity(): Int = -1
+    open fun getCompoundPaddingLeft(): Int = getPaddingLeft()
+    open fun getCompoundPaddingRight(): Int = getPaddingRight()
+    open fun getCompoundPaddingTop(): Int = getPaddingTop()
+    open fun getCompoundPaddingBottom(): Int = getPaddingBottom()
     open fun setFontFeatureSettings(s: String?) { }
     open fun setTextScaleX(s: Float) { }
-    open fun setIncludeFontPadding(b: Boolean) { }
+    private var includeFontPaddingValue: Boolean = true
+    open fun setIncludeFontPadding(b: Boolean) { includeFontPaddingValue = b; invalidate() }
+    open fun getIncludeFontPadding(): Boolean = includeFontPaddingValue
     open fun setEms(n: Int) { }
     open fun setMaxEms(n: Int) { }
     open fun setMinEms(n: Int) { }
@@ -189,7 +287,7 @@ open class TextView : View {
     open fun setShadowLayer(a: Float, b: Float, c: Float, d: Int) { }
     open fun setPaintFlags(f: Int) { }
     open fun append(t: CharSequence?) { textValue = textValue.toString() + (t ?: "") }
-    open fun setTextAppearance(context: Context?, resId: Int) { }
+    open fun setTextAppearance(context: Context?, resId: Int) { textAppearanceRes = resId }
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val wMode = MeasureSpec.getMode(widthMeasureSpec); val wSize = MeasureSpec.getSize(widthMeasureSpec)
         val hMode = MeasureSpec.getMode(heightMeasureSpec); val hSize = MeasureSpec.getSize(heightMeasureSpec)
@@ -302,6 +400,7 @@ open class Button : TextView {
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    open fun compareTo(other: Any?): Int = 0
 }
 
 open class EditText : TextView {
@@ -335,7 +434,6 @@ open class EditText : TextView {
     open fun setSelection(a: Int, b: Int) { }
     open fun getSelectionStart(): Int = 0
     open fun getSelectionEnd(): Int = 0
-    open fun setFilters(f: Array<Any?>?) { }
 }
 
 open class CompoundButton : Button {
@@ -414,6 +512,10 @@ open class Switch : CompoundButton {
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
     open fun setShowText(b: Boolean) { }
+    open fun setThumbTintList(tint: android.content.res.ColorStateList?) { }
+    open fun setTrackTintList(tint: android.content.res.ColorStateList?) { }
+    open fun setThumbTintMode(mode: android.graphics.PorterDuff.Mode?) { }
+    open fun setTrackTintMode(mode: android.graphics.PorterDuff.Mode?) { }
     open fun setThumbResource(id: Int) { }
     open fun setTrackResource(id: Int) { }
 }
@@ -429,6 +531,10 @@ open class CheckedTextView : TextView {
 }
 
 open class ImageView : View {
+    private var explicitBaseline: Int = -1
+    fun setBaseline(baseline: Int) { explicitBaseline = baseline }
+    fun setBaselineAlignBottom(aligned: Boolean) { }
+    fun getBaselineAlignBottom(): Boolean = false
     private var drawableValue: android.graphics.drawable.Drawable? = null
     private var scaleTypeValue: ScaleType = ScaleType.FIT_CENTER
     private var adjustViewBoundsValue: Boolean = false
@@ -436,6 +542,11 @@ open class ImageView : View {
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    open fun setFrame(l: Int, t: Int, r: Int, b: Int): Boolean { val changed = left != l || top != t || right != r || bottom != b; left = l; top = t; right = r; bottom = b; return changed }
+    private var imageTintListValue: android.content.res.ColorStateList? = null
+    open fun clearColorFilter() { }
+    open fun setImageTintList(tint: android.content.res.ColorStateList?) { imageTintListValue = tint; invalidate() }
+    open fun getImageTintList(): android.content.res.ColorStateList? = imageTintListValue
     open fun setImageDrawable(d: android.graphics.drawable.Drawable?) { drawableValue = d; invalidate() }
     open fun setImageResource(resid: Int) { drawableValue = context?.resources?.getDrawable(resid, context?.getTheme()); invalidate() }
     open fun setImageBitmap(b: Any?) { if (b is android.graphics.Bitmap) setImageBitmap(b) }
@@ -470,16 +581,14 @@ open class ImageView : View {
     open fun setImageMatrix(m: android.graphics.Matrix?) { }
     open fun getImageMatrix(): android.graphics.Matrix = android.graphics.Matrix()
     open fun setColorFilter(c: android.graphics.ColorFilter?) { }
-    open fun setBackgroundResource(r: Int) { }
+    override fun setBackgroundResource(r: Int) { }
     override fun setBackgroundDrawable(d: android.graphics.drawable.Drawable?) { setBackground(d) }
     open fun setImageLevel(l: Int) { }
-    open fun getImageTintList(): android.content.res.ColorStateList? = null
     open fun setImageTintMode(m: android.graphics.PorterDuff.Mode?) { }
     open fun getImageTintMode(): android.graphics.PorterDuff.Mode? = null
     open fun setAdjustViewBounds(b: Boolean) { adjustViewBoundsValue = b }
     open fun setColorFilter(c: Int) { }
     open fun setColorFilter(c: Int, mode: android.graphics.PorterDuff.Mode?) { }
-    open fun setImageTintList(l: android.content.res.ColorStateList?) { }
     open fun setImageTintMode(m: Any?) { }
     open fun setMaxHeight(h: Int) { }
     open fun setMaxWidth(w: Int) { }
@@ -780,6 +889,8 @@ open class CursorAdapter : BaseAdapter {
 }
 
 open class ListView : ViewGroup {
+    private val headerViews: ArrayList<View> = ArrayList()
+    private val footerViews: ArrayList<View> = ArrayList()
     private var adapterValue: android.widget.ListAdapter? = null
     private var onItemClickListener: Any? = null
     private var divider: Any? = null
@@ -790,6 +901,13 @@ open class ListView : ViewGroup {
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    open fun addHeaderView(v: View?) { if (v != null) { headerViews.add(v); addView(v) } }
+    open fun addHeaderView(v: View?, data: Any?, isSelectable: Boolean) { addHeaderView(v) }
+    open fun removeHeaderView(v: View?): Boolean { if (v == null) return false; val ok = headerViews.remove(v); removeView(v); return ok }
+    open fun addFooterView(v: View?) { if (v != null) { footerViews.add(v); addView(v) } }
+    open fun removeFooterView(v: View?): Boolean { if (v == null) return false; val ok = footerViews.remove(v); removeView(v); return ok }
+    open fun getHeaderViewsCount(): Int = headerViews.size
+    open fun getFooterViewsCount(): Int = footerViews.size
     private fun rebuildItems() {
         removeAllViews()
         val a = adapterValue ?: return
@@ -926,6 +1044,7 @@ open class RelativeLayout : ViewGroup {
         constructor(source: ViewGroup.LayoutParams) : super(source.width, source.height)
         fun addRule(verb: Int) { rules.put(verb, 0) }
         fun addRule(verb: Int, subject: Int) { rules.put(verb, subject) }
+        fun removeRule(verb: Int) { rules.remove(verb) }
         fun getRules(): IntArray = IntArray(0)
     }
     override fun generateLayoutParams(attrs: AttributeSet?): ViewGroup.LayoutParams = LayoutParams(android.view.ViewGroup.LayoutParams.widthOf(attrs), android.view.ViewGroup.LayoutParams.heightOf(attrs))
@@ -1028,9 +1147,25 @@ open class AutoCompleteTextView : EditText {
     constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    open fun convertSelectionToString(selectedItem: Any?): CharSequence = selectedItem?.toString() ?: ""
+    open fun performFiltering(text: CharSequence?, keyCode: Int) { }
     open fun setAdapter(a: Any?) { }
-    open fun setThreshold(t: Int) { }
+    private var thresholdValue: Int = 2
+    private var dropDownAnchorValue: Int = 0
+    open fun setThreshold(t: Int) { thresholdValue = t }
+    open fun getThreshold(): Int = thresholdValue
+    open fun getDropDownAnchor(): Int = dropDownAnchorValue
+    open fun setDropDownAnchor(id: Int) { dropDownAnchorValue = id }
+    open fun setOnItemSelectedListener(l: Any?) { }
+    private var adapterValue: Any? = null
+    open fun setAdapter2(a: Any?) { adapterValue = a }
+    open fun getAdapter(): android.widget.ListAdapter? = adapterValue as? android.widget.ListAdapter
+    open fun getDropDownBackground(): android.graphics.drawable.Drawable? = null
+    open fun setOnDismissListener(l: OnDismissListener?) { }
+    open fun setText(text: CharSequence?, notify: Boolean) { setText(text) }
+    interface OnDismissListener { fun onDismiss() }
     open fun setDropDownBackgroundResource(id: Int) { }
+    open fun setDropDownBackgroundDrawable(d: android.graphics.drawable.Drawable?) { }
     open fun setOnItemClickListener(l: Any?) { }
 }
 
@@ -1160,4 +1295,42 @@ open class GridLayout : ViewGroup {
     override fun generateLayoutParams(p: ViewGroup.LayoutParams?): ViewGroup.LayoutParams = if (p != null) LayoutParams(p) else LayoutParams(-2, -2)
     override fun generateDefaultLayoutParams(): ViewGroup.LayoutParams = LayoutParams(-2, -2)
     override fun checkLayoutParams(p: ViewGroup.LayoutParams?): Boolean = p is LayoutParams
+}
+
+open class AbsListView : ViewGroup {
+    constructor() : super()
+    constructor(context: Context?) : super(context)
+    constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
+    constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    open fun setOnScrollListener(l: OnScrollListener?) { }
+    open fun invalidateViews() { }
+    open fun layoutChildren() { }
+    open fun setDrawSelectorOnTop(onTop: Boolean) { }
+    open fun setSelectionFromTop(position: Int, y: Int) { }
+    open fun setSelection(position: Int) { }
+    open fun setFastScrollEnabled(enabled: Boolean) { }
+    open fun setSmoothScrollbarEnabled(enabled: Boolean) { }
+    interface OnScrollListener {
+        fun onScrollStateChanged(view: AbsListView?, scrollState: Int) { }
+        fun onScroll(view: AbsListView?, firstVisibleItem: Int, visibleItemCount: Int, totalItemCount: Int) { }
+        companion object {
+            const val SCROLL_STATE_IDLE = 0
+            const val SCROLL_STATE_TOUCH_SCROLL = 1
+            const val SCROLL_STATE_FLING = 2
+        }
+    }
+}
+open class Scroller {
+    constructor()
+    constructor(context: Context?)
+    open fun startScroll(startX: Int, startY: Int, dx: Int, dy: Int) { }
+    open fun startScroll(startX: Int, startY: Int, dx: Int, dy: Int, duration: Int) { }
+    open fun computeScrollOffset(): Boolean = false
+    open fun forceFinished(finished: Boolean) { }
+    open fun isFinished(): Boolean = true
+    open fun getCurrX(): Int = 0
+    open fun getCurrY(): Int = 0
+    open fun getFinalX(): Int = 0
+    open fun getFinalY(): Int = 0
+    open fun abortAnimation() { }
 }

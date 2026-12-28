@@ -19,7 +19,7 @@ open class ColorDrawable(color: Int = 0) : Drawable() {
     private var colorValue: Int = color
     constructor() : this(0)
     fun getColor(): Int = colorValue
-    fun setColor(color: Int) { colorValue = color }
+    fun setColor(color: Int) { colorValue = color; invalidateSelf() }
 }
 
 open class LayerDrawable(vararg layers: Drawable?) : Drawable() {
@@ -34,6 +34,21 @@ open class LayerDrawable(vararg layers: Drawable?) : Drawable() {
         return null
     }
     fun setId(index: Int, id: Int) { if (index in 0 until layerIds.size) layerIds[index] = id }
+    fun setLayerInset(index: Int, l: Int, t: Int, r: Int, b: Int) { }
+    fun setLayerGravity(index: Int, gravity: Int) { }
+    fun setLayerSize(index: Int, w: Int, h: Int) { }
+    fun setLayerWidth(index: Int, w: Int) { }
+    fun setLayerHeight(index: Int, h: Int) { }
+    fun setLayerInsetLeft(index: Int, l: Int) { }
+    fun setLayerInsetTop(index: Int, t: Int) { }
+    fun setLayerInsetRight(index: Int, r: Int) { }
+    fun setLayerInsetBottom(index: Int, b: Int) { }
+    fun setLayerInsetStart(index: Int, s: Int) { }
+    fun setLayerInsetEnd(index: Int, e: Int) { }
+    fun getLayerInsetLeft(index: Int): Int = 0
+    fun getLayerInsetTop(index: Int): Int = 0
+    fun getLayerInsetRight(index: Int): Int = 0
+    fun getLayerInsetBottom(index: Int): Int = 0
     fun setDrawable(index: Int, d: Drawable?) { if (index in 0 until layers.size) layers[index] = d }
     override fun draw(canvas: android.graphics.Canvas) { for (l in layers) l?.draw(canvas) }
     override fun setState(state: IntArray): Boolean { var ch = false; for (l in layers) if (l?.setState(state) == true) ch = true; return ch }
@@ -74,10 +89,37 @@ open class RippleDrawable : LayerDrawable {
 }
 
 open class StateListDrawable : Drawable() {
+    private val stateSpecs: ArrayList<IntArray> = ArrayList()
     private val states: ArrayList<Drawable> = ArrayList()
-    fun addState(states: IntArray, d: Drawable) { this.states.add(d) }
+    private var currentValue: Drawable? = null
+    fun addState(stateSet: IntArray, d: Drawable?) {
+        if (d == null) return
+        stateSpecs.add(stateSet.copyOf()); states.add(d)
+        if (stateSet.isEmpty()) currentValue = d
+        if (currentValue == null) currentValue = d
+    }
     fun getStateCount(): Int = states.size
     fun getStateDrawable(index: Int): Drawable? = if (index in 0 until states.size) states[index] else null
+    override fun getCurrent(): Drawable = currentValue ?: this
+    override fun setState(state: IntArray): Boolean {
+        var best: Drawable? = null
+        var bestLen = -1
+        for (i in states.indices) {
+            val spec = stateSpecs[i]
+            if (spec.isEmpty()) { if (best == null) { best = states[i]; bestLen = 0 }; continue }
+            if (spec.all { need -> state.any { it == need } }) {
+                if (spec.size > bestLen) { best = states[i]; bestLen = spec.size }
+            }
+        }
+        val next = best ?: currentValue
+        val changed = next !== currentValue
+        currentValue = next
+        return changed
+    }
+    override fun draw(canvas: android.graphics.Canvas) { currentValue?.draw(canvas) }
+    override fun getIntrinsicWidth(): Int = currentValue?.getIntrinsicWidth() ?: -1
+    override fun getIntrinsicHeight(): Int = currentValue?.getIntrinsicHeight() ?: -1
+    override fun isStateful(): Boolean = true
 }
 
 open class InsetDrawable : DrawableWrapper {
@@ -106,9 +148,33 @@ open class DrawableWrapper(private var wrapped: Drawable?) : Drawable() {
     override fun setVisible(visible: Boolean, restart: Boolean): Boolean = wrapped?.setVisible(visible, restart) ?: false
     override fun isStateful(): Boolean = wrapped?.isStateful() ?: false
     override fun setState(state: IntArray): Boolean = wrapped?.setState(state) ?: false
+    override fun onStateChange(state: IntArray): Boolean = wrapped?.onStateChange(state) ?: false
     override fun getConstantState(): Drawable.ConstantState = wrapped?.getConstantState() ?: Stub.make("Landroid/graphics/drawable/Drawable\$ConstantState;", 2) as Drawable.ConstantState
 }
-open class RotateDrawable : Drawable() { }
+open class RotateDrawable : Drawable() {
+    private var toDegreesValue: Float = 0f
+    fun setToDegrees(degrees: Float) { toDegreesValue = degrees }
+    fun getToDegrees(): Float = toDegreesValue
+}
 open class ClipDrawable : Drawable() { }
 
 open class NinePatchDrawable(bitmap: Any? = null) : Drawable()
+
+open class ShapeDrawable : Drawable {
+    private var paintValue: android.graphics.Paint? = null
+    private var shapeValue: Any? = null
+    constructor() : super()
+    constructor(shape: android.graphics.drawable.shapes.Shape?) : super() { shapeValue = shape }
+    fun getPaint(): android.graphics.Paint {
+        var p = paintValue
+        if (p == null) { p = android.graphics.Paint(); paintValue = p }
+        return p
+    }
+    fun setShape(shape: android.graphics.drawable.shapes.Shape?) { shapeValue = shape }
+    fun setShape(shape: Any?) { shapeValue = shape }
+    fun getShape(): Any? = shapeValue
+    override fun getIntrinsicWidth(): Int = 0
+    override fun getIntrinsicHeight(): Int = 0
+    override fun getOpacity(): Int = -1
+    override fun draw(canvas: android.graphics.Canvas) { }
+}

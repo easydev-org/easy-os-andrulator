@@ -10,6 +10,10 @@ open class ConnectivityManager {
     open fun getActiveNetwork(): android.net.Network = activeNetwork()
     open fun getActiveNetworkInfo(): android.net.NetworkInfo = android.net.NetworkInfo(1)
     open fun getNetworkInfo(i: Int): android.net.NetworkInfo = android.net.NetworkInfo(i)
+    open fun getNetworkInfo(network: android.net.Network?): android.net.NetworkInfo = android.net.NetworkInfo(1)
+    open fun requestNetwork(request: android.net.NetworkRequest?, callback: android.net.ConnectivityManager.NetworkCallback?) {
+        if (callback != null) { val net = activeNetwork(); try { callback.onAvailable(net) } catch (e: Throwable) { }; try { callback.onCapabilitiesChanged(net, getNetworkCapabilities(net)!!) } catch (e: Throwable) { } }
+    }
     open fun getNetworkCapabilities(network: android.net.Network?): android.net.NetworkCapabilities {
         if (network == null) return android.net.NetworkCapabilities()
         val caps = android.net.NetworkCapabilities()
@@ -292,6 +296,16 @@ open class Uri {
     override fun hashCode(): Int = toString().hashCode()
     companion object {
         @JvmStatic fun parse(uriString: String?): android.net.Uri = if (uriString == null) Uri("") else Uri(uriString)
+        @JvmStatic fun fromFile(file: java.io.File?): android.net.Uri {
+            if (file == null) return Uri("file://")
+            val path = file.getAbsolutePath()
+            val sb = StringBuilder("file://")
+            for (c in path) {
+                if (c.isLetterOrDigit() || c == '/' || c == '_' || c == '-' || c == '.' || c == '~') sb.append(c)
+                else sb.append(String.format("%%%02X", c.code))
+            }
+            return Uri(sb.toString())
+        }
         @JvmStatic fun fromParts(scheme: String?, ssp: String?, fragment: String?): android.net.Uri {
             val b = StringBuilder()
             if (scheme != null) { b.append(scheme); b.append(':') }
@@ -340,7 +354,7 @@ open class Uri {
         open fun appendPath(segment: String?): android.net.Uri.Builder {
             val seg = segment ?: return this
             if (!pathValue.endsWith("/")) pathValue += "/"
-            pathValue += seg
+            pathValue += android.net.Uri.encode(seg)
             return this
         }
         open fun appendEncodedPath(segment: String?): android.net.Uri.Builder {
@@ -350,7 +364,7 @@ open class Uri {
             return this
         }
         open fun appendQueryParameter(key: String?, value: String?): android.net.Uri.Builder {
-            if (key != null) query.put(key, value ?: "")
+            if (key != null) query.put(android.net.Uri.encode(key) ?: key, android.net.Uri.encode(value ?: "") ?: "")
             return this
         }
         open fun clearQuery(): android.net.Uri.Builder { query.clear(); return this }

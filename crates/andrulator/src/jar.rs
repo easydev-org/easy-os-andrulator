@@ -268,6 +268,86 @@ fn deflater_finish(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val
 fn deflater_end(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
 fn deflater_set_level(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
 
+fn gzip_out_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = ref_arg(args, 0);
+    let out = ref_arg(args, 1);
+    vm.set_instance_field(r, "out", Val::Ref(out))?;
+    // Emit the 10-byte gzip header immediately; body is buffered as stored
+    // deflate blocks and written on finish()/close().
+    let hdr: [u8; 10] = [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255];
+    let arr = alloc_bytes(vm, &hdr)?;
+    let _ = vm.invoke_virtual(out, "write([BII)V", &[Val::Ref(arr), Val::Int(0), Val::Int(10)]);
+    let empty = alloc_bytes(vm, &[])?;
+    vm.set_instance_field(r, "buf", Val::Ref(empty))?;
+    vm.set_instance_field(r, "written", Val::Int(0))?;
+    vm.set_instance_field(r, "finished", Val::Int(0))?;
+    Ok(Val::Int(0))
+}
+fn gzip_out_buf(vm: &mut Vm, r: u32) -> Vec<u8> {
+    let mut data: Vec<u8> = Vec::new();
+    if let Ok(Val::Ref(a)) = vm.get_instance_field(r, "buf") { if a != 0 { data = read_bytes(vm, a); } }
+    let sz = match vm.get_instance_field(r, "written") { Ok(Val::Int(v)) => v.max(0) as usize, _ => 0 };
+    if sz <= data.len() { data.truncate(sz); }
+    data
+}
+fn gzip_out_store(vm: &mut Vm, r: u32, more: &[u8]) -> Result<(), VmError> {
+    let mut data = gzip_out_buf(vm, r);
+    data.extend_from_slice(more);
+    let arr = alloc_bytes(vm, &data)?;
+    vm.set_instance_field(r, "buf", Val::Ref(arr))?;
+    vm.set_instance_field(r, "written", Val::Int(data.len() as i32))?;
+    Ok(())
+}
+fn gzip_out_write_range(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = ref_arg(args, 0);
+    let arr = ref_arg(args, 1);
+    let off = int_arg(args, 2).max(0) as usize;
+    let len = int_arg(args, 3).max(0) as usize;
+    let src = read_bytes(vm, arr);
+    let end = (off + len).min(src.len());
+    if off <= end { gzip_out_store(vm, r, &src[off..end])?; }
+    Ok(Val::Int(0))
+}
+fn gzip_out_write(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let arr = ref_arg(args, 1);
+    let src = read_bytes(vm, arr);
+    gzip_out_store(vm, ref_arg(args, 0), &src)?;
+    Ok(Val::Int(0))
+}
+fn gzip_out_write_byte(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let b = int_arg(args, 1) as u8;
+    gzip_out_store(vm, ref_arg(args, 0), &[b])?;
+    Ok(Val::Int(0))
+}
+fn gzip_out_finish(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = ref_arg(args, 0);
+    let out = match vm.get_instance_field(r, "out") { Ok(Val::Ref(o)) => o, _ => 0 };
+    let data = gzip_out_buf(vm, r);
+    let body = deflate_stored(&data);
+    let crc = crc32(&data);
+    let mut trailer: Vec<u8> = Vec::with_capacity(8);
+    trailer.extend_from_slice(&crc.to_le_bytes());
+    trailer.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    let barr = alloc_bytes(vm, &body)?;
+    let _ = vm.invoke_virtual(out, "write([BII)V", &[Val::Ref(barr), Val::Int(0), Val::Int(body.len() as i32)]);
+    let tarr = alloc_bytes(vm, &trailer)?;
+    let _ = vm.invoke_virtual(out, "write([BII)V", &[Val::Ref(tarr), Val::Int(0), Val::Int(8)]);
+    let _ = vm.invoke_virtual(out, "flush()V", &[]);
+    vm.set_instance_field(r, "written", Val::Int(0))?;
+    vm.set_instance_field(r, "buf", Val::Ref(0))?;
+    vm.set_instance_field(r, "finished", Val::Int(1))?;
+    Ok(Val::Int(0))
+}
+fn gzip_out_close(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = ref_arg(args, 0);
+    let out = match vm.get_instance_field(r, "out") { Ok(Val::Ref(o)) => o, _ => 0 };
+    let done = matches!(vm.get_instance_field(r, "finished"), Ok(Val::Int(v)) if v != 0);
+    if !done { gzip_out_finish(vm, args)?; }
+    let _ = vm.invoke_virtual(out, "close()V", &[]);
+    let _ = r;
+    Ok(Val::Int(0))
+}
+
 // ---------------------------------------------------------------------------
 // GZIPInputStream: host-side gunzip via Deflater path is complex; implement
 // minimal gzip header strip + raw inflate through a Zip archive-like buffer.
@@ -417,6 +497,243 @@ fn zipentry_get_compressed_size(vm: &mut Vm, args: &[Val]) -> Result<Val, VmErro
 fn zipentry_get_crc(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { vm.get_instance_field(ref_arg(args, 0), "crc") }
 fn zipentry_get_method(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { vm.get_instance_field(ref_arg(args, 0), "method") }
 fn zipentry_is_directory(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(if zip_entry_name(vm, ref_arg(args, 0)).ends_with('/') { 1 } else { 0 })) }
+
+fn zipentry_init_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = ref_arg(args, 0);
+    let nm = str_arg(vm, args, 1);
+    let ns = vm.alloc_string(&nm);
+    vm.set_instance_field(r, "name", Val::Ref(ns))?;
+    Ok(Val::Int(0))
+}
+fn zipentry_init_copy(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = ref_arg(args, 0);
+    let src = ref_arg(args, 1);
+    for f in ["name", "data"] {
+        if let Ok(v) = vm.get_instance_field(src, f) { let _ = vm.set_instance_field(r, f, v); }
+    }
+    Ok(Val::Int(0))
+}
+fn zipentry_set_size(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = ref_arg(args, 0);
+    let v = args.get(1).map(|x| x.as_long()).unwrap_or(0);
+    vm.set_instance_field(r, "size", Val::Long(v))?;
+    Ok(Val::Int(0))
+}
+
+fn read_stream_all(vm: &mut Vm, inp: u32) -> Result<Vec<u8>, VmError> {
+    if inp == 0 { return Ok(Vec::new()); }
+    // Fast path: ByteArrayInputStream buffer.
+    if let Ok(Val::Ref(buf)) = vm.get_instance_field(inp, "buf") {
+        if buf != 0 {
+            let all = read_bytes(vm, buf);
+            let pos = match vm.get_instance_field(inp, "pos") { Ok(Val::Int(p)) => p.max(0) as usize, _ => 0 };
+            if pos <= all.len() { return Ok(all[pos..].to_vec()); }
+        }
+    }
+    let mut out: Vec<u8> = Vec::new();
+    let tmp = alloc_bytes(vm, &[0u8; 4096])?;
+    for _ in 0..1_000_000 {
+        let n = vm.invoke_virtual(inp, "read([BII)I", &[Val::Ref(tmp), Val::Int(0), Val::Int(4096)])?.as_int();
+        if n <= 0 { break; }
+        let chunk = read_bytes(vm, tmp);
+        out.extend_from_slice(&chunk[..(n as usize).min(chunk.len())]);
+        if (n as usize) < 4096 { break; }
+    }
+    Ok(out)
+}
+fn bytes_field(vm: &Vm, r: u32, f: &str) -> Vec<u8> {
+    match vm.get_instance_field(r, f) { Ok(Val::Ref(a)) if a != 0 => read_bytes(vm, a), _ => Vec::new() }
+}
+fn zip_out_entries(vm: &mut Vm, r: u32) -> Vec<(String, Vec<u8>)> {
+    let list = match vm.get_instance_field(r, "entries") { Ok(Val::Ref(l)) if l != 0 => l, _ => return Vec::new() };
+    let n = vm.invoke_virtual(list, "size()I", &[]).map(|v| v.as_int()).unwrap_or(0);
+    let mut out = Vec::new();
+    for i in 0..n {
+        if let Ok(Val::Ref(e)) = vm.invoke_virtual(list, "get(I)Ljava/lang/Object;", &[Val::Int(i)]) {
+            if e != 0 { out.push((zip_entry_name(vm, e), bytes_field(vm, e, "data"))); }
+        }
+    }
+    out
+}
+fn zip_out_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = ref_arg(args, 0);
+    let out = ref_arg(args, 1);
+    vm.set_instance_field(r, "out", Val::Ref(out))?;
+    let list = vm.alloc_obj("Ljava/util/ArrayList;")?;
+    vm.invoke_virtual(list, "<init>()V", &[])?;
+    vm.set_instance_field(r, "entries", Val::Ref(list))?;
+    Ok(Val::Int(0))
+}
+fn zip_out_put_next(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = ref_arg(args, 0);
+    let e = ref_arg(args, 1);
+    let list = match vm.get_instance_field(r, "entries") { Ok(Val::Ref(l)) => l, _ => 0 };
+    if list == 0 || e == 0 { return Ok(Val::Ref(0)); }
+    let nm = zip_entry_name(vm, e);
+    let empty = alloc_bytes(vm, &[])?;
+    let ns = vm.alloc_string(&nm);
+    let _ = vm.set_instance_field(e, "name", Val::Ref(ns));
+    let _ = vm.set_instance_field(e, "data", Val::Ref(empty));
+    vm.invoke_virtual(list, "add(Ljava/lang/Object;)Z", &[Val::Ref(e)])?;
+    vm.set_instance_field(r, "current", Val::Ref(e))?;
+    Ok(Val::Int(0))
+}
+fn zip_out_write_range(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = ref_arg(args, 0);
+    let arr = ref_arg(args, 1);
+    let off = int_arg(args, 2).max(0) as usize;
+    let len = int_arg(args, 3).max(0) as usize;
+    let e = match vm.get_instance_field(r, "current") { Ok(Val::Ref(x)) if x != 0 => x, _ => return Ok(Val::Int(0)) };
+    let mut data = bytes_field(vm, e, "data");
+    let src = read_bytes(vm, arr);
+    let end = (off + len).min(src.len());
+    if off <= end { data.extend_from_slice(&src[off..end]); }
+    let a = alloc_bytes(vm, &data)?;
+    vm.set_instance_field(e, "data", Val::Ref(a))?;
+    vm.set_instance_field(e, "size", Val::Long(data.len() as i64))?;
+    Ok(Val::Int(0))
+}
+fn zip_out_write(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = ref_arg(args, 0);
+    let arr = ref_arg(args, 1);
+    let data = read_bytes(vm, arr);
+    zip_out_write_range(vm, &[Val::Ref(r), Val::Ref(arr), Val::Int(0), Val::Int(data.len() as i32)])
+}
+fn zip_out_close_entry(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
+fn zip_out_close(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = ref_arg(args, 0);
+    let out = match vm.get_instance_field(r, "out") { Ok(Val::Ref(o)) => o, _ => 0 };
+    let ents = zip_out_entries(vm, r);
+    let mut buf: Vec<u8> = Vec::new();
+    let mut central: Vec<u8> = Vec::new();
+    for (name, data) in ents.iter() {
+        let off = buf.len() as u32;
+        let nm = name.as_bytes();
+        let crc = crc32(data);
+        let size = data.len() as u32;
+        buf.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+        buf.extend_from_slice(&20u16.to_le_bytes()); // version needed
+        buf.extend_from_slice(&0x0800u16.to_le_bytes()); // UTF-8 flag
+        buf.extend_from_slice(&0u16.to_le_bytes()); // stored
+        buf.extend_from_slice(&0u16.to_le_bytes()); // time
+        buf.extend_from_slice(&0u16.to_le_bytes()); // date
+        buf.extend_from_slice(&crc.to_le_bytes());
+        buf.extend_from_slice(&size.to_le_bytes());
+        buf.extend_from_slice(&size.to_le_bytes());
+        buf.extend_from_slice(&(nm.len() as u16).to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes());
+        buf.extend_from_slice(nm);
+        buf.extend_from_slice(data);
+        // central directory
+        central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+        central.extend_from_slice(&20u16.to_le_bytes()); // made by
+        central.extend_from_slice(&20u16.to_le_bytes()); // needed
+        central.extend_from_slice(&0x0800u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&crc.to_le_bytes());
+        central.extend_from_slice(&size.to_le_bytes());
+        central.extend_from_slice(&size.to_le_bytes());
+        central.extend_from_slice(&(nm.len() as u16).to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes()); // extra
+        central.extend_from_slice(&0u16.to_le_bytes()); // comment
+        central.extend_from_slice(&0u16.to_le_bytes()); // disk
+        central.extend_from_slice(&0u16.to_le_bytes()); // int attr
+        central.extend_from_slice(&0u32.to_le_bytes()); // ext attr
+        central.extend_from_slice(&off.to_le_bytes());
+        central.extend_from_slice(nm);
+    }
+    let cd_off = buf.len() as u32;
+    let cd_size = central.len() as u32;
+    let count = ents.len() as u16;
+    buf.extend_from_slice(&central);
+    buf.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes());
+    buf.extend_from_slice(&count.to_le_bytes());
+    buf.extend_from_slice(&count.to_le_bytes());
+    buf.extend_from_slice(&cd_size.to_le_bytes());
+    buf.extend_from_slice(&cd_off.to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes());
+    let arr = alloc_bytes(vm, &buf)?;
+    if out != 0 {
+        let _ = vm.invoke_virtual(out, "write([BII)V", &[Val::Ref(arr), Val::Int(0), Val::Int(buf.len() as i32)]);
+        let _ = vm.invoke_virtual(out, "flush()V", &[]);
+        let _ = vm.invoke_virtual(out, "close()V", &[]);
+    }
+    Ok(Val::Int(0))
+}
+fn zip_in_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = ref_arg(args, 0);
+    let inp = ref_arg(args, 1);
+    let raw = read_stream_all(vm, inp)?;
+    let list = vm.alloc_obj("Ljava/util/ArrayList;")?;
+    vm.invoke_virtual(list, "<init>()V", &[])?;
+    if let Ok(arch) = ZipArchive::parse(raw) {
+        for info in arch.entries.iter() {
+            let e = vm.alloc_obj("Ljava/util/zip/ZipEntry;")?;
+            let ns = vm.alloc_string(&info.name);
+            vm.set_instance_field(e, "name", Val::Ref(ns))?;
+            let data = arch.read(info).unwrap_or_default();
+            let da = alloc_bytes(vm, &data)?;
+            vm.set_instance_field(e, "data", Val::Ref(da))?;
+            vm.invoke_virtual(list, "add(Ljava/lang/Object;)Z", &[Val::Ref(e)])?;
+        }
+    }
+    vm.set_instance_field(r, "entries", Val::Ref(list))?;
+    vm.set_instance_field(r, "idx", Val::Int(-1))?;
+    Ok(Val::Int(0))
+}
+fn zip_in_next_entry(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = ref_arg(args, 0);
+    let idx = match vm.get_instance_field(r, "idx") { Ok(Val::Int(v)) => v, _ => -1 } + 1;
+    let list = match vm.get_instance_field(r, "entries") { Ok(Val::Ref(l)) => l, _ => 0 };
+    let n = if list != 0 { vm.invoke_virtual(list, "size()I", &[]).map(|v| v.as_int()).unwrap_or(0) } else { 0 };
+    if idx >= n { let _ = vm.set_instance_field(r, "idx", Val::Int(idx)); return Ok(Val::Ref(0)); }
+    let e = vm.invoke_virtual(list, "get(I)Ljava/lang/Object;", &[Val::Int(idx)])?;
+    vm.set_instance_field(r, "idx", Val::Int(idx))?;
+    vm.set_instance_field(r, "current", e)?;
+    vm.set_instance_field(r, "pos", Val::Int(0))?;
+    Ok(e)
+}
+fn zip_in_read(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = ref_arg(args, 0);
+    let e = match vm.get_instance_field(r, "current") { Ok(Val::Ref(x)) if x != 0 => x, _ => return Ok(Val::Int(-1)) };
+    let data = bytes_field(vm, e, "data");
+    let pos = match vm.get_instance_field(r, "pos") { Ok(Val::Int(p)) => p.max(0) as usize, _ => 0 };
+    if pos >= data.len() { return Ok(Val::Int(-1)); }
+    vm.set_instance_field(r, "pos", Val::Int((pos + 1) as i32))?;
+    Ok(Val::Int(data[pos] as i8 as i32))
+}
+fn zip_in_read_range(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = ref_arg(args, 0);
+    let out = ref_arg(args, 1);
+    let off = int_arg(args, 2).max(0) as usize;
+    let len = int_arg(args, 3).max(0) as usize;
+    let e = match vm.get_instance_field(r, "current") { Ok(Val::Ref(x)) if x != 0 => x, _ => return Ok(Val::Int(-1)) };
+    let data = bytes_field(vm, e, "data");
+    let pos = match vm.get_instance_field(r, "pos") { Ok(Val::Int(p)) => p.max(0) as usize, _ => 0 };
+    if pos >= data.len() { return Ok(Val::Int(-1)); }
+    let n = (data.len() - pos).min(len);
+    if let Ok(ObjData::Array(ref mut a)) = vm.obj_mut(out).map(|o| &mut o.data) {
+        for i in 0..n { if off + i < a.len() { a[off + i] = Val::Int(data[pos + i] as i8 as i32); } }
+    }
+    vm.set_instance_field(r, "pos", Val::Int((pos + n) as i32))?;
+    Ok(Val::Int(n as i32))
+}
+fn zip_in_read_arr(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let out = ref_arg(args, 1);
+    let len = match vm.obj(out) { Ok(o) => match &o.data { ObjData::Array(a) => a.len() as i32, _ => 0 }, Err(_) => 0 };
+    zip_in_read_range(vm, &[args[0], args[1], Val::Int(0), Val::Int(len)])
+}
+fn zip_in_close_entry(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = ref_arg(args, 0);
+    let e = match vm.get_instance_field(r, "current") { Ok(Val::Ref(x)) if x != 0 => x, _ => return Ok(Val::Int(0)) };
+    let len = bytes_field(vm, e, "data").len();
+    vm.set_instance_field(r, "pos", Val::Int(len as i32))?;
+    Ok(Val::Int(0))
+}
 fn zipentry_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { let s = zip_entry_name(vm, ref_arg(args, 0)); let sr = vm.alloc_string(&s); Ok(Val::Ref(sr)) }
 
 // ---------------------------------------------------------------------------
@@ -835,6 +1152,13 @@ pub fn register(vm: &mut Vm) {
     }
     vm.reg_class("Ljava/util/jar/JarEntry;", Some("Ljava/util/zip/ZipEntry;"), &[], ACC_PUBLIC);
     vm.reg_inst_field("Ljava/util/jar/JarEntry;", "attributes", "Ljava/util/jar/Attributes;");
+    vm.reg_inst_field("Ljava/util/zip/ZipEntry;", "data", "[B");
+    vm.reg_method("Ljava/util/zip/ZipEntry;", "<init>", "()V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/util/zip/ZipEntry;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, zipentry_init_name);
+    vm.reg_method("Ljava/util/zip/ZipEntry;", "<init>", "(Ljava/util/zip/ZipEntry;)V", ACC_PUBLIC, zipentry_init_copy);
+    vm.reg_method("Ljava/util/zip/ZipEntry;", "setSize", "(J)V", ACC_PUBLIC, zipentry_set_size);
+    vm.reg_method("Ljava/util/zip/ZipEntry;", "setCompressedSize", "(J)V", ACC_PUBLIC, |vm, a| { vm.set_instance_field(ref_arg(a, 0), "compressedSize", Val::Long(int_arg(a, 1) as i64))?; Ok(Val::Int(0)) });
+    vm.reg_method("Ljava/util/zip/ZipEntry;", "setCrc", "(J)V", ACC_PUBLIC, |vm, a| { vm.set_instance_field(ref_arg(a, 0), "crc", Val::Long(int_arg(a, 1) as i64))?; Ok(Val::Int(0)) });
     vm.reg_method("Ljava/util/zip/ZipEntry;", "getName", "()Ljava/lang/String;", ACC_PUBLIC, zipentry_get_name);
     vm.reg_method("Ljava/util/zip/ZipEntry;", "getSize", "()J", ACC_PUBLIC, zipentry_get_size);
     vm.reg_method("Ljava/util/zip/ZipEntry;", "getCompressedSize", "()J", ACC_PUBLIC, zipentry_get_compressed_size);
@@ -1062,10 +1386,47 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/util/zip/DeflaterOutputStream;", "write", "(I)V", ACC_PUBLIC, noop);
     vm.reg_method("Ljava/util/zip/DeflaterOutputStream;", "finish", "()V", ACC_PUBLIC, noop);
     vm.reg_class("Ljava/util/zip/GZIPOutputStream;", Some("Ljava/util/zip/DeflaterOutputStream;"), &[], ACC_PUBLIC);
-    vm.reg_method("Ljava/util/zip/GZIPOutputStream;", "<init>", "(Ljava/io/OutputStream;)V", ACC_PUBLIC, noop);
-    vm.reg_method("Ljava/util/zip/GZIPOutputStream;", "finish", "()V", ACC_PUBLIC, noop);
-    vm.reg_method("Ljava/util/zip/GZIPOutputStream;", "close", "()V", ACC_PUBLIC, noop);
-    vm.reg_method("Ljava/util/zip/GZIPOutputStream;", "write", "([BII)V", ACC_PUBLIC, noop);
+    vm.reg_inst_field("Ljava/util/zip/GZIPOutputStream;", "out", "Ljava/io/OutputStream;");
+    vm.reg_inst_field("Ljava/util/zip/GZIPOutputStream;", "buf", "[B");
+    vm.reg_inst_field("Ljava/util/zip/GZIPOutputStream;", "written", "I");
+    vm.reg_inst_field("Ljava/util/zip/GZIPOutputStream;", "finished", "I");
+    vm.reg_method("Ljava/util/zip/GZIPOutputStream;", "<init>", "(Ljava/io/OutputStream;)V", ACC_PUBLIC, gzip_out_init);
+    vm.reg_method("Ljava/util/zip/GZIPOutputStream;", "<init>", "(Ljava/io/OutputStream;I)V", ACC_PUBLIC, gzip_out_init);
+    vm.reg_method("Ljava/util/zip/GZIPOutputStream;", "finish", "()V", ACC_PUBLIC, gzip_out_finish);
+    vm.reg_method("Ljava/util/zip/GZIPOutputStream;", "close", "()V", ACC_PUBLIC, gzip_out_close);
+    vm.reg_method("Ljava/util/zip/GZIPOutputStream;", "write", "([BII)V", ACC_PUBLIC, gzip_out_write_range);
+    vm.reg_method("Ljava/util/zip/GZIPOutputStream;", "write", "([B)V", ACC_PUBLIC, gzip_out_write);
+    vm.reg_method("Ljava/util/zip/GZIPOutputStream;", "write", "(I)V", ACC_PUBLIC, gzip_out_write_byte);
     vm.reg_method("Ljava/util/zip/GZIPOutputStream;", "flush", "()V", ACC_PUBLIC, noop);
+
+    // ---- ZipOutputStream / ZipInputStream (stored) ----
+    vm.reg_class("Ljava/util/zip/ZipOutputStream;", Some("Ljava/io/FilterOutputStream;"), &[], ACC_PUBLIC);
+    vm.reg_inst_field("Ljava/util/zip/ZipOutputStream;", "out", "Ljava/io/OutputStream;");
+    vm.reg_inst_field("Ljava/util/zip/ZipOutputStream;", "entries", "Ljava/util/ArrayList;");
+    vm.reg_inst_field("Ljava/util/zip/ZipOutputStream;", "current", "Ljava/util/zip/ZipEntry;");
+    vm.reg_method("Ljava/util/zip/ZipOutputStream;", "<init>", "(Ljava/io/OutputStream;)V", ACC_PUBLIC, zip_out_init);
+    vm.reg_method("Ljava/util/zip/ZipOutputStream;", "putNextEntry", "(Ljava/util/zip/ZipEntry;)V", ACC_PUBLIC, zip_out_put_next);
+    vm.reg_method("Ljava/util/zip/ZipOutputStream;", "closeEntry", "()V", ACC_PUBLIC, zip_out_close_entry);
+    vm.reg_method("Ljava/util/zip/ZipOutputStream;", "write", "([BII)V", ACC_PUBLIC, zip_out_write_range);
+    vm.reg_method("Ljava/util/zip/ZipOutputStream;", "write", "([B)V", ACC_PUBLIC, zip_out_write);
+    vm.reg_method("Ljava/util/zip/ZipOutputStream;", "write", "(I)V", ACC_PUBLIC, |vm, a| { let b = a.get(1).map(|v| v.as_int()).unwrap_or(0) as u8; let arr = alloc_bytes(vm, &[b])?; zip_out_write_range(vm, &[a[0], Val::Ref(arr), Val::Int(0), Val::Int(1)]) });
+    vm.reg_method("Ljava/util/zip/ZipOutputStream;", "finish", "()V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/util/zip/ZipOutputStream;", "flush", "()V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/util/zip/ZipOutputStream;", "close", "()V", ACC_PUBLIC, zip_out_close);
+
+    vm.reg_class("Ljava/util/zip/ZipInputStream;", Some("Ljava/io/FilterInputStream;"), &[], ACC_PUBLIC);
+    vm.reg_inst_field("Ljava/util/zip/ZipInputStream;", "in", "Ljava/io/InputStream;");
+    vm.reg_inst_field("Ljava/util/zip/ZipInputStream;", "entries", "Ljava/util/ArrayList;");
+    vm.reg_inst_field("Ljava/util/zip/ZipInputStream;", "idx", "I");
+    vm.reg_inst_field("Ljava/util/zip/ZipInputStream;", "current", "Ljava/util/zip/ZipEntry;");
+    vm.reg_inst_field("Ljava/util/zip/ZipInputStream;", "pos", "I");
+    vm.reg_method("Ljava/util/zip/ZipInputStream;", "<init>", "(Ljava/io/InputStream;)V", ACC_PUBLIC, zip_in_init);
+    vm.reg_method("Ljava/util/zip/ZipInputStream;", "getNextEntry", "()Ljava/util/zip/ZipEntry;", ACC_PUBLIC, zip_in_next_entry);
+    vm.reg_method("Ljava/util/zip/ZipInputStream;", "closeEntry", "()V", ACC_PUBLIC, zip_in_close_entry);
+    vm.reg_method("Ljava/util/zip/ZipInputStream;", "read", "()I", ACC_PUBLIC, zip_in_read);
+    vm.reg_method("Ljava/util/zip/ZipInputStream;", "read", "([BII)I", ACC_PUBLIC, zip_in_read_range);
+    vm.reg_method("Ljava/util/zip/ZipInputStream;", "read", "([B)I", ACC_PUBLIC, zip_in_read_arr);
+    vm.reg_method("Ljava/util/zip/ZipInputStream;", "available", "()I", ACC_PUBLIC, zero_i);
+    vm.reg_method("Ljava/util/zip/ZipInputStream;", "close", "()V", ACC_PUBLIC, noop);
     let _ = crc_get_value; let _ = attrs_name_to_string;
 }

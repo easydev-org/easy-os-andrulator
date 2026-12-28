@@ -18,10 +18,22 @@ open class NotificationManager(private val context: Context?) {
     fun cancelAll() { posted.clear() }
     fun getPosted(): ArrayList<String> = posted
     private val channels: ArrayList<String> = ArrayList()
-    fun createNotificationChannel(channel: Any?) { if (channel != null) channels.add(channel.toString()) }
-    fun createNotificationChannels(channelsList: MutableList<Any?>?) { if (channelsList != null) for (c in channelsList) if (c != null) channels.add(c.toString()) }
+    private val channelMap: LinkedHashMap<String, Any> = LinkedHashMap()
+    fun createNotificationChannel(channel: Any?) { if (channel != null) { channels.add(channel.toString()); try { channelMap[channel.javaClass.getMethod("getId").invoke(channel) as String] = channel } catch (e: Throwable) { } } }
+    fun createNotificationChannels(channelsList: MutableList<Any?>?) { if (channelsList != null) for (c in channelsList) if (c != null) createNotificationChannel(c) }
     fun getNotificationChannels(): MutableList<Any?> = ArrayList(channels)
+    fun getNotificationChannel(channelId: String?): Any? = if (channelId == null) null else channelMap[channelId]
+    fun deleteNotificationChannel(channelId: String?) { if (channelId != null) { channelMap.remove(channelId) } }
+    private val channelGroups: LinkedHashMap<String, Any> = LinkedHashMap()
+    fun createNotificationChannelGroup(group: android.app.NotificationChannelGroup?) { if (group != null) { try { channelGroups[group.getId()] = group } catch (e: Throwable) { } } }
+    fun createNotificationChannelGroups(groups: MutableList<android.app.NotificationChannelGroup>?) { if (groups != null) for (g in groups) createNotificationChannelGroup(g) }
+    fun deleteNotificationChannelGroup(groupId: String?) { }
+    fun getNotificationChannelGroup(groupId: String?): Any? = null
+    fun getNotificationChannelGroups(): MutableList<Any?> = ArrayList()
     fun getActiveNotifications(): Array<Any?> = emptyArray()
+    fun areNotificationsEnabled(): Boolean = true
+    fun isNotificationListenerAccessGranted(component: android.content.ComponentName?): Boolean = false
+    fun isNotificationPolicyAccessGranted(): Boolean = false
     fun notify(tag: String?, id: Int, notification: android.app.Notification?) { notify(id, notification) }
     companion object {
         @JvmField val IMPORTANCE_NONE = 0
@@ -34,6 +46,53 @@ open class NotificationManager(private val context: Context?) {
 }
 
 class Notification {
+    open class Action {
+        private var iconValue: Int = 0
+        private var titleValue: CharSequence? = null
+        private var intentValue: android.app.PendingIntent? = null
+        private var extrasValue: android.os.Bundle = android.os.Bundle()
+        constructor(icon: Int, title: CharSequence?, intent: android.app.PendingIntent?) { iconValue = icon; titleValue = title; intentValue = intent }
+        constructor(icon: Int, title: CharSequence?, intent: android.app.PendingIntent?, input: Any?) : this(icon, title, intent)
+        open fun getIcon(): Int = iconValue
+        open fun getTitle(): CharSequence? = titleValue
+        open fun getActionIntent(): android.app.PendingIntent? = intentValue
+        open fun getRemoteInputs(): Array<Any?>? = null
+        open fun getExtras(): android.os.Bundle = extrasValue
+        open class Builder {
+            private val action: Action
+            constructor(icon: Int, title: CharSequence?, intent: android.app.PendingIntent?) { action = Action(icon, title, intent) }
+            constructor(action: Action?) { this.action = action ?: Action(0, null, null) }
+            fun addExtras(extras: android.os.Bundle?): Builder { if (extras != null) action.getExtras().putAll(extras); return this }
+            fun setAllowGeneratedReplies(allow: Boolean): Builder = this
+            fun setAuthenticationRequired(auth: Boolean): Builder = this
+            fun setContextual(contextual: Boolean): Builder = this
+            fun setSemanticAction(semanticAction: Int): Builder = this
+            fun setShowsUserInterface(shows: Boolean): Builder = this
+            fun setContentDescription(cd: CharSequence?): Builder = this
+            fun build(): Action = action
+        }
+    }
+    open class Style {
+        constructor()
+        open fun setBuilder(builder: Builder?): Any? = null
+    }
+    open class BigTextStyle : Style {
+        constructor()
+        constructor(builder: Builder?)
+        fun bigText(cs: CharSequence?): BigTextStyle = this
+        fun setBigContentTitle(title: CharSequence?): BigTextStyle = this
+        fun setSummaryText(cs: CharSequence?): BigTextStyle = this
+    }
+    open class BigPictureStyle : Style {
+        constructor()
+        fun bigPicture(b: android.graphics.Bitmap?): BigPictureStyle = this
+        fun setBigContentTitle(title: CharSequence?): BigPictureStyle = this
+    }
+    open class InboxStyle : Style {
+        constructor()
+        fun addLine(cs: CharSequence?): InboxStyle = this
+        fun setBigContentTitle(title: CharSequence?): InboxStyle = this
+    }
     class Builder(private val context: Context?) {
         private var title: String = ""
         private var text: String = ""
@@ -47,11 +106,26 @@ class Notification {
         fun setContentTitle(t: CharSequence?): Builder { title = t?.toString() ?: ""; return this }
         fun setContentText(t: CharSequence?): Builder { text = t?.toString() ?: ""; return this }
         fun setSubText(t: CharSequence?): Builder { return this }
+        fun setShortCriticalText(text: String?): Builder { return this }
         fun setSmallIcon(i: Int): Builder { return this }
+        fun setSmallIcon(i: Int, level: Int): Builder { return this }
+        fun setSortKey(key: String?): Builder { return this }
+        fun setSound(u: android.net.Uri?, attrs: android.media.AudioAttributes?): Builder { return this }
+        fun setTicker(t: CharSequence?, views: android.widget.RemoteViews?): Builder { return this }
+        fun setTimeoutAfter(durationMs: Long): Builder { return this }
         fun setLargeIcon(i: Int): Builder { return this }
         fun setLargeIcon(icon: Any?): Builder { largeIcon = icon; return this }
         fun setAutoCancel(b: Boolean): Builder { autoCancel = b; return this }
-        fun setPriority(p: Int): Builder { return this }
+        private var priorityValue: Int = 0
+        private var onlyAlertOnceValue: Boolean = false
+        private var progressMaxValue: Int = 0
+        private var progressValue: Int = 0
+        private var progressIndeterminateValue: Boolean = false
+        private var publicVersionValue: Any? = null
+        fun setPriority(p: Int): Builder { priorityValue = p; return this }
+        fun getPriority(): Int = priorityValue
+        fun setOnlyAlertOnce(b: Boolean): Builder { onlyAlertOnceValue = b; return this }
+        fun setProgress(max: Int, progress: Int, indeterminate: Boolean): Builder { progressMaxValue = max; progressValue = progress; progressIndeterminateValue = indeterminate; return this }
         fun setDefaults(d: Int): Builder { return this }
         fun setLights(c: Int, on: Int, off: Int): Builder { return this }
         fun setVibrate(v: LongArray?): Builder { return this }
@@ -67,11 +141,9 @@ class Notification {
         fun setGroupSummary(b: Boolean): Builder { return this }
         fun setGroupAlertBehavior(b: Int): Builder { return this }
         fun setLocalOnly(b: Boolean): Builder { return this }
-        fun setOnlyAlertOnce(b: Boolean): Builder { return this }
         fun setOngoing(b: Boolean): Builder { ongoing = b; return this }
         fun setNumber(n: Int): Builder { return this }
-        fun setProgress(max: Int, progress: Int, indeterminate: Boolean): Builder { return this }
-        fun setPublicVersion(n: Any?): Builder { return this }
+        fun setPublicVersion(n: Any?): Builder { publicVersionValue = n; return this }
         fun setRemoteInputHistory(a: Array<CharSequence?>?): Builder { return this }
         fun setSettingsText(t: CharSequence?): Builder { return this }
         fun setShortcutId(id: String?): Builder { return this }

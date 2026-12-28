@@ -20,6 +20,7 @@ Writes tests/phase0/out/overlay.dex.
 """
 import collections
 import glob
+import json
 import os
 import re
 import struct
@@ -114,6 +115,71 @@ def method_throw_stub_bytes():
     return b"\x22\x00\x00\x00" + b"\x70\x00\x00\x00\x00\x00" + b"\x27\x00"
 
 
+def _enc_signed_bytes(v, maxlen):
+    """Minimal little-endian two's-complement encoding (1..maxlen bytes)."""
+    v = int(v)
+    out = bytearray()
+    for n in range(1, maxlen + 1):
+        lo = -(1 << (8 * n - 1))
+        hi = (1 << (8 * n - 1)) - 1
+        if lo <= v <= hi:
+            out = bytearray((v & ((1 << (8 * n)) - 1)).to_bytes(n, "little"))
+            return bytes(out)
+    return (v & ((1 << (8 * maxlen)) - 1)).to_bytes(maxlen, "little")
+
+
+def _enc_right_zero_bytes(v, maxlen):
+    """Floating point: little-endian bytes with trailing zero bytes trimmed."""
+    b = bytearray(v)
+    n = len(b)
+    while n > 0 and b[n - 1] == 0:
+        n -= 1
+    return bytes(b[:max(1, n)])
+
+
+def _encode_static_value(typ, v, sidx):
+    """DEX encoded_value: header byte = (arg << 5) | value_type."""
+    if v is None:
+        if typ in ("Z", "B", "S", "C", "I"):
+            return bytes([0x04, 0x00])  # int 0 (1-byte arg)
+        if typ == "J":
+            return bytes([0x06, 0x00])
+        if typ == "F":
+            return bytes([0x10, 0x00])
+        if typ == "D":
+            return bytes([0x11, 0x00])
+        return bytes([0x1e])  # VALUE_NULL
+    if typ == "Z":
+        return bytes([0x1f | ((1 if v else 0) << 5)])  # VALUE_BOOLEAN
+    if typ == "B":
+        return bytes([0x00 & 0x1f, int(v) & 0xff])  # VALUE_BYTE, arg=0
+    if typ == "S":
+        b = _enc_signed_bytes(v, 2)
+        return bytes([0x02 | ((len(b) - 1) << 5)]) + b
+    if typ == "C":
+        u = int(v) & 0xffff
+        b = u.to_bytes(2, "little")
+        n = 1 if u <= 0xff else 2
+        return bytes([0x03 | ((n - 1) << 5)]) + b[:n]
+    if typ == "I":
+        b = _enc_signed_bytes(v, 4)
+        return bytes([0x04 | ((len(b) - 1) << 5)]) + b
+    if typ == "J":
+        b = _enc_signed_bytes(v, 8)
+        return bytes([0x06 | ((len(b) - 1) << 5)]) + b
+    if typ == "F":
+        b = _enc_right_zero_bytes(struct.pack("<f", float(v)), 4)
+        return bytes([0x10 | ((len(b) - 1) << 5)]) + b
+    if typ == "D":
+        b = _enc_right_zero_bytes(struct.pack("<d", float(v)), 8)
+        return bytes([0x11 | ((len(b) - 1) << 5)]) + b
+    if typ == "Ljava/lang/String;":
+        idx = sidx.get(str(v), 0)
+        b = idx.to_bytes(max(1, (idx.bit_length() + 7) // 8), "little")
+        return bytes([0x17 | ((len(b) - 1) << 5)]) + b
+    return bytes([0x1e])
+
+
 class DexBuilder:
     def __init__(self):
         self.strings = {}   # str -> idx
@@ -127,6 +193,7 @@ class DexBuilder:
         self.field_list = []
         self.method_list = []
         self.classes = []   # dicts
+        self._added = set()
 
     def s(self, st):
         if st not in self.strings:
@@ -178,6 +245,15 @@ class DexBuilder:
 
     def add_class(self, desc, access, superclass, interfaces, static_fields, inst_fields,
                   direct_methods, virtual_methods, static_values=None):
+        if desc in self._added:
+            return
+        self._added.add(desc)
+        # static_values are kept in the same order as static_fields; build()
+        # reorders both together by the final field_ids index (DEX requires
+        # encoded_array values in field_ids order).
+        for typ, cv in (static_values or []):
+            if typ == "Ljava/lang/String;" and isinstance(cv, str):
+                self.s(cv)
         self.t(desc)
         self.t("Landru/stub/Stub;")
         self.s("make")
@@ -411,25 +487,12 @@ class DexBuilder:
         for ci, c in enumerate(self.classes):
             if not c["static_values"]:
                 continue
-            vals = c["static_values"]
+            by_idx = sorted(zip([(fidx[(c["desc"], n, t)], a) for a, n, t, cv in c["static_fields"]],
+                                c["static_values"]), key=lambda x: x[0][0])
+            vals = [v for _, v in by_idx]
             buf = bytearray(_uleb(len(vals)))
             for typ, v in vals:
-                if v is None:
-                    buf += b"\x1e"  # VALUE_NULL
-                elif typ == "Z":
-                    buf += b"\x1f" + (b"\x01" if v else b"\x00")
-                elif typ in ("B", "S", "C", "I"):
-                    buf += b"\x04" + struct.pack("<i", int(v))
-                elif typ == "J":
-                    buf += b"\x06" + struct.pack("<q", int(v))
-                elif typ == "F":
-                    buf += b"\x10" + struct.pack("<f", float(v))
-                elif typ == "D":
-                    buf += b"\x11" + struct.pack("<d", float(v))
-                elif typ == "Ljava/lang/String;":
-                    buf += b"\x17" + _uleb(sidx[str(v)])
-                else:
-                    buf += b"\x1e"
+                buf += _encode_static_value(typ, v, sidx)
             o, d = place(bytes(buf))
             sv_off[ci] = o
             placements.append((o, d))
@@ -580,6 +643,58 @@ def compute_extra_members(jar, s, boot_sets, gen):
             if not any(n == fname and t == ftyp for n, t in miss_f[cls]):
                 miss_f[cls].append((fname, ftyp))
     return miss_m, miss_f
+
+
+SURFACE_PATH = os.path.join(ROOT, "tests", "abi", "android_surface.json.gz")
+
+
+def load_surface(path=SURFACE_PATH):
+    import gzip
+    with gzip.open(path, "rt") as f:
+        return json.load(f)["classes"]
+
+
+def full_surface_gaps(surface, boot_sets, jar, all_known):
+    """Return (missing classes, miss_m, miss_f) for the whole SDK surface.
+
+    missing classes are all android/* surface classes the boot framework does
+    not define; miss_m/miss_f are members declared by the SDK on classes that
+    boot does define but which cannot be resolved through the boot hierarchy.
+    """
+    boot_c, boot_m, boot_f, boot_hier = boot_sets[0], boot_sets[1], boot_sets[2], boot_sets[3] if len(boot_sets) > 3 else {}
+    gen = set()
+    for d in surface:
+        if d in boot_c or d in all_known:
+            continue
+        gen.add(d)
+    # closure: any android/* type referenced from the generated surface that
+    # exists in android.jar and is not defined by boot/hand sources must be
+    # generated too (surface already includes all public android/* classes, so
+    # this is only for nested/package-private refs in signatures).
+    miss_m = collections.defaultdict(list)
+    miss_f = collections.defaultdict(list)
+    for d, sc in surface.items():
+        if d not in boot_c:
+            continue
+        jc = jar.get(d[1:-1])
+        if not jc:
+            continue
+        for key in sc["methods"]:
+            if not gs.boot_has_member(boot_m, boot_hier, d, key):
+                name = key.split("(", 1)[0]
+                proto = key[len(name):]
+                miss_m[d].append((name, proto))
+        for key in sc["fields"]:
+            if not gs.boot_has_member(boot_f, boot_hier, d, key):
+                name, typ = key.split(":", 1)
+                miss_f[d].append((name, typ))
+    return gen, miss_m, miss_f
+
+
+def full_surface_console_extra(surface, boot_c, boot_m, boot_f, boot_hier, all_known, jar):
+    """Additional surface methods/fields for classes that boot defines but the
+    boot DEX hierarchy cannot resolve, plus constructors for new classes."""
+    pass
 
 
 def emit_overlay(jar, s, boot_sets, classes, all_known, gen, only=None, only_cls=None, extra_m=None, extra_f=None):
@@ -762,12 +877,17 @@ def emit_overlay(jar, s, boot_sets, classes, all_known, gen, only=None, only_cls
         miss_m = collections.defaultdict(list, extra_m)
     if extra_f is not None:
         miss_f = collections.defaultdict(list, extra_f)
+    # Shape-only overlay entries: existing boot classes whose SDK jar shape
+    # (interface/abstract/enum, interfaces, superclass) differs from our hand
+    # framework. The VM merges these structural attributes into the boot class
+    # so Class.isInterface()/getModifiers()/instanceof match android.jar.
+    shape_only = getattr(emit_overlay, "_shape_only", set())
     emit_overlay._extra_m = dict(miss_m)
     emit_overlay._extra_f = dict(miss_f)
     if os.environ.get("GEN_OVERLAY_DEBUG"):
         import sys as _sys
         print("emit_overlay only=", only, "miss_m keys=", len(miss_m), "boot_c=", len(boot_sets[0]), "existing cand=", len([c for c in miss_m if c in boot_sets[0]]), file=_sys.stderr)
-    for cls in (sorted(set(list(miss_m.keys()) + list(miss_f.keys()))) if only != 'new' else []):
+    for cls in (sorted(set(list(miss_m.keys()) + list(miss_f.keys()) + list(shape_only))) if only != 'new' else []):
         if cls not in boot_sets[0]:
             continue
         if only_cls and not cls[1:-1].startswith(only_cls):
@@ -780,6 +900,9 @@ def emit_overlay(jar, s, boot_sets, classes, all_known, gen, only=None, only_cls
         # re-filter: only emit members not already defined in the core boot DEX
         miss_m[cls] = [(n, p) for n, p in miss_m.get(cls, []) if (n + p) not in boot_sets[1]]
         miss_f[cls] = [(n, t) for n, t in miss_f.get(cls, []) if (n + ":" + t) not in boot_sets[2]]
+        if cls in shape_only:
+            # shape-only: no member additions, but still emit class def
+            pass
         is_iface = bool(jc["access"] & aj.ACC_INTERFACE)
         is_enum = bool(jc["access"] & aj.ACC_ENUM)
         existing_fields = {k.split(";.", 1)[1] for k in boot_sets[2] if k.startswith(cls + ".")}
@@ -833,7 +956,7 @@ def emit_overlay(jar, s, boot_sets, classes, all_known, gen, only=None, only_cls
             if any(n == name2 and p == proto for n, p in miss_m.get(cls, [])):
                 params, ret = aj.parse_proto(proto)
                 virtual.append((aj.ACC_PUBLIC, name2, ret, params, code_for(ret)))
-        if not (sf or inf or direct or virtual):
+        if not (sf or inf or direct or virtual) and cls not in shape_only:
             continue
         if os.environ.get("GEN_OVERLAY_DEBUG"):
             import sys as _sys
@@ -889,8 +1012,60 @@ def main():
     jar = aj.load_jar()
     gm.JAR_GLOBAL.clear(); gm.JAR_GLOBAL.update(jar)
     boot_c, boot_m, boot_f = gs.boot_defined(include_overlay=False)
-    # compute gaps against the core boot framework DEX only (the overlay is the
-    # output of this tool, not an input)
+    boot_hier = gs.boot_hierarchy(include_overlay=False)
+    boot_sets = (boot_c, boot_m, boot_f, boot_hier)
+    files, classes = gm.load_sources()
+    gm.build_kt_hierarchy(files, classes, jar)
+    all_known = set(boot_c) | set(classes)
+    full_mode = ("--corpus" not in sys.argv)
+    if full_mode:
+        surface = load_surface()
+        gen, full_m, full_f = full_surface_gaps(surface, boot_sets, jar, all_known)
+        # synth `s` dict for emit_overlay (existing classes path uses extra_m/f)
+        s = {"missing_classes": sorted(gen), "missing_methods": [], "missing_fields": []}
+        extra_m_override, extra_f_override = full_m, full_f
+        extra_classes = set()
+        only_cls = None
+        only = None
+        if "--new-only" in sys.argv:
+            only = "new"
+        elif "--members-only" in sys.argv:
+            only = "members"
+        for i, a in enumerate(sys.argv):
+            if a == "--only-class" and i + 1 < len(sys.argv):
+                only_cls = sys.argv[i + 1]
+        if only_cls:
+            gen = set(c for c in gen if c[1:-1].startswith(only_cls))
+        emit_overlay._extra_classes = extra_classes
+        # shape-only entries for existing boot classes
+        boot_meta = gs.boot_class_meta(include_overlay=False)
+        shape_only = set()
+        for d in list(boot_c):
+            jc = jar.get(d[1:-1])
+            if not jc:
+                continue
+            bm = boot_meta.get(d)
+            if not bm:
+                continue
+            ja = jc["access"]
+            want_iface = bool(ja & aj.ACC_INTERFACE)
+            want_abs = bool(ja & aj.ACC_ABSTRACT)
+            have_iface = bool(bm["access"] & aj.ACC_INTERFACE)
+            have_abs = bool(bm["access"] & aj.ACC_ABSTRACT)
+            jif = set("L" + i + ";" for i in jc.get("interfaces", []))
+            oif = set(bm.get("interfaces", []))
+            js = "L" + jc["super"] + ";" if jc.get("super") else None
+            need = (want_iface != have_iface) or (want_abs != have_abs) or bool(jif - oif) or (js and bm.get("super") in (None, "Ljava/lang/Object;") and js != "Ljava/lang/Object;")
+            if need:
+                shape_only.add(d)
+        emit_overlay._shape_only = shape_only
+        data = emit_overlay(jar, s, boot_sets, classes, all_known | gen, gen, only=only,
+                            only_cls=only_cls, extra_m=extra_m_override, extra_f=extra_f_override)
+        os.makedirs(os.path.dirname(OUT_DEX), exist_ok=True)
+        open(OUT_DEX, "wb").write(data)
+        print("gen_overlay(full): classes=%d bytes=%d -> %s" % (len(gen), len(data), OUT_DEX))
+        return 0
+    # --corpus mode (legacy APK-driven overlay)
     _orig_bd = gs.boot_defined
     _orig_bh = gs.boot_hierarchy
     gs.boot_defined = lambda: _orig_bd(include_overlay=False)
@@ -900,12 +1075,6 @@ def main():
     gs.boot_defined = _orig_bd
     gs.boot_hierarchy = _orig_bh
     gs._BOOT_HIER_CACHE.clear()
-    boot_hier = gs.boot_hierarchy(include_overlay=False)
-    boot_sets = (boot_c, boot_m, boot_f, boot_hier)
-    files, classes = gm.load_sources()
-    gm.build_kt_hierarchy(files, classes, jar)
-    all_known = set(boot_c) | set(classes)
-
     gen = set()
     extra_classes = set()
     for c in s["missing_classes"]:

@@ -562,6 +562,8 @@ fn main() {
     }
     apkrun_init_clock();
     if std::env::var("ANDR_TEXT_LOG").is_ok() { host.text_log = true; }
+    host.prefs_load_hook = Some(apkrun_prefs_load);
+    host.prefs_save_hook = Some(apkrun_prefs_save);
     host.clock_hook = Some(apkrun_now_ms);
     host.wall_hook = Some(apkrun_wall_ms);
     host.sleep_hook = Some(apkrun_sleep);
@@ -683,6 +685,11 @@ fn main() {
                 }
             }
         }
+        if let Ok(v) = std::env::var("ANDR_BACKS") {
+            for part in v.split(';') {
+                if let Ok(f) = part.trim().parse::<u32>() { vm.pending_backs.push(f); }
+            }
+        }
         let r = vm.run_main_class(&main_class);
         if vm.profile {
             let mut v: Vec<(&String, &u64)> = vm.profile_counts.iter().collect();
@@ -711,6 +718,7 @@ fn main() {
             println!("label={:?}", label);
             for l in &host.logs { println!("log {}", l); }
             println!("view {}x{} rendered={} lit_pixels={} fb_hash={:016x}", host.view_w, host.view_h, host.rendered, fb_lit(&host), fb_hash(&host));
+            for t in host.snapshot_texts() { println!("SNAP_TEXT {:?}", t); }
             if host.text_log { for l in &host.drawn_text { println!("{}", l); } }
             if std::env::var("ANDR_STUB_REPORT").is_ok() { for l in stub_report.iter() { println!("{}", l); } }
             if let Ok(path) = std::env::var("ANDR_DUMP_FB") {
@@ -806,6 +814,21 @@ fn parse_manifest_summary(apk: &Apk) -> (String, String, Vec<String>, Vec<String
         if let Some(AxmlValue::String(s)) = p.attr("name").map(|a| &a.value) { perms.push(s.clone()); }
     }
     (package, label, acts, perms)
+}
+
+/// Disk-backed SharedPreferences hooks for apkrun: store the framework's
+/// serialized prefs blob under $ANDR_DATA_DIR/data/user/0/<pkg>/shared_prefs/<name>.prefs
+fn apkrun_prefs_path(pkg: &str, name: &str) -> std::path::PathBuf {
+    let root = std::env::var("ANDR_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from("/tmp/andr_data"));
+    root.join("data").join("user").join("0").join(pkg).join("shared_prefs").join(format!("{}.prefs", name.replace('/', "_")))
+}
+fn apkrun_prefs_load(pkg: &str, name: &str) -> Option<String> {
+    std::fs::read_to_string(apkrun_prefs_path(pkg, name)).ok()
+}
+fn apkrun_prefs_save(pkg: &str, name: &str, data: &str) -> bool {
+    let p = apkrun_prefs_path(pkg, name);
+    if let Some(parent) = p.parent() { let _ = std::fs::create_dir_all(parent); }
+    std::fs::write(&p, data).is_ok()
 }
 
 fn registry_entry(pkg: &str, label: &str, acts: &[String], perms: &[String]) -> String {

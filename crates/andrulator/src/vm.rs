@@ -127,6 +127,8 @@ pub trait Host {
     /// Pop the next touch event (phase 0=down, 1=up, x, y) queued by the host.
     fn next_input(&mut self) -> Option<(i32, f32, f32)> { None }
     /// Load a persisted SharedPreferences blob for (package, name).
+    /// Text runs drawn in the current frame (x, y, text) for snapshot tooling.
+    fn snapshot_texts(&mut self) -> Vec<String> { Vec::new() }
     fn prefs_load(&mut self, _pkg: &str, _name: &str) -> Option<String> { None }
     /// Persist a SharedPreferences blob for (package, name).
     fn prefs_save(&mut self, _pkg: &str, _name: &str, _data: &str) -> bool { false }
@@ -363,6 +365,7 @@ impl<'a> Host for ResHost<'a> {
     fn sleep_ms(&mut self, ms: i64) { self.inner.sleep_ms(ms) }
     fn arg(&mut self, idx: usize) -> Option<String> { self.inner.arg(idx) }
     fn next_input(&mut self) -> Option<(i32, f32, f32)> { self.inner.next_input() }
+    fn snapshot_texts(&mut self) -> Vec<String> { self.inner.snapshot_texts() }
     fn prefs_load(&mut self, pkg: &str, name: &str) -> Option<String> { self.inner.prefs_load(pkg, name) }
     fn prefs_save(&mut self, pkg: &str, name: &str, data: &str) -> bool { self.inner.prefs_save(pkg, name, data) }
     fn start_app(&mut self, comp: &str, intent: &str) -> Option<String> { self.inner.start_app(comp, intent) }
@@ -599,6 +602,9 @@ pub struct Vm<'h> {
     /// Synthetic text inputs: (frame number, view id, text) consumed by
     /// ActivityThread.doFrame via nativeTakeText (ANDR_TEXTS="frame:id:text;...").
     pub pending_texts: Vec<(u32, i32, String)>,
+    /// Synthetic back-key presses: frames at which ActivityThread.doFrame
+    /// delivers KEYCODE_BACK to the top activity (ANDR_BACKS="frame;frame;...").
+    pub pending_backs: Vec<u32>,
     /// Pending java.util.Timer tasks: (due_ms, period_ms, TimerTask object).
     /// Drained cooperatively by pump_background_tasks on each frame.
     pub timers: Vec<(i64, i64, Ref)>,
@@ -621,6 +627,26 @@ pub struct Vm<'h> {
     /// reading a large file in chunks does not re-read it from the host on
     /// every call.
     pub fis_cache: Vec<Vec<u8>>,
+    /// Emulated POSIX file descriptor table for android.system.Os / Files'
+    /// Linux syscall layer: fd number -> (path, position, append, guest FileDescriptor).
+    pub os_fds: BTreeMap<i32, (String, i64, bool, Ref)>,
+    pub os_next_fd: i32,
+    /// Emulated directory handles for opendir/readdir/closedir: handle ->
+    /// (remaining names, cursor).
+    pub os_dirs: BTreeMap<i64, (Vec<String>, usize)>,
+    pub os_next_dir: i64,
+    /// Emulated environment variables (Os.setenv/getenv).
+    pub os_env: BTreeMap<String, String>,
+    /// Emulated socketpair/pipe ends: fd -> (kind: 0=read end 1=write end,
+    /// peer fd (for write ends: the reader fd), guest FileDescriptor ref).
+    pub os_pipes: BTreeMap<i32, (u8, i32, Ref)>,
+    /// Pipe/socketpair buffered bytes keyed by the read-end fd.
+    pub os_pipe_data: BTreeMap<i32, Vec<u8>>,
+    /// Open flags per emulated fd (F_GETFL/F_SETFL).
+    pub os_fd_flags: BTreeMap<i32, i32>,
+    /// Worker threads abandoned after blocking in poll() with no events
+    /// (single-threaded VM: e.g. a file-watch poller daemon).
+    pub os_abandoned_threads: Vec<Ref>,
     /// Max frames the ActivityThread main loop runs (ANDR_MAX_FRAMES).
     pub max_frames: i32,
     /// Extra GC roots pushed by native code while holding references only in
@@ -650,6 +676,12 @@ pub struct Vm<'h> {
     pub stub_classes: Vec<String>,
     pub stub_methods: BTreeMap<String, u64>,
     pub stub_static_fields: BTreeMap<String, u64>,
+    /// Calls into android.* framework methods whose DEX body is only a
+    /// return-default placeholder (generated stubs / empty implementations).
+    /// These methods do not fall through to generic_android_stub, so they were
+    /// invisible to the runtime gap gate; tracking them separately exposes
+    /// shallow behavior coverage.
+    pub shallow_methods: BTreeMap<String, u64>,
     pub stub_inst_fields: BTreeMap<(Ref, String), Val>,
     /// java.lang.reflect.Proxy runtime classes: generated proxy class
     /// descriptor -> implemented interface descriptors.
@@ -663,6 +695,55 @@ pub struct Vm<'h> {
 }
 
 fn desc_of_class_name(desc: &str) -> &str { desc }
+
+/// True when a DEX method body is only a return-default placeholder:
+/// return-void, or const/4 v0,0 followed by return/return-wide/return-object.
+fn is_shallow_body(code: &CodeItem) -> bool {
+    // A shallow body only produces the default value: return-void, or a
+    // zero constant (const/4/16/high16) followed by return*. Non-zero constant
+    // returns (e.g. 8 or -1) are real values, not missing behavior.
+    let ins = &code.insns;
+    if ins.is_empty() || ins.len() > 6 { return false; }
+    let mut i = 0usize;
+    let mut saw_ret = false;
+    let mut nonzero_const = false;
+    while i < ins.len() {
+        let unit = ins[i];
+        let op = (unit & 0xff) as u8;
+        match op {
+            0x00 | 0x0a | 0x0b | 0x0c => { i += 1; }
+            0x0e | 0x0f | 0x10 | 0x11 => {
+                // return-object of `this` (the last incoming register) is a real
+                // identity return (e.g. Drawable.mutate), not a placeholder.
+                if op == 0x11 && code.ins_size > 0 {
+                    let vreg = (unit >> 8) as usize;
+                    let this_reg = code.registers_size as usize - 1;
+                    if vreg == this_reg && code.registers_size as u16 == code.ins_size.max(1) {
+                        return false;
+                    }
+                }
+                saw_ret = true; i += 1;
+            }
+            0x12 => { // const/4 vA,#+B: B in high nibble signed 4-bit
+                let b = ((unit >> 4) & 0xf) as i8; let b = (b << 4) >> 4;
+                if b != 0 { nonzero_const = true; }
+                i += 1;
+            }
+            0x13 => { // const/16 vAA,#+BBBB
+                let v = ins.get(i + 1).copied().unwrap_or(0) as i16;
+                if v != 0 { nonzero_const = true; }
+                i += 2;
+            }
+            0x14 => { // const vAA,#+BBBBBBBB
+                let v = ((ins.get(i + 1).copied().unwrap_or(0) as u32) << 16) | ins.get(i + 2).copied().unwrap_or(0) as u32;
+                if v != 0 { nonzero_const = true; }
+                i += 3;
+            }
+            _ => return false,
+        }
+    }
+    saw_ret && !nonzero_const
+}
 
 pub struct Frame {
     pub regs: Vec<Val>,
@@ -802,12 +883,22 @@ impl<'h> Vm<'h> {
             gc_requested: false,
             pending_taps: Vec::new(),
             pending_texts: Vec::new(),
+            pending_backs: Vec::new(),
             timers: Vec::new(),
             uuid_counter: 1,
             zip_table: crate::jar::ZipTable::new(),
             md_table: Vec::new(),
             sys_props: BTreeMap::new(),
             fis_cache: Vec::new(),
+            os_fds: BTreeMap::new(),
+            os_next_fd: 10,
+            os_dirs: BTreeMap::new(),
+            os_next_dir: 1,
+            os_env: BTreeMap::new(),
+            os_pipes: BTreeMap::new(),
+            os_pipe_data: BTreeMap::new(),
+            os_fd_flags: BTreeMap::new(),
+            os_abandoned_threads: Vec::new(),
             tl_values: BTreeMap::new(),
             unsafe_fields: Vec::new(),
             max_frames: 60,
@@ -822,6 +913,7 @@ impl<'h> Vm<'h> {
             stub_classes: Vec::new(),
             stub_methods: BTreeMap::new(),
             stub_static_fields: BTreeMap::new(),
+            shallow_methods: BTreeMap::new(),
             stub_inst_fields: BTreeMap::new(),
             proxy_classes: BTreeMap::new(),
             class_objs: BTreeMap::new(),
@@ -924,6 +1016,9 @@ impl<'h> Vm<'h> {
         }
         for (k, n) in self.stub_static_fields.iter() {
             out.push_str(&format!("{{\"kind\":\"staticField\",\"key\":\"{}\",\"x\":{}}}\n", k, n));
+        }
+        for (k, n) in self.shallow_methods.iter() {
+            out.push_str(&format!("{{\"kind\":\"shallow\",\"key\":\"{}\",\"x\":{}}}\n", k, n));
         }
         out
     }
@@ -1029,14 +1124,28 @@ impl<'h> Vm<'h> {
     /// Build the class table entry on demand from the loaded DEX files.
     /// Ensure `desc` and its whole superclass/interface hierarchy are loaded.
     pub fn ensure_hierarchy(&mut self, desc: &str) -> Result<(), VmError> {
-        self.ensure_class(desc)?;
-        let (sup, ifaces, alts) = {
-            let c = self.classes.get(desc).ok_or_else(|| VmError::Fatal(format!("class not found: {}", desc)))?;
-            (c.superclass.clone(), c.interfaces.clone(), c.alt_superclasses.clone())
-        };
-        if let Some(s) = sup { if s != desc { self.ensure_hierarchy(&s)?; } }
-        for i in ifaces { if i != desc { self.ensure_hierarchy(&i)?; } }
-        for a in alts { if a != desc { let _ = self.ensure_hierarchy(&a); } }
+        // Iterative with a visited set: the hand framework and the android.jar
+        // overlay can disagree on interface direction (e.g. Editable/Spannable),
+        // so a naive recursive walk over superclasses+interfaces can cycle.
+        let mut seen: Vec<String> = Vec::new();
+        let mut stack: Vec<String> = vec![String::from(desc)];
+        while let Some(d) = stack.pop() {
+            if seen.iter().any(|x| x == &d) { continue; }
+            seen.push(d.clone());
+            self.ensure_class(&d)?;
+            let (sup, ifaces, alts) = {
+                let c = self.classes.get(&d).ok_or_else(|| VmError::Fatal(format!("class not found: {}", d)))?;
+                (c.superclass.clone(), c.interfaces.clone(), c.alt_superclasses.clone())
+            };
+            if let Some(s) = sup { if s != d { stack.push(s); } }
+            for i in ifaces { if i != d { stack.push(i); } }
+            // Alternate (SDK) superclasses are best-effort: a missing SDK-only
+            // ancestor (e.g. java.lang.Character$Subset not in our java.* set)
+            // must not fail loading the primary hand class.
+            for a in alts {
+                if a != d && self.ensure_class(&a).is_ok() { stack.push(a); }
+            }
+        }
         Ok(())
     }
 
@@ -1310,13 +1419,21 @@ impl<'h> Vm<'h> {
         }
         let mut alt_superclasses: Vec<String> = Vec::new();
         let mut interfaces = cd.interfaces.clone();
+        // Overlay SDK shape flags (interface/abstract/enum/final) can refine
+        // the hand framework's declared class modifiers; keep the hand flag
+        // bits but OR in the SDK shape so Class.isInterface()/getModifiers()
+        // match the android.jar contract.
+        let mut access_extra: u32 = 0;
         for (_d_idx, cdef) in extra_defs.iter() {
-            // Boot classes keep the hand framework's own interface list; the
-            // overlay's jar hierarchy is not merged (it can disagree with the
-            // hand layer, e.g. Editable/Spannable direction).
-            if boot_class { continue; }
-            // Merge interfaces from duplicate definitions (R8 may strip marker
-            // interfaces such as kotlin.enums.EnumEntries from the APK copy).
+            let is_overlay = self.dexs.get(*_d_idx).map(|d| d.overlay).unwrap_or(false);
+            if is_overlay {
+                // Interface / enum / abstract are structural ABI attributes:
+                // merge them into the class shape. Do NOT copy ACC_FINAL from
+                // the SDK jar (apps subclass framework classes in tests).
+                access_extra |= cdef.access & (ACC_INTERFACE | ACC_ABSTRACT | 0x4000);
+            }
+            // Merge interfaces from duplicate definitions (overlay = SDK
+            // contract; R8 may strip marker interfaces from APK copies).
             for iface in cdef.interfaces.iter() {
                 if !interfaces.contains(iface) {
                     // Avoid introducing interface cycles: the overlay is derived
@@ -1327,6 +1444,10 @@ impl<'h> Vm<'h> {
                     }
                 }
             }
+            // SDK superclass: keep the hand superclass as primary (its methods
+            // are what apps run against) but record the SDK super as an
+            // alternate so instanceof/casts and reflection see the real chain
+            // (e.g. widget.LinearLayout -> view.LinearLayout vs SDK ViewGroup).
             if let Some(sc) = &cdef.superclass {
                 if cdef.access & 0x0200 != 0 { continue; }
                 if Some(sc) != cd.superclass.as_ref() && !alt_superclasses.contains(sc) && sc != "Ljava/lang/Object;" {
@@ -1341,7 +1462,7 @@ impl<'h> Vm<'h> {
             dex_idx: Some(dex_idx),
             alt_superclasses,
             field_aliases,
-            access: cd.access,
+            access: cd.access | access_extra,
             inst_fields,
             static_fields,
             static_values,
@@ -1558,6 +1679,8 @@ impl<'h> Vm<'h> {
     /// True if `from` (an interface) transitively extends/reaches `target`
     /// through the already-loaded class table (used to prevent cycles when
     /// merging overlay interfaces into hand framework classes).
+    fn native_is_abstract(&self, _class_desc: &str, _key: &str) -> bool { false }
+
     fn interface_reaches(&self, from: &str, target: &str) -> bool {
         let mut seen: Vec<String> = Vec::new();
         let mut stack: Vec<String> = vec![String::from(from)];
@@ -1602,7 +1725,13 @@ impl<'h> Vm<'h> {
                     if !have.iter().zip(want.iter()).all(|(h, w)| self.param_compatible(w, h)) { continue; }
                     if let MethodKind::Dex { dex_idx, .. } = &m.kind {
                         if self.dexs.get(*dex_idx).map(|x| x.overlay).unwrap_or(false) { continue; }
+                    } else if let MethodKind::Native(_) = &m.kind {
+                        // Native fallbacks such as interface abstract markers must
+                        // not be selected as the implementation of an overlay call.
+                        if (m.access & ACC_ABSTRACT) != 0 { continue; }
+                        if self.native_is_abstract(&d, k) { continue; }
                     }
+                    if (m.access & ACC_ABSTRACT) != 0 { continue; }
                     return Some((d.clone(), k.clone()));
                 }
                 if let Some(sc) = &c.superclass { stack.push(sc.clone()); }
@@ -1864,12 +1993,45 @@ impl<'h> Vm<'h> {
             // (e.g. android.nfc.NfcAdapter$ReaderCallback) would then match any
             // target type (broke AppCompat's instance-of AppCompatWindowCallback).
             if let Some(sc) = &c.superclass { stack.push(sc.clone()); }
+            for sc in c.alt_superclasses.iter() { stack.push(sc.clone()); }
             for i in c.interfaces.iter() { stack.push(i.clone()); }
         }
         false
     }
 
     pub fn class_info(&self, desc: &str) -> Option<&Class> { self.classes.get(desc) }
+
+    /// True if `desc` has a synthetic no-arg constructor with a real DEX body
+    /// in a non-overlay DEX (i.e. a concrete hand-framework class whose SDK
+    /// shape marks it abstract, e.g. android.net.Uri).
+    pub fn has_real_noarg_ctor(&self, desc: &str) -> bool {
+        match self.classes.get(desc).and_then(|c| c.methods.get("<init>()V")) {
+            Some(m) => match &m.kind {
+                MethodKind::Dex { dex_idx, code, .. } => code.is_some() && self.dexs.get(*dex_idx).map(|d| !d.overlay).unwrap_or(false),
+                _ => true,
+            },
+            None => false,
+        }
+    }
+
+    /// Interfaces implemented by `desc` as seen by reflection (hand
+    /// framework interfaces merged with the SDK overlay's contract).
+    pub fn interfaces_of(&self, desc: &str) -> Vec<String> {
+        self.classes.get(desc).map(|c| c.interfaces.clone()).unwrap_or_default()
+    }
+
+    /// Superclass as seen by java.lang.Class.getSuperclass(): prefer the SDK
+    /// (overlay/android.jar) superclass when the hand framework flattened the
+    /// hierarchy; behavior dispatch still uses `superclass`.
+    pub fn reflect_superclass_of(&self, desc: &str) -> Option<String> {
+        if let Some(c) = self.classes.get(desc) {
+            if let Some(sc) = c.alt_superclasses.first() {
+                return Some(sc.clone());
+            }
+            return c.superclass.clone();
+        }
+        None
+    }
 
     /// True when any loaded DEX really defines `desc` (used by reflection probes
     /// so Class.forName does not synthesize auto-stubs).
@@ -2143,6 +2305,12 @@ impl<'h> Vm<'h> {
             }
             None => return Err(VmError::Fatal(format!("method {}.{} has no code (abstract?)", owner, key))),
         };
+        if !key.starts_with('<') && owner.starts_with("Landroid/") {
+            if is_shallow_body(&code) {
+                let k = format!("{}.{}", owner, key);
+                *self.shallow_methods.entry(k).or_insert(0) += 1;
+            }
+        }
         let proto = match self.dexs[dex_idx].method(method_idx) {
             Some(p) => p.proto.clone(),
             None => return Err(VmError::Fatal(String::from("bad method idx"))),
@@ -2612,6 +2780,7 @@ impl<'h> Vm<'h> {
                         self.log_lines.push(line.clone());
                         unsafe { extern "C" { fn write(fd: i32, buf: *const u8, count: usize) -> isize; } let b = alloc::format!("{}\n", line); let _ = write(2, b.as_ptr(), b.len()); }
                     }
+                    if self.try_catch(owner, code, pc, r, fr)? { continue; }
                     return Err(VmError::Throw(r));
                 }
                 0x28 => { // goto +AA (signed 8)
@@ -3470,6 +3639,7 @@ impl<'h> Vm<'h> {
     /// to keep pumping frames until scheduled taps have been delivered).
     pub fn has_pending_taps(&self) -> bool { !self.pending_taps.is_empty() }
     pub fn has_pending_texts(&self) -> bool { !self.pending_texts.is_empty() }
+    pub fn has_pending_backs(&self) -> bool { !self.pending_backs.is_empty() }
 
     /// Earliest pending java.util.Timer due time (ms), or -1 when none.
     pub fn next_timer_ms(&self) -> i64 {
@@ -3572,17 +3742,23 @@ impl<'h> Vm<'h> {
         for t in threads {
             if ran >= max_tasks { break; }
             if t == 0 { continue; }
+            if self.os_abandoned_threads.contains(&t) { continue; }
             let started = matches!(self.get_instance_field(t, "started"), Ok(Val::Int(v)) if v != 0);
             if !started { continue; }
             let prev_budget = self.idle_wait_budget;
+            let prev_thread = self.current_thread;
+            self.current_thread = Some(t);
             self.idle_wait_budget = 8;
             let steps_before = self.steps;
             let res = self.invoke_virtual(t, "run()V", &[]);
             let progressed = self.steps.saturating_sub(steps_before) > 200;
             self.idle_wait_budget = prev_budget;
+            self.current_thread = prev_thread;
+            let mut drop_thread = false;
             let ok = match res {
                 Ok(_) => true,
                 Err(VmError::Fatal(ref msg)) if msg.contains("idle coordinator loop aborted") => true,
+                Err(VmError::Fatal(ref msg)) if msg.contains("watcher thread abandoned") => { drop_thread = true; true },
                 Err(e) => {
                     if self.throw_trace {
                         let msg = match &e {
@@ -3596,8 +3772,9 @@ impl<'h> Vm<'h> {
                     false
                 }
             };
+            if drop_thread { self.daemon_threads.retain(|x| *x != t); }
             if ok && progressed { ran += 1; }
-            if !progressed { break; }
+            if !progressed && !drop_thread { break; }
         }
         self.daemon_pump_depth -= 1;
         self.gc_roots.truncate(root_mark);

@@ -16,6 +16,9 @@ open class AudioAttributes {
 
 open class AudioManager {
     constructor()
+    open fun generateAudioSessionId(): Int = 1
+    open fun getMode(): Int = 0
+    open fun setMode(mode: Int) { }
 }
 
 open class Image {

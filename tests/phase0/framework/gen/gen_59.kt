@@ -157,6 +157,8 @@ open class InputMethodManager {
     open fun updateCursorAnchorInfo(landroidviewview: android.view.View, landroidviewinputmethodcursoranchorinfo: android.view.inputmethod.CursorAnchorInfo): Unit { }
     open fun updateExtractedText(landroidviewview: android.view.View, i: Int, landroidviewinputmethodextractedtext: android.view.inputmethod.ExtractedText): Unit { }
     open fun updateSelection(landroidviewview: android.view.View, i: Int, i2: Int, i3: Int, i4: Int): Unit { }
+    open fun getEnabledInputMethodList(): MutableList<Any?> = ArrayList()
+    open fun getInputMethodList(): MutableList<Any?> = ArrayList()
 }
 
 open class InsertGesture {
@@ -191,4 +193,14 @@ open class SelectRangeGesture {
     open fun getGranularity(): Int = 0
     open fun getSelectionEndArea(): android.graphics.RectF = Stub.make("Landroid/graphics/RectF;", 2) as android.graphics.RectF
     open fun getSelectionStartArea(): android.graphics.RectF = Stub.make("Landroid/graphics/RectF;", 2) as android.graphics.RectF
+}
+
+open class TextAttribute {
+    constructor()
+    open fun getTextConversionSuggestions(): MutableList<String> = ArrayList()
+    open fun getExtras(): android.os.PersistableBundle = android.os.PersistableBundle()
+    open fun isTextSuggestionSelected(): Boolean = false
+    open fun describeContents(): Int = 0
+    open fun writeToParcel(dest: android.os.Parcel?, flags: Int) { }
+    companion object { @JvmField val CREATOR: android.os.Parcelable.Creator<TextAttribute>? = null }
 }

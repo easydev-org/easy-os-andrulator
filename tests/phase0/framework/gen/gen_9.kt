@@ -4,6 +4,20 @@ import andru.stub.Stub
 
 open class BroadcastReceiver {
     constructor()
+    open fun onActivityPreCreated(activity: android.app.Activity?, savedInstanceState: android.os.Bundle?) { }
+    open fun onActivityPostCreated(activity: android.app.Activity?, savedInstanceState: android.os.Bundle?) { }
+    open fun onActivityPreStarted(activity: android.app.Activity?) { }
+    open fun onActivityPostStarted(activity: android.app.Activity?) { }
+    open fun onActivityPreResumed(activity: android.app.Activity?) { }
+    open fun onActivityPostResumed(activity: android.app.Activity?) { }
+    open fun onActivityPrePaused(activity: android.app.Activity?) { }
+    open fun onActivityPostPaused(activity: android.app.Activity?) { }
+    open fun onActivityPreStopped(activity: android.app.Activity?) { }
+    open fun onActivityPostStopped(activity: android.app.Activity?) { }
+    open fun onActivityPreSaveInstanceState(activity: android.app.Activity?, outState: android.os.Bundle?) { }
+    open fun onActivityPostSaveInstanceState(activity: android.app.Activity?, outState: android.os.Bundle?) { }
+    open fun onActivityPreDestroyed(activity: android.app.Activity?) { }
+    open fun onActivityPostDestroyed(activity: android.app.Activity?) { }
 }
 
 open class ClipData {
@@ -131,7 +145,19 @@ open class ContentProviderClient {
 open class ContentUris {
     constructor()
     companion object {
-        @JvmStatic fun withAppendedId(landroidneturi: android.net.Uri, j: Long): android.net.Uri = Stub.make("Landroid/net/Uri;", 3) as android.net.Uri
+        @JvmStatic fun withAppendedId(contentUri: android.net.Uri, id: Long): android.net.Uri = contentUri.buildUpon().appendPath(id.toString()).build()
+        @JvmStatic fun appendId(builder: android.net.Uri.Builder, id: Long): android.net.Uri.Builder { builder.appendPath(id.toString()); return builder }
+        @JvmStatic fun parseId(contentUri: android.net.Uri): Long {
+            val path = contentUri.getLastPathSegment() ?: throw IllegalArgumentException("No last path segment")
+            return try { path.toLong() } catch (e: NumberFormatException) { throw IllegalArgumentException("Last path segment is not a long") }
+        }
+        @JvmStatic fun removeId(contentUri: android.net.Uri): android.net.Uri {
+            val segs = contentUri.getPathSegments()
+            if (segs.isEmpty()) return contentUri
+            val b = contentUri.buildUpon()
+            b.path("/" + segs.dropLast(1).joinToString(separator = "/"))
+            return b.build()
+        }
     }
 }
 
@@ -159,19 +185,52 @@ open class IntentFilter {
     private val actions: ArrayList<String> = ArrayList()
     private val categories: ArrayList<String> = ArrayList()
     private val dataSchemes: ArrayList<String> = ArrayList()
+    private val dataAuthorities: ArrayList<Pair<String, String?>> = ArrayList()
+    private val dataPaths: ArrayList<String> = ArrayList()
+    private val dataTypes: ArrayList<String> = ArrayList()
+    private val dataSchemeSpecificParts: ArrayList<String> = ArrayList()
+    private var priority: Int = 0
     constructor()
     constructor(action: String?) { if (action != null) actions.add(action) }
     open fun addAction(action: String?): Unit { if (action != null) actions.add(action) }
     open fun addCategory(category: String?): Unit { if (category != null) categories.add(category) }
     open fun addDataScheme(scheme: String?): Unit { if (scheme != null) dataSchemes.add(scheme) }
-    open fun addDataAuthority(host: String?, port: String?) { }
-    open fun addDataPath(path: String?, type: Int) { }
+    open fun addDataAuthority(host: String?, port: String?) { if (host != null) dataAuthorities.add(host to port) }
+    open fun addDataPath(path: String?, type: Int) { if (path != null) dataPaths.add(path) }
+    open fun addDataType(type: String?) { if (type != null) dataTypes.add(type) }
+    open fun addDataSchemeSpecificPart(ssp: String?, type: Int) { if (ssp != null) dataSchemeSpecificParts.add(ssp) }
     open fun countActions(): Int = actions.size
     open fun getAction(i: Int): String = if (i in actions.indices) actions[i] else ""
     open fun hasAction(action: String?): Boolean = actions.contains(action)
     open fun countCategories(): Int = categories.size
     open fun getCategory(i: Int): String = if (i in categories.indices) categories[i] else ""
     open fun hasCategory(category: String?): Boolean = categories.contains(category)
+    open fun countDataSchemes(): Int = dataSchemes.size
+    open fun getDataScheme(i: Int): String? = if (i in dataSchemes.indices) dataSchemes[i] else null
+    open fun hasDataScheme(scheme: String?): Boolean = dataSchemes.contains(scheme)
+    open fun countDataAuthorities(): Int = dataAuthorities.size
+    open fun countDataPaths(): Int = dataPaths.size
+    open fun countDataTypes(): Int = dataTypes.size
+    open fun countDataSchemeSpecificParts(): Int = dataSchemeSpecificParts.size
+    open fun getPriority(): Int = priority
+    open fun setPriority(p: Int) { priority = p }
+    open fun matchAction(action: String?): Boolean = actions.contains(action)
+    open fun match(action: String?, type: String?, scheme: String?, data: android.net.Uri?, categories2: Set<String?>?, logTag: String?): Int {
+        if (action != null && !actions.contains(action)) return -3
+        if (type != null) {
+            var ok = false
+            for (t in dataTypes) if (t == type || t == "*/*" || (t.endsWith("/*") && type.startsWith(t.dropLast(1)))) ok = true
+            if (!ok) return -2
+        }
+        if (scheme != null && dataSchemes.isNotEmpty() && !dataSchemes.contains(scheme)) return -1
+        if (categories2 != null && categories2.isNotEmpty()) { for (c in categories2) if (!categories.contains(c)) return -4 }
+        return -1 + 0x10000000 + 0x8000
+    }
+    open fun matchCategories(categories2: Set<String?>?): String? {
+        if (categories2 == null || categories2.isEmpty()) return null
+        for (c in categories2) if (!categories.contains(c)) return c
+        return null
+    }
 }
 
 open class IntentSender {
@@ -194,6 +253,8 @@ open class LocusId {
 
 open class RestrictionsManager {
     constructor()
+    open fun getApplicationRestrictions(): android.os.Bundle = android.os.Bundle()
+    open fun hasRestrictions(): Boolean = false
 }
 
 open class ServiceConnection {

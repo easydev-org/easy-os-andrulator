@@ -24,5 +24,12 @@ open class MediaStore {
     constructor()
     companion object {
         @JvmStatic fun getPickImagesMaxLimit(): Int = 0
+        @JvmStatic fun openAssetFileDescriptor(resolver: android.content.ContentResolver?, uri: android.net.Uri?, mode: String?, signal: android.os.CancellationSignal?): android.content.res.AssetFileDescriptor? = null
+        @JvmStatic fun openAssetFileDescriptor(resolver: android.content.ContentResolver?, uri: android.net.Uri?, mode: String?): android.content.res.AssetFileDescriptor? = null
+    }
+    open class Files {
+        companion object {
+            @JvmStatic fun getContentUri(volumeName: String?): android.net.Uri = android.net.Uri.parse("content://media/" + (volumeName ?: "external") + "/file")
+        }
     }
 }

@@ -1,0 +1,198 @@
+{
+  "app_smallthingz_reverb.apk": {
+    "back": {
+      "backs": "12",
+      "frames": 30
+    },
+    "launch": {
+      "frames": 25
+    }
+  },
+  "com.fsck.k9.apk": {
+    "back": {
+      "backs": "12",
+      "frames": 30
+    },
+    "click_getstarted": {
+      "frames": 45,
+      "taps": "10:180,482"
+    },
+    "launch": {
+      "frames": 25
+    },
+    "restart": {
+      "frames": 25,
+      "restart": true
+    }
+  },
+  "com.ichi2.anki.apk": {
+    "back": {
+      "backs": "12",
+      "frames": 30
+    },
+    "click_getstarted": {
+      "frames": 45,
+      "taps": "10:100,658"
+    },
+    "launch": {
+      "frames": 25
+    }
+  },
+  "com.keylesspalace.tusky.apk": {
+    "back": {
+      "backs": "12",
+      "frames": 30
+    },
+    "click_login": {
+      "frames": 45,
+      "taps": "10:180,80"
+    },
+    "launch": {
+      "frames": 25
+    },
+    "type_instance": {
+      "frames": 35,
+      "texts": "8:2131362190:hello42"
+    }
+  },
+  "com.kunzisoft.keepass.libre.apk": {
+    "back": {
+      "backs": "12",
+      "frames": 30
+    },
+    "launch": {
+      "frames": 25
+    },
+    "restart": {
+      "frames": 25,
+      "restart": true
+    }
+  },
+  "com.nextcloud.client.apk": {
+    "back": {
+      "backs": "12",
+      "frames": 30
+    },
+    "launch": {
+      "frames": 25
+    },
+    "restart": {
+      "frames": 25,
+      "restart": true
+    },
+    "type_login": {
+      "frames": 35,
+      "texts": "8:2131362504:alice"
+    }
+  },
+  "com.termux.tasker.apk": {
+    "back": {
+      "backs": "12",
+      "frames": 30
+    },
+    "launch": {
+      "frames": 25
+    }
+  },
+  "com_github_whyrising_flashyalarm.apk": {
+    "back": {
+      "backs": "12",
+      "frames": 30
+    },
+    "launch": {
+      "frames": 25
+    }
+  },
+  "de.danoeh.antennapod.apk": {
+    "back": {
+      "backs": "12",
+      "frames": 30
+    },
+    "launch": {
+      "frames": 25
+    }
+  },
+  "fdroid.apk": {
+    "back": {
+      "backs": "12",
+      "frames": 30
+    },
+    "launch": {
+      "frames": 25
+    }
+  },
+  "fossifyclock.apk": {
+    "back": {
+      "backs": "12",
+      "frames": 30
+    },
+    "launch": {
+      "frames": 25
+    }
+  },
+  "io.github.domi04151309.home.apk": {
+    "back": {
+      "backs": "12",
+      "frames": 30
+    },
+    "launch": {
+      "frames": 25
+    }
+  },
+  "me.zhanghai.android.files.apk": {
+    "back": {
+      "backs": "12",
+      "frames": 30
+    },
+    "launch": {
+      "frames": 25
+    },
+    "restart": {
+      "frames": 25,
+      "restart": true
+    },
+    "type_path": {
+      "frames": 35,
+      "texts": "8:2131296412:/sdcard"
+    }
+  },
+  "org.schabi.newpipe.apk": {
+    "back": {
+      "backs": "12",
+      "frames": 30
+    },
+    "click_retry": {
+      "frames": 45,
+      "taps": "10:180,37"
+    },
+    "launch": {
+      "frames": 25
+    },
+    "type_search": {
+      "frames": 35,
+      "texts": "8:2131362820:music"
+    }
+  },
+  "org.videolan.vlc.apk": {
+    "back": {
+      "backs": "12",
+      "frames": 30
+    },
+    "launch": {
+      "frames": 25
+    }
+  },
+  "org.wikipedia.apk": {
+    "back": {
+      "backs": "12",
+      "frames": 30
+    },
+    "click_search": {
+      "frames": 45,
+      "taps": "10:180,30"
+    },
+    "launch": {
+      "frames": 25
+    }
+  }
+}

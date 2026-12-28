@@ -28,5 +28,6 @@ pub mod stream;
 pub mod xmltext;
 pub mod jsbridge;
 pub mod jsengine;
+pub mod linuxfs;
 
 pub use vm::{Host, Vm, VmError, Val, run_app};

@@ -300,12 +300,14 @@ open class WindowInsetsController {
     constructor()
     open fun addOnControllableInsetsChangedListener(landroidviewwindowinsetscontrolleroncontrollableinsetschangedlistener: android.view.WindowInsetsController.OnControllableInsetsChangedListener): Unit { }
     open fun controlWindowInsetsAnimation(i: Int, j: Long, landroidviewanimationinterpolator: android.view.animation.Interpolator, landroidoscancellationsignal: android.os.CancellationSignal, landroidviewwindowinsetsanimationcontrollistener: android.view.WindowInsetsAnimationControlListener): Unit { }
-    open fun getSystemBarsAppearance(): Int = 0
-    open fun getSystemBarsBehavior(): Int = 0
     open fun hide(i: Int): Unit { }
     open fun removeOnControllableInsetsChangedListener(landroidviewwindowinsetscontrolleroncontrollableinsetschangedlistener: android.view.WindowInsetsController.OnControllableInsetsChangedListener): Unit { }
-    open fun setSystemBarsAppearance(i: Int, i2: Int): Unit { }
-    open fun setSystemBarsBehavior(i: Int): Unit { }
+    private var appearanceValue: Int = 0
+    private var behaviorValue: Int = 0
+    open fun setSystemBarsAppearance(i: Int, i2: Int): Unit { appearanceValue = (appearanceValue and i2.inv()) or (i and i2) }
+    open fun getSystemBarsAppearance(): Int = appearanceValue
+    open fun setSystemBarsBehavior(behavior: Int): Unit { behaviorValue = behavior }
+    open fun getSystemBarsBehavior(): Int = behaviorValue
     open fun show(i: Int): Unit { }
 
     open class OnControllableInsetsChangedListener {

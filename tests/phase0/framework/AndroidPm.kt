@@ -19,6 +19,17 @@ class PackageManager(private val context: Context?) {
         const val FEATURE_BLUETOOTH = "android.hardware.bluetooth"
         const val FEATURE_CAMERA = "android.hardware.camera"
         const val FEATURE_WIFI = "android.hardware.wifi"
+        const val INSTALL_REPLACE_EXISTING = 0x00000002
+        const val INSTALL_ALLOW_TEST = 0x00000004
+        const val INSTALL_FORWARD_LOCK = 0x00000001
+        const val INSTALL_EXTERNAL = 0x00000008
+        const val INSTALL_INTERNAL = 0x00000010
+        const val INSTALL_FROM_ADB = 0x00000020
+        const val INSTALL_ALL_USERS = 0x00000040
+        const val INSTALL_ALLOW_DOWNGRADE = 0x00000080
+        const val INSTALL_GRANT_RUNTIME_PERMISSIONS = 0x00000100
+        const val INSTALL_FORCE_VOLUME_UUID = 0x00000200
+        const val INSTALL_FORCE_PERMISSION_PROMPT = 0x00000400
     }
     external fun nativeGetPackageName(): String
     external fun nativeGetActivities(): Array<String>
@@ -277,13 +288,40 @@ class PackageManager(private val context: Context?) {
         return out
     }
     fun queryIntentActivities(intent: Intent, flags: Int, userId: Int): MutableList<ResolveInfo> = queryIntentActivities(intent, flags)
-    // API 33+ ResolveInfoFlags overloads (used by androidx + Anki).
+    // API 33+ ResolveInfoFlags / PackageInfoFlags overloads (used by androidx + Anki).
     class ResolveInfoFlags internal constructor(private val raw: Long) {
         companion object {
             @JvmStatic fun of(value: Long): ResolveInfoFlags = ResolveInfoFlags(value)
         }
         fun toIntFlags(): Int = raw.toInt()
     }
+    class PackageInfoFlags internal constructor(private val raw: Long) {
+        companion object {
+            @JvmStatic fun of(value: Long): PackageInfoFlags = PackageInfoFlags(value)
+        }
+        fun toIntFlags(): Int = raw.toInt()
+    }
+    class ComponentInfoFlags internal constructor(private val raw: Long) {
+        companion object {
+            @JvmStatic fun of(value: Long): ComponentInfoFlags = ComponentInfoFlags(value)
+        }
+        fun toIntFlags(): Int = raw.toInt()
+    }
+    fun getActivityInfo(component: android.content.ComponentName, flags: ComponentInfoFlags): ActivityInfo? = getActivityInfo(component, flags.toIntFlags())
+    fun getReceiverInfo(component: android.content.ComponentName, flags: ComponentInfoFlags): ActivityInfo? = getReceiverInfo(component, flags.toIntFlags())
+    fun getServiceInfo(component: android.content.ComponentName, flags: ComponentInfoFlags): ServiceInfo = getServiceInfo(component, flags.toIntFlags())
+    fun getProviderInfo(component: android.content.ComponentName, flags: ComponentInfoFlags): ProviderInfo = getProviderInfo(component, flags.toIntFlags())
+    fun getResourcesForApplication(app: ApplicationInfo): android.content.res.Resources = context?.resources ?: android.content.res.Resources()
+    fun getResourcesForApplication(packageName: String): android.content.res.Resources = context?.resources ?: android.content.res.Resources()
+    fun isInstantApp(): Boolean = false
+    fun isInstantApp(packageName: String?): Boolean = false
+    fun queryBroadcastReceivers(intent: Intent, flags: Int): MutableList<ResolveInfo> = ArrayList()
+    fun queryBroadcastReceivers(intent: Intent, flags: ResolveInfoFlags): MutableList<ResolveInfo> = ArrayList()
+    fun getPackageInfo(packageName: String, flags: PackageInfoFlags): PackageInfo? = getPackageInfo(packageName, flags.toIntFlags())
+    fun getPackageInfo(packageName: String, flags: PackageInfoFlags, userId: Int): PackageInfo? = getPackageInfo(packageName, flags.toIntFlags())
+    fun queryIntentContentProviders(intent: Intent, flags: Int): MutableList<ResolveInfo> = ArrayList()
+    fun queryIntentContentProviders(intent: Intent, flags: PackageInfoFlags): MutableList<ResolveInfo> = ArrayList()
+    fun queryIntentServices(intent: Intent, flags: PackageInfoFlags): MutableList<ResolveInfo> = queryIntentServices(intent, flags.toIntFlags())
     fun resolveActivity(intent: Intent, flags: ResolveInfoFlags): ResolveInfo? = resolveActivity(intent, flags.toIntFlags())
     fun queryIntentActivities(intent: Intent, flags: ResolveInfoFlags): MutableList<ResolveInfo> = queryIntentActivities(intent, flags.toIntFlags())
     fun queryIntentServices(intent: Intent, flags: Int): MutableList<ResolveInfo> {
@@ -410,6 +448,7 @@ open class ResolveInfo(val activityInfo: ActivityInfo?, val serviceInfo: Service
 }
 
 class PackageInfo(packageName: String?) {
+    @JvmField var signingInfo: SigningInfo = SigningInfo()
     var packageName: String? = packageName
     var versionName: String? = "1.0"
     var versionCode: Long = 1
@@ -443,6 +482,59 @@ open class PackageInstaller {
     open fun openSession(id: Int): Any? = null
     open fun abandonSession(id: Int) { }
     open fun uninstall(packageName: String?, statusReceiver: Any?) { }
+    open fun registerSessionCallback(callback: SessionCallback?) { }
+    open fun registerSessionCallback(callback: SessionCallback?, handler: android.os.Handler?) { }
+    open fun unregisterSessionCallback(callback: SessionCallback?) { }
+    open class SessionParams {
+        @JvmField var installFlags: Int = 0
+        @JvmField var installLocation: Int = 0
+        @JvmField var sizeBytes: Long = -1L
+        constructor()
+        constructor(mode: Int)
+        fun setInstallLocation(installLocation: Int) { this.installLocation = installLocation }
+        fun setInstallReason(installReason: Int) { }
+        fun setInstallScenario(installScenario: Int) { }
+        fun setSize(sizeBytes: Long) { this.sizeBytes = sizeBytes }
+        fun setAppIcon(icon: android.graphics.Bitmap?) { }
+        fun setAppLabel(appLabel: CharSequence?) { }
+        fun setAppPackageName(appPackageName: String?) { }
+        fun setInstallerPackageName(installerPackageName: String?) { }
+        fun setOriginatingUid(originatingUid: Int) { }
+        fun setOriginatingUri(originatingUri: android.net.Uri?) { }
+        fun setReferrerUri(referrerUri: android.net.Uri?) { }
+        fun setPermissionState(permissionName: String?, state: Int): SessionParams = this
+        fun setRequireUserAction(requireUserAction: Int) { }
+        fun setMultiPackage() { }
+        fun setDontKillApp(dontKillApp: Boolean) { }
+        fun setAutoRevokePermissionsMode(mode: Boolean) { }
+        fun setApplicationEnabledSettingPersistent() { }
+        fun setRequestUpdateOwnership(requestUpdateOwnership: Boolean) { }
+        fun setPackageSource(packageSource: Int) { }
+        fun setUnarchiveId(unarchiveId: Int) { }
+        fun setWhitelistedRestrictedPermissions(permissions: MutableSet<String>?) { }
+        fun describeContents(): Int = 0
+        fun writeToParcel(dest: android.os.Parcel?, flags: Int) { }
+        companion object {
+            const val MODE_FULL_INSTALL = 1
+            const val MODE_INHERIT_EXISTING = 2
+            const val PERMISSION_STATE_DEFAULT = 0
+            const val PERMISSION_STATE_GRANTED = 1
+            const val PERMISSION_STATE_DENIED = 2
+            const val USER_ACTION_UNSPECIFIED = 0
+            const val USER_ACTION_REQUIRED = 1
+            const val USER_ACTION_NOT_REQUIRED = 2
+            @JvmField val RESTRICTED_PERMISSIONS_ALL: Set<String> = emptySet()
+            @JvmField val CREATOR: android.os.Parcelable.Creator<SessionParams>? = null
+        }
+    }
+    open class SessionCallback {
+        constructor()
+        open fun onCreated(sessionId: Int) { }
+        open fun onBadgingChanged(sessionId: Int) { }
+        open fun onActiveChanged(sessionId: Int, active: Boolean) { }
+        open fun onProgressChanged(sessionId: Int, progress: Float) { }
+        open fun onFinished(sessionId: Int, success: Boolean) { }
+    }
 }
 
 open class ConfigurationInfo {

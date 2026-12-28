@@ -141,7 +141,15 @@ open class Handler {
 }
 
 interface IBinder
-open class Binder : IBinder
+open class Binder : IBinder {
+    private var interfaceValue: android.os.IInterface? = null
+    private var descriptorValue: String? = null
+    open fun onTransact(code: Int, data: android.os.Parcel?, reply: android.os.Parcel?, flags: Int): Boolean = false
+    fun attachInterface(owner: android.os.IInterface?, descriptor: String?) { interfaceValue = owner; descriptorValue = descriptor }
+    fun getInterfaceDescriptor(): String? = descriptorValue
+    fun queryLocalInterface(descriptor: String?): android.os.IInterface? = if (descriptor == descriptorValue) interfaceValue else null
+    fun flushPendingCommands() { }
+}
 
 
 /**

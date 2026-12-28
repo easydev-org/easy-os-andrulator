@@ -2,7 +2,7 @@ package android.view.animation
 
 import andru.stub.Stub
 
-open class AccelerateInterpolator : Interpolator {
+open class AccelerateInterpolator : BaseInterpolator {
     private var factor: Float = 1.0f
     constructor() : super()
     constructor(factor: Float) : super() { this.factor = factor }
@@ -14,7 +14,7 @@ open class AnimationUtils {
     constructor()
     companion object {
         @JvmStatic fun currentAnimationTimeMillis(): Long = android.os.Looper.now()
-        @JvmStatic fun loadInterpolator(context: android.content.Context?, id: Int): android.view.animation.Interpolator = android.view.animation.Interpolator()
+        @JvmStatic fun loadInterpolator(context: android.content.Context?, id: Int): android.view.animation.Interpolator = object : android.view.animation.Interpolator { override fun getInterpolation(input: Float): Float = input }
         @JvmStatic fun loadAnimation(context: android.content.Context?, id: Int): android.view.animation.Animation = android.view.animation.Animation()
     }
 }
@@ -40,6 +40,7 @@ open class Animation {
     open fun start() { }
     open fun cancel() { }
     open fun reset() { }
+    protected open fun applyTransformation(interpolatedTime: Float, t: Transformation?) { }
     open fun hasStarted(): Boolean = false
     open fun hasEnded(): Boolean = false
     open fun getTransformation(currentTime: Long, outTransformation: android.view.animation.Transformation): Boolean = false
@@ -55,7 +56,7 @@ open class Transformation {
     open fun clear() { alpha = 1f }
 }
 
-open class DecelerateInterpolator : Interpolator {
+open class DecelerateInterpolator : BaseInterpolator {
     private var factor: Float = 1.0f
     constructor() : super()
     constructor(factor: Float) : super() { this.factor = factor }
@@ -67,13 +68,11 @@ open class DecelerateInterpolator : Interpolator {
     }
 }
 
-open class Interpolator : android.animation.TimeInterpolator {
-    constructor()
-    override fun getInterpolation(f: Float): Float = f
-}
+interface Interpolator : android.animation.TimeInterpolator
 
-open class BaseInterpolator : Interpolator {
+abstract class BaseInterpolator : Interpolator {
     constructor()
+    override fun getInterpolation(input: Float): Float = input
 }
 
 open class LinearInterpolator : BaseInterpolator {
@@ -99,9 +98,10 @@ open class OvershootInterpolator : BaseInterpolator {
     }
 }
 
-open class PathInterpolator {
+open class PathInterpolator : BaseInterpolator {
+    constructor() : super()
     constructor(f: Float, f2: Float)
-    constructor(f: Float, f2: Float, f3: Float, f4: Float)
-    constructor(landroidgraphicspath: android.graphics.Path)
-    fun getInterpolation(f: Float): Float = f
+    constructor(f: Float, f2: Float, f3: Float, f4: Float) : super()
+    constructor(landroidgraphicspath: android.graphics.Path) : super()
+    override fun getInterpolation(f: Float): Float = f
 }

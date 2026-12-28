@@ -80,6 +80,11 @@ open class Window {
     private var contextValue: Context? = null
     fun getInsetsController(): android.view.WindowInsetsController { var c = insetsControllerValue; if (c == null) { c = android.view.WindowInsetsController(); insetsControllerValue = c }; return c }
     fun getAttributes(): WindowManager.LayoutParams = attributesValue
+    fun setFormat(format: Int) { }
+    fun isFloating(): Boolean = false
+    fun getStatusBarColor(): Int = statusBarColorValue
+    fun setDecorCaptionShade(shade: Int) { }
+    fun getLayoutInflater(): android.view.LayoutInflater = android.view.LayoutInflater(contextValue)
     fun setAttributes(attrs: WindowManager.LayoutParams) { attributesValue = attrs }
     fun getContext(): Context? = contextValue
     fun setNavigationBarContrastEnforced(b: Boolean) { }
@@ -481,6 +486,7 @@ open class SurfaceView : View {
         override fun unlockCanvasAndPost(canvas: android.graphics.Canvas?) { surfaceObj.unlockCanvasAndPost(canvas) }
     }
     private var holderCreated: Boolean = false
+    fun setSurfaceLifecycle(strategy: Int) { }
     fun getHolder(): SurfaceHolder {
         if (!holderCreated) {
             holderCreated = true

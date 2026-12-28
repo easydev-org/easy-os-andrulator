@@ -77,7 +77,37 @@ open class ActivityManager(private val context: Context?) {
     fun killBackgroundProcesses(packageName: String) { }
     fun restartPackage(packageName: String) { }
     fun isLowRamDevice(): Boolean = false
+    fun isBackgroundRestricted(): Boolean = false
+    fun setProcessStateSummary(state: ByteArray?) { }
+    fun getMemoryClass(): Int = 256
+    fun getLargeMemoryClass(): Int = 512
     fun getDeviceConfigurationInfo(): android.content.pm.ConfigurationInfo = android.content.pm.ConfigurationInfo()
+    open class TaskDescription {
+        @JvmField var label: String? = null
+        @JvmField var iconRes: Int = 0
+        @JvmField var primaryColor: Int = 0
+        constructor()
+        constructor(label: String?, icon: Int, primaryColor: Int) { this.label = label; iconRes = icon; this.primaryColor = primaryColor }
+        constructor(label: String?, icon: android.graphics.Bitmap?, primaryColor: Int) { this.label = label; this.primaryColor = primaryColor }
+        fun getLabel(): String? = label
+        fun getIconRes(): Int = iconRes
+        fun getPrimaryColor(): Int = primaryColor
+        open class Builder {
+            private val td = TaskDescription()
+            constructor()
+            constructor(td: TaskDescription?) { if (td != null) { this.td.label = td.label; this.td.iconRes = td.iconRes; this.td.primaryColor = td.primaryColor } }
+            fun setLabel(label: String?): Builder { td.label = label; return this }
+            fun setIcon(resId: Int): Builder { td.iconRes = resId; return this }
+            fun setPrimaryColor(color: Int): Builder { td.primaryColor = color; return this }
+            fun setBackgroundColor(color: Int): Builder = this
+            fun setNavigationBarColor(color: Int): Builder = this
+            fun setStatusBarColor(color: Int): Builder = this
+            fun build(): TaskDescription = td
+        }
+    }
+    companion object {
+        @JvmStatic fun isUserAMonkey(): Boolean = false
+    }
     fun clearApplicationUserData(): Boolean = true
     fun getHistoricalProcessExitReasons(packageName: String?, pid: Int, maxNum: Int): MutableList<Any?> = ArrayList<Any?>()
 }

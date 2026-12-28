@@ -514,11 +514,15 @@ fn parse_package(data: &[u8], start: usize, hsize: usize, csize: usize) -> ApkRe
                         if epos + 8 <= cend {
                             let esize = rd16(data, epos)? as usize;
                             let eflags = rd16(data, epos + 2)?;
-                            let ekey = rd32(data, epos + 4)? as usize;
+                            let compact = eflags & ENTRY_FLAG_COMPACT != 0;
+                            // Compact entries (8 bytes): key_index(u16), flags(u16, dataType in
+                            // bits 8..15), data(u32). Normal entries: size(u16), flags(u16),
+                            // key(u32), then Res_value.
+                            let ekey = if compact { rd16(data, epos)? as usize } else { rd32(data, epos + 4)? as usize };
                             let key = key_names.get(ekey).cloned().unwrap_or_default();
                             let res_id = (pkg_id << 24) | ((type_id as u32) << 16) | (entry_idx as u32);
                             let mut entry: Option<ResEntry> = None;
-                            if eflags & ENTRY_FLAG_COMPACT != 0 {
+                            if compact {
                                 let vtype = (eflags >> 8) as u8;
                                 let vdata = rd32(data, epos + 4)?;
                                 entry = Some(ResEntry { res_id, res_type: vtype, data: vdata, string: None, bag: None, flags: eflags, key });

@@ -13,6 +13,8 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
     var rootView: ViewRootImpl? = null
     private var requestedOrientationValue: Int = 0
     private var titleValue: CharSequence = ""
+    private var volumeControlStreamValue: Int = -1
+    private var taskDescriptionValue: android.app.ActivityManager.TaskDescription? = null
     private var finished: Boolean = false
     private var destroyed: Boolean = false
     private var started: Boolean = false
@@ -55,10 +57,53 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
     open fun onPostResume() { }
     open fun onAttachedToWindow() { }
     open fun onDetachedFromWindow() { }
-    open fun onSaveInstanceState(outState: Bundle?) { }
+    open fun onSaveInstanceState(outState: Bundle?) {
+        if (outState == null) return
+        try {
+            val sparse = android.util.SparseArray<android.os.Parcelable?>()
+            val decor = getDecorView()
+            decor.saveHierarchyState(sparse)
+            outState.putSparseParcelableArray(VIEW_STATE_KEY, sparse)
+        } catch (e: Throwable) { }
+    }
     open fun onNewIntent(intent: Intent) { setIntent(intent) }
-    open fun onBackPressed() { }
+    open fun onBackPressed() {
+        val cb = onBackPressedCallback
+        if (cb != null) { cb.run(); return }
+        finish()
+    }
+    open fun setShowWhenLocked(show: Boolean) { }
+    open fun setTurnScreenOn(turnOn: Boolean) { }
+    open fun setTaskDescription(taskDescription: android.app.ActivityManager.TaskDescription?) { taskDescriptionValue = taskDescription }
+    open fun getTaskDescription(): android.app.ActivityManager.TaskDescription? = taskDescriptionValue
+    open fun recreate() { }
+    open fun isInPictureInPictureMode(): Boolean = false
+    open fun isInMultiWindowMode(): Boolean = false
+    open fun registerForContextMenu(view: View?) { }
+    open fun getPreferences(mode: Int): android.content.SharedPreferences = getSharedPreferences(javaClass.name, mode)
+    open fun setPictureInPictureParams(params: android.app.PictureInPictureParams?) { }
+    open fun onUserLeaveHint() { }
+    open fun onTitleChanged(title: CharSequence?, color: Int) { titleValue = title ?: "" }
+    open fun invalidateOptionsMenu() { }
+    open fun onCreatePanelMenu(featureId: Int, menu: android.view.Menu?): Boolean = false
+    open fun onCreatePanelView(featureId: Int): View? = null
+    open fun onPreparePanel(featureId: Int, view: View?, menu: android.view.Menu?): Boolean = false
+    open fun overrideActivityTransition(overrideType: Int, enterAnim: Int, exitAnim: Int) { }
+    open fun overrideActivityTransition(overrideType: Int, enterAnim: Int, exitAnim: Int, backgroundColor: Int) { }
+    fun setVolumeControlStream(streamType: Int) { volumeControlStreamValue = streamType }
+    fun getVolumeControlStream(): Int = volumeControlStreamValue
     open fun onContentChanged() { }
+    open fun onRestoreInstanceState(savedInstanceState: Bundle?) {
+        if (savedInstanceState == null) return
+        try {
+            @Suppress("UNCHECKED_CAST")
+            val sparse = savedInstanceState.get(VIEW_STATE_KEY) as? android.util.SparseArray<android.os.Parcelable?>
+            if (sparse != null) getDecorView().restoreHierarchyState(sparse)
+        } catch (e: Throwable) { }
+    }
+    open fun onSaveInstanceState2(outState: Bundle?) { }
+    open fun onCreateDialog(id: Int): android.app.Dialog = android.app.Dialog(this)
+    open fun onPrepareDialog(id: Int, dialog: android.app.Dialog?) { }
     open fun onCreateOptionsMenu(menu: Any?): Boolean = false
     open fun onOptionsItemSelected(item: Any?): Boolean = false
     open fun onTouchEvent(event: android.view.MotionEvent): Boolean = false
@@ -374,6 +419,7 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
     fun getOnBackInvokedDispatcher(): android.window.OnBackInvokedDispatcher = android.window.OnBackInvokedDispatcher()
 
     companion object {
+        private const val VIEW_STATE_KEY = "android:viewHierarchyState"
         const val RESULT_OK = -1
         const val RESULT_CANCELED = 0
         const val RESULT_FIRST_USER = 1

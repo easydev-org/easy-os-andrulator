@@ -82,3 +82,55 @@ open class SoundPool {
         fun build(): SoundPool = SoundPool(maxStreams, 3, 0)
     }
 }
+
+
+open class MediaPlayer {
+    private var prepared: Boolean = false
+    private var playing: Boolean = false
+    private var onPreparedListener: OnPreparedListener? = null
+    private var onCompletionListener: OnCompletionListener? = null
+    constructor()
+    open fun setDataSource(path: String?) { }
+    open fun setDataSource(context: android.content.Context?, uri: android.net.Uri?) { }
+    open fun setDataSource(fd: java.io.FileDescriptor?, offset: Long, length: Long) { }
+    open fun prepare() { prepared = true; try { onPreparedListener?.onPrepared(this) } catch (e: Throwable) { } }
+    open fun prepareAsync() { prepare() }
+    open fun start() { playing = true }
+    open fun pause() { playing = false }
+    open fun stop() { playing = false; prepared = false }
+    open fun reset() { playing = false; prepared = false }
+    open fun release() { playing = false; prepared = false }
+    open fun isPlaying(): Boolean = playing
+    open fun seekTo(msec: Int) { }
+    open fun setLooping(looping: Boolean) { }
+    open fun setVolume(left: Float, right: Float) { }
+    open fun setAudioAttributes(attributes: android.media.AudioAttributes?) { }
+    open fun setAudioStreamType(streamType: Int) { }
+    open fun setWakeMode(context: android.content.Context?, mode: Int) { }
+    open fun setOnPreparedListener(listener: OnPreparedListener?) { onPreparedListener = listener }
+    open fun setOnCompletionListener(listener: OnCompletionListener?) { onCompletionListener = listener }
+    open fun setOnErrorListener(listener: OnErrorListener?) { }
+    open fun setOnInfoListener(listener: OnInfoListener?) { }
+    open fun setOnBufferingUpdateListener(listener: OnBufferingUpdateListener?) { }
+    open fun setOnSeekCompleteListener(listener: OnSeekCompleteListener?) { }
+    open fun setOnVideoSizeChangedListener(listener: OnVideoSizeChangedListener?) { }
+    open fun getDuration(): Int = 0
+    open fun getCurrentPosition(): Int = 0
+    open fun getVideoWidth(): Int = 0
+    open fun getVideoHeight(): Int = 0
+    open fun setVideoSurface(surface: android.view.Surface?) { }
+    open fun setDisplay(holder: android.view.SurfaceHolder?) { }
+    open fun addTimedTextSource(path: String?, mimeType: String?) { }
+    interface OnPreparedListener { fun onPrepared(mp: MediaPlayer?) }
+    interface OnCompletionListener { fun onCompletion(mp: MediaPlayer?) }
+    interface OnErrorListener { fun onError(mp: MediaPlayer?, what: Int, extra: Int): Boolean }
+    interface OnInfoListener { fun onInfo(mp: MediaPlayer?, what: Int, extra: Int): Boolean }
+    interface OnBufferingUpdateListener { fun onBufferingUpdate(mp: MediaPlayer?, percent: Int) }
+    interface OnSeekCompleteListener { fun onSeekComplete(mp: MediaPlayer?) }
+    interface OnVideoSizeChangedListener { fun onVideoSizeChanged(mp: MediaPlayer?, width: Int, height: Int) }
+    companion object {
+        @JvmStatic fun create(context: android.content.Context?, resid: Int): MediaPlayer = MediaPlayer()
+        @JvmStatic fun create(context: android.content.Context?, uri: android.net.Uri?): MediaPlayer = MediaPlayer()
+        @JvmStatic fun create(context: android.content.Context?, uri: android.net.Uri?, holder: android.view.SurfaceHolder?): MediaPlayer = MediaPlayer()
+    }
+}

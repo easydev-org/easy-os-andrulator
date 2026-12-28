@@ -38,6 +38,7 @@ private fun frameworkAttrAliasFor(res: Resources, attr: Int): Int {
 
 /** Real resource access backed by the APK's resources.arsc (host hooks). */
 open class Resources {
+    private val assetsRef: android.content.res.AssetManager = android.content.res.AssetManager()
     private val metrics: DisplayMetrics = DisplayMetrics().also {
         it.densityDpi = android.util.DisplayInfo.densityDpi()
         it.density = it.densityDpi / 160.0f
@@ -67,6 +68,10 @@ open class Resources {
 
     fun getString(id: Int): String = nativeGetString(id)
     fun getColor(id: Int): Int = nativeGetColor(id)
+    fun getAssets(): android.content.res.AssetManager = assetsRef
+    fun updateConfiguration(config: Configuration?, metrics: android.util.DisplayMetrics?) {
+        if (config != null) { this.config.densityDpi = config.densityDpi; this.config.screenWidthDp = config.screenWidthDp; this.config.screenHeightDp = config.screenHeightDp; this.config.smallestScreenWidthDp = config.smallestScreenWidthDp; this.config.fontScale = config.fontScale }
+    }
     fun getString(id: Int, vararg args: Any?): String = formatString(nativeGetString(id), args)
     private fun formatString(fmt: String, args: Array<out Any?>): String {
         val b = StringBuilder(); var i = 0; var nextArg = 0
@@ -501,6 +506,7 @@ open class Resources {
 
     /** Resolve an attribute in a theme (used by Theme/TypedArray). */
     open class Theme(val res: Resources) {
+        fun getResources(): Resources = res
         /** Immutable after construction (copy-on-write on every mutation). */
         private var attrs: HashMap<Int, TypedValue> = HashMap()
         private val styles = ArrayList<Int>()
@@ -928,7 +934,22 @@ class Configuration {
     var keyboardHidden: Int = 0
     var hardKeyboardHidden: Int = 0
     var locales: Any? = null
-    fun getLayoutDirection(): Int = 0
+    private var layoutDirectionValue: Int = 0
+    fun getLayoutDirection(): Int = layoutDirectionValue
+    fun diff(delta: Configuration?): Int {
+        if (delta == null) return 0
+        var changed = 0
+        if (densityDpi != delta.densityDpi) changed = changed or 0x1000
+        if (screenWidthDp != delta.screenWidthDp || screenHeightDp != delta.screenHeightDp || smallestScreenWidthDp != delta.smallestScreenWidthDp) changed = changed or 0x400
+        if (fontScale != delta.fontScale) changed = changed or 0x40000000
+        if (orientation != delta.orientation) changed = changed or 0x80
+        if (uiMode != delta.uiMode) changed = changed or 0x200
+        if (keyboardHidden != delta.keyboardHidden) changed = changed or 0x20
+        if (hardKeyboardHidden != delta.hardKeyboardHidden) changed = changed or 0x10
+        if (screenLayout != delta.screenLayout) changed = changed or 0x100
+        return changed
+    }
+    fun setLayoutDirection(locale: java.util.Locale?) { layoutDirectionValue = if (locale != null && locale.getLanguage() in listOf("ar", "he", "fa", "ur")) 1 else 0 }
     fun setTo(other: Configuration) {
         densityDpi = other.densityDpi; screenWidthDp = other.screenWidthDp; screenHeightDp = other.screenHeightDp
         smallestScreenWidthDp = other.smallestScreenWidthDp; fontScale = other.fontScale
@@ -952,6 +973,15 @@ private fun getSystemResources(): Resources { var r = systemResources; if (r == 
 /** A resolved set of attribute values (obtainStyledAttributes). */
 class TypedArray {
     @JvmField var length: Int = 0
+    fun getResources(): Resources = resRef ?: Resources()
+    fun getChangingConfigurations(): Int = changingConfigurations
+    fun getType(index: Int): Int = if (index in types.indices) types[index] else 0
+    fun getFraction(index: Int, base: Int, pbase: Int, defValue: Float): Float {
+        if (!hasValue(index)) return defValue
+        if (types[index] == android.util.TypedValue.TYPE_FRACTION) return android.util.TypedValue.complexToFraction(datas[index], base.toFloat(), pbase.toFloat())
+        return defValue
+    }
+    fun length(): Int = length
     @JvmField var changingConfigurations: Int = 0
     @JvmField var attrIds: IntArray = IntArray(0)
     @JvmField var types: IntArray = IntArray(0)

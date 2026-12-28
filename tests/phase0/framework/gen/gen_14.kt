@@ -11,12 +11,23 @@ open class Color {
     open fun getComponents(): FloatArray = Stub.make("[F", 2) as FloatArray
     open fun getModel(): Any? = null
     companion object {
-        @JvmStatic fun alpha(i: Int): Int = 0
-        @JvmStatic fun argb(i: Int, i2: Int, i3: Int, i4: Int): Int = 0
-        @JvmStatic fun blue(i: Int): Int = 0
-        @JvmStatic fun green(i: Int): Int = 0
-        @JvmStatic fun red(i: Int): Int = 0
-        @JvmStatic fun rgb(i: Int, i2: Int, i3: Int): Int = 0
+        @JvmStatic fun alpha(color: Int): Int = (color ushr 24) and 0xff
+        @JvmStatic fun argb(a: Int, r: Int, g: Int, b: Int): Int = ((a and 0xff) shl 24) or ((r and 0xff) shl 16) or ((g and 0xff) shl 8) or (b and 0xff)
+        @JvmStatic fun blue(color: Int): Int = color and 0xff
+        @JvmStatic fun green(color: Int): Int = (color ushr 8) and 0xff
+        @JvmStatic fun red(color: Int): Int = (color ushr 16) and 0xff
+        @JvmStatic fun rgb(r: Int, g: Int, b: Int): Int = argb(0xff, r, g, b)
+        @JvmStatic fun parseColor(colorString: String): Int {
+            if (!colorString.startsWith("#")) throw IllegalArgumentException("Unknown color")
+            val h = colorString.substring(1)
+            return when (h.length) {
+                3 -> 0xff000000.toInt() or (h[0].digitToInt(16) * 17 shl 16) or (h[1].digitToInt(16) * 17 shl 8) or (h[2].digitToInt(16) * 17)
+                4 -> (h[0].digitToInt(16) * 17 shl 24) or (h[1].digitToInt(16) * 17 shl 16) or (h[2].digitToInt(16) * 17 shl 8) or (h[3].digitToInt(16) * 17)
+                6 -> 0xff000000.toInt() or h.toInt(16)
+                8 -> h.toLong(16).toInt()
+                else -> throw IllegalArgumentException("Unknown color")
+            }
+        }
         @JvmStatic fun valueOf(f: FloatArray, landroidgraphicscolorspace: android.graphics.ColorSpace): android.graphics.Color = Stub.make("Landroid/graphics/Color;", 3) as android.graphics.Color
     }
 }

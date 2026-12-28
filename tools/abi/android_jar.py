@@ -46,11 +46,18 @@ def parse_classfile(b):
                 cp[i] = ("class", idx)
         elif tag == 15:
             p += 3
-        elif tag in (3, 4, 9, 10, 11, 12, 17, 18):
-            p += 4
-        elif tag in (5, 6):
-            p += 8
+        elif tag == 3:
+            cp[i] = struct.unpack_from(">i", b, p)[0]; p += 4
+        elif tag == 4:
+            cp[i] = struct.unpack_from(">f", b, p)[0]; p += 4
+        elif tag == 5:
+            cp[i] = struct.unpack_from(">q", b, p)[0]; p += 8
             i += 1
+        elif tag == 6:
+            cp[i] = struct.unpack_from(">d", b, p)[0]; p += 8
+            i += 1
+        elif tag in (9, 10, 11, 12, 17, 18):
+            p += 4
         else:
             raise ValueError("bad cp tag %d" % tag)
         i += 1

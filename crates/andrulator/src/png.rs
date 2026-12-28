@@ -218,3 +218,68 @@ pub fn dimensions(data: &[u8]) -> Option<(u32, u32)> {
     if w == 0 || h == 0 { return None; }
     Some((w, h))
 }
+
+// ---------------------------------------------------------------------------
+// PNG encoder (RGB/RGBA, stored DEFLATE). Used by Bitmap.compress(PNG).
+// ---------------------------------------------------------------------------
+fn be32_out(out: &mut Vec<u8>, v: u32) { out.extend_from_slice(&v.to_be_bytes()); }
+
+fn png_chunk(out: &mut Vec<u8>, typ: &[u8; 4], data: &[u8]) {
+    be32_out(out, data.len() as u32);
+    out.extend_from_slice(typ);
+    out.extend_from_slice(data);
+    let mut crc = 0xffff_ffffu32;
+    for b in typ.iter().chain(data.iter()) {
+        crc ^= *b as u32;
+        for _ in 0..8 {
+            if crc & 1 != 0 { crc = (crc >> 1) ^ 0xedb8_8320; } else { crc >>= 1; }
+        }
+    }
+    be32_out(out, !crc);
+}
+
+/// Encode ARGB pixels as an RGBA PNG (stored deflate blocks, filter 0).
+pub fn encode_rgba(width: u32, height: u32, pixels: &[u32]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    let mut ihdr = Vec::new();
+    be32_out(&mut ihdr, width);
+    be32_out(&mut ihdr, height);
+    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]); // 8-bit RGBA
+    png_chunk(&mut out, b"IHDR", &ihdr);
+    let mut raw = Vec::with_capacity((width as usize * 4 + 1) * height as usize);
+    for y in 0..height as usize {
+        raw.push(0); // filter type none
+        for x in 0..width as usize {
+            let p = pixels.get(y * width as usize + x).copied().unwrap_or(0);
+            raw.push(((p >> 16) & 0xff) as u8);
+            raw.push(((p >> 8) & 0xff) as u8);
+            raw.push((p & 0xff) as u8);
+            raw.push(((p >> 24) & 0xff) as u8);
+        }
+    }
+    // zlib stream: header + stored deflate blocks + adler32
+    let mut z = Vec::new();
+    z.push(0x78); z.push(0x01);
+    let mut pos = 0usize;
+    loop {
+        let end = (pos + 65535).min(raw.len());
+        let last = if end >= raw.len() { 1u8 } else { 0u8 };
+        z.push(last);
+        let len = (end - pos) as u16;
+        z.extend_from_slice(&len.to_le_bytes());
+        z.extend_from_slice(&(!len).to_le_bytes());
+        z.extend_from_slice(&raw[pos..end]);
+        pos = end;
+        if pos >= raw.len() { break; }
+    }
+    let mut a = 1u32; let mut b = 0u32;
+    for byte in raw.iter() {
+        a = (a + *byte as u32) % 65521;
+        b = (b + a) % 65521;
+    }
+    be32_out(&mut z, (b << 16) | a);
+    png_chunk(&mut out, b"IDAT", &z);
+    png_chunk(&mut out, b"IEND", &[]);
+    out
+}

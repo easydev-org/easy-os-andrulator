@@ -4,6 +4,42 @@ import andru.stub.Stub
 
 open class LauncherApps {
     constructor()
+    open fun getActivityList(packageName: String?, user: android.os.UserHandle?): MutableList<LauncherActivityInfo> = ArrayList()
+    open fun getProfiles(): MutableList<android.os.UserHandle> = ArrayList(listOf(android.os.UserHandle()))
+    open fun hasShortcutHostPermission(): Boolean = true
+    open fun registerCallback(callback: Callback?) { }
+    open fun registerCallback(callback: Callback?, handler: android.os.Handler?) { }
+    open fun unregisterCallback(callback: Callback?) { }
+    open fun startMainActivity(component: android.content.ComponentName?, user: android.os.UserHandle?, sourceBounds: android.graphics.Rect?, opts: android.os.Bundle?) { }
+    open fun isPackageEnabled(packageName: String?, user: android.os.UserHandle?): Boolean = true
+    open fun isActivityEnabled(component: android.content.ComponentName?, user: android.os.UserHandle?): Boolean = true
+    open fun getApplicationInfo(packageName: String?, flags: Int, user: android.os.UserHandle?): android.content.pm.ApplicationInfo? = null
+    open fun getShortcuts(params: Any?): MutableList<Any?> = ArrayList()
+    open fun pinShortcuts(packageName: String?, shortcutIds: MutableList<String>?, user: android.os.UserHandle?) { }
+    open class Callback {
+        constructor()
+        open fun onPackageAdded(packageName: String?, user: android.os.UserHandle?) { }
+        open fun onPackageRemoved(packageName: String?, user: android.os.UserHandle?) { }
+        open fun onPackageChanged(packageName: String?, user: android.os.UserHandle?) { }
+        open fun onPackagesAvailable(packageNames: Array<String>?, user: android.os.UserHandle?, replacing: Boolean) { }
+        open fun onPackagesUnavailable(packageNames: Array<String>?, user: android.os.UserHandle?, replacing: Boolean) { }
+        open fun onShortcutsChanged(packageName: String?, shortcuts: MutableList<Any?>?, user: android.os.UserHandle?) { }
+    }
+}
+
+open class LauncherActivityInfo {
+    private var componentValue: android.content.ComponentName? = null
+    private var userValue: android.os.UserHandle? = null
+    constructor()
+    constructor(context: android.content.Context?, component: android.content.ComponentName?, user: android.os.UserHandle?) { componentValue = component; userValue = user }
+    open fun getComponentName(): android.content.ComponentName? = componentValue
+    open fun getApplicationInfo(): android.content.pm.ApplicationInfo? = null
+    open fun getActivityInfo(): android.content.pm.ActivityInfo? = null
+    open fun getUser(): android.os.UserHandle? = userValue
+    open fun getLabel(): CharSequence = ""
+    open fun getIcon(density: Int): android.graphics.drawable.Drawable? = null
+    open fun getFirstInstallTime(): Long = 0L
+    open fun getName(): String = componentValue?.getClassName() ?: ""
 }
 
 open class PermissionInfo {
@@ -74,6 +110,8 @@ open class ShortcutManager {
     open fun disableShortcuts(ljavautillist: MutableList<Any?>, ljavalangcharsequence: CharSequence): Unit { }
     open fun enableShortcuts(ljavautillist: MutableList<Any?>): Unit { }
     open fun getDynamicShortcuts(): MutableList<Any?> = Stub.make("Ljava/util/List;", 2) as MutableList<Any?>
+    open fun getManifestShortcuts(): MutableList<Any?> = ArrayList()
+    open fun getPinnedShortcuts(): MutableList<Any?> = ArrayList()
     open fun getIconMaxHeight(): Int = 0
     open fun getIconMaxWidth(): Int = 0
     open fun getMaxShortcutCountPerActivity(): Int = 0
@@ -103,4 +141,10 @@ open class SigningInfo {
     open fun getApkContentsSigners(): Array<Any?> = arrayOf(Signature(byteArrayOf(1, 2, 3, 4)) as Any?)
     open fun getSigningCertificateHistory(): Array<Any?> = getApkContentsSigners()
     open fun hasMultipleSigners(): Boolean = false
+}
+
+open class LauncherUserInfo {
+    constructor()
+    open fun getUserType(): String = ""
+    open fun getUserSerialNumber(): Int = 0
 }

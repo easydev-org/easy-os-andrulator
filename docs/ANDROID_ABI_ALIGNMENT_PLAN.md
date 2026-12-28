@@ -292,3 +292,76 @@ Rust）。andrulator 已对齐：Rust 负责 VM/java.*/资源/宿主/easyos 后�
   不迁**。
 * S5.3 easyos 发行版形态：一个 Rust `andrulator` 二进制 + 预编译自产 Kotlin
   `boot.dex` + 显示/输入/fs 服务；镜像不含 kotlinc/d8。
+
+---
+
+## S6 — ABI 兼容完成状态（2026-12-28）
+
+| 指标 | 结果 |
+|---|---|
+| SDK android.jar surface（4464 类 / 39720 方法 / 27095 字段） | **100% / 100% / 100%**，missing=0 |
+| shape gate（interface/enum/abstract/super/iface） | **全 0 偏差** |
+| constant gate（继承/常量/NaN/char/clinit 拆分） | **ok=16787 bad=0 missing=0** |
+| 11-APK 静态缺口（缺失类/方法/字段） | **0 / 0 / 0** |
+| 11-APK 运行期缺口（generic_android_stub 调用） | **0 方法 / 0 类** |
+| corpus10 运行期缺口（android.* 框架符号） | **0 方法 / 0 类**（`gap_scan.py check --corpus /tmp/corpus10` → PASS） |
+| corpus2/3（21 APK）、corpus4–9（57 APK）运行期缺口 | **0 方法 / 0 类**（全部 rc=0，除 corpus6 Termux 的 HiddenApiBypass 反射初始化失败） |
+| 全语料静态缺口（11+10+21+57 = 99 APK，SDK 契约符号） | **0 类 / 0 方法 / 0 字段** |
+| ABI 客户端门禁（android.jar 编译 → d8 → VM 实跑） | **19/19 通过**（含 4443 类/14014 常量的 surface_probe） |
+| 11-APK 渲染基线 | 仅剩 3 项已接受差异（reverb/fossifyclock/urlforward） |
+| corpus10 | 全部 rc=0（k9/anki/keepass/nextcloud/termux.tasker/antennapod/domi/files/newpipe/vlc/wikipedia） |
+| corpus2/3/4–9 | 全部 rc=0（含 OsmAnd、VLC、Launcher、WebView/MediaPlayer 等更广真实 APK） |
+
+工具链：
+- `tools/abi/android_surface.py` → `tests/abi/android_surface.json.gz`
+- `tools/abi/gen_overlay.py` → 全量 SDK 声明 overlay DEX
+- `tools/abi/gap_scan.py surface` → surface/shape/constant 门禁
+- `tools/abi/run_clients.sh` → 19 个行为客户端（constants/shape/reflection/inherit/
+  collections/runtime_api/framework/core_api/data_structures/graphics/database/
+  views/resources_app/io_zip_xml/net_crypto/surface_probe/ui/input_text/media）
+- `tools/abi/check_symbols.sh [--corpus DIR]` → surface + clients + runtime gap 门禁
+- `tools/abi/arch_audit.py` → Rust/Kotlin 边界审计（android.* 行为仍在 Kotlin，窄桥 external fun）
+
+关键修复（本阶段）：
+- `TimeUnit.convert` 参数顺序（修复 Room 连接池超时循环 → NewPipe）；
+- `generic_android_stub` 允许被 SDK shape 标为 abstract 但带真实无参构造的手写框架类（`Uri.fromFile`）；
+- ARSC compact entry key 位于 offset 0（u16）；framework-res 加载进 hosttest；
+- 真实 `GZIPOutputStream`/`ZipOutputStream`/`ZipInputStream`、PNG 编码、DOM 标准接口、
+  `Base64`、`DecimalFormat`/`MessageFormat`、`Uri.Builder` 编码、`Color`/`Rect`/`ContentUris`/
+  `TextUtils`/`Html`、`Arrays`/`Collections`/`TreeMap`/`ArrayMap`/`LruCache`/`SparseArray`、
+  `SQLiteDatabase.update/delete/executeInsert`、`Drawable` 状态与 `StateListDrawable` 等；
+- 保持 APK 渲染哈希冻结：`Canvas(Bitmap)` 光栅化与 `ColorDrawable.draw` 维持 legacy 语义。
+
+
+---
+
+## S7 — 行为覆盖与场景门禁（2026-12-28）
+
+ABI surface 完成后，补充“行为可见性”和“交互场景回归”两层门禁：
+
+| 工具 | 作用 | 现状 |
+|---|---|---|
+| VM `shallow` tracking (`is_shallow_body`) | 记录调用到 android.* 仅 return-default 占位方法（overlay/空实现）的次数，写入 `ANDR_STUB_DUMP` (`kind:"shallow"`) | corpus10 有 327 个浅方法 / 207 个在 11-APK 语料 |
+| `tools/abi/behavior_report.py` | 按 APK/方法输出 shallow/stub 覆盖率；支持 baseline/check 门禁 | `tests/abi/behavior_baseline.json.gz`（corpus10） |
+| `ANDR_BACKS` + `ActivityThread` 生命周期日志 + `logSnapshot` | 合成返回键、记录 Activity 栈/生命周期序列/当前帧文本/SharedPreferences 快照 | 每次 run 输出 `SNAP end ...` 与 `SNAP_TEXT ...` |
+| `tools/abi/scenario_scan.py` | 启动/返回/点击等场景的结构化快照 baseline/check | `tests/abi/scenarios.json` + `scenario_baseline.json.gz`，12 APK × launch/back(/click) 全部 PASS |
+| ABI 客户端 | 新增 `concurrency`（20 客户端）：atomics/latch/semaphore/executor/FutureTask/ThreadLocal/并发集合 | 20/20 PASS |
+
+本轮行为修复：
+- `CountDownLatch` 真实计数与 `await` 协作 pump；`Semaphore` permits；`CyclicBarrier`、`AtomicReference`、`Atomic*Array`；`ExecutorService.shutdown/isShutdown/isTerminated` 状态
+- `org.xml.sax`（ContentHandler/DefaultHandler/Attributes/XMLReader/Locator/SAXParseException）——修复 Wikipedia Activity onDestroy
+- `Activity.finish` 不调用 `onSaveInstanceState`（Android 语义）——修复 Anki BACK 崩溃
+- `Activity.onSaveInstanceState` 保存/恢复 View 层级状态；`android.view.AbsSavedState` + `View.onSaveInstanceState` 返回 `EMPTY_STATE`——修复 MaterialButton/CoordinatorLayout 状态保存
+- `View` 变换/状态属性真实化：scale/rotation/pivot/cameraDistance、layoutDirection、importantForAccessibility、tooltipText、drawableState 计算、`saveHierarchyState/restoreHierarchyState`
+- `Log.isLoggable` INFO 默认、`AccessibilityManager.isEnabled` 状态、TextView transformationMethod/textAppearance 保存、`Drawable.Callback` 方法
+
+
+---
+
+## S8 — 统一门禁与性能基准（2026-12-28）
+
+- `check_symbols.sh --all`：surface + 20 ABI clients + behavior report + 9-APK 性能基线 + 16-APK 场景门禁
+- `tools/abi/behavior_report.py`：corpus10 shallow 191（data 142 / hooks 49）/ stub 0；`shallow` 判定已排除非零常量返回与 `return this`
+- `tools/abi/perf_baseline.py` + `tests/abi/perf_baseline.json`：9 代表 APK 冷启动墙钟基线
+- `tools/abi/scenario_scan.py` + `tests/abi/scenario_baseline.json.gz`：16 APK × launch/back(/click/type/restart)，prefs 中的时间戳/UUID 归一化
+- 本轮修复：`Drawable.invalidateSelf` 回调、`SharedPreferences` listener/StringSet 持久化、`TextWatcher` 派发、`Activity.finish` 不保存状态、`Activity.onSaveInstanceState` 保存 View 层级、`AbsSavedState`/`View.onSaveInstanceState`、`org.xml.sax`、`CountDownLatch`/`Semaphore`/`CyclicBarrier`/`AtomicReference`/`Atomic*Array`/`ExecutorService` shutdown 状态、`SSLContext.getSupportedSSLParameters`、`TextWatcher`、`Log.isLoggable`、`AccessibilityManager.isEnabled`、`View` 变换/状态属性、`NotificationChannel`/`Notification.Builder` 状态

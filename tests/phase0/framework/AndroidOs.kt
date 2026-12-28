@@ -10,6 +10,7 @@ object Build {
             @JvmField val CODENAME: String = "REL"
             @JvmField val INCREMENTAL: String = "1"
             @JvmField val PREVIEW_SDK_INT: Int = 0
+            @JvmField val SDK_INT_FULL: Int = 35
         }
     }
     @JvmField val SUPPORTED_ABIS: Array<String> = arrayOf("arm64-v8a", "armeabi-v7a", "armeabi")
@@ -41,6 +42,7 @@ object Trace {
     @JvmStatic fun isEnabled(): Boolean = false
     @JvmStatic fun beginAsyncSection(name: String, cookie: Int): Unit { }
     @JvmStatic fun endAsyncSection(name: String, cookie: Int): Unit { }
+    @JvmStatic fun setCounter(name: String, counterValue: Long): Unit { }
 }
 
 class LocaleList {

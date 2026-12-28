@@ -74,6 +74,8 @@ open class Context {
     }
 
     open fun getMainLooper(): android.os.Looper = android.os.Looper.getMainLooper()
+    open fun createWindowContext(type: Int, options: android.os.Bundle?): Context = Context(this)
+    open fun createWindowContext(display: android.view.Display?, type: Int, options: android.os.Bundle?): Context = Context(this)
 
     open fun getSystemService(serviceClass: Class<*>): Any? {
         val n = serviceClass.name
@@ -90,6 +92,19 @@ open class Context {
             simple.endsWith("PowerManager") -> POWER_SERVICE
             simple.endsWith("SensorManager") -> SENSOR_SERVICE
             simple.endsWith("CameraManager") -> "camera"
+            simple.endsWith("AlarmManager") -> ALARM_SERVICE
+            simple.endsWith("KeyguardManager") -> KEYGUARD_SERVICE
+            simple.endsWith("NotificationManager") -> NOTIFICATION_SERVICE
+            simple.endsWith("ConnectivityManager") -> CONNECTIVITY_SERVICE
+            simple.endsWith("AudioManager") -> "audio"
+            simple.endsWith("TelephonyManager") -> "telephony"
+            simple.endsWith("ClipboardManager") -> CLIPBOARD_SERVICE
+            simple.endsWith("DownloadManager") -> "download"
+            simple.endsWith("DevicePolicyManager") -> "device_policy"
+            simple.endsWith("UiModeManager") -> "uimode"
+            simple.endsWith("LocationManager") -> "location"
+            simple.endsWith("WifiManager") -> "wifi"
+            simple.endsWith("MediaSessionManager") -> "media_session"
             else -> null
         }
         if (mapped != null) return getSystemService(mapped)
@@ -135,6 +150,28 @@ open class Context {
         "connectivity" -> ensureService("Landroid/net/ConnectivityManager;")
         "storage" -> ensureService("Landroid/os/storage/StorageManager;")
         "account" -> android.accounts.AccountManager.get(this)
+        ALARM_SERVICE -> ensureService("Landroid/app/AlarmManager;")
+        KEYGUARD_SERVICE -> ensureService("Landroid/app/KeyguardManager;")
+        "locale" -> ensureService("Landroid/app/LocaleManager;")
+        "restrictions" -> ensureService("Landroid/content/RestrictionsManager;")
+        "permission_controller" -> ensureService("Landroid/permission/PermissionControllerManager;")
+        "telephony" -> ensureService("Landroid/telephony/TelephonyManager;")
+        "vibrator" -> ensureService("Landroid/os/Vibrator;")
+        "location" -> ensureService("Landroid/location/LocationManager;")
+        "wifi" -> ensureService("Landroid/net/wifi/WifiManager;")
+        "download" -> ensureService("Landroid/app/DownloadManager;")
+        "device_policy" -> ensureService("Landroid/app/admin/DevicePolicyManager;")
+        "uimode" -> ensureService("Landroid/app/UiModeManager;")
+        "media_session" -> ensureService("Landroid/media/session/MediaSessionManager;")
+        "captioning" -> ensureService("Landroid/view/accessibility/CaptioningManager;")
+        "phone" -> ensureService("Landroid/telephony/TelephonyManager;")
+        "vibrator_manager" -> ensureService("Landroid/os/VibratorManager;")
+        "role" -> ensureService("Landroid/app/role/RoleManager;")
+        "bluetooth" -> ensureService("Landroid/bluetooth/BluetoothManager;")
+        "nfc" -> ensureService("Landroid/nfc/NfcManager;")
+        "input" -> ensureService("Landroid/hardware/input/InputManager;")
+        "usb" -> ensureService("Landroid/hardware/usb/UsbManager;")
+        "batteryproperties" -> ensureService("Landroid/os/BatteryPropertiesRegistrar;")
         else -> ensureService("Landroid/content/" + name + ";")
     }
 
@@ -412,6 +449,14 @@ internal class ActivityBaseContext(val activity: android.app.Activity) : Context
 
 open class ContextWrapper(base: Context?) : Context(base) {
     private var baseValue: Context? = base
+    open fun createPackageContext(packageName: String, flags: Int): Context = Context(this)
+    open fun getDir(name: String, mode: Int): java.io.File {
+        val d = java.io.File(getDataDirPath(), name)
+        if (!d.exists()) d.mkdirs()
+        return d
+    }
+    open fun isRestricted(): Boolean = false
+    open fun checkCallingOrSelfPermission(permission: String?): Int = checkSelfPermission(permission ?: "")
     open fun getBaseContext(): Context? = baseValue
     fun setBaseContext(base: Context?) { baseValue = base; if (base != null) { packageName = base.packageName; applicationContext = base.applicationContext } }
     open fun attachBaseContext(base: Context?) { setBaseContext(base) }
@@ -429,6 +474,14 @@ open class ContextWrapper(base: Context?) : Context(base) {
 
 open class ContentResolver {
     private val observers = ArrayList<android.database.ContentObserver>()
+    fun getPersistedUriPermissions(): MutableList<Any?> = ArrayList<Any?>()
+    fun notifyChange(uri: android.net.Uri?, observer: android.database.ContentObserver?) { }
+    fun notifyChange(uri: android.net.Uri?, observer: android.database.ContentObserver?, syncToNetwork: Boolean) { }
+    fun applyBatch(authority: String?, operations: ArrayList<android.content.ContentProviderOperation>?): Array<android.content.ContentProviderResult> {
+        val ops = operations ?: return emptyArray()
+        val out = Array<android.content.ContentProviderResult>(ops.size) { android.content.ContentProviderResult() }
+        return out
+    }
     private var settingsValues: HashMap<String, Any?>? = null
     fun registerContentObserver(uri: android.net.Uri?, notifyForDescendants: Boolean, observer: android.database.ContentObserver?) { if (observer != null && !observers.contains(observer)) observers.add(observer) }
     fun unregisterContentObserver(observer: android.database.ContentObserver?) { observers.remove(observer) }
@@ -493,6 +546,14 @@ class SharedPreferences private constructor(val packageName: String, val name: S
             if (m == null) { m = java.util.LinkedHashMap(); stores.put(k, m) }
             return m
         }
+        internal fun snapshotNames(pkg: String): ArrayList<String> {
+            val out = ArrayList<String>()
+            for (k in stores.keys) {
+                val prefix = pkg + "/"
+                if (k.startsWith(prefix)) out.add(k.substring(prefix.length))
+            }
+            return out
+        }
         internal fun isLoaded(pkg: String, name: String): Boolean = loadedKeys.contains(pkg + "/" + name)
         internal fun markLoaded(pkg: String, name: String) { loadedKeys.add(pkg + "/" + name) }
     }
@@ -528,7 +589,18 @@ class SharedPreferences private constructor(val packageName: String, val name: S
                 "L" -> data.put(k, parseLong(v))
                 "F" -> data.put(k, v.toFloatOrNull() ?: 0f)
                 "B" -> data.put(k, v == "1")
-                "Z" -> data.put(k, v)
+                "Z" -> {
+                    val set = java.util.HashSet<String>()
+                    var start = 0
+                    while (start <= v.length) {
+                        var end = start
+                        while (end < v.length && v[end] != '\u001f') end++
+                        if (end > start || start < v.length) set.add(unescape(v.substring(start, end)))
+                        if (end >= v.length) break
+                        start = end + 1
+                    }
+                    data.put(k, set)
+                }
             }
         }
     }
@@ -618,8 +690,12 @@ class SharedPreferences private constructor(val packageName: String, val name: S
     fun contains(key: String): Boolean { ensureLoaded(); return data.containsKey(key) }
     fun getAll(): MutableMap<String, Any?> { ensureLoaded(); return data }
     fun edit(): Editor = Editor(this)
-    fun registerOnSharedPreferenceChangeListener(l: OnSharedPreferenceChangeListener?) { }
-    fun unregisterOnSharedPreferenceChangeListener(l: OnSharedPreferenceChangeListener?) { }
+    private val listeners: ArrayList<OnSharedPreferenceChangeListener> = ArrayList()
+    fun registerOnSharedPreferenceChangeListener(l: OnSharedPreferenceChangeListener?) { if (l != null && !listeners.contains(l)) listeners.add(l) }
+    fun unregisterOnSharedPreferenceChangeListener(l: OnSharedPreferenceChangeListener?) { listeners.remove(l) }
+    internal fun fireListeners(keys: Collection<String>) {
+        for (l in ArrayList(listeners)) for (k in keys) { try { l.onSharedPreferenceChanged(this, k) } catch (e: Throwable) { } }
+    }
     class Editor(private val sp: SharedPreferences) {
         private val pending: MutableMap<String, Any?> = java.util.LinkedHashMap()
         private var clear: Boolean = false
@@ -639,6 +715,7 @@ class SharedPreferences private constructor(val packageName: String, val name: S
                 if (v == null) sp.getAll().remove(k) else sp.getAll().put(k, v)
             }
             sp.writeBack()
+            sp.fireListeners(pending.keys)
             return true
         }
         fun apply() { commit() }
@@ -652,6 +729,16 @@ class SharedPreferences private constructor(val packageName: String, val name: S
             else if (v is Long) b.append("L:").append(escape(k)).append('=').append(v).append('\n')
             else if (v is Float) b.append("F:").append(escape(k)).append('=').append(v).append('\n')
             else if (v is Boolean) b.append("B:").append(escape(k)).append('=').append(if (v) "1" else "0").append('\n')
+            else if (v is Set<*>) {
+                b.append("Z:").append(escape(k)).append('=')
+                var first = true
+                for (e in v) {
+                    if (!first) b.append('\u001f')
+                    b.append(escape(e?.toString() ?: ""))
+                    first = false
+                }
+                b.append('\n')
+            }
             else b.append("S:").append(escape(k)).append('=').append(escape(v?.toString() ?: "")).append('\n')
         }
         nativeSave(packageName, name, b.toString())

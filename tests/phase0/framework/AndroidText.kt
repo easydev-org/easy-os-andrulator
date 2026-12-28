@@ -18,11 +18,26 @@ open class TextPaint : Paint {
     override fun setTextLocales(l: android.os.LocaleList?) { locales = l }
 }
 
+interface InputFilter {
+    fun filter(source: CharSequence?, start: Int, end: Int, dest: Spanned?, dstart: Int, dend: Int): CharSequence?
+    class LengthFilter(private val max: Int) : InputFilter {
+        override fun filter(source: CharSequence?, start: Int, end: Int, dest: Spanned?, dstart: Int, dend: Int): CharSequence? {
+            val cur = (dest?.length ?: 0) - (dend - dstart)
+            val avail = max - cur
+            if (avail <= 0) return ""
+            return if (end - start > avail) source?.subSequence(start, start + avail) else null
+        }
+    }
+    class AllCaps : InputFilter { override fun filter(source: CharSequence?, start: Int, end: Int, dest: Spanned?, dstart: Int, dend: Int): CharSequence? = source?.subSequence(start, end)?.toString()?.uppercase() }
+}
 interface CharSequence2
 interface TextWatcher {
     fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) { }
     fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { }
     fun afterTextChanged(s: Editable?) { }
+}
+interface GetChars : CharSequence {
+    fun getChars(start: Int, end: Int, dest: CharArray, destoff: Int)
 }
 interface Spanned : CharSequence {
     override val length: Int
@@ -33,19 +48,27 @@ interface Spanned : CharSequence {
     fun getSpanFlags(tag: Any?): Int
     override fun get(index: Int): Char
 }
-interface Editable : Spanned {
-    fun setSpan(what: Any?, start: Int, end: Int, flags: Int)
-    fun removeSpan(what: Any?)
+interface Editable : GetChars, Spannable, Appendable, CharSequence {
+    class Factory {
+        constructor()
+        open fun newEditable(source: CharSequence?): Editable = SpannableStringBuilder(source ?: "")
+    }
+    override fun setSpan(what: Any?, start: Int, end: Int, flags: Int)
+    override fun removeSpan(what: Any?)
     fun clear()
-    fun append(text: CharSequence?): Editable
-    fun append(text: CharSequence?, start: Int, end: Int): Editable
+    override fun append(c: Char): Editable
+    override fun append(text: CharSequence?): Editable
+    override fun append(text: CharSequence?, start: Int, end: Int): Editable
     fun replace(st: Int, en: Int, text: CharSequence?): Editable
     fun replace(st: Int, en: Int, text: CharSequence?, start: Int, end: Int): Editable
     fun insert(where: Int, text: CharSequence?): Editable
     fun insert(where: Int, text: CharSequence?, start: Int, end: Int): Editable
     fun delete(st: Int, en: Int): Editable
 }
-interface Spannable : Editable
+interface Spannable : Spanned {
+    fun setSpan(what: Any?, start: Int, end: Int, flags: Int)
+    fun removeSpan(what: Any?)
+}
 /** Mutable SpannableStringBuilder used by EditText.getText() / Editable APIs. */
 open class SpannableStringBuilder : Editable {
     private val sb: StringBuilder = StringBuilder()
@@ -54,9 +77,11 @@ open class SpannableStringBuilder : Editable {
     constructor(text: CharSequence?) : super() { if (text != null) sb.append(text) }
     override val length: Int get() = sb.length
     override fun get(index: Int): Char = sb[index]
+    override fun getChars(start: Int, end: Int, dest: CharArray, destoff: Int) { sb.toString().toCharArray(dest, destoff, start, end) }
     override fun subSequence(start: Int, end: Int): CharSequence = sb.substring(start, end)
     override fun toString(): String = sb.toString()
     override fun clear() { sb.setLength(0); spans.clear() }
+    override fun append(c: Char): Editable { sb.append(c); return this }
     override fun append(text: CharSequence?): Editable { if (text != null) sb.append(text); return this }
     override fun append(text: CharSequence?, start: Int, end: Int): Editable { if (text != null) sb.append(text, start, end); return this }
     override fun replace(st: Int, en: Int, text: CharSequence?): Editable { sb.replace(st, en, text?.toString() ?: ""); return this }
@@ -77,9 +102,17 @@ open class SpannableStringBuilder : Editable {
     override fun getSpanStart(what: Any?): Int = spans.firstOrNull { it.what == what }?.start ?: -1
     override fun getSpanEnd(what: Any?): Int = spans.firstOrNull { it.what == what }?.end ?: -1
     override fun removeSpan(what: Any?) { spans.removeAll { it.what == what } }
-    override fun nextSpanTransition(start: Int, limit: Int, type: Class<*>): Int = limit
+    override fun nextSpanTransition(start: Int, limit: Int, type: Class<*>): Int {
+        var best = limit
+        for (e in spans) {
+            if (type != null && !type.isInstance(e.what)) continue
+            if (e.start > start && e.start < best) best = e.start
+            if (e.end > start && e.end < best) best = e.end
+        }
+        return best
+    }
 }
-open class SpannableString(text: CharSequence) : Spannable {
+open class SpannableString(text: CharSequence) : Spannable, GetChars, CharSequence {
     val text: CharSequence = text
     private val spans: ArrayList<SpanEntry> = ArrayList()
     class SpanEntry(val what: Any?, val start: Int, val end: Int, val flags: Int)
@@ -99,16 +132,17 @@ open class SpannableString(text: CharSequence) : Spannable {
     override fun getSpanStart(what: Any?): Int = spans.firstOrNull { it.what == what }?.start ?: -1
     override fun getSpanEnd(what: Any?): Int = spans.firstOrNull { it.what == what }?.end ?: -1
     override fun get(index: Int): Char = text[index]
+    override fun getChars(start: Int, end: Int, dest: CharArray, destoff: Int) { for (i in start until end) dest[destoff + i - start] = text[i] }
     override fun removeSpan(what: Any?) { spans.removeAll { it.what == what } }
-    override fun nextSpanTransition(start: Int, limit: Int, type: Class<*>): Int = limit
-    override fun clear() { }
-    override fun append(text: CharSequence?): Editable = this
-    override fun append(text: CharSequence?, start: Int, end: Int): Editable = this
-    override fun replace(st: Int, en: Int, text: CharSequence?): Editable = this
-    override fun replace(st: Int, en: Int, text: CharSequence?, start: Int, end: Int): Editable = this
-    override fun insert(where: Int, text: CharSequence?): Editable = this
-    override fun insert(where: Int, text: CharSequence?, start: Int, end: Int): Editable = this
-    override fun delete(st: Int, en: Int): Editable = this
+    override fun nextSpanTransition(start: Int, limit: Int, type: Class<*>): Int {
+        var best = limit
+        for (e in spans) {
+            if (type != null && !type.isInstance(e.what)) continue
+            if (e.start > start && e.start < best) best = e.start
+            if (e.end > start && e.end < best) best = e.end
+        }
+        return best
+    }
     override fun toString(): String = text.toString()
     override fun subSequence(start: Int, end: Int): CharSequence = text.subSequence(start, end)
 }
@@ -438,8 +472,52 @@ object TextUtils {
     @JvmStatic fun equals(a: CharSequence?, b: CharSequence?): Boolean = a.toString() == b.toString()
     @JvmStatic fun join(delimiter: CharSequence, vararg tokens: Any?): String = tokens.joinToString(delimiter.toString())
     @JvmStatic fun join(delimiter: CharSequence, tokens: Iterable<*>): String = tokens.joinToString(delimiter.toString())
+    @JvmStatic fun split(text: String, expression: String): Array<String> = text.split(Regex(expression)).toTypedArray()
+    @JvmStatic fun split(text: String, pattern: java.util.regex.Pattern): Array<String> = pattern.split(text)
+    @JvmStatic fun concat(vararg text: CharSequence?): CharSequence {
+        val sb = StringBuilder()
+        for (t in text) if (t != null) sb.append(t)
+        return sb.toString()
+    }
+    @JvmStatic fun isDigitsOnly(str: CharSequence?): Boolean {
+        if (str == null) return false
+        if (str.isEmpty()) return true
+        for (i in 0 until str.length) if (!str[i].isDigit()) return false
+        return true
+    }
+    @JvmStatic fun substring(text: CharSequence, start: Int, end: Int): String = text.subSequence(start, end).toString()
+    @JvmStatic fun replace(template: CharSequence, vararg sources: String, destinations: CharSequence): CharSequence {
+        var out = template.toString()
+        for (i in sources.indices) out = out.replace(sources[i], destinations[i].toString())
+        return out
+    }
+    @JvmStatic fun getTrimmedLength(s: CharSequence?): Int {
+        if (s == null) return 0
+        var start = 0; var end = s.length
+        while (start < end && s[start].isWhitespace()) start++
+        while (end > start && s[end - 1].isWhitespace()) end--
+        return end - start
+    }
+    @JvmStatic fun htmlEncode(s: String): String = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     @JvmStatic fun truncateAt(t: CharSequence?, maxLength: Int, ellipsis: CharSequence?): CharSequence = t ?: ""
-    @JvmStatic fun ellipsize(text: CharSequence?, p: TextPaint?, avail: Float, where: Any?): CharSequence = text ?: ""
+    @JvmStatic fun ellipsize(text: CharSequence?, p: TextPaint?, avail: Float, where: Any?): CharSequence {
+        if (text == null) return ""
+        val paint = p ?: TextPaint()
+        if (paint.measureText(text.toString()) <= avail) return text
+        val ell = "\u2026"
+        val maxW = (avail - paint.measureText(ell)).coerceAtLeast(0f)
+        val n = paint.breakText(text.toString(), 0, text.length, maxW, null)
+        if (n <= 0) return ell
+        val mode = (where as? TruncateAt) ?: TruncateAt.END
+        return when (mode) {
+            TruncateAt.START -> ell + text.subSequence(text.length - n, text.length)
+            TruncateAt.MIDDLE -> {
+                val half = n / 2
+                text.subSequence(0, half).toString() + ell + text.subSequence(text.length - (n - half), text.length)
+            }
+            else -> text.subSequence(0, n).toString() + ell
+        }
+    }
     @JvmStatic fun getLayoutDirectionFromLocale(locale: java.util.Locale?): Int {
         val lang = locale?.language ?: return 0
         return if (lang in setOf("ar", "he", "fa", "ur")) 1 else 0
@@ -447,32 +525,31 @@ object TextUtils {
     enum class TruncateAt { START, MIDDLE, END, MARQUEE }
 
     /** android.text.TextUtils.SimpleStringSplitter: splits a string on one char. */
-    class SimpleStringSplitter(private val delimiter: Char) : Iterable<String> {
+    class SimpleStringSplitter(private val delimiter: Char) : StringSplitter, Iterator<String> {
         private var text: String = ""
         private var pos: Int = 0
         private var nextPos: Int = -1
-        fun setString(string: String?) { text = string ?: ""; pos = 0; nextPos = -1 }
-        override fun iterator(): MutableIterator<String> = object : MutableIterator<String> {
-            override fun hasNext(): Boolean {
-                if (nextPos >= 0) return true
-                if (pos > text.length) return false
-                if (pos == text.length) { nextPos = -2; return true }
-                val i = text.indexOf(delimiter, pos)
-                if (i < 0) { nextPos = text.length; return true }
-                nextPos = i
-                return true
-            }
-            override fun next(): String {
-                if (!hasNext()) throw NoSuchElementException()
-                if (nextPos == -2) { pos = text.length + 1; nextPos = -1; return "" }
-                val start = pos
-                val end = nextPos
-                pos = end + 1
-                nextPos = -1
-                return text.substring(start, end)
-            }
-            override fun remove() { }
+        override fun setString(string: String?) { text = string ?: ""; pos = 0; nextPos = -1 }
+        override fun iterator(): Iterator<String> = this
+        override fun hasNext(): Boolean {
+            if (nextPos >= 0) return true
+            if (pos > text.length) return false
+            if (pos == text.length) { nextPos = -2; return true }
+            val i = text.indexOf(delimiter, pos)
+            if (i < 0) { nextPos = text.length; return true }
+            nextPos = i
+            return true
         }
+        override fun next(): String {
+            if (!hasNext()) throw NoSuchElementException()
+            if (nextPos == -2) { pos = text.length + 1; nextPos = -1; return "" }
+            val start = pos
+            val end = nextPos
+            pos = end + 1
+            nextPos = -1
+            return text.substring(start, end)
+        }
+        fun remove() { }
     }
 
     /** android.text.TextUtils.StringSplitter (legacy interface). */

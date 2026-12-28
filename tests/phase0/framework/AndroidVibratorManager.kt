@@ -1,0 +1,8 @@
+package android.os
+
+open class VibratorManager {
+    constructor()
+    fun getDefaultVibrator(): Vibrator = Vibrator()
+    fun getVibratorIds(): IntArray = intArrayOf(0)
+    fun cancel() { }
+}

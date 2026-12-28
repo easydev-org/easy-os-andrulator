@@ -24,6 +24,7 @@ open class Service : Context() {
     open fun onUnbind(intent: Intent?): Boolean = false
     open fun onDestroy() { destroyed = true }
     open fun onTaskRemoved(rootIntent: Intent?) { }
+    open fun dump(fd: java.io.FileDescriptor?, writer: java.io.PrintWriter?, args: Array<String>?) { }
     open fun startForeground(id: Int, notification: Notification?) { }
     open fun startForeground(id: Int, notification: Notification?, type: Int) { }
     open fun stopForeground(flags: Int) { }
