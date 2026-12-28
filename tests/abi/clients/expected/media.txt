@@ -1,0 +1,17 @@
+ps.state=3 pos=1200 speed=1 actions=7 buffered=500 qid=4 err=err extra=v active=true
+session.active=true token=true
+session.released=false
+action.title=Go extras=1
+bigtext=true
+channel=id 1
+shape.paint=ff00ff00 shape=true
+shape.rr=true rect=true
+kcm.type=1 dead=0
+rcl.empty=true
+rcl.killed=0
+debug=false
+svc.alarm=true
+svc.locale=true
+svc.restrictions=true
+svc.keyguard=true
+END

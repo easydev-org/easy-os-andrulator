@@ -1,0 +1,45 @@
+start
+bundle.s=hello
+bundle.i=42 default=7
+bundle.l=123456789012
+bundle.f=1.5
+bundle.d=2.25
+bundle.z=true missing=false
+bundle.sa=a,b
+bundle.ia=1,2,3
+bundle.containsKey=true missing=false
+bundle.size=8
+bundle.keys=[d, f, i, ia, l, s, sa, z]
+bundle.copy=hello/42
+bundle.afterRemove=false
+intent.action=android.intent.action.VIEW
+intent.data=https://example.com/a?x=1&y=2
+intent.data.uri=https host=example.com path=/a query=x=1&y=2
+intent.extra.k=v n=5
+intent.hasExtra=true cats=[android.intent.category.BROWSABLE]
+intent.flags=268435456
+intent.component=com.example/com.example.Main
+intent.copy=android.intent.action.VIEW v
+intent.copy.remove=false orig=true
+intent.toUri=https://x.com/p
+uri.scheme=content authority=com.example path=/items/5
+uri.segments=[items, 5]
+uri.getQueryParameter=abc x=1
+uri.last=5
+uri.build=https://a.b/x%20y?k=v%201
+uri.equals=true
+uri.parseId=42
+uri.withAppendedId=content://auth/items/9
+rect w=10 h=20 center=6,12
+rect.contains=true false
+rect.inset=2,3,10,21
+rect.union=Rect(0, 0 - 20, 20)
+color.parse=ff112233
+color.argb=80102030
+color.red=16 g=32 b=48
+text.empty=true false
+text.equals=true false
+text.join=a,b,c
+text.split=[a, b, , ]
+text.html=hi & bye
+END

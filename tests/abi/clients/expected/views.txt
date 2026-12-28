@@ -1,0 +1,32 @@
+view.size=0x0
+view.vis=0 VISIBLE=0 GONE=8
+view.vis2=4 shown=false
+view.vis3=0 shown=true
+view.id=42
+view.tag=mytag
+view.tagKey=tag7 missing=null
+view.desc=desc
+view.alpha=0.5 tx=0
+view.trans=10,20
+view.pad=1,2,3,4
+view.minW=0 minH=0
+view.bgDefault=true
+view.bgNonnull=true
+view.focusable=false clickable=false enabled=true
+measure=100x50 mw=0 sz=100
+layout=10,20,110,70 w=0 h=0
+vg.count=1 idx=0 parent=true
+vg.count2=2 lp=120x80
+vg.afterRemove=1 parentNull=true
+vg.afterClear=0
+fl.margins=1,2,3,4 gravity=-1
+fl.count=1
+ll.orient=1 horizontal=0
+tv.text=Hello size=20 len=5
+tv.color=ff123456
+tv.gravity=17
+tv.maxLines=2147483647 lines=1
+lp.match=-1 wrap=-2
+anim=true
+view.post=true
+END

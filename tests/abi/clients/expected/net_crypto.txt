@@ -1,0 +1,31 @@
+uri.scheme=https host=example.com port=8443 path=/a/b query=x=1 frag=frag
+uri.authority=example.com:8443 rawPath=/a/b
+uri.resolve=https://example.com:8443/c
+uri.normalize=http://a/c
+url.protocol=https host=example.com port=-1 path=/a/b query=x=1
+url.defaultPort=443
+url.relative=https://example.com/a/c?y=2
+b64enc=aGVsbG8=
+b64dec=hello
+b64url=__4D
+sha1=a9993e364706816aba3e25717850c26c9cd0d89d
+random.len=8 int=true
+aes.key=true
+cipher=true
+conn=true type=true
+conn.connectTimeout=0 readTimeout=0
+patterns.phone=true
+patterns.ip=true false
+patterns.domain=true
+jsonarray=6 str=[1,2,3]
+json.nested=20 s=hi
+json.keys=[a, s]
+cal.year=1970 month=0 day=1
+locale=en_US en_US
+number.format=1,234,567
+uuid=123e4567-e89b-12d3-a456-426614174000 msb=1314564453825188563 lsb=-6605018797301088256
+stream=[20, 40]
+stream.sum=10
+msg=5,7,9 obj=true
+msg.copy=5,7
+END

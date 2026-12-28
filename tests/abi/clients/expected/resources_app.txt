@@ -1,0 +1,32 @@
+pref.s=hello i=7 l=123
+pref.f=1.5 b=true set=[x, y]
+pref.all=[b, f, i, l, s, set] contains=true false
+pref.afterRemove=false
+pref.reload=7 gone
+pm=true
+pm.pkg=app.hello
+pm.version=true
+res=true
+res.dm=true true density=true
+res.config=true
+res.color=ff000000
+res.str=OK
+res.dim=true
+res.dimenPx=true
+res.id=17039370 id2=17039370 id3=17039370 okId=17039370
+res.arr=4
+ta.count=2
+ta.hasValue=true
+ta.color=ff008577
+theme=true
+pm.resolve=false
+pm.query=true
+pm.feature.touch=true
+pm.permission=0
+act=true
+act.window2=true
+act.window=true
+act.finishing=false
+act.intent=false
+nm=true
+END

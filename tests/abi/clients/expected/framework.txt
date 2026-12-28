@@ -1,0 +1,28 @@
+modes=CLEAR:0,SRC:1,DST:2,SRC_OVER:3,DST_OVER:4,SRC_IN:5,DST_IN:6,SRC_OUT:7,DST_OUT:8,SRC_ATOP:9,DST_ATOP:10,XOR:11,ADD:12,SCREEN:13,OVERLAY:14,DARKEN:15,LIGHTEN:16,MULTIPLY:17
+modeOf=SRC_OVER
+modeEq=true
+modeCmp=1 2
+timeUnit=SECONDS 3 2000
+vis=0
+log.d=false
+log.priority=
+uptime>=0=true
+elapsed>=0=true
+looper.main=true
+looper.my=true
+thread.main=true
+handler.looper=true
+handler.post=true
+handler.hasMessages=false
+dm.default=1 160 1
+typed.complex=0.00033569336
+typed.apply=10
+typed.coerce=0
+regex.find=true g1=abc g2=123
+regex.matches=true
+regex.replace=a#b#
+regex.split=[x, y, z]
+b64=aGVsbG8= dec=hello
+format=x=7 1.50
+numberFormat=1,234,567
+END

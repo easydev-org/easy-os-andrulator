@@ -1,0 +1,24 @@
+anim=false updates=101 dur=100
+animset=true
+objAnim=true
+compress=true size=266
+bounds=8x6 mime=image/png
+decoded=8x6 pixel=ffff0000
+scaled=4x3
+color.drawable=ff00ff00 boundsInitial=true
+color.bounds=10x10
+gradient=true alpha=255
+statelist=true count=2
+shape=true
+layer.count=2
+inset=true
+handler.post=true
+msg.data=v peek=true
+choreo=true
+act.created=false window=true
+filter.matchAction=true matchCat=null
+intent.type=text/plain text=hello
+intent.hasCategory=false
+intent.flagsAdd=true
+intent.flags=3
+END

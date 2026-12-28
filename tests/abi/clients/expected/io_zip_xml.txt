@@ -1,0 +1,28 @@
+file.exists=true len=12 name=a.txt
+file.canonical=true
+file.lines=[line1, line2]
+buf.first=108 avail=true
+raf.read=LINE1 len=12
+file.rename=true f2exists=true
+file.delete=true exists=false
+data.utf=hello i=7 d=2.5 l=99 z=false
+sw=abcdef
+sr=120,121,-1
+gzip=compress me size=34
+zip.entries=[dir/hello.txt, second.txt]
+zip.bytes=true
+sha256=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+md5=900150983cd24fb0d6963f7d28e17f72
+crc32=3421780262
+date.format=1970-01-01 00:00:00
+decimal.format=3.14
+message.format=Hello World, 42!
+xml.root=root attr=1
+xml.items=2 one,two
+json.name=bob age=30 ok=true
+json.arr=2 x
+json.has=true false opt=def
+urlenc=a+b%26c
+urldec=a b&c
+uri.encode=a%20b
+END

@@ -1,0 +1,27 @@
+list=[a, c] size=2 contains=true get=a
+map={x=3, y=2} size=2 get=3 keys=[x, y]
+set=2 contains=true
+coll.max=3 sorted=[1, 2, 3]
+arrays.sort=1,2,3
+arrays.equals=true false
+arrays.copy=1,2,3,0,0
+arrays.fill=7,7,7
+arrays.binary=1
+arrays.sortObj=a,b
+arrays.range=2,3
+arrays.toString=[1, 2]
+arrays.deep=[[a], [b]]
+collections.unmod=[a, b]
+collections.sort=[1, 2, 3]
+collections.empty=0 0
+collections.singleton=[9]
+collections.reverse=[3, 2, 1]
+collections.max=3
+collections.frequency=2
+objects.equals=true true
+objects.hash=3969
+objects.toString=def
+pair=1,x
+triple=1,2,3
+parcel.int=42 str=hi
+END

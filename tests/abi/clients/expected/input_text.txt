@@ -1,0 +1,28 @@
+me.down=100 evt=120 action=0 masked=0 idx=0
+me.xy=10,20 raw=10,20 pointers=1 id0=0
+me.pointerDown=5 idx=1
+me.copy=15,18 orig=10,20
+me.pp=7,1
+me.pc=1.5,2.5,0.5
+me.axis=10,20
+key.action=0 code=29 unicode=0 repeat=0
+key.consts=66,67,4,24
+key.actionConsts=0,1
+key.meta=1,4096,2
+key.isDown=0 toString=KeyEvent { action=0, keyCode=29 }
+vc.touchSlop=true longPress=true tap=true
+vc.doubleTap=true flick=true maxFling=true
+span.len=11 str=Hello World start=0 end=5
+span.flags=33 count=1
+span.afterRemove=-1
+spanned.consts=33,18,51
+ssb=YYbcdef len=7
+ssb.span=1,3
+ssb.clear=0
+text.split2=a,b,,c
+text.ellipsize=Hello …
+text.truncate=END,MIDDLE
+fm.ascent<0=true descent>0=true spacing=true
+paint.break=true
+paint.measure=true
+END

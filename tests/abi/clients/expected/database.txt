@@ -1,0 +1,24 @@
+mc.count=2 cols=id,name,score
+mc.pos=-1
+mc.first=1,alice,9.5 type2=2 null2=false
+mc.next=2,bob nullScore=true
+mc.moveToNext=false moveToLast=true pos=1
+mc.colidx=1 missing=-1
+mc.getColumnIndexOrThrow=0
+mc.closed=true
+db.isOpen=true path=/tmp/andr_abi_db_test.db
+db.rowId=3 lastRowId=3
+db.cur.count=3 cols=id,name,qty,price
+db.rows=1:apple:3:1.5|2:banana:7:0.25|3:cherry:10:2
+db.agg=3,20
+db.update=1
+db.delete=1
+db.names=[apple, banana]
+db.version=0
+db.version2=3
+db.inTx=false
+db.closed=false
+db.persisted=3
+db.query.count=2
+db.query.first=apple,99
+END

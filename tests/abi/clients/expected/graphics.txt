@@ -1,0 +1,29 @@
+bmp.size=4x3 config=ARGB_8888 byteCount=48 rowBytes=16
+bmp.pixel0=ffff0000 last=ffff0000
+bmp.setPixel=ff00ff00 x=1,y=2=ffff0000
+bmp.getPixels=ffff0000,ff00ff00
+bmp.setPixels=1,4
+bmp.copy=true recycled=false
+canvas.size=20x10
+canvas.pixel0=0 rect=0 circle=0
+canvas.clip=0,0,20,10
+canvas.save=2 count=2 restore=kotlin.Unit
+canvas.matrix.scale=2,2
+canvas.matrix.translate=6,8
+paint.colorFilter=true
+cmf=true
+color.matrix=[0.6065, 0.3575, 0.036, 0, 0, 0.1065, 0.85749996, 0.036, 0, 0, 0.1065, 0.3575, 0.536, 0, 0, 0, 0, 0, 1065353216, 0]
+paint.ascent=true descent=true
+paint.fontSpacing=true measure=true
+paint.alpha=255 rgb=ff112233
+paint.alphaSet=128 color=80112233
+xfer=true
+region.empty=false contains=true bounds=Rect(0, 0 - 10, 10)
+region.unionBounds=Rect(0, 0 - 30, 30)
+matrix.rotate=0,1
+matrix.invert=true identity=false
+matrix.mapRect=0,0,20,40
+sweep=true
+linear=true
+radial=true
+END

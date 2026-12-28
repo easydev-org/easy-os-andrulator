@@ -1,0 +1,22 @@
+ai=5,6,6,8,true,10
+al=7,10,10,11
+ab=false,true,true,true,false
+ar=a,true,b,c
+latch.start=1
+latch.end=0 await=true
+sem.try=true,0,false
+sem.rel=1,true,0
+ft=true,v
+exec=42
+exec.term=true
+tl=3
+tl.remove=null
+chm=2,1,7,true,1
+cow=2,x,true
+q=2,1,1,1
+thread.counter=5
+thread.counter2=8
+pool=t0,t1,t2
+pool.shutdown=true,true
+handler.post=false
+END

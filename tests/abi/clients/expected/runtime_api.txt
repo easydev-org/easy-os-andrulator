@@ -1,0 +1,23 @@
+build.brand=easyos
+build.manufacturer=easyos
+build.model=Andrulator
+build.device=easyos
+build.fingerprint=easyos/andrulator/easyos:15/AP3A/1:user/release-keys
+build.sdk=35 rel=15
+build.codes=24,26,28,29,30,31,33
+data=123,abc,true
+sb=321cbXa len=7 charAt=3
+str=World lower=abc contains=true eq=true
+int.parse=42 hex=255 bin=101 hex=ff
+int.max=2147483647 min=-2147483648 bytes=4
+long.parse=-12345678901 max=9223372036854775807
+bool.parse=true,false
+dbl=1.5 nan=true
+math=5,3,4,3,2,3
+math.pow=1024 sqrt=4
+deque=[a, b, c] peek=a pop=c size=2
+ll=[x, y] first=x remove=y size=1
+treeset=[1, 2, 3] first=1 last=3
+treemap={1=a, 2=b, 3=c} first=1 last=3
+optional=x! empty=false
+END

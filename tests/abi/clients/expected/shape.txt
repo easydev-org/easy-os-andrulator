@@ -1,0 +1,15 @@
+shape_ok=40/40
+Service.super=android.content.ContextWrapper
+TextView.super=android.view.View
+LinearLayout.super=android.view.ViewGroup
+ViewGroup.super=android.view.View
+Activity.super=android.view.ContextThemeWrapper
+Application.super=android.content.ContextWrapper
+Service is Context=true
+Activity is Context=true
+TextView is View=true
+LinearLayout is ViewGroup=true
+SERVICE_IMPL_INTERFACES=[android.content.ComponentCallbacks2]
+VIEW_IFACES_CONTAINS_CALLBACK=true
+TEXTWATCHER_METHODS=[afterTextChanged, beforeTextChanged, onTextChanged]
+END
