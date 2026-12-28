@@ -41,6 +41,39 @@ def is_hook(key):
     return any(rest.startswith(p) for p in HOOK_PREFIXES)
 
 
+def framework_coverage():
+    """Per-package implementation coverage of android.* methods in boot.dex."""
+    boot_path = os.path.join(HERE, "..", "..", "tests", "phase0", "out", "boot.dex")
+    boot = gs.parse_dex_method_bodies(open(boot_path, "rb").read())
+    overlay_path = os.path.join(os.path.dirname(boot_path), "overlay.dex")
+    overlay = {}
+    if os.path.isfile(overlay_path):
+        overlay = gs.parse_dex_method_bodies(open(overlay_path, "rb").read())
+    pkgs = collections.defaultdict(lambda: [0, 0, 0])
+    for k, v in boot.items():
+        if not k.startswith("Landroid/"):
+            continue
+        parts = k[1:].split("/")
+        pkg = "/".join(parts[:2]) if len(parts) > 2 else parts[0]
+        if v == "real":
+            pkgs[pkg][0] += 1
+        elif v == "shallow":
+            pkgs[pkg][1] += 1
+    for k, v in overlay.items():
+        if not k.startswith("Landroid/"):
+            continue
+        parts = k[1:].split("/")
+        pkg = "/".join(parts[:2]) if len(parts) > 2 else parts[0]
+        if v == "shallow":
+            pkgs[pkg][2] += 1
+    out = {}
+    for pkg, (real, shallow, ov) in pkgs.items():
+        total = real + shallow
+        out[pkg] = {"real": real, "shallow": shallow, "overlay_shallow": ov,
+                    "pct": round(100.0 * real / total, 1) if total else 0.0}
+    return out
+
+
 def scan_corpus(corpus):
     per = {}
     total_shallow = collections.Counter()
@@ -130,6 +163,18 @@ def main():
         lines.append("-- top shallow hook methods:")
         for k, n in sorted(hooks.items(), key=lambda kv: -kv[1])[:args.top]:
             lines.append("%8d %s" % (n, k))
+        cov = framework_coverage()
+        tot_real = sum(v["real"] for v in cov.values())
+        tot_shallow = sum(v["shallow"] for v in cov.values())
+        tot_ov = sum(v["overlay_shallow"] for v in cov.values())
+        lines.append("-- framework implementation coverage (android.* boot methods): "
+                     "real=%d shallow=%d pct=%.1f%% overlay_shallow=%d" % (
+                         tot_real, tot_shallow,
+                         100.0 * tot_real / max(1, tot_real + tot_shallow), tot_ov))
+        for pkg in sorted(cov, key=lambda k: -cov[k]["real"]):
+            v = cov[pkg]
+            lines.append("COVERAGE %-24s real=%4d shallow=%4d pct=%5.1f%% overlay=%5d" % (
+                pkg, v["real"], v["shallow"], v["pct"], v["overlay_shallow"]))
         lines.append("-- per APK:")
         for name in sorted(per):
             e = per[name]

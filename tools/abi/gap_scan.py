@@ -261,6 +261,128 @@ def parse_dex_defined(data):
     return set(defs), mkeys, fkeys
 
 
+def parse_dex_method_bodies(data):
+    """Map method key -> ('shallow'|'real'|'abstract'|'native') for class_data methods."""
+    (string_ids_size, string_ids_off, type_ids_size, type_ids_off,
+     proto_ids_size, proto_ids_off, field_ids_size, field_ids_off,
+     method_ids_size, method_ids_off, class_defs_size, class_defs_off) = struct.unpack_from(
+        "<IIIIIIIIIIII", data, 0x38)
+
+    def u32(off):
+        return struct.unpack_from("<I", data, off)[0]
+
+    strings = []
+    for i in range(string_ids_size):
+        off = u32(string_ids_off + 4 * i)
+        _l, p = _uleb128(data, off)
+        end = data.index(b"\x00", p)
+        strings.append(data[p:end].decode("utf-8", "replace"))
+    types = [strings[u32(type_ids_off + 4 * i)] for i in range(type_ids_size)]
+
+    def read_type_list(off):
+        if off == 0:
+            return []
+        n = u32(off)
+        return [types[struct.unpack_from("<H", data, off + 4 + 2 * k)[0]] for k in range(n)]
+
+    protos = []
+    for i in range(proto_ids_size):
+        base = proto_ids_off + 12 * i
+        ret = types[u32(base + 4)]
+        params = read_type_list(u32(base + 8))
+        protos.append("(" + "".join(params) + ")" + ret)
+    methods = []
+    for i in range(method_ids_size):
+        cls_i, proto_i, name_i = struct.unpack_from("<HHI", data, method_ids_off + 8 * i)
+        methods.append((types[cls_i], strings[name_i], protos[proto_i]))
+
+    result = {}
+    for i in range(class_defs_size):
+        base = class_defs_off + 32 * i
+        cdata_off = u32(base + 24)
+        if cdata_off == 0:
+            continue
+        p = cdata_off
+        sf, p = _uleb128(data, p)
+        inf, p = _uleb128(data, p)
+        dm, p = _uleb128(data, p)
+        vm, p = _uleb128(data, p)
+        for _ in range(sf + inf):
+            _d, p = _uleb128(data, p)
+            _a, p = _uleb128(data, p)
+        for count in (dm, vm):
+            idx = 0
+            for _ in range(count):
+                d, p = _uleb128(data, p)
+                acc, p = _uleb128(data, p)
+                code_off, p = _uleb128(data, p)
+                idx += d
+                if idx >= len(methods):
+                    continue
+                c, n2, pr = methods[idx]
+                key = "%s.%s%s" % (c, n2, pr)
+                if acc & 0x0100 and code_off == 0:
+                    result[key] = "native"; continue
+                if acc & 0x0400 and code_off == 0:
+                    result[key] = "abstract"; continue
+                if code_off == 0:
+                    result[key] = "shallow"; continue
+                regs, ins, _outs, _tries = struct.unpack_from("<HHHH", data, code_off)
+                insns_size = u32(code_off + 12)
+                insns = [struct.unpack_from("<H", data, code_off + 16 + 2 * k)[0] for k in range(insns_size)]
+                result[key] = "shallow" if _is_shallow_insns(insns, regs, ins) else "real"
+    return result
+
+
+def _is_shallow_insns(insns, regs, ins):
+    if 6 <= len(insns) <= 10:
+        ops = [x & 0xFF for x in insns]
+        if 0x1A in ops and 0x71 in ops and 0x0C in ops and 0x11 in ops and 0x13 not in ops and 0x14 not in ops:
+            return True
+    if not insns or len(insns) > 6:
+        return False
+    i = 0; saw_ret = False; nonzero = False
+    while i < len(insns):
+        unit = insns[i]; op = unit & 0xFF
+        if op == 0x0B and i == len(insns) - 1:
+            saw_ret = True; i += 1
+        elif op in (0x00, 0x0A, 0x0C):
+            i += 1
+        elif op in (0x0E, 0x0F, 0x10, 0x11):
+            if op == 0x11 and ins > 0:
+                vreg = (unit >> 8) & 0xF
+                if vreg == regs - ins:
+                    return False
+            saw_ret = True; i += 1
+        elif op == 0x12:
+            b = (unit >> 12) & 0xF
+            if b & 0x8:
+                b -= 16
+            if b != 0:
+                nonzero = True
+            i += 1
+        elif op == 0x13:
+            v = insns[i + 1] if i + 1 < len(insns) else 0
+            if v & 0x8000:
+                v -= 0x10000
+            if v != 0:
+                nonzero = True
+            i += 2
+        elif op == 0x14:
+            lo = insns[i + 1] if i + 1 < len(insns) else 0
+            hi = insns[i + 2] if i + 2 < len(insns) else 0
+            if (hi << 16) | lo != 0:
+                nonzero = True
+            i += 3
+        elif op == 0x1A:
+            i += 2
+        elif op in (0x71, 0x72, 0x81):
+            i += 3
+        else:
+            return False
+    return saw_ret and not nonzero
+
+
 def boot_defined(include_overlay=True):
     """(classes, method keys, field keys) defined by our boot framework DEX.
 
