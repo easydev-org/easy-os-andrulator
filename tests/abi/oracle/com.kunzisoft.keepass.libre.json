@@ -1,0 +1,22 @@
+{
+ "launch": {
+  "actions": [],
+  "activity": "com.kunzisoft.keepass.libre/com.kunzisoft.keepass.activities.FileDatabaseSelectActivity",
+  "apk": "com.kunzisoft.keepass.libre.apk",
+  "descs": [
+   "About",
+   "Settings",
+   "About"
+  ],
+  "package": "com.kunzisoft.keepass.libre",
+  "screenshot": "com.kunzisoft.keepass.libre_launch.png",
+  "screenshot_sha": "ef012f58fd4b8b7e",
+  "tag": "launch",
+  "texts": [
+   "KeePass",
+   "DX",
+   "Create new vault",
+   "Open existing vault"
+  ]
+ }
+}

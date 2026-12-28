@@ -1,0 +1,30 @@
+{
+ "launch": {
+  "actions": [],
+  "activity": "de.danoeh.antennapod/.activity.MainActivity",
+  "apk": "de.danoeh.antennapod.apk",
+  "descs": [
+   "Search",
+   "More options",
+   "Home",
+   "Queue",
+   "Inbox",
+   "Subscriptions",
+   "More"
+  ],
+  "package": "de.danoeh.antennapod",
+  "screenshot": "de.danoeh.antennapod_launch.png",
+  "screenshot_sha": "ef012f58fd4b8b7e",
+  "tag": "launch",
+  "texts": [
+   "Home",
+   "Welcome to AntennaPod!",
+   "You are not subscribed to any podcasts yet. Open the menu to add a podcast.",
+   "Home",
+   "Queue",
+   "Inbox",
+   "Subscriptions",
+   "More"
+  ]
+ }
+}

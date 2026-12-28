@@ -1,0 +1,18 @@
+{
+ "launch": {
+  "actions": [],
+  "activity": "org.videolan.vlc/.gui.onboarding.OnboardingActivity",
+  "apk": "org.videolan.vlc.apk",
+  "descs": [],
+  "package": "org.videolan.vlc",
+  "screenshot": "org.videolan.vlc_launch.png",
+  "screenshot_sha": "ef012f58fd4b8b7e",
+  "tag": "launch",
+  "texts": [
+   "Welcome to VLC!",
+   "The free and open source multimedia player",
+   "SKIP",
+   "NEXT"
+  ]
+ }
+}

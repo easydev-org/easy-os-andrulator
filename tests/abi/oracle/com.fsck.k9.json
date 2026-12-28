@@ -1,0 +1,39 @@
+{
+ "click_getstarted": {
+  "actions": [
+   "tap_text:Get started@180,517"
+  ],
+  "activity": "com.fsck.k9/app.k9mail.feature.launcher.FeatureLauncherActivity",
+  "apk": "com.fsck.k9.apk",
+  "descs": [],
+  "package": "com.fsck.k9",
+  "screenshot": "com.fsck.k9_click_getstarted.png",
+  "screenshot_sha": "ef012f58fd4b8b7e",
+  "tag": "click_getstarted",
+  "texts": [
+   "K-9 Mail",
+   "Add Account",
+   "Add an email account",
+   "\u2013 or \u2013",
+   "Sign in with Thundermail",
+   "What is Thundermail?"
+  ]
+ },
+ "launch": {
+  "actions": [],
+  "activity": "com.fsck.k9/app.k9mail.feature.launcher.FeatureLauncherActivity",
+  "apk": "com.fsck.k9.apk",
+  "descs": [],
+  "package": "com.fsck.k9",
+  "screenshot": "com.fsck.k9_launch.png",
+  "screenshot_sha": "ef012f58fd4b8b7e",
+  "tag": "launch",
+  "texts": [
+   "K-9 Mail",
+   "An open source, privacy-focused and ad-free email app for Android.",
+   "Get started",
+   "Import K-9 settings",
+   "Developed by a dedicated team at Thunderbird Technologies Corporation and a global community of volunteers. Proudly part of the Mozilla family."
+  ]
+ }
+}

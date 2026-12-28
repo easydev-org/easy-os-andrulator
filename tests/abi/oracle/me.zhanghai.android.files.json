@@ -1,0 +1,17 @@
+{
+ "launch": {
+  "actions": [],
+  "activity": "me.zhanghai.android.files/.filelist.FileListActivity",
+  "apk": "me.zhanghai.android.files.apk",
+  "descs": [],
+  "package": "me.zhanghai.android.files",
+  "screenshot": "me.zhanghai.android.files_launch.png",
+  "screenshot_sha": "ef012f58fd4b8b7e",
+  "tag": "launch",
+  "texts": [
+   "App needs access to manage all files. Please allow the access in the upcoming system setting.",
+   "Cancel",
+   "OK"
+  ]
+ }
+}

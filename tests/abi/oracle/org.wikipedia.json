@@ -1,0 +1,20 @@
+{
+ "launch": {
+  "actions": [],
+  "activity": "org.wikipedia/.onboarding.InitialOnboardingActivity",
+  "apk": "org.wikipedia.apk",
+  "descs": [
+   "Wikipedia",
+   "Forward"
+  ],
+  "package": "org.wikipedia",
+  "screenshot": "org.wikipedia_launch.png",
+  "screenshot_sha": "ef012f58fd4b8b7e",
+  "tag": "launch",
+  "texts": [
+   "All the world's knowledge",
+   "Wikipedia is a free online encyclopedia with 65 million articles collaboratively written and maintained in more than 300 languages by a community of volunteers.",
+   "Learn more about Wikipedia"
+  ]
+ }
+}

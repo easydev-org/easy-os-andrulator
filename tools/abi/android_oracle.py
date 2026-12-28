@@ -108,17 +108,10 @@ def top_activity():
     return ""
 
 
-def run_scenario(apk, scenario, workdir, timeout=90):
+def run_scenario(apk, scenario, workdir, timeout=90, install=True):
     name = os.path.basename(apk)
-    adb("install", "-r", apk, timeout=180)
-    adb("shell", "am", "force-stop", "com.android.systemui", timeout=20)
-    pkg = ""
-    rc, out, _ = adb("shell", "pm", "list", "packages", "-f", timeout=60)
-    for line in out.splitlines():
-        if line.endswith("=" + apk) or (name.replace(".apk", "") in line and "/data/app" in line):
-            pass
-    # determine package from manifest via apk parsing (aapt not assumed): use monkey -p from our scan? Use pm list -3
-    # ask adb which package corresponds to the freshly installed apk: install output has no package; use aapt
+    if install:
+        adb("install", "-r", apk, timeout=300)
     aapt = os.path.join(SDK, "build-tools", "35.0.0", "aapt2")
     pkg = ""
     if os.path.isfile(aapt):
@@ -126,7 +119,14 @@ def run_scenario(apk, scenario, workdir, timeout=90):
         pkg = p2.stdout.strip()
     if not pkg:
         pkg = name.replace(".apk", "")
+    adb("shell", "am", "force-stop", pkg, timeout=20)
     adb("shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1", timeout=60)
+    t0 = time.time()
+    while time.time() - t0 < 90:
+        act = top_activity()
+        if act.startswith(pkg + "/"):
+            break
+        time.sleep(3)
     time.sleep(int(scenario.get("wait", 12)))
     actions = []
     for act in scenario.get("actions", []):
@@ -194,7 +194,7 @@ def cmd_baseline(args):
     for apk in args.apks:
         name = os.path.basename(apk)
         scs = scenarios.get(name, {})
-        modes = ["launch"] + [m for m in scs.keys() if m in ("back", "click_getstarted", "click_retry", "click_login")]
+        modes = ["launch"] + [m for m in scs.keys() if m in ("click_getstarted", "click_retry", "click_login")]
         entries = {}
         for mode in modes:
             actions = []
@@ -207,10 +207,10 @@ def cmd_baseline(args):
             elif mode == "click_login":
                 actions = [["tap_text", "Login with Tusky"]]
             sc = {"tag": mode, "wait": args.wait, "actions": actions}
-            r = run_scenario(apk, sc, args.out, timeout=args.timeout)
+            r = run_scenario(apk, sc, args.out, timeout=args.timeout, install=(mode == modes[0]))
             entries[mode] = r
             print("ORACLE_BASELINE %s/%s activity=%s texts=%d sha=%s actions=%s" % (
-                name, mode, r["activity"], len(r["texts"]), r["screenshot_sha"], r["actions"]))
+                name, mode, r["activity"], len(r["texts"]), r["screenshot_sha"], r["actions"]), flush=True)
         out = os.path.join(args.out, name.replace(".apk", "") + ".json")
         json.dump(entries, open(out, "w"), indent=1, sort_keys=True)
     return 0

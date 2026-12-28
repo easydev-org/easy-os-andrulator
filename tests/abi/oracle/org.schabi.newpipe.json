@@ -1,0 +1,34 @@
+{
+ "click_retry": {
+  "actions": [
+   "tap_text:Retry:MISS"
+  ],
+  "activity": "com.android.permissioncontroller/.permission.ui.GrantPermissionsActivity",
+  "apk": "org.schabi.newpipe.apk",
+  "descs": [],
+  "package": "org.schabi.newpipe",
+  "screenshot": "org.schabi.newpipe_click_retry.png",
+  "screenshot_sha": "ef012f58fd4b8b7e",
+  "tag": "click_retry",
+  "texts": [
+   "Allow NewPipe to send you notifications?",
+   "ALLOW",
+   "DON\u2019T ALLOW"
+  ]
+ },
+ "launch": {
+  "actions": [],
+  "activity": "com.android.permissioncontroller/.permission.ui.GrantPermissionsActivity",
+  "apk": "org.schabi.newpipe.apk",
+  "descs": [],
+  "package": "org.schabi.newpipe",
+  "screenshot": "org.schabi.newpipe_launch.png",
+  "screenshot_sha": "ef012f58fd4b8b7e",
+  "tag": "launch",
+  "texts": [
+   "Allow NewPipe to send you notifications?",
+   "ALLOW",
+   "DON\u2019T ALLOW"
+  ]
+ }
+}

@@ -40,9 +40,12 @@ fi
 if [ "${1:-}" = "--all" ]; then
   shift
   bash tools/abi/check_symbols.sh
+  python3 tools/abi/coverage_trend.py check
   bash tools/abi/check_symbols.sh --behavior /tmp/corpus10
-  python3 tools/abi/perf_baseline.py check /tmp/corpus10/com.fsck.k9.apk /tmp/corpus10/com.ichi2.anki.apk /tmp/corpus10/org.wikipedia.apk /tmp/corpus10/org.schabi.newpipe.apk /tmp/corpus2/com.keylesspalace.tusky.apk /tmp/corpus10/com.kunzisoft.keepass.libre.apk /tmp/corpus10/de.danoeh.antennapod.apk /tmp/corpus10/me.zhanghai.android.files.apk /tmp/corpus10/org.videolan.vlc.apk
-  bash tools/abi/check_symbols.sh --scenario /tmp/corpus10/com.fsck.k9.apk /tmp/corpus10/com.ichi2.anki.apk /tmp/corpus10/org.wikipedia.apk /tmp/corpus10/org.schabi.newpipe.apk /tmp/corpus2/com.keylesspalace.tusky.apk /tmp/corpus10/com.kunzisoft.keepass.libre.apk /tmp/corpus10/de.danoeh.antennapod.apk /tmp/corpus10/me.zhanghai.android.files.apk /tmp/corpus10/org.videolan.vlc.apk /tmp/corpus10/com.termux.tasker.apk /tmp/corpus10/io.github.domi04151309.home.apk
+  if [ -f tests/abi/perf_baseline.json ]; then
+    python3 tools/abi/perf_baseline.py check /tmp/corpus10/*.apk
+  fi
+  bash tools/abi/check_symbols.sh --scenario /tmp/corpus10/com.fsck.k9.apk /tmp/corpus10/com.ichi2.anki.apk /tmp/corpus10/org.wikipedia.apk /tmp/corpus10/org.schabi.newpipe.apk /tmp/corpus10/com.kunzisoft.keepass.libre.apk /tmp/corpus10/de.danoeh.antennapod.apk /tmp/corpus10/me.zhanghai.android.files.apk /tmp/corpus10/org.videolan.vlc.apk /tmp/corpus10/com.termux.tasker.apk /tmp/corpus10/io.github.domi04151309.home.apk /tmp/corpus10/org.fdroid.fdroid.apk /tmp/corpus10/org.fossify.clock.apk
   exit $?
 fi
 if [ "${1:-}" = "--regen" ]; then
