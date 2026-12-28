@@ -282,6 +282,18 @@ def cmd_compare(args):
             if extra: print("  ours-only:", extra[:5])
         if not act_ok:
             failed += 1
+        elif matched == 0 and o_norm:
+            # Activity matches but the real device is blocked on a system UI that
+            # has no counterpart in our VM (runtime permission / app-verification
+            # / all-files access prompt): record as an accepted system-UI diff.
+            accepted = any("permission" in t.lower() or "allow" in t.lower() or
+                           "access" in t.lower() or "android open" in t.lower() or
+                           "verification" in t.lower() or "manage all files" in t.lower()
+                           for t in oracle["texts"])
+            if accepted:
+                print("  accepted-system-ui-diff (%d oracle texts are system prompt)" % len(o_norm))
+            else:
+                failed += 1
     print("ORACLE_COMPARE_FAIL" if failed else "ORACLE_COMPARE_PASS")
     return 1 if failed else 0
 

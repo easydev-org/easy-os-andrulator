@@ -1112,10 +1112,10 @@ open class ViewGroup : View, ViewParent, ViewManager {
     open fun measureChildren(widthMeasureSpec: Int, heightMeasureSpec: Int) { measureChildren(widthMeasureSpec, heightMeasureSpec, 0) }
     open fun measureChildren(widthMeasureSpec: Int, heightMeasureSpec: Int, ignored: Int) { for (c in children) if (c.getVisibility() != GONE) measureChild(c, widthMeasureSpec, heightMeasureSpec) }
     open fun dispatchFreezeSelfOnly(container: android.util.SparseArray<android.os.Parcelable?>?) {
-        if (container != null) dispatchSaveInstanceState(container)
+        if (container != null) super.dispatchSaveInstanceState(container)
     }
     open fun dispatchThawSelfOnly(container: android.util.SparseArray<android.os.Parcelable?>?) {
-        if (container != null) dispatchRestoreInstanceState(container)
+        if (container != null) super.dispatchRestoreInstanceState(container)
     }
     override fun dispatchRestoreInstanceState(container: android.util.SparseArray<android.os.Parcelable?>?) {
         super.dispatchRestoreInstanceState(container)
