@@ -277,6 +277,15 @@ class PackageManager(private val context: Context?) {
         return out
     }
     fun queryIntentActivities(intent: Intent, flags: Int, userId: Int): MutableList<ResolveInfo> = queryIntentActivities(intent, flags)
+    // API 33+ ResolveInfoFlags overloads (used by androidx + Anki).
+    class ResolveInfoFlags internal constructor(private val raw: Long) {
+        companion object {
+            @JvmStatic fun of(value: Long): ResolveInfoFlags = ResolveInfoFlags(value)
+        }
+        fun toIntFlags(): Int = raw.toInt()
+    }
+    fun resolveActivity(intent: Intent, flags: ResolveInfoFlags): ResolveInfo? = resolveActivity(intent, flags.toIntFlags())
+    fun queryIntentActivities(intent: Intent, flags: ResolveInfoFlags): MutableList<ResolveInfo> = queryIntentActivities(intent, flags.toIntFlags())
     fun queryIntentServices(intent: Intent, flags: Int): MutableList<ResolveInfo> {
         val out = ArrayList<ResolveInfo>()
         val acts = nativeGetActivities()

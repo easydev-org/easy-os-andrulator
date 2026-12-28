@@ -100,6 +100,7 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_class("Ljava/lang/System;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     vm.reg_method("Ljava/lang/System;", "currentTimeMillis", "()J", ACC_PUBLIC | ACC_STATIC, native_current_time_millis);
     vm.reg_method("Ljava/lang/System;", "gc", "()V", ACC_PUBLIC | ACC_STATIC, native_system_gc);
+    vm.reg_method("Ljava/lang/System;", "runFinalization", "()V", ACC_PUBLIC | ACC_STATIC, native_noop);
     vm.reg_method("Ljava/lang/System;", "nanoTime", "()J", ACC_PUBLIC | ACC_STATIC, native_nano_time);
     vm.reg_class("Ljava/lang/SecurityManager;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
     vm.reg_class("Ljava/security/AccessController;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);

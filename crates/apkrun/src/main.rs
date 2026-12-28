@@ -474,7 +474,36 @@ fn main() {
     }
     // activity-alias entries with MAIN/LAUNCHER point at a target activity;
     // the target is the actual entry point (the alias is only a launcher shortcut).
+    // Skip aliases/components disabled via android:enabled (literal false or a
+    // bool resource resolving to false, e.g. LeakCanary's launcher icon).
+    fn disabled_by_enabled_attr(arsc: &andrulator_apk::ResTable, el: &andrulator_apk::AxmlElement) -> bool {
+        let mut val = match el.attr("enabled") { Some(a) => a.value.clone(), None => return false };
+        let mut cur = match &val {
+            AxmlValue::Ref(id) => *id,
+            _ => 0,
+        };
+        if cur == 0 {
+            // also check by resource id 0x0101000e
+            if let Some(a) = el.attrs.iter().find(|a| a.res_id == 0x0101000e) {
+                val = a.value.clone();
+                if let AxmlValue::Ref(id) = &val { cur = *id; }
+            }
+        }
+        for _ in 0..8 {
+            if cur == 0 { break; }
+            match arsc.get_entry(cur) {
+                Some(e) => {
+                    if e.res_type == andrulator_apk::TYPE_REFERENCE && e.data != 0 && e.data != cur { cur = e.data; continue; }
+                    if e.res_type == 0x12 { return e.data == 0; }
+                    return false;
+                }
+                None => break,
+            }
+        }
+        matches!(val, AxmlValue::Bool(false))
+    }
     for alias in app.children_named("activity-alias") {
+        if disabled_by_enabled_attr(&arsc, alias) { continue; }
         let mut is_launcher = false;
         for f in alias.children_named("intent-filter") {
             let has_main = f.children_named("action").any(|a| a.attr("name").map(|v| matches!(&v.value, AxmlValue::String(s) if s == "android.intent.action.MAIN")).unwrap_or(false));

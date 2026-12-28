@@ -247,6 +247,12 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
         // (Nextcloud's Login flow v2 starts polling on ON_START).
         android.app.ActivityThread.currentActivityThread().simulateExternalResult(this, requestCode)
     }
+    fun startActivityIfNeeded(intent: Intent, requestCode: Int): Boolean {
+        if (intent == null) return false
+        startActivity(intent)
+        return lastStartResult != null
+    }
+    fun startActivityIfNeeded(intent: Intent, requestCode: Int, options: Bundle?): Boolean = startActivityIfNeeded(intent, requestCode)
     override fun startActivity(intent: Intent) {
         if (intent == null) return
         val compObj = intent.getComponent()
