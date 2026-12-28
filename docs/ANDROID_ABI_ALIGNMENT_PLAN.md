@@ -365,3 +365,23 @@ ABI surface 完成后，补充“行为可见性”和“交互场景回归”�
 - `tools/abi/perf_baseline.py` + `tests/abi/perf_baseline.json`：9 代表 APK 冷启动墙钟基线
 - `tools/abi/scenario_scan.py` + `tests/abi/scenario_baseline.json.gz`：16 APK × launch/back(/click/type/restart)，prefs 中的时间戳/UUID 归一化
 - 本轮修复：`Drawable.invalidateSelf` 回调、`SharedPreferences` listener/StringSet 持久化、`TextWatcher` 派发、`Activity.finish` 不保存状态、`Activity.onSaveInstanceState` 保存 View 层级、`AbsSavedState`/`View.onSaveInstanceState`、`org.xml.sax`、`CountDownLatch`/`Semaphore`/`CyclicBarrier`/`AtomicReference`/`Atomic*Array`/`ExecutorService` shutdown 状态、`SSLContext.getSupportedSSLParameters`、`TextWatcher`、`Log.isLoggable`、`AccessibilityManager.isEnabled`、`View` 变换/状态属性、`NotificationChannel`/`Notification.Builder` 状态
+
+
+---
+
+## S9 — 环境重置恢复与 P0–P6 进展（2026-12-28）
+
+环境重置后 `/tmp/localrepo` 丢失，从 opencode 会话历史重放全部补丁恢复仓库（commit `41c5370`），并恢复/重建门禁基线：
+
+| 门禁 | 结果 |
+|---|---|
+| SDK android.jar surface | 4464 类 / 39720 方法 / 27095 字段 **100%**；shape 0；constants ok=16787 bad=0 missing=0 |
+| ABI 客户端（android.jar 编译 → d8 → VM 实跑） | **20/20 通过**（含 surface_probe 4443 类/14014 常量） |
+| 框架实现覆盖率（P2） | real=7999 shallow=2175 **78.62%**，overlay_shallow=32300（`coverage_trend.py` 门禁） |
+| 行为覆盖（14-APK 语料） | shallow=199（含 hooks）**stub=0**；`behavior_report.py check` PASS |
+| 场景门禁（14 APK，launch/back/click/type/restart） | `scenario_scan.py check` PASS（时钟文本归一化） |
+| 性能基线（14 APK） | `perf_baseline.py check` PASS（wall 1.1s–9.5s，lit=230400） |
+| 真机 oracle（Android 15 AOSP ATD x86_64 模拟器 TCG） | 7 APK 基线（activity/texts/descs/截图 sha）已入库 `tests/abi/oracle/` |
+| oracle compare（P1 双跑） | K-9 5/5、KeePass 4/4、AntennaPod 8/8、VLC 4/4 activity OK；Files/NewPipe 为系统权限/联网提示差异；Wikipedia 真机进入 onboarding 而我们是主界面（待对齐） |
+
+新工具：`tools/abi/coverage_trend.py`（覆盖率趋势门禁，已接入 `check_symbols.sh --all`）、`tools/abi/android_oracle.py`（真机 UI/截图 oracle + compare）。
