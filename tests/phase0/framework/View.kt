@@ -1111,8 +1111,12 @@ open class ViewGroup : View, ViewParent, ViewManager {
     open fun onRequestFocusInDescendants(direction: Int, previouslyFocusedRect: android.graphics.Rect?): Boolean = false
     open fun measureChildren(widthMeasureSpec: Int, heightMeasureSpec: Int) { measureChildren(widthMeasureSpec, heightMeasureSpec, 0) }
     open fun measureChildren(widthMeasureSpec: Int, heightMeasureSpec: Int, ignored: Int) { for (c in children) if (c.getVisibility() != GONE) measureChild(c, widthMeasureSpec, heightMeasureSpec) }
-    open fun dispatchFreezeSelfOnly(container: android.util.SparseArray<android.os.Parcelable?>?) { }
-    open fun dispatchThawSelfOnly(container: android.util.SparseArray<android.os.Parcelable?>?) { }
+    open fun dispatchFreezeSelfOnly(container: android.util.SparseArray<android.os.Parcelable?>?) {
+        if (container != null) dispatchSaveInstanceState(container)
+    }
+    open fun dispatchThawSelfOnly(container: android.util.SparseArray<android.os.Parcelable?>?) {
+        if (container != null) dispatchRestoreInstanceState(container)
+    }
     override fun dispatchRestoreInstanceState(container: android.util.SparseArray<android.os.Parcelable?>?) {
         super.dispatchRestoreInstanceState(container)
         if (container == null) return

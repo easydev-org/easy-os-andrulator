@@ -84,6 +84,7 @@ open class RippleDrawable : LayerDrawable {
     constructor(color: android.content.res.ColorStateList?) : super()
     constructor(color: android.content.res.ColorStateList?, content: Drawable?, mask: Drawable?) : super(content)
     fun setColor(color: Int) { baseColor = color }
+    fun setColor(color: android.content.res.ColorStateList?) { if (color != null) baseColor = color.getDefaultColor() }
     fun setRadius(r: Float) { }
     fun setMaxRadius(r: Int) { }
 }

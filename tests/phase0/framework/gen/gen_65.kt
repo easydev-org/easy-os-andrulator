@@ -22,7 +22,8 @@ interface OnBackAnimationCallback : OnBackInvokedCallback {
 }
 
 open class OnBackInvokedDispatcher {
+    private val callbacks = java.util.LinkedHashMap<Any?, Int>()
     constructor()
-    open fun registerOnBackInvokedCallback(i: Int, landroidwindowonbackinvokedcallback: Any?): Unit { }
-    open fun unregisterOnBackInvokedCallback(landroidwindowonbackinvokedcallback: Any?): Unit { }
+    open fun registerOnBackInvokedCallback(i: Int, landroidwindowonbackinvokedcallback: Any?): Unit { callbacks.put(landroidwindowonbackinvokedcallback, i) }
+    open fun unregisterOnBackInvokedCallback(landroidwindowonbackinvokedcallback: Any?): Unit { callbacks.remove(landroidwindowonbackinvokedcallback) }
 }
