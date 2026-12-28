@@ -27,7 +27,7 @@
   "fb_hash": "b3f01229fd7df325",
   "lit_pixels": 230400,
   "rc": 0,
-  "wall_ms": 9541
+  "wall_ms": 9636
  },
  "com.termux.tasker.apk": {
   "fb_hash": "407f54a4adeba88e",
@@ -78,9 +78,9 @@
   "wall_ms": 4404
  },
  "org.wikipedia.apk": {
-  "fb_hash": "d09031dd6f1b3d64",
+  "fb_hash": "3f86f48b888cd324",
   "lit_pixels": 230400,
   "rc": 0,
-  "wall_ms": 4242
+  "wall_ms": 4528
  }
 }

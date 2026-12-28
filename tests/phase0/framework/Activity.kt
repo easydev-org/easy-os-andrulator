@@ -277,13 +277,12 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
         val comp = compObj?.getClassName()
         val declared = try { android.content.pm.PackageManager(this).getActivities() } catch (e: Throwable) { emptyArray<String>() }
         val sameApp = comp != null && (comp.startsWith(packageName + ".") || declared.contains(comp))
-        // Same-app sub-activities started for a result (e.g. Nextcloud's
-        // FirstRunActivity onboarding) are deferred: legacy behavior keeps the
-        // caller active. If the caller immediately finishes itself (e.g. VLC's
-        // StartActivity launching OnboardingActivity), the pending target is
-        // launched when the caller finishes.
+        // Same-app sub-activities started for a result are launched immediately
+        // (Android semantics; e.g. Wikipedia's MainActivity launches
+        // InitialOnboardingActivity from onCreate via registerForActivityResult,
+        // and VLC's StartActivity launches OnboardingActivity then finishes).
         if (sameApp) {
-            if (comp != this.javaClass.name) android.app.ActivityThread.currentActivityThread().deferResultStart(this, intent)
+            if (comp != this.javaClass.name) startActivity(intent)
             return
         }
         // External target (e.g. browser/Auth Tab): the current activity leaves
