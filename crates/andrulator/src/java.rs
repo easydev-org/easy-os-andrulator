@@ -6854,6 +6854,7 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/content/res/Resources;", "nativeGetFile", "(I)[B", native_res_get_file);
     vm.register_native("Landroid/content/res/Resources;", "nativeInflateXml", "(I)Ljava/lang/String;", native_res_inflate_xml);
     vm.register_native("Lorg/xmlpull/v1/XmlPullParser;", "nativeParsePlainXml", "(Ljava/lang/String;)Ljava/lang/String;", native_parse_plain_xml);
+    vm.register_native("Ljavax/xml/parsers/DomParser;", "nativeParseDom", "(Ljava/lang/String;)Ljava/lang/String;", native_parse_dom);
     vm.register_native("Landroid/view/LayoutInflater;", "nativeInflate", "(I)Ljava/lang/String;", native_layout_inflate);
     vm.register_native("Landroid/content/res/Resources;", "nativeGetThemeResId", "()I", native_res_theme_id);
     vm.register_native("Landroid/content/res/AssetManager;", "nativeOpen", "(Ljava/lang/String;)[B", native_asset_open);
@@ -7384,6 +7385,12 @@ fn native_get_application_class(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmErr
 fn native_parse_plain_xml(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let raw = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
     let out = crate::xmltext::parse_plain_xml(&raw);
+    let r = vm.alloc_string(&out);
+    Ok(Val::Ref(r))
+}
+fn native_parse_dom(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let raw = vm.str_of(args.get(0).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let out = crate::xmltext::parse_dom(&raw);
     let r = vm.alloc_string(&out);
     Ok(Val::Ref(r))
 }
