@@ -405,8 +405,11 @@ pub fn register(vm: &mut Vm) {
         vm.set_instance_field(a[0].as_ref(), "pos", Val::Int(pos + 1))?;
         Ok(Val::Int(chars[pos as usize] as i32))
     });
+    vm.reg_method("Ljava/io/StringReader;", "read", "([CII)I", ACC_PUBLIC, native_string_reader_read_arr);
+    vm.reg_method("Ljava/io/StringReader;", "read", "([C)I", ACC_PUBLIC, native_string_reader_read_arr_all);
     vm.reg_method("Ljava/io/StringReader;", "close", "()V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/io/StringReader;", "ready", "()Z", ACC_PUBLIC, native_true2);
+
     vm.reg_class("Ljava/io/ObjectInput;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_class("Ljava/io/ObjectOutput;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_class("Ljava/io/NotSerializableException;", Some("Ljava/io/ObjectStreamException;"), &[], ACC_PUBLIC);
@@ -3279,6 +3282,39 @@ fn reader_next(vm: &mut Vm, r: u32) -> Result<i32, VmError> {
         let c = vm.invoke_virtual(inner, "read()I", &[])?.as_int();
         Ok(c)
     }
+}
+fn string_reader_read_into(vm: &mut Vm, r: u32, arr: u32, off: i32, len: i32) -> Result<i32, VmError> {
+    if len <= 0 { return Ok(0); }
+    let s = vm.str_of(vm.get_instance_field(r, "buf").ok().map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    let pos = vm.get_instance_field(r, "pos").map(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+    let chars: Vec<char> = s.chars().collect();
+    if pos >= chars.len() { return Ok(-1); }
+    let n = len.min((chars.len() - pos) as i32) as usize;
+    if arr != 0 {
+        let off = off.max(0) as usize;
+        if let ObjData::Array(ref mut dst) = vm.obj_mut(arr)?.data {
+            let mut i = 0usize;
+            while i < n && off + i < dst.len() {
+                dst[off + i] = Val::Int(chars[pos + i] as i32);
+                i += 1;
+            }
+        }
+    }
+    vm.set_instance_field(r, "pos", Val::Int((pos + n) as i32))?;
+    Ok(n as i32)
+}
+fn native_string_reader_read_arr(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let arr = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let off = args.get(2).map(|v| v.as_int()).unwrap_or(0);
+    let len = args.get(3).map(|v| v.as_int()).unwrap_or(0);
+    Ok(Val::Int(string_reader_read_into(vm, r, arr, off, len)?))
+}
+fn native_string_reader_read_arr_all(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let arr = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let len = match vm.obj(arr) { Ok(o) => match &o.data { ObjData::Array(c) => c.len() as i32, _ => 0 }, Err(_) => 0 };
+    Ok(Val::Int(string_reader_read_into(vm, r, arr, 0, len)?))
 }
 fn native_reader_read(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();

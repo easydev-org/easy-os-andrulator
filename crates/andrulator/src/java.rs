@@ -1401,7 +1401,7 @@ pub fn register_builtins(vm: &mut Vm) {
         vm.reg_method(cls, "put", "(Ljava/lang/Object;)V", ACC_PUBLIC, native_noop);
         vm.reg_method(cls, "poll", "()Ljava/lang/Object;", ACC_PUBLIC, native_al_poll);
         vm.reg_method(cls, "peek", "()Ljava/lang/Object;", ACC_PUBLIC, native_al_peek);
-        vm.reg_method(cls, "take", "()Ljava/lang/Object;", ACC_PUBLIC, native_al_poll);
+        vm.reg_method(cls, "take", "()Ljava/lang/Object;", ACC_PUBLIC, native_queue_take);
         vm.reg_method(cls, "size", "()I", ACC_PUBLIC, native_al_size);
         vm.reg_method(cls, "isEmpty", "()Z", ACC_PUBLIC, native_al_is_empty);
         vm.reg_method(cls, "clear", "()V", ACC_PUBLIC, native_al_clear);
@@ -1893,7 +1893,7 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/util/concurrent/LinkedBlockingDeque;", "offer", "(Ljava/lang/Object;JLjava/util/concurrent/TimeUnit;)Z", ACC_PUBLIC, native_al_add);
     vm.reg_method("Ljava/util/concurrent/LinkedBlockingDeque;", "poll", "()Ljava/lang/Object;", ACC_PUBLIC, native_ad_poll);
     vm.reg_method("Ljava/util/concurrent/LinkedBlockingDeque;", "poll", "(JLjava/util/concurrent/TimeUnit;)Ljava/lang/Object;", ACC_PUBLIC, native_ad_poll);
-    vm.reg_method("Ljava/util/concurrent/LinkedBlockingDeque;", "take", "()Ljava/lang/Object;", ACC_PUBLIC, native_ad_poll);
+    vm.reg_method("Ljava/util/concurrent/LinkedBlockingDeque;", "take", "()Ljava/lang/Object;", ACC_PUBLIC, native_queue_take);
     vm.reg_method("Ljava/util/concurrent/LinkedBlockingDeque;", "put", "(Ljava/lang/Object;)V", ACC_PUBLIC, native_al_add_void);
     vm.reg_class("Ljava/util/concurrent/locks/Lock;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_class("Ljava/util/concurrent/locks/ReentrantLock;", Some("Ljava/lang/Object;"), &["Ljava/util/concurrent/locks/Lock;", "Ljava/io/Serializable;"], ACC_PUBLIC);
@@ -3833,6 +3833,28 @@ fn native_al_list_iterator_at(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.set_instance_field(it, "lastRet", Val::Int(-1))?;
     Ok(Val::Ref(it))
 }
+/// BlockingQueue.take(): unlike poll(), take() blocks when empty. In this
+/// single-threaded VM an inline worker running an endless `while(true) take()`
+/// loop cannot wait for another thread, so abandon it immediately instead of
+/// spinning until the thread step budget is exhausted.
+fn native_queue_take(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let (size, data) = al_state(vm, r);
+    if size <= 0 || data == 0 {
+        if vm.thread_step_deadline != 0 {
+            return Err(VmError::Fatal(String::from("inline thread budget exceeded")));
+        }
+        return Ok(Val::Ref(0));
+    }
+    let first = match vm.obj(data)?.data { crate::vm::ObjData::Array(ref a) => a.first().copied().unwrap_or(Val::Ref(0)), _ => Val::Ref(0) };
+    if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(data)?.data {
+        let n = (size as usize).min(a.len());
+        for i in 1..n { a[i - 1] = a[i]; }
+        if n > 0 { a[n - 1] = Val::Ref(0); }
+    }
+    vm.set_instance_field(r, "size", Val::Int(size - 1))?;
+    Ok(first)
+}
 fn native_al_poll(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
     let (size, data) = al_state(vm, r);
@@ -4670,7 +4692,17 @@ fn native_execute(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
             let _ = vm.set_instance_field(t, "name", Val::Ref(n));
             vm.current_thread = Some(t);
         }
-        if let Err(e) = vm.invoke_virtual(task, "run()V", &[]) {
+        let res = vm.invoke_virtual(task, "run()V", &[]);
+        if let Err(e) = res {
+            // The coordinator loop was aborted while parked in coordinatorWait;
+            // its Java `finally` did not run, so clear coordinatorWaiting or
+            // future kickCoordinator calls will only notify and never start a
+            // worker (leaving connect tasks queued forever).
+            if let Ok(Val::Ref(tr)) = vm.get_instance_field(task, "this$0") {
+                if tr != 0 {
+                    let _ = vm.set_instance_field(tr, "coordinatorWaiting", Val::Int(0));
+                }
+            }
             if vm.throw_trace {
                 let msg = match &e { VmError::Throw(r) => vm.exc_message(*r), VmError::Fatal(s) => s.clone() };
                 vm.log_lines.push(alloc::format!("[executor-throw] {}", msg));
@@ -8154,9 +8186,12 @@ fn register_reflection_natives(vm: &mut Vm) {
     vm.reg_class("Landru/reflect/TypeVariableImpl;", Some("Ljava/lang/Object;"), &["Ljava/lang/reflect/TypeVariable;"], ACC_PUBLIC);
     vm.reg_inst_field("Landru/reflect/TypeVariableImpl;", "name", "Ljava/lang/String;");
     vm.reg_inst_field("Landru/reflect/TypeVariableImpl;", "text", "Ljava/lang/String;");
+    vm.reg_inst_field("Landru/reflect/TypeVariableImpl;", "decl", "Ljava/lang/reflect/GenericDeclaration;");
+    vm.reg_inst_field("Landru/reflect/TypeVariableImpl;", "bounds", "[Ljava/lang/reflect/Type;");
     vm.reg_method("Landru/reflect/TypeVariableImpl;", "getName", "()Ljava/lang/String;", ACC_PUBLIC, native_gtype_varname);
-    vm.reg_method("Landru/reflect/TypeVariableImpl;", "getGenericDeclaration", "()Ljava/lang/reflect/GenericDeclaration;", ACC_PUBLIC, jv_null_ref);
+    vm.reg_method("Landru/reflect/TypeVariableImpl;", "getGenericDeclaration", "()Ljava/lang/reflect/GenericDeclaration;", ACC_PUBLIC, native_gtype_vardecl);
     vm.reg_method("Landru/reflect/TypeVariableImpl;", "getBounds", "()[Ljava/lang/reflect/Type;", ACC_PUBLIC, native_gtype_varbounds);
+    vm.reg_method("Ljava/lang/Class;", "getTypeParameters", "()[Ljava/lang/reflect/TypeVariable;", ACC_PUBLIC, native_class_get_type_parameters);
     for c in ["Landru/reflect/ParameterizedTypeImpl;", "Landru/reflect/GenericArrayTypeImpl;", "Landru/reflect/WildcardTypeImpl;", "Landru/reflect/TypeVariableImpl;"] {
         vm.reg_method(c, "<init>", "()V", ACC_PUBLIC, native_noop);
         vm.reg_method(c, "equals", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_gtype_equals);
@@ -8598,7 +8633,71 @@ fn parse_method_sig(sig: &str) -> Option<(Vec<GType>, Option<GType>)> {
     let ret = if p.peek() == b'V' { p.bump(); None } else { p.parse_type() };
     Some((params, ret))
 }
+fn parse_type_params(sig: &str) -> Vec<(String, Vec<GType>)> {
+    let mut p = SigParser { s: sig.as_bytes(), i: 0 };
+    let mut out = Vec::new();
+    if p.peek() != b'<' { return out; }
+    p.bump();
+    while p.peek() != b'>' && p.peek() != 0 {
+        let mut name = String::new();
+        while p.peek() != b':' && p.peek() != b'>' && p.peek() != 0 { name.push(p.bump() as char); }
+        if name.is_empty() { break; }
+        let mut bounds = Vec::new();
+        if p.peek() == b':' {
+            p.bump();
+            if p.peek() != b':' && p.peek() != b'>' && p.peek() != 0 {
+                if let Some(t) = p.parse_type() { bounds.push(t); }
+            } else {
+                bounds.push(GType::Cls(String::from("Ljava/lang/Object;")));
+            }
+        }
+        while p.peek() == b':' {
+            p.bump();
+            if p.peek() == b':' || p.peek() == b'>' || p.peek() == 0 { break; }
+            match p.parse_type() { Some(t) => bounds.push(t), None => break }
+        }
+        out.push((name, bounds));
+    }
+    if p.peek() == b'>' { p.bump(); }
+    out
+}
+fn class_type_parameters(vm: &mut Vm, desc: &str) -> Result<Val, VmError> {
+    use crate::vm::ObjData;
+    let _ = vm.ensure_hierarchy(desc);
+    let anns = vm.class_info(desc).map(|c| c.class_annotations.clone()).unwrap_or_default();
+    let params = sig_annotation(&anns).map(|sig| parse_type_params(&sig)).unwrap_or_default();
+    let arr = vm.alloc_array("[Ljava/lang/reflect/TypeVariable;", params.len(), Val::Ref(0))?;
+    let decl = vm.alloc_class_obj(desc)?;
+    for (i, (name, bounds)) in params.iter().enumerate() {
+        let o = vm.alloc_obj("Landru/reflect/TypeVariableImpl;")?;
+        let nr = vm.alloc_string(name);
+        vm.set_instance_field(o, "name", Val::Ref(nr))?;
+        let t = vm.alloc_string(name);
+        vm.set_instance_field(o, "text", Val::Ref(t))?;
+        vm.set_instance_field(o, "decl", Val::Ref(decl))?;
+        let b = if bounds.is_empty() { vec![GType::Cls(String::from("Ljava/lang/Object;"))] } else { bounds.clone() };
+        let barr = vm.alloc_array("[Ljava/lang/reflect/Type;", b.len(), Val::Ref(0))?;
+        for (j, bg) in b.iter().enumerate() {
+            let v = gtype_to_val_decl(vm, bg, decl)?;
+            if let ObjData::Array(ref mut av) = vm.obj_mut(barr)?.data { av[j] = v; }
+        }
+        vm.set_instance_field(o, "bounds", Val::Ref(barr))?;
+        if let ObjData::Array(ref mut av) = vm.obj_mut(arr)?.data { av[i] = Val::Ref(o); }
+    }
+    Ok(Val::Ref(arr))
+}
+fn native_class_get_type_parameters(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let desc = vm.class_obj_desc(args[0].as_ref()).unwrap_or_default();
+    if desc.is_empty() {
+        let arr = vm.alloc_array("[Ljava/lang/reflect/TypeVariable;", 0, Val::Ref(0))?;
+        return Ok(Val::Ref(arr));
+    }
+    class_type_parameters(vm, &desc)
+}
 fn gtype_to_val(vm: &mut Vm, g: &GType) -> Result<Val, VmError> {
+    gtype_to_val_decl(vm, g, 0)
+}
+fn gtype_to_val_decl(vm: &mut Vm, g: &GType, decl: u32) -> Result<Val, VmError> {
     use crate::vm::ObjData;
     let txt = |vm: &mut Vm, s: String| { let r = vm.alloc_string(&s); Val::Ref(r) };
     match g {
@@ -8609,7 +8708,7 @@ fn gtype_to_val(vm: &mut Vm, g: &GType) -> Result<Val, VmError> {
             vm.set_instance_field(o, "raw", Val::Ref(rv))?;
             let arr = vm.alloc_array("[Ljava/lang/reflect/Type;", args.len(), Val::Ref(0))?;
             for (i, a) in args.iter().enumerate() {
-                let v = gtype_to_val(vm, a)?;
+                let v = gtype_to_val_decl(vm, a, decl)?;
                 if let ObjData::Array(ref mut av) = vm.obj_mut(arr)?.data { av[i] = v; }
             }
             vm.set_instance_field(o, "args", Val::Ref(arr))?;
@@ -8619,7 +8718,7 @@ fn gtype_to_val(vm: &mut Vm, g: &GType) -> Result<Val, VmError> {
         }
         GType::Arr(c) => {
             let o = vm.alloc_obj("Landru/reflect/GenericArrayTypeImpl;")?;
-            let cv = gtype_to_val(vm, c)?;
+            let cv = gtype_to_val_decl(vm, c, decl)?;
             vm.set_instance_field(o, "component", cv)?;
             let t = txt(vm, gtype_name(g));
             vm.set_instance_field(o, "text", t)?;
@@ -8630,7 +8729,7 @@ fn gtype_to_val(vm: &mut Vm, g: &GType) -> Result<Val, VmError> {
             let mk = |vm: &mut Vm, xs: &[GType]| -> Result<Val, VmError> {
                 let arr = vm.alloc_array("[Ljava/lang/reflect/Type;", xs.len(), Val::Ref(0))?;
                 for (i, a) in xs.iter().enumerate() {
-                    let v = gtype_to_val(vm, a)?;
+                    let v = gtype_to_val_decl(vm, a, decl)?;
                     if let ObjData::Array(ref mut av) = vm.obj_mut(arr)?.data { av[i] = v; }
                 }
                 Ok(Val::Ref(arr))
@@ -8648,6 +8747,7 @@ fn gtype_to_val(vm: &mut Vm, g: &GType) -> Result<Val, VmError> {
             vm.set_instance_field(o, "name", Val::Ref(nr))?;
             let t = txt(vm, n.clone());
             vm.set_instance_field(o, "text", t)?;
+            if decl != 0 { vm.set_instance_field(o, "decl", Val::Ref(decl))?; }
             Ok(Val::Ref(o))
         }
     }
@@ -8661,7 +8761,8 @@ fn class_sig_types(vm: &mut Vm, desc: &str) -> Option<Vec<GType>> {
 }
 fn class_generic_super(vm: &mut Vm, desc: &str) -> Result<Val, VmError> {
     if let Some(types) = class_sig_types(vm, desc) {
-        return gtype_to_val(vm, &types[0]);
+        let decl = vm.alloc_class_obj(desc)?;
+        return gtype_to_val_decl(vm, &types[0], decl);
     }
     match vm.superclass_of(desc) {
         Some(s) => Ok(Val::Ref(vm.alloc_class_obj(&s)?)),
@@ -8672,9 +8773,10 @@ fn class_generic_ifaces(vm: &mut Vm, desc: &str) -> Result<Val, VmError> {
     use crate::vm::ObjData;
     if let Some(types) = class_sig_types(vm, desc) {
         if types.len() > 1 {
+            let decl = vm.alloc_class_obj(desc)?;
             let arr = vm.alloc_array("[Ljava/lang/reflect/Type;", types.len() - 1, Val::Ref(0))?;
             for (i, t) in types[1..].iter().enumerate() {
-                let v = gtype_to_val(vm, t)?;
+                let v = gtype_to_val_decl(vm, t, decl)?;
                 if let ObjData::Array(ref mut av) = vm.obj_mut(arr)?.data { av[i] = v; }
             }
             return Ok(Val::Ref(arr));
@@ -8705,7 +8807,10 @@ fn native_field_generic_type(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> 
     let anns = vm.class_info(&dc).and_then(|c| c.field_annotations.get(&name).cloned()).unwrap_or_default();
     if let Some(sig) = sig_annotation(&anns) {
         let mut p = SigParser { s: sig.as_bytes(), i: 0 };
-        if let Some(g) = p.parse_type() { return gtype_to_val(vm, &g); }
+        if let Some(g) = p.parse_type() {
+            let decl = vm.alloc_class_obj(&dc).unwrap_or(0);
+            return gtype_to_val_decl(vm, &g, decl);
+        }
     }
     native_field_type(vm, args)
 }
@@ -8717,19 +8822,21 @@ fn method_generic_sig(vm: &mut Vm, r: u32) -> Option<(Vec<GType>, Option<GType>)
     parse_method_sig(&sig)
 }
 fn native_method_generic_return(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let (dc, _) = method_fields(vm, args[0].as_ref());
     if let Some((_, Some(ret))) = method_generic_sig(vm, args[0].as_ref()) {
-        if !matches!(ret, GType::Cls(ref d) if d == "Ljava/lang/Object;") || true {
-            return gtype_to_val(vm, &ret);
-        }
+        let decl = vm.alloc_class_obj(&dc).unwrap_or(0);
+        return gtype_to_val_decl(vm, &ret, decl);
     }
     native_method_return_type(vm, args)
 }
 fn native_method_generic_params(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     use crate::vm::ObjData;
+    let (dc, _) = method_fields(vm, args[0].as_ref());
     if let Some((params, _)) = method_generic_sig(vm, args[0].as_ref()) {
+        let decl = vm.alloc_class_obj(&dc).unwrap_or(0);
         let arr = vm.alloc_array("[Ljava/lang/reflect/Type;", params.len(), Val::Ref(0))?;
         for (i, g) in params.iter().enumerate() {
-            let v = gtype_to_val(vm, g)?;
+            let v = gtype_to_val_decl(vm, g, decl)?;
             if let ObjData::Array(ref mut av) = vm.obj_mut(arr)?.data { av[i] = v; }
         }
         return Ok(Val::Ref(arr));
@@ -8767,7 +8874,16 @@ fn native_gtype_lower(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 fn native_gtype_varname(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     vm.get_instance_field(args[0].as_ref(), "name")
 }
-fn native_gtype_varbounds(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+fn native_gtype_vardecl(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    match vm.get_instance_field(args[0].as_ref(), "decl") {
+        Ok(v) => Ok(v),
+        Err(_) => Ok(Val::Ref(0)),
+    }
+}
+fn native_gtype_varbounds(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    if let Ok(Val::Ref(b)) = vm.get_instance_field(args[0].as_ref(), "bounds") {
+        if b != 0 { return Ok(Val::Ref(b)); }
+    }
     let arr = vm.alloc_array("[Ljava/lang/reflect/Type;", 1, Val::Ref(0))?;
     let o = vm.alloc_class_obj("Ljava/lang/Object;")?;
     if let crate::vm::ObjData::Array(ref mut av) = vm.obj_mut(arr)?.data { av[0] = Val::Ref(o); }
@@ -8780,6 +8896,19 @@ fn native_gtype_equals(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     if b == 0 { return Ok(Val::Int(0)); }
     let ca = vm.class_of(a).map(String::from).unwrap_or_default();
     let cb = vm.class_of(b).map(String::from).unwrap_or_default();
+    if ca == "Landru/reflect/TypeVariableImpl;" && cb == "Landru/reflect/TypeVariableImpl;" {
+        let na = vm.get_instance_field(a, "name").ok().map(|v| v.as_ref()).unwrap_or(0);
+        let nb = vm.get_instance_field(b, "name").ok().map(|v| v.as_ref()).unwrap_or(0);
+        let same_name = na == nb || (na != 0 && nb != 0 && vm.str_of(na) == vm.str_of(nb));
+        if !same_name { return Ok(Val::Int(0)); }
+        let da = vm.get_instance_field(a, "decl").ok().map(|v| v.as_ref()).unwrap_or(0);
+        let db = vm.get_instance_field(b, "decl").ok().map(|v| v.as_ref()).unwrap_or(0);
+        let same_decl = da == db || (da != 0 && db != 0 && match (vm.class_obj_desc(da), vm.class_obj_desc(db)) {
+            (Some(x), Some(y)) => x == y,
+            _ => false,
+        });
+        return Ok(Val::Int(if same_name && same_decl { 1 } else { 0 }));
+    }
     if ca.starts_with("Landru/reflect/") || cb.starts_with("Landru/reflect/") {
         return Ok(Val::Int(if ca == cb && gtype_text(vm, a) == gtype_text(vm, b) { 1 } else { 0 }));
     }

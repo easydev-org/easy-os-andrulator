@@ -88,7 +88,7 @@ open class ActivityThread {
         val prevThread = Looper.nativeEnterMainThread()
         try {
             val prev = getTopActivity()
-            if (prev != null && prev !== target) { prev.markLifecycle("pause"); prev.onPause() }
+            if (prev != null && prev !== target) { deliverPause(prev) }
             // The new activity's window/decor is attached before onCreate, just like attach().
             target.setThemeFromManifest()
             target.registerWithWindowManager()
@@ -102,6 +102,10 @@ open class ActivityThread {
             deliverCreate(target)
             deliverStart(target)
             deliverResume(target)
+            // On Android the previous activity is stopped once the new one is
+            // resumed (it is no longer visible). Keep Application lifecycle
+            // counters (ProcessLifecycleOwner) consistent with that.
+            if (prev != null && prev !== target && !prev.isDestroyed()) { deliverStop(prev) }
             val root = target.rootView
             if (root != null) root.dispatchWindowFocusChanged(true)
             target.onWindowFocusChanged(true)
@@ -112,6 +116,23 @@ open class ActivityThread {
         }
     }
 
+    /** Simulate launching an external activity (browser/Auth Tab) from `a`:
+     *  pause+stop then return to foreground on the next main-looper turn. */
+    fun simulateExternalResult(a: Activity, requestCode: Int) {
+        if (getTopActivity() !== a) return
+        deliverPause(a)
+        deliverStop(a)
+        val r: Runnable = Runnable {
+            if (!a.isDestroyed() && !a.isFinishing() && getTopActivity() === a) {
+                deliverStart(a)
+                deliverResume(a)
+            }
+            a.onActivityResult(requestCode, Activity.RESULT_CANCELED, null)
+        }
+        // Delay the return past lifecycle-process's 700ms pause/stop timeout so
+        // ProcessLifecycleOwner observes ON_STOP then ON_START on return.
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(r, 1000)
+    }
     fun deliverCreate(a: Activity) {
         a.markLifecycle("create")
         val app = ActivityThread.currentActivityThread().application()
@@ -429,14 +450,14 @@ open class ActivityThread {
                 val parts = entry.split("|")
                 if (parts.size < 2) continue
                 // androidx.startup.InitializationProvider dispatches all declared
-                // initializers through its own metadata; our runtime only needs
-                // WorkManager's initializer (emoji/lifecycle/profile-installer
-                // initializers are no-ops here and their android.app startup
-                // side effects are not emulated). Skip providers with no
-                // supported initializer to avoid running heavy unrelated code.
+                // initializers through its own metadata. Run it when it declares
+                // WorkManager (WorkManager setup) or ProcessLifecycleInitializer
+                // (androidx.lifecycle ProcessLifecycleOwner, which apps such as
+                // Nextcloud use for ON_START polling). Skip when neither is
+                // declared to avoid running heavy unrelated startup code.
                 if (parts[0].contains("androidx.startup.InitializationProvider")) {
                     val meta = if (parts.size >= 3) parts[2] else ""
-                    if (!meta.contains("androidx.work.WorkManagerInitializer")) continue
+                    if (!meta.contains("androidx.work.WorkManagerInitializer") && !meta.contains("androidx.lifecycle.ProcessLifecycleInitializer")) continue
                 }
                 val full = parts[0]
                 val slash = full.indexOf("/")

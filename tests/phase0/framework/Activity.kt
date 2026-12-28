@@ -223,6 +223,25 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
     override fun onCreateView(name: String, context: Context, attrs: android.util.AttributeSet?): View? = null
     override fun onCreateView(parent: View?, name: String, context: Context, attrs: android.util.AttributeSet?): View? = null
     var lastStartResult: String? = null
+    fun startActivityForResult(intent: Intent, requestCode: Int) {
+        startActivityForResult(intent, requestCode, null)
+    }
+    fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        if (intent == null) return
+        val compObj = intent.getComponent()
+        val comp = compObj?.getClassName()
+        val declared = try { android.content.pm.PackageManager(this).getActivities() } catch (e: Throwable) { emptyArray<String>() }
+        val sameApp = comp != null && (comp.startsWith(packageName + ".") || declared.contains(comp))
+        // Same-app sub-activities started for a result (e.g. FirstRunActivity
+        // onboarding) are not launched here; legacy behavior keeps the caller
+        // active. External targets proceed below.
+        if (sameApp) return
+        // External target (e.g. browser/Auth Tab): the current activity leaves
+        // the foreground and returns when the external UI finishes. Simulate
+        // that lifecycle so ProcessLifecycleOwner dispatches ON_START again
+        // (Nextcloud's Login flow v2 starts polling on ON_START).
+        android.app.ActivityThread.currentActivityThread().simulateExternalResult(this, requestCode)
+    }
     override fun startActivity(intent: Intent) {
         if (intent == null) return
         val compObj = intent.getComponent()
