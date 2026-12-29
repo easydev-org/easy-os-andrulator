@@ -1,0 +1,15 @@
+act.title=Hello
+act.child=false finishing=false
+app.perm=-1
+pi.finished=1 sender=true
+remoteAction=title,desc enabled=false showIcon=false
+remoteInput=key1,Reply,true choices=2
+remoteInput.results=hello
+person=Alice,k bot=true important=true
+group=g1,Group blocked=false
+opts=10 bundle=true
+uimode=1
+role=false,false
+job=0
+dialog=false
+END

@@ -69,7 +69,12 @@ HOOK_PREFIXES = ("onViewAdded", "onViewRemoved", "onVisibilityChanged", "onFinis
                  "delete(", "getType(", "insert(", "query(", "update(",
                  # ComponentCallbacks / PackageInstaller.SessionCallback hooks
                  "onLowMemory(", "onTrimMemory(", "onActiveChanged(", "onBadgingChanged(",
-                 "onCreated(", "onProgressChanged(")
+                 "onCreated(", "onProgressChanged(",
+                 # App-level overridable callbacks (base impls are no-ops on Android)
+                 "onFragment", "onActivityDestroyed(", "onActivityPaused(", "onActivityResumed(",
+                 "onActivitySaveInstanceState(", "onActivityStarted(", "onActivityStopped(",
+                 "onTouchEvent(", "setApplicationContext(", "onHandleIntent(", "onBind(",
+                 "onSharedElementsReady(")
 
 
 def is_hook(key):

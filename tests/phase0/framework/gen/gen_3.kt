@@ -8,21 +8,26 @@ open class ActionBar {
 
 open class ActivityOptions {
     constructor()
-    open fun getLaunchBounds(): android.graphics.Rect = Stub.make("Landroid/graphics/Rect;", 2) as android.graphics.Rect
-    open fun requestUsageTimeReport(landroidapppendingintent: android.app.PendingIntent): Unit { }
-    open fun setLaunchBounds(landroidgraphicsrect: android.graphics.Rect): android.app.ActivityOptions = Stub.make("Landroid/app/ActivityOptions;", 2) as android.app.ActivityOptions
-    open fun setShareIdentityEnabled(z: Boolean): android.app.ActivityOptions = Stub.make("Landroid/app/ActivityOptions;", 2) as android.app.ActivityOptions
-    open fun toBundle(): android.os.Bundle = Stub.make("Landroid/os/Bundle;", 2) as android.os.Bundle
-    open fun update(landroidappactivityoptions: android.app.ActivityOptions): Unit { }
+    open fun getLaunchBounds(): android.graphics.Rect? = launchBoundsValue
+    private var usageTimeReport: android.app.PendingIntent? = null
+    private var launchBoundsValue: android.graphics.Rect? = null
+    open fun requestUsageTimeReport(pendingIntent: android.app.PendingIntent?) { usageTimeReport = pendingIntent }
+    fun getUsageTimeReport(): android.app.PendingIntent? = usageTimeReport
+    private var shareIdentity: Boolean = true
+    private var bundleValue: android.os.Bundle = android.os.Bundle()
+    open fun setLaunchBounds(rect: android.graphics.Rect?): android.app.ActivityOptions { launchBoundsValue = rect; return this }
+    open fun setShareIdentityEnabled(z: Boolean): android.app.ActivityOptions { shareIdentity = z; return this }
+    open fun toBundle(): android.os.Bundle = bundleValue
+    open fun update(other: android.app.ActivityOptions?) { if (other != null) { launchBoundsValue = other.launchBoundsValue; shareIdentity = other.shareIdentity; usageTimeReport = other.usageTimeReport } }
     companion object {
-        @JvmStatic fun makeBasic(): android.app.ActivityOptions = Stub.make("Landroid/app/ActivityOptions;", 3) as android.app.ActivityOptions
-        @JvmStatic fun makeClipRevealAnimation(landroidviewview: android.view.View, i: Int, i2: Int, i3: Int, i4: Int): android.app.ActivityOptions = Stub.make("Landroid/app/ActivityOptions;", 3) as android.app.ActivityOptions
-        @JvmStatic fun makeCustomAnimation(landroidcontentcontext: android.content.Context, i: Int, i2: Int): android.app.ActivityOptions = Stub.make("Landroid/app/ActivityOptions;", 3) as android.app.ActivityOptions
-        @JvmStatic fun makeScaleUpAnimation(landroidviewview: android.view.View, i: Int, i2: Int, i3: Int, i4: Int): android.app.ActivityOptions = Stub.make("Landroid/app/ActivityOptions;", 3) as android.app.ActivityOptions
-        @JvmStatic fun makeSceneTransitionAnimation(landroidappactivity: android.app.Activity, landroidviewview: android.view.View, ljavalangstring: String): android.app.ActivityOptions = Stub.make("Landroid/app/ActivityOptions;", 3) as android.app.ActivityOptions
-        @JvmStatic fun makeSceneTransitionAnimation(landroidappactivity: android.app.Activity, landroidutilpair: Array<Any?>): android.app.ActivityOptions = Stub.make("Landroid/app/ActivityOptions;", 3) as android.app.ActivityOptions
-        @JvmStatic fun makeTaskLaunchBehind(): android.app.ActivityOptions = Stub.make("Landroid/app/ActivityOptions;", 3) as android.app.ActivityOptions
-        @JvmStatic fun makeThumbnailScaleUpAnimation(landroidviewview: android.view.View, landroidgraphicsbitmap: android.graphics.Bitmap, i: Int, i2: Int): android.app.ActivityOptions = Stub.make("Landroid/app/ActivityOptions;", 3) as android.app.ActivityOptions
+        @JvmStatic fun makeBasic(): android.app.ActivityOptions = ActivityOptions()
+        @JvmStatic fun makeClipRevealAnimation(view: android.view.View?, i: Int, i2: Int, i3: Int, i4: Int): android.app.ActivityOptions = ActivityOptions()
+        @JvmStatic fun makeCustomAnimation(context: android.content.Context?, i: Int, i2: Int): android.app.ActivityOptions = ActivityOptions()
+        @JvmStatic fun makeScaleUpAnimation(view: android.view.View?, i: Int, i2: Int, i3: Int, i4: Int): android.app.ActivityOptions = ActivityOptions()
+        @JvmStatic fun makeSceneTransitionAnimation(activity: android.app.Activity?, view: android.view.View?, name: String?): android.app.ActivityOptions = ActivityOptions()
+        @JvmStatic fun makeSceneTransitionAnimation(activity: android.app.Activity?, pairs: Array<Any?>?): android.app.ActivityOptions = ActivityOptions()
+        @JvmStatic fun makeTaskLaunchBehind(): android.app.ActivityOptions = ActivityOptions()
+        @JvmStatic fun makeThumbnailScaleUpAnimation(view: android.view.View?, bitmap: android.graphics.Bitmap?, i: Int, i2: Int): android.app.ActivityOptions = ActivityOptions()
     }
 }
 
@@ -382,9 +387,13 @@ open class FragmentTransaction {
 }
 
 open class GrammaticalInflectionManager {
+    private var genderValue: Int = 0
+    private var requestedGender: Int = 0
     constructor()
-    open fun getApplicationGrammaticalGender(): Int = 0
-    open fun setRequestedApplicationGrammaticalGender(i: Int): Unit { }
+    open fun getApplicationGrammaticalGender(): Int = genderValue
+    open fun setRequestedApplicationGrammaticalGender(i: Int) { requestedGender = i }
+    fun getRequestedApplicationGrammaticalGender(): Int = requestedGender
+    fun setApplicationGrammaticalGender(g: Int) { genderValue = g }
 }
 
 open class KeyguardManager {
@@ -460,56 +469,110 @@ open class NotificationChannel {
 }
 
 open class NotificationChannelGroup {
-    constructor(ljavalangstring: String, ljavalangcharsequence: CharSequence)
-    open fun getChannels(): MutableList<Any?> = Stub.make("Ljava/util/List;", 2) as MutableList<Any?>
-    open fun getDescription(): String = ""
-    open fun getId(): String = ""
-    open fun getName(): CharSequence = Stub.make("Ljava/lang/CharSequence;", 2) as CharSequence
-    open fun isBlocked(): Boolean = false
-    open fun setDescription(ljavalangstring: String): Unit { }
+    private var idValue: String = ""
+    private var nameValue: CharSequence = ""
+    private var descriptionValue: String? = null
+    private var blockedValue: Boolean = false
+    private val channels: MutableList<Any?> = ArrayList()
+    constructor(id: String, name: CharSequence) { idValue = id; nameValue = name }
+    open fun getChannels(): MutableList<Any?> = channels
+    open fun getDescription(): String? = descriptionValue
+    open fun getId(): String = idValue
+    open fun getName(): CharSequence = nameValue
+    open fun isBlocked(): Boolean = blockedValue
+    open fun setBlocked(b: Boolean) { blockedValue = b }
+    open fun setDescription(description: String?) { descriptionValue = description }
 }
 
 open class PendingIntent {
     private var canceled: Boolean = false
+    private var intentValue: android.content.Intent? = null
+    private var requestCode: Int = 0
+    private var flagsValue: Int = 0
+    private var senderValue: android.content.IntentSender? = null
+    private var sendCount: Int = 0
+    private var lastSendCode: Int = 0
+    private var lastSendIntent: android.content.Intent? = null
+    private var lastOnFinished: OnFinished? = null
+    private var lastHandler: android.os.Handler? = null
+    private var lastResultData: String? = null
+    private var lastResultExtras: android.os.Bundle? = null
     constructor()
+    internal constructor(intent: android.content.Intent?, requestCode: Int, flags: Int) {
+        intentValue = intent; this.requestCode = requestCode; flagsValue = flags
+    }
     open fun cancel() { canceled = true }
-    open fun getIntentSender(): android.content.IntentSender = Stub.make("Landroid/content/IntentSender;", 2) as android.content.IntentSender
-    open fun send(i: Int, landroidapppendingintentonfinished: android.app.PendingIntent.OnFinished, landroidoshandler: android.os.Handler): Unit { }
-    open fun send(landroidcontentcontext: android.content.Context, i: Int, landroidcontentintent: android.content.Intent, landroidapppendingintentonfinished: android.app.PendingIntent.OnFinished, landroidoshandler: android.os.Handler, ljavalangstring: String, landroidosbundle: android.os.Bundle): Unit { }
+    fun isCanceled(): Boolean = canceled
+    open fun getIntentSender(): android.content.IntentSender { var s = senderValue; if (s == null) { s = android.content.IntentSender(); senderValue = s }; return s }
+    open fun getIntent(): android.content.Intent? = intentValue
+    fun getRequestCode(): Int = requestCode
+    open fun send(code: Int, onFinished: OnFinished?, handler: android.os.Handler?) {
+        sendCount++; lastSendCode = code; lastOnFinished = onFinished; lastHandler = handler
+        if (!canceled) { try { onFinished?.onSendFinished(this, intentValue, 0, null, null) } catch (e: Throwable) { } }
+    }
+    open fun send(context: android.content.Context?, code: Int, intent: android.content.Intent?, onFinished: OnFinished?, handler: android.os.Handler?, requiredPermission: String?, options: android.os.Bundle?) {
+        sendCount++; lastSendCode = code; lastSendIntent = intent; lastOnFinished = onFinished; lastHandler = handler
+        lastResultExtras = options
+        if (!canceled) { try { onFinished?.onSendFinished(this, intent, 0, null, options) } catch (e: Throwable) { } }
+    }
+    fun getSendCount(): Int = sendCount
+    fun getLastSendCode(): Int = lastSendCode
+    fun getLastSendIntent(): android.content.Intent? = lastSendIntent
+    fun getLastOnFinished(): OnFinished? = lastOnFinished
+    fun getLastHandler(): android.os.Handler? = lastHandler
     companion object {
-        @JvmStatic fun getActivities(landroidcontentcontext: android.content.Context, i: Int, landroidcontentintent: Array<Any?>, i2: Int): android.app.PendingIntent = Stub.make("Landroid/app/PendingIntent;", 3) as android.app.PendingIntent
-        @JvmStatic fun getActivities(landroidcontentcontext: android.content.Context, i: Int, landroidcontentintent: Array<Any?>, i2: Int, landroidosbundle: android.os.Bundle): android.app.PendingIntent = Stub.make("Landroid/app/PendingIntent;", 3) as android.app.PendingIntent
-        @JvmStatic fun getActivity(landroidcontentcontext: android.content.Context, i: Int, landroidcontentintent: android.content.Intent, i2: Int): android.app.PendingIntent = Stub.make("Landroid/app/PendingIntent;", 3) as android.app.PendingIntent
-        @JvmStatic fun getActivity(landroidcontentcontext: android.content.Context, i: Int, landroidcontentintent: android.content.Intent, i2: Int, landroidosbundle: android.os.Bundle): android.app.PendingIntent = Stub.make("Landroid/app/PendingIntent;", 3) as android.app.PendingIntent
-        @JvmStatic fun getBroadcast(landroidcontentcontext: android.content.Context, i: Int, landroidcontentintent: android.content.Intent, i2: Int): android.app.PendingIntent = Stub.make("Landroid/app/PendingIntent;", 3) as android.app.PendingIntent
-        @JvmStatic fun getForegroundService(landroidcontentcontext: android.content.Context, i: Int, landroidcontentintent: android.content.Intent, i2: Int): android.app.PendingIntent = Stub.make("Landroid/app/PendingIntent;", 3) as android.app.PendingIntent
-        @JvmStatic fun getService(landroidcontentcontext: android.content.Context, i: Int, landroidcontentintent: android.content.Intent, i2: Int): android.app.PendingIntent = Stub.make("Landroid/app/PendingIntent;", 3) as android.app.PendingIntent
+        @JvmStatic fun getActivities(context: android.content.Context?, requestCode: Int, intents: Array<android.content.Intent>?, flags: Int): android.app.PendingIntent = PendingIntent(intents?.firstOrNull(), requestCode, flags)
+        @JvmStatic fun getActivities(context: android.content.Context?, requestCode: Int, intents: Array<android.content.Intent>?, flags: Int, options: android.os.Bundle?): android.app.PendingIntent = PendingIntent(intents?.firstOrNull(), requestCode, flags)
+        @JvmStatic fun getActivity(context: android.content.Context?, requestCode: Int, intent: android.content.Intent?, flags: Int): android.app.PendingIntent = PendingIntent(intent, requestCode, flags)
+        @JvmStatic fun getActivity(context: android.content.Context?, requestCode: Int, intent: android.content.Intent?, flags: Int, options: android.os.Bundle?): android.app.PendingIntent = PendingIntent(intent, requestCode, flags)
+        @JvmStatic fun getBroadcast(context: android.content.Context?, requestCode: Int, intent: android.content.Intent?, flags: Int): android.app.PendingIntent = PendingIntent(intent, requestCode, flags)
+        @JvmStatic fun getForegroundService(context: android.content.Context?, requestCode: Int, intent: android.content.Intent?, flags: Int): android.app.PendingIntent = PendingIntent(intent, requestCode, flags)
+        @JvmStatic fun getService(context: android.content.Context?, requestCode: Int, intent: android.content.Intent?, flags: Int): android.app.PendingIntent = PendingIntent(intent, requestCode, flags)
     }
 
     open class OnFinished {
+        private var finishedCount: Int = 0
+        private var lastCode: Int = -1
+        private var lastIntent: android.content.Intent? = null
+        private var lastData: String? = null
+        private var lastExtras: android.os.Bundle? = null
         constructor()
-        open fun onSendFinished(landroidapppendingintent: android.app.PendingIntent, landroidcontentintent: android.content.Intent, i: Int, ljavalangstring: String, landroidosbundle: android.os.Bundle): Unit { }
+        open fun onSendFinished(pendingIntent: PendingIntent?, intent: android.content.Intent?, resultCode: Int, resultData: String?, resultExtras: android.os.Bundle?) {
+            finishedCount++; lastCode = resultCode; lastIntent = intent; lastData = resultData; lastExtras = resultExtras
+        }
+        fun getFinishedCount(): Int = finishedCount
+        fun getLastCode(): Int = lastCode
+        fun getLastIntent(): android.content.Intent? = lastIntent
+        fun getLastData(): String? = lastData
+        fun getLastExtras(): android.os.Bundle? = lastExtras
     }
 }
 
 open class Person {
+    private var iconValue: android.graphics.drawable.Icon? = null
+    private var keyValue: String? = null
+    private var nameValue: CharSequence? = null
+    private var uriValue: String? = null
+    private var botValue: Boolean = false
+    private var importantValue: Boolean = false
     constructor()
-    open fun getIcon(): android.graphics.drawable.Icon = Stub.make("Landroid/graphics/drawable/Icon;", 2) as android.graphics.drawable.Icon
-    open fun getKey(): String = ""
-    open fun getName(): CharSequence = Stub.make("Ljava/lang/CharSequence;", 2) as CharSequence
-    open fun getUri(): String = ""
-    open fun isBot(): Boolean = false
-    open fun isImportant(): Boolean = false
+    open fun getIcon(): android.graphics.drawable.Icon? = iconValue
+    open fun getKey(): String? = keyValue
+    open fun getName(): CharSequence? = nameValue
+    open fun getUri(): String? = uriValue
+    open fun isBot(): Boolean = botValue
+    open fun isImportant(): Boolean = importantValue
 
     open class Builder {
+        private val p: Person = Person()
         constructor()
-        open fun build(): android.app.Person = Stub.make("Landroid/app/Person;", 2) as android.app.Person
-        open fun setBot(z: Boolean): android.app.Person.Builder = Stub.make("Landroid/app/Person\$Builder;", 2) as android.app.Person.Builder
-        open fun setIcon(landroidgraphicsdrawableicon: android.graphics.drawable.Icon): android.app.Person.Builder = Stub.make("Landroid/app/Person\$Builder;", 2) as android.app.Person.Builder
-        open fun setImportant(z: Boolean): android.app.Person.Builder = Stub.make("Landroid/app/Person\$Builder;", 2) as android.app.Person.Builder
-        open fun setKey(ljavalangstring: String): android.app.Person.Builder = Stub.make("Landroid/app/Person\$Builder;", 2) as android.app.Person.Builder
-        open fun setName(ljavalangcharsequence: CharSequence): android.app.Person.Builder = Stub.make("Landroid/app/Person\$Builder;", 2) as android.app.Person.Builder
-        open fun setUri(ljavalangstring: String): android.app.Person.Builder = Stub.make("Landroid/app/Person\$Builder;", 2) as android.app.Person.Builder
+        open fun build(): android.app.Person = p
+        open fun setBot(z: Boolean): android.app.Person.Builder { p.botValue = z; return this }
+        open fun setIcon(icon: android.graphics.drawable.Icon?): android.app.Person.Builder { p.iconValue = icon; return this }
+        open fun setImportant(z: Boolean): android.app.Person.Builder { p.importantValue = z; return this }
+        open fun setKey(key: String?): android.app.Person.Builder { p.keyValue = key; return this }
+        open fun setName(name: CharSequence?): android.app.Person.Builder { p.nameValue = name; return this }
+        open fun setUri(uri: String?): android.app.Person.Builder { p.uriValue = uri; return this }
     }
 }
 
@@ -529,44 +592,90 @@ open class PictureInPictureParams {
 }
 
 open class RemoteAction {
-    constructor(landroidgraphicsdrawableicon: android.graphics.drawable.Icon, ljavalangcharsequence: CharSequence, ljavalangcharsequence2: CharSequence, landroidapppendingintent: android.app.PendingIntent)
-    open fun getActionIntent(): android.app.PendingIntent = Stub.make("Landroid/app/PendingIntent;", 2) as android.app.PendingIntent
-    open fun getContentDescription(): CharSequence = Stub.make("Ljava/lang/CharSequence;", 2) as CharSequence
-    open fun getIcon(): android.graphics.drawable.Icon = Stub.make("Landroid/graphics/drawable/Icon;", 2) as android.graphics.drawable.Icon
-    open fun getTitle(): CharSequence = Stub.make("Ljava/lang/CharSequence;", 2) as CharSequence
-    open fun isEnabled(): Boolean = false
-    open fun setEnabled(z: Boolean): Unit { }
-    open fun setShouldShowIcon(z: Boolean): Unit { }
-    open fun shouldShowIcon(): Boolean = false
+    private var iconValue: android.graphics.drawable.Icon? = null
+    private var titleValue: CharSequence? = null
+    private var descriptionValue: CharSequence? = null
+    private var intentValue: android.app.PendingIntent? = null
+    private var enabledValue: Boolean = true
+    private var showIconValue: Boolean = true
+    constructor(icon: android.graphics.drawable.Icon?, title: CharSequence?, contentDescription: CharSequence?, intent: android.app.PendingIntent?) {
+        iconValue = icon; titleValue = title; descriptionValue = contentDescription; intentValue = intent
+    }
+    open fun getActionIntent(): android.app.PendingIntent? = intentValue
+    open fun getContentDescription(): CharSequence? = descriptionValue
+    open fun getIcon(): android.graphics.drawable.Icon? = iconValue
+    open fun getTitle(): CharSequence? = titleValue
+    open fun isEnabled(): Boolean = enabledValue
+    open fun setEnabled(z: Boolean) { enabledValue = z }
+    open fun setShouldShowIcon(z: Boolean) { showIconValue = z }
+    open fun shouldShowIcon(): Boolean = showIconValue
 }
 
 open class RemoteInput {
+    private var allowFreeForm: Boolean = true
+    private var allowedDataTypes: MutableSet<String> = HashSet()
+    private var choices: Array<CharSequence?> = emptyArray()
+    private var editChoicesBeforeSending: Int = 0
+    private var extrasValue: android.os.Bundle = android.os.Bundle()
+    private var labelValue: CharSequence? = null
+    private var resultKey: String = ""
     constructor()
-    open fun getAllowFreeFormInput(): Boolean = false
-    open fun getAllowedDataTypes(): MutableSet<Any?> = Stub.make("Ljava/util/Set;", 2) as MutableSet<Any?>
-    open fun getChoices(): Array<Any?> = Stub.make("[Ljava/lang/CharSequence;", 2) as Array<Any?>
-    open fun getEditChoicesBeforeSending(): Int = 0
-    open fun getExtras(): android.os.Bundle = Stub.make("Landroid/os/Bundle;", 2) as android.os.Bundle
-    open fun getLabel(): CharSequence = Stub.make("Ljava/lang/CharSequence;", 2) as CharSequence
-    open fun getResultKey(): String = ""
+    internal constructor(resultKey: String) { this.resultKey = resultKey }
+    open fun getAllowFreeFormInput(): Boolean = allowFreeForm
+    open fun getAllowedDataTypes(): MutableSet<String> = allowedDataTypes
+    open fun getChoices(): Array<CharSequence?> = choices
+    open fun getEditChoicesBeforeSending(): Int = editChoicesBeforeSending
+    open fun getExtras(): android.os.Bundle = extrasValue
+    open fun getLabel(): CharSequence? = labelValue
+    open fun getResultKey(): String = resultKey
     companion object {
-        @JvmStatic fun addDataResultToIntent(landroidappremoteinput: android.app.RemoteInput, landroidcontentintent: android.content.Intent, ljavautilmap: MutableMap<Any?, Any?>): Unit { }
-        @JvmStatic fun addResultsToIntent(landroidappremoteinput: Array<Any?>, landroidcontentintent: android.content.Intent, landroidosbundle: android.os.Bundle): Unit { }
-        @JvmStatic fun getDataResultsFromIntent(landroidcontentintent: android.content.Intent, ljavalangstring: String): MutableMap<Any?, Any?> = Stub.make("Ljava/util/Map;", 3) as MutableMap<Any?, Any?>
-        @JvmStatic fun getResultsFromIntent(landroidcontentintent: android.content.Intent): android.os.Bundle = Stub.make("Landroid/os/Bundle;", 3) as android.os.Bundle
-        @JvmStatic fun getResultsSource(landroidcontentintent: android.content.Intent): Int = 0
-        @JvmStatic fun setResultsSource(landroidcontentintent: android.content.Intent, i: Int): Unit { }
+        @JvmStatic fun addDataResultToIntent(remoteInput: android.app.RemoteInput?, intent: android.content.Intent?, results: MutableMap<String, android.net.Uri>?) {
+            if (remoteInput == null || intent == null || results == null) return
+            val b = android.os.Bundle()
+            for ((k, v) in results) b.putString(k, v.toString())
+            intent.putExtra(remoteInput.resultKey, b)
+        }
+        @JvmStatic fun addResultsToIntent(remoteInputs: Array<android.app.RemoteInput?>?, intent: android.content.Intent?, results: android.os.Bundle?) {
+            if (remoteInputs == null || intent == null || results == null) return
+            for (ri in remoteInputs) if (ri != null) {
+                val b = android.os.Bundle()
+                for (k in results.keySet()) { val v = results.get(k); if (v is CharSequence) b.putString(k, v.toString()) }
+                intent.putExtra(ri.resultKey, b)
+            }
+        }
+        @JvmStatic fun getDataResultsFromIntent(intent: android.content.Intent?, remoteInputResultKey: String?): MutableMap<String, android.net.Uri>? {
+            if (intent == null || remoteInputResultKey == null) return null
+            val b = intent.getBundleExtra(remoteInputResultKey) ?: return null
+            val out = HashMap<String, android.net.Uri>()
+            for (k in b.keySet()) {
+                val s = b.getString(k) ?: continue
+                out[k] = android.net.Uri.parse(s)
+            }
+            return out
+        }
+        @JvmStatic fun getResultsFromIntent(intent: android.content.Intent?): android.os.Bundle? {
+            if (intent == null) return null
+            val keys = intent.getExtras()?.keySet() ?: return null
+            for (k in keys) {
+                val b = intent.getBundleExtra(k)
+                if (b != null) return b
+            }
+            return null
+        }
+        @JvmStatic fun getResultsSource(intent: android.content.Intent?): Int = (intent?.getIntExtra("android.remoteinput.resultsSource", 0) ?: 0)
+        @JvmStatic fun setResultsSource(intent: android.content.Intent?, source: Int) { intent?.putExtra("android.remoteinput.resultsSource", source) }
     }
 
     open class Builder {
-        constructor(ljavalangstring: String)
-        open fun addExtras(landroidosbundle: android.os.Bundle): android.app.RemoteInput.Builder = Stub.make("Landroid/app/RemoteInput\$Builder;", 2) as android.app.RemoteInput.Builder
-        open fun build(): android.app.RemoteInput = Stub.make("Landroid/app/RemoteInput;", 2) as android.app.RemoteInput
-        open fun setAllowDataType(ljavalangstring: String, z: Boolean): android.app.RemoteInput.Builder = Stub.make("Landroid/app/RemoteInput\$Builder;", 2) as android.app.RemoteInput.Builder
-        open fun setAllowFreeFormInput(z: Boolean): android.app.RemoteInput.Builder = Stub.make("Landroid/app/RemoteInput\$Builder;", 2) as android.app.RemoteInput.Builder
-        open fun setChoices(ljavalangcharsequence: Array<Any?>): android.app.RemoteInput.Builder = Stub.make("Landroid/app/RemoteInput\$Builder;", 2) as android.app.RemoteInput.Builder
-        open fun setEditChoicesBeforeSending(i: Int): android.app.RemoteInput.Builder = Stub.make("Landroid/app/RemoteInput\$Builder;", 2) as android.app.RemoteInput.Builder
-        open fun setLabel(ljavalangcharsequence: CharSequence): android.app.RemoteInput.Builder = Stub.make("Landroid/app/RemoteInput\$Builder;", 2) as android.app.RemoteInput.Builder
+        private val input: RemoteInput
+        constructor(resultKey: String) { input = RemoteInput(resultKey) }
+        open fun addExtras(extras: android.os.Bundle?): android.app.RemoteInput.Builder { if (extras != null) input.extrasValue.putAll(extras); return this }
+        open fun build(): android.app.RemoteInput = input
+        open fun setAllowDataType(mimeType: String?, allow: Boolean): android.app.RemoteInput.Builder { if (mimeType != null) { if (allow) input.allowedDataTypes.add(mimeType) else input.allowedDataTypes.remove(mimeType) }; return this }
+        open fun setAllowFreeFormInput(z: Boolean): android.app.RemoteInput.Builder { input.allowFreeForm = z; return this }
+        open fun setChoices(choices: Array<CharSequence?>?): android.app.RemoteInput.Builder { if (choices != null) input.choices = choices; return this }
+        open fun setEditChoicesBeforeSending(i: Int): android.app.RemoteInput.Builder { input.editChoicesBeforeSending = i; return this }
+        open fun setLabel(label: CharSequence?): android.app.RemoteInput.Builder { input.labelValue = label; return this }
     }
 }
 
@@ -586,8 +695,13 @@ open class SharedElementCallback {
 }
 
 open class UiModeManager {
+    private var modeType: Int = 1
+    private var nightMode: Int = 1
     constructor()
-    open fun getCurrentModeType(): Int = 0
+    open fun getCurrentModeType(): Int = modeType
+    open fun setCurrentModeType(t: Int) { modeType = t }
+    open fun getNightMode(): Int = nightMode
+    open fun setNightMode(m: Int) { nightMode = m }
 }
 
 open class WallpaperManager {
@@ -595,12 +709,20 @@ open class WallpaperManager {
 }
 
 open class ComponentCaller {
+    private var uidValue: Int = 0
+    private var packageValue: String = ""
+    private var uriPermissions: HashMap<String, Int> = HashMap()
     constructor()
-    open fun getUid(): Int = 0
-    open fun getPackage(): String = ""
-    open fun checkContentUriPermission(uri: android.net.Uri?, modeFlags: Int): Int = 0
-    override fun equals(other: Any?): Boolean = other is ComponentCaller
-    override fun hashCode(): Int = 0
-    override fun toString(): String = "ComponentCaller"
+    constructor(uid: Int, pkg: String) { uidValue = uid; packageValue = pkg }
+    open fun getUid(): Int = uidValue
+    open fun getPackage(): String = packageValue
+    fun grantContentUriPermission(uri: android.net.Uri?, modeFlags: Int) { if (uri != null) uriPermissions[uri.toString()] = modeFlags }
+    open fun checkContentUriPermission(uri: android.net.Uri?, modeFlags: Int): Int {
+        val granted = uriPermissions[uri?.toString() ?: ""] ?: 0
+        return if ((granted and modeFlags) == modeFlags) 0 else -1
+    }
+    override fun equals(other: Any?): Boolean = other is ComponentCaller && other.uidValue == uidValue && other.packageValue == packageValue
+    override fun hashCode(): Int = uidValue * 31 + packageValue.hashCode()
+    override fun toString(): String = "ComponentCaller{uid=" + uidValue + ", package=" + packageValue + "}"
 }
 

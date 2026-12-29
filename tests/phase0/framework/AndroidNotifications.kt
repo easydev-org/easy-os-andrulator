@@ -50,34 +50,53 @@ open class NotificationManager(private val context: Context?) {
 
 class Notification {
     open class Action {
-        private var iconValue: Int = 0
-        private var titleValue: CharSequence? = null
-        private var intentValue: android.app.PendingIntent? = null
+        @JvmField var icon: Int = 0
+        @JvmField var title: CharSequence? = null
+        @JvmField var actionIntent: android.app.PendingIntent? = null
         private var extrasValue: android.os.Bundle = android.os.Bundle()
-        constructor(icon: Int, title: CharSequence?, intent: android.app.PendingIntent?) { iconValue = icon; titleValue = title; intentValue = intent }
+        constructor(icon: Int, title: CharSequence?, intent: android.app.PendingIntent?) { this.icon = icon; this.title = title; actionIntent = intent }
         constructor(icon: Int, title: CharSequence?, intent: android.app.PendingIntent?, input: Any?) : this(icon, title, intent)
-        open fun getIcon(): Int = iconValue
-        open fun getTitle(): CharSequence? = titleValue
-        open fun getActionIntent(): android.app.PendingIntent? = intentValue
-        open fun getRemoteInputs(): Array<Any?>? = null
+        open fun getIcon(): Int = icon
+        open fun getTitle(): CharSequence? = title
+        open fun getActionIntent(): android.app.PendingIntent? = actionIntent
+        private var remoteInputs: Array<android.app.RemoteInput?>? = null
+        private var allowGeneratedReplies: Boolean = false
+        private var showsUserInterface: Boolean = true
+        private var semanticAction: Int = 0
+        private var contextual: Boolean = false
+        private var contentDescriptionValue: CharSequence? = null
+        open fun getRemoteInputs(): Array<Any?>? = remoteInputs as Array<Any?>?
+        open fun setRemoteInputs(inputs: Array<android.app.RemoteInput?>?) { remoteInputs = inputs }
+        open fun getAllowGeneratedReplies(): Boolean = allowGeneratedReplies
+        open fun getShowsUserInterface(): Boolean = showsUserInterface
+        open fun getSemanticAction(): Int = semanticAction
+        open fun isContextual(): Boolean = contextual
+        open fun getContentDescription(): CharSequence? = contentDescriptionValue
         open fun getExtras(): android.os.Bundle = extrasValue
         open class Builder {
             private val action: Action
             constructor(icon: Int, title: CharSequence?, intent: android.app.PendingIntent?) { action = Action(icon, title, intent) }
             constructor(action: Action?) { this.action = action ?: Action(0, null, null) }
             fun addExtras(extras: android.os.Bundle?): Builder { if (extras != null) action.getExtras().putAll(extras); return this }
-            fun setAllowGeneratedReplies(allow: Boolean): Builder = this
+            fun setAllowGeneratedReplies(allow: Boolean): Builder { action.allowGeneratedReplies = allow; return this }
             fun setAuthenticationRequired(auth: Boolean): Builder = this
-            fun setContextual(contextual: Boolean): Builder = this
-            fun setSemanticAction(semanticAction: Int): Builder = this
-            fun setShowsUserInterface(shows: Boolean): Builder = this
-            fun setContentDescription(cd: CharSequence?): Builder = this
+            fun setContextual(contextual: Boolean): Builder { action.contextual = contextual; return this }
+            fun setSemanticAction(semanticAction: Int): Builder { action.semanticAction = semanticAction; return this }
+            fun setShowsUserInterface(shows: Boolean): Builder { action.showsUserInterface = shows; return this }
+            fun setContentDescription(cd: CharSequence?): Builder { action.contentDescriptionValue = cd; return this }
+            fun addRemoteInput(input: android.app.RemoteInput?): Builder {
+                val cur = action.remoteInputs ?: emptyArray()
+                action.remoteInputs = cur + input
+                return this
+            }
             fun build(): Action = action
         }
     }
     open class Style {
+        private var builderValue: Any? = null
         constructor()
-        open fun setBuilder(builder: Builder?): Any? = null
+        open fun setBuilder(builder: Builder?): Any? { builderValue = builder; return builder }
+        fun getBuilder(): Any? = builderValue
     }
     open class BigTextStyle : Style {
         constructor()

@@ -35,7 +35,9 @@ open class ActivityManager(private val context: Context?) {
         var availMem: Long = 128L * 1024 * 1024
         var threshold: Long = 8L * 1024 * 1024
         var lowMemory: Boolean = false
-        fun read() { }
+        var totalPss: Long = 0L
+        var readCount: Int = 0
+        fun read() { readCount++; totalPss = 12L * 1024 * 1024; availMem = 128L * 1024 * 1024 }
     }
     fun getRunningTasks(maxNum: Int): MutableList<RunningTaskInfo> {
         val out = ArrayList<RunningTaskInfo>()
@@ -114,7 +116,9 @@ open class ActivityManager(private val context: Context?) {
         }
     }
     companion object {
-        @JvmStatic fun isUserAMonkey(): Boolean = false
+        private var userAMonkeyValue: Boolean = false
+        @JvmStatic fun setUserAMonkey(b: Boolean) { userAMonkeyValue = b }
+        @JvmStatic fun isUserAMonkey(): Boolean = userAMonkeyValue
     }
     fun clearApplicationUserData(): Boolean = true
     fun getHistoricalProcessExitReasons(packageName: String?, pid: Int, maxNum: Int): MutableList<Any?> = ArrayList<Any?>()

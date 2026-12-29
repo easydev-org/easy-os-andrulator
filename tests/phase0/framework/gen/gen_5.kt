@@ -42,16 +42,26 @@ open class JobInfo {
 }
 
 open class JobParameters {
+    private val completed: ArrayList<android.app.job.JobWorkItem> = ArrayList()
+    private var workCount: Int = 0
     constructor()
-    open fun completeWork(landroidappjobjobworkitem: android.app.job.JobWorkItem): Unit { }
-    open fun dequeueWork(): android.app.job.JobWorkItem = Stub.make("Landroid/app/job/JobWorkItem;", 2) as android.app.job.JobWorkItem
+    open fun completeWork(workItem: android.app.job.JobWorkItem?) { if (workItem != null) completed.add(workItem) }
+    open fun dequeueWork(): android.app.job.JobWorkItem? = if (workCount > 0) { workCount--; android.app.job.JobWorkItem(null) } else null
+    fun getCompletedCount(): Int = completed.size
+    fun getCompletedWork(): ArrayList<android.app.job.JobWorkItem> = completed
+    fun enqueueWorkForTest() { workCount++ }
 }
 
 open class JobScheduler {
     constructor()
     private val pending = java.util.ArrayList<android.app.job.JobInfo>()
     private var nextJobId = 10000
-    open fun enqueue(landroidappjobjobinfo: android.app.job.JobInfo, landroidappjobjobworkitem: android.app.job.JobWorkItem): Int = 0
+    private val workItems: ArrayList<android.app.job.JobWorkItem> = ArrayList()
+    open fun enqueue(jobInfo: android.app.job.JobInfo, workItem: android.app.job.JobWorkItem?): Int {
+        if (workItem != null) workItems.add(workItem)
+        return enqueue(jobInfo)
+    }
+    fun getWorkItemCount(): Int = workItems.size
     open fun enqueue(jobInfo: android.app.job.JobInfo): Int {
         // Minimal in-memory job scheduler: accept the job and remember it.
         val id = if (jobInfo.getId() != 0) jobInfo.getId() else nextJobId++
@@ -73,6 +83,9 @@ open class JobServiceEngine {
 }
 
 open class JobWorkItem {
-    constructor(landroidcontentintent: android.content.Intent)
-    open fun getIntent(): android.content.Intent = Stub.make("Landroid/content/Intent;", 2) as android.content.Intent
+    private var intentValue: android.content.Intent? = null
+    private var workId: Int = 0
+    constructor(intent: android.content.Intent?) { intentValue = intent }
+    open fun getIntent(): android.content.Intent? = intentValue
+    fun getWorkId(): Int = workId
 }

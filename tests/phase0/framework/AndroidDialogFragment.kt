@@ -29,8 +29,12 @@ open class DialogFragment : Fragment {
     open fun isCancelable(): Boolean = canceledValue
     open fun setCanceledOnTouchOutside(cancel: Boolean) { dialogValue?.setCanceledOnTouchOutside(cancel) }
     open fun setStyle(style: Int, theme: Int) { styleValue = style; themeValue = theme }
-    open fun setShowsDialog(showsDialog: Boolean) { }
-    open fun showsDialog(): Boolean = true
+    private var showsDialogValue: Boolean = true
+    open fun setShowsDialog(showsDialog: Boolean) { showsDialogValue = showsDialog }
+    open fun showsDialog(): Boolean = showsDialogValue
+    private var cancelCount: Int = 0
+    open fun onCancel(dialog: android.content.DialogInterface?) { cancelCount++ }
+    fun getCancelCount(): Int = cancelCount
     open fun getTheme(): Int = themeValue
 
     open fun show(manager: FragmentManager?, tag: String?) {
@@ -61,7 +65,6 @@ open class DialogFragment : Fragment {
         try { getFragmentManager()?.beginTransaction()?.remove(this)?.commit() } catch (e: Throwable) { }
     }
     open fun dismissAllowingStateLoss() = dismiss()
-    open fun onCancel(dialog: android.content.DialogInterface?) { }
     open fun onDismiss(dialog: android.content.DialogInterface?) {
         showingValue = false
         dialogValue = null
@@ -81,9 +84,14 @@ open class ListFragment : Fragment {
     open fun setListAdapter(adapter: android.widget.ListAdapter?) { adapterValue = adapter; listView?.setAdapter(adapter) }
     open fun getListAdapter(): android.widget.ListAdapter? = adapterValue
     open fun getListView(): android.widget.ListView? = listView
-    open fun setEmptyText(text: CharSequence?) { }
-    open fun setListShown(shown: Boolean) { }
-    open fun setListShownNoAnimation(shown: Boolean) { }
+    private var emptyTextValue: CharSequence? = null
+    private var listShownValue: Boolean = true
+    private var listShownAnimationValue: Boolean = true
+    open fun setEmptyText(text: CharSequence?) { emptyTextValue = text }
+    fun getEmptyText(): CharSequence? = emptyTextValue
+    open fun setListShown(shown: Boolean) { listShownValue = shown; listShownAnimationValue = true }
+    open fun setListShownNoAnimation(shown: Boolean) { listShownValue = shown; listShownAnimationValue = false }
+    fun isListShown(): Boolean = listShownValue
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
         val lv = android.widget.ListView(getActivity())
         lv.setAdapter(adapterValue)
