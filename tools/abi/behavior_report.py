@@ -87,7 +87,10 @@ HOOK_PREFIXES = ("onViewAdded", "onViewRemoved", "onVisibilityChanged", "onFinis
                  "onCreate(", "onCorruption(",
                  # Animator listener adapter callbacks
                  "onAnimationCancel(", "onAnimationEnd(", "onAnimationRepeat(",
-                 "onAnimationStart(")
+                 "onAnimationStart(",
+                 # ConnectivityManager.NetworkCallback overridable callbacks
+                 "onAvailable(", "onLost(", "onCapabilitiesChanged(", "onLinkPropertiesChanged(",
+                 "onUnavailable(", "onBlockedStatusChanged(")
 
 
 def is_hook(key):

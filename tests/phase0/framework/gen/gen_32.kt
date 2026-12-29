@@ -22,7 +22,7 @@ open class ConnectivityManager {
         caps.notMetered = true
         return caps
     }
-    open fun isActiveNetworkMetered(): Boolean = false
+    open fun isActiveNetworkMetered(): Boolean = activeNetworkMeteredValue
     open fun registerNetworkCallback(request: android.net.NetworkRequest, callback: android.net.ConnectivityManager.NetworkCallback) {
         callbacks.add(Pair(request, callback))
         val net = activeNetwork()
@@ -41,18 +41,44 @@ open class ConnectivityManager {
         callbacks.removeAll { it.second === callback }
         defaultCallbacks.remove(callback)
     }
-    open fun addDefaultNetworkActiveListener(l: Any?) { }
-    open fun removeDefaultNetworkActiveListener(l: Any?) { }
-    open fun getRestrictBackgroundStatus(): Int = 0
+    private val defaultNetworkActiveListeners: ArrayList<Any?> = ArrayList()
+    private var activeNetworkMeteredValue: Boolean = false
+    private var restrictBackgroundStatusValue: Int = 0
+    fun setActiveNetworkMetered(b: Boolean) { activeNetworkMeteredValue = b }
+    fun setRestrictBackgroundStatus(s: Int) { restrictBackgroundStatusValue = s }
+    open fun addDefaultNetworkActiveListener(l: Any?) { if (l != null && !defaultNetworkActiveListeners.contains(l)) defaultNetworkActiveListeners.add(l) }
+    open fun removeDefaultNetworkActiveListener(l: Any?) { defaultNetworkActiveListeners.remove(l) }
+    fun getDefaultNetworkActiveListenerCount(): Int = defaultNetworkActiveListeners.size
+    open fun getRestrictBackgroundStatus(): Int = restrictBackgroundStatusValue
 
     open class NetworkCallback {
+        private var availableCount: Int = 0
+        private var lostCount: Int = 0
+        private var capabilitiesCount: Int = 0
+        private var linkPropertiesCount: Int = 0
+        private var unavailableCount: Int = 0
+        private var blockedCount: Int = 0
+        private var lastBlocked: Boolean = false
+        private var lastNetwork: android.net.Network? = null
+        private var lastCapabilities: android.net.NetworkCapabilities? = null
+        private var lastLinkProperties: Any? = null
         constructor()
-        open fun onAvailable(network: android.net.Network) { }
-        open fun onLost(network: android.net.Network) { }
-        open fun onCapabilitiesChanged(network: android.net.Network, networkCapabilities: android.net.NetworkCapabilities) { }
-        open fun onLinkPropertiesChanged(network: android.net.Network, linkProperties: Any?) { }
-        open fun onUnavailable() { }
-        open fun onBlockedStatusChanged(network: android.net.Network, blocked: Boolean) { }
+        open fun onAvailable(network: android.net.Network) { availableCount++; lastNetwork = network }
+        open fun onLost(network: android.net.Network) { lostCount++; lastNetwork = network }
+        open fun onCapabilitiesChanged(network: android.net.Network, networkCapabilities: android.net.NetworkCapabilities) { capabilitiesCount++; lastCapabilities = networkCapabilities }
+        open fun onLinkPropertiesChanged(network: android.net.Network, linkProperties: Any?) { linkPropertiesCount++; lastLinkProperties = linkProperties }
+        open fun onUnavailable() { unavailableCount++ }
+        open fun onBlockedStatusChanged(network: android.net.Network, blocked: Boolean) { blockedCount++; lastBlocked = blocked }
+        fun getAvailableCount(): Int = availableCount
+        fun getLostCount(): Int = lostCount
+        fun getCapabilitiesChangedCount(): Int = capabilitiesCount
+        fun getLinkPropertiesChangedCount(): Int = linkPropertiesCount
+        fun getUnavailableCount(): Int = unavailableCount
+        fun getBlockedStatusChangedCount(): Int = blockedCount
+        fun isLastBlocked(): Boolean = lastBlocked
+        fun getLastNetwork(): android.net.Network? = lastNetwork
+        fun getLastCapabilities(): android.net.NetworkCapabilities? = lastCapabilities
+        fun getLastLinkProperties(): Any? = lastLinkProperties
     }
 }
 
@@ -144,31 +170,66 @@ open class NetworkRequest {
 
 open class NetworkInfo {
     private val typeValue: Int
+    private var subtypeValue: Int = 0
+    private var typeNameValue: String = "WIFI"
+    private var subtypeNameValue: String = ""
+    private var roamingValue: Boolean = false
+    private var connectedValue: Boolean = true
+    private var availableValue: Boolean = true
+    private var failoverValue: Boolean = false
+    private var stateValue: NetworkInfo.State = NetworkInfo.State.CONNECTED
+    private var detailedStateValue: NetworkInfo.DetailedState = NetworkInfo.DetailedState.CONNECTED
+    private var reasonValue: String? = null
     constructor() { typeValue = 0 }
     constructor(type: Int) { typeValue = type }
+    constructor(type: Int, subtype: Int, typeName: String?, subtypeName: String?) {
+        typeValue = type; subtypeValue = subtype
+        if (typeName != null) typeNameValue = typeName
+        if (subtypeName != null) subtypeNameValue = subtypeName
+    }
+    internal constructor(type: Int, subtype: Int, roaming: Boolean, connected: Boolean) {
+        typeValue = type; subtypeValue = subtype; roamingValue = roaming; connectedValue = connected
+        stateValue = if (connected) NetworkInfo.State.CONNECTED else NetworkInfo.State.DISCONNECTED
+        detailedStateValue = if (connected) NetworkInfo.DetailedState.CONNECTED else NetworkInfo.DetailedState.DISCONNECTED
+    }
     open fun getType(): Int = typeValue
-    open fun isConnected(): Boolean = true
-    open fun isConnectedOrConnecting(): Boolean = true
-    open fun isAvailable(): Boolean = true
-    open fun isRoaming(): Boolean = false
-    open fun getState(): NetworkInfo.State = NetworkInfo.State.CONNECTED
-    open fun getSubtype(): Int = 0
-    open fun getTypeName(): String = "WIFI"
+    open fun isConnected(): Boolean = connectedValue
+    open fun isConnectedOrConnecting(): Boolean = connectedValue || stateValue == NetworkInfo.State.CONNECTING
+    open fun isAvailable(): Boolean = availableValue
+    open fun isFailover(): Boolean = failoverValue
+    open fun isRoaming(): Boolean = roamingValue
+    open fun getState(): NetworkInfo.State = stateValue
+    open fun getDetailedState(): NetworkInfo.DetailedState = detailedStateValue
+    open fun getReason(): String? = reasonValue
+    open fun getSubtype(): Int = subtypeValue
+    fun getSubtypeName(): String = if (subtypeNameValue.isNotEmpty()) subtypeNameValue else when (subtypeValue) { 1 -> "GPRS"; 2 -> "EDGE"; 3 -> "UMTS"; 13 -> "LTE"; 20 -> "NR"; else -> "" }
+    fun setSubtype(s: Int) { subtypeValue = s }
+    fun setRoaming(b: Boolean) { roamingValue = b }
+    fun setConnected(b: Boolean) { connectedValue = b; stateValue = if (b) NetworkInfo.State.CONNECTED else NetworkInfo.State.DISCONNECTED }
+    open fun getTypeName(): String = typeNameValue
     enum class State { CONNECTING, CONNECTED, DISCONNECTING, DISCONNECTED, SUSPENDED, UNKNOWN }
+    enum class DetailedState { IDLE, SCANNING, CONNECTING, AUTHENTICATING, OBTAINING_IPADDR, CONNECTED, SUSPENDED, DISCONNECTING, DISCONNECTED, FAILED, BLOCKED, VERIFYING_POOR_LINK, CAPTIVE_PORTAL_CHECK }
 }
 
 open class TrafficStats {
     constructor()
     companion object {
-        @JvmStatic fun clearThreadStatsTag(): Unit { }
-        @JvmStatic fun getThreadStatsTag(): Int = 0
-        @JvmStatic fun incrementOperationCount(i: Int): Unit { }
-        @JvmStatic fun incrementOperationCount(i: Int, i2: Int): Unit { }
-        @JvmStatic fun setThreadStatsTag(i: Int): Unit { }
-        @JvmStatic fun tagDatagramSocket(ljavanetdatagramsocket: Any?): Unit { }
-        @JvmStatic fun tagSocket(ljavanetsocket: Any?): Unit { }
-        @JvmStatic fun untagDatagramSocket(ljavanetdatagramsocket: Any?): Unit { }
-        @JvmStatic fun untagSocket(ljavanetsocket: Any?): Unit { }
+        private var threadStatsTag: Int = 0
+        private var operationCount: Int = 0
+        private val taggedSockets: ArrayList<Any?> = ArrayList()
+        private val taggedDatagramSockets: ArrayList<Any?> = ArrayList()
+        @JvmStatic fun clearThreadStatsTag() { threadStatsTag = 0 }
+        @JvmStatic fun getThreadStatsTag(): Int = threadStatsTag
+        @JvmStatic fun incrementOperationCount(operationCount: Int) { TrafficStats.operationCount += operationCount }
+        @JvmStatic fun incrementOperationCount(tag: Int, operationCount: Int) { threadStatsTag = tag; TrafficStats.operationCount += operationCount }
+        @JvmStatic fun setThreadStatsTag(tag: Int) { threadStatsTag = tag }
+        @JvmStatic fun tagDatagramSocket(socket: Any?) { if (socket != null && !taggedDatagramSockets.contains(socket)) taggedDatagramSockets.add(socket) }
+        @JvmStatic fun tagSocket(socket: Any?) { if (socket != null && !taggedSockets.contains(socket)) taggedSockets.add(socket) }
+        @JvmStatic fun untagDatagramSocket(socket: Any?) { taggedDatagramSockets.remove(socket) }
+        @JvmStatic fun untagSocket(socket: Any?) { taggedSockets.remove(socket) }
+        fun getOperationCount(): Int = operationCount
+        fun getTaggedSocketCount(): Int = taggedSockets.size
+        fun getTaggedDatagramSocketCount(): Int = taggedDatagramSockets.size
     }
 }
 

@@ -145,10 +145,10 @@
    "shallow": 0
   },
   "android/net": {
-   "overlay_shallow": 2230,
-   "pct": 84.4,
-   "real": 178,
-   "shallow": 33
+   "overlay_shallow": 2216,
+   "pct": 100.0,
+   "real": 290,
+   "shallow": 0
   },
   "android/nfc": {
    "overlay_shallow": 242,
@@ -297,9 +297,9 @@
  },
  "totals": {
   "overlay_real": 556,
-  "overlay_shallow": 32041,
-  "pct": 95.9,
-  "real": 10805,
-  "shallow": 462
+  "overlay_shallow": 32027,
+  "pct": 96.22,
+  "real": 10917,
+  "shallow": 429
  }
 }

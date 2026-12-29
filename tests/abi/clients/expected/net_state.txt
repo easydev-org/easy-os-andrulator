@@ -1,0 +1,13 @@
+ts.clear=0
+ts.tag=66
+ts.tag2=66
+ts.cleared=0
+cm.metered=false restrict=0
+cm.activeListener=ok
+cm.cb=1,1,1
+ni=1,13,LTE,false,true,CONNECTED
+wifi=true,3 throttle=false
+wifi.off=false,1
+wifi.lock=true WifiLock{type=3, tag=tag, held=true}
+wifi.lockReleased=false conn=true dhcp=true
+END
