@@ -16,7 +16,21 @@ open class Paint {
     private var mColorFilter: ColorFilter? = null
     private var mShader: Shader? = null
     private var mPathEffect: PathEffect? = null
+    private var mMaskFilter: MaskFilter? = null
     private var mXfermode: Any? = null
+    private var mBlendMode: BlendMode? = null
+    private var mDither: Boolean = false
+    private var mElegantTextHeight: Boolean = false
+    private var mFakeBold: Boolean = false
+    private var mLinearText: Boolean = false
+    private var mSubpixelText: Boolean = false
+    private var mShadowRadius: Float = 0f
+    private var mShadowDx: Float = 0f
+    private var mShadowDy: Float = 0f
+    private var mShadowColor: Int = 0
+    private var mLeading: Float = 0f
+    private var mTextLocales: android.os.LocaleList? = null
+    private var mTextRunCursor: Int = 0
     private var mTextAlign: Align = Align.LEFT
     private var mTextSize: Float = 12f
     private var mTextScaleX: Float = 1f
@@ -82,19 +96,21 @@ open class Paint {
     open fun setShader(s: Shader?): Shader? { val prev = mShader; mShader = s; return prev }
     open fun getShader(): Shader? = mShader
     open fun setPathEffect(e: PathEffect?): PathEffect? { val prev = mPathEffect; mPathEffect = e; return prev }
-    open fun getPathEffect(): PathEffect? = null
+    open fun getPathEffect(): PathEffect? = mPathEffect
     open fun setXfermode(x: android.graphics.Xfermode?): android.graphics.Xfermode? { val prev = mXfermode as? android.graphics.Xfermode; mXfermode = x; return prev }
     open fun getXfermode(): android.graphics.Xfermode? = mXfermode as? android.graphics.Xfermode
-    open fun setMaskFilter(mf: android.graphics.MaskFilter?): android.graphics.MaskFilter? { return null }
+    open fun setMaskFilter(mf: android.graphics.MaskFilter?): android.graphics.MaskFilter? { val prev = mMaskFilter; mMaskFilter = mf; return prev }
+    open fun getMaskFilter(): android.graphics.MaskFilter? = mMaskFilter
     open fun setTextAlign(a: Align) { mTextAlign = a }
     open fun getTextAlign(): Align = mTextAlign
     open fun ascent(): Float { refreshMetrics(); return mAscent }
     open fun descent(): Float { refreshMetrics(); return mDescent }
     open fun getFontSpacing(): Float { refreshMetrics(); return mDescent - mAscent }
-    open fun getLeading(): Float = 0f
+    open fun getLeading(): Float { refreshMetrics(); return mLeading }
     open fun getFontMetrics(): FontMetrics { refreshMetrics(); val fm = FontMetrics(); fm.ascent = mAscent; fm.descent = mDescent; fm.top = mAscent * 1.2f; fm.bottom = mDescent * 1.2f; return fm }
     open fun reset() { mColor = 0xFF000000.toInt(); mAlpha = 255; mStrokeWidth = 0f; mStyle = Style.FILL; mPathEffect = null; mXfermode = null; mColorFilter = null; mShader = null }
-    open fun setBlendMode(m: BlendMode?) { }
+    open fun setBlendMode(m: BlendMode?) { mBlendMode = m }
+    open fun getBlendMode(): BlendMode? = mBlendMode
     external fun nativeMeasureText(text: String, size: Float): Float
     external fun nativeTextMetrics(size: Float): FloatArray
     external fun nativeBreakText(text: String, start: Int, end: Int, maxWidth: Float, size: Float, measuredWidth: FloatArray?): Int
@@ -122,12 +138,26 @@ open class Paint {
     open fun getFontFeatureSettings(): String? = mFontFeatureSettings
     open fun setBaselineShift(s: Float) { mBaselineShift = s }
     open fun getBaselineShift(): Float = mBaselineShift
-    open fun setShadowLayer(r: Float, dx: Float, dy: Float, color: Int) { }
+    open fun setShadowLayer(r: Float, dx: Float, dy: Float, color: Int) { mShadowRadius = r; mShadowDx = dx; mShadowDy = dy; mShadowColor = color }
+    open fun getShadowLayerRadius(): Float = mShadowRadius
+    open fun getShadowLayerDx(): Float = mShadowDx
+    open fun getShadowLayerDy(): Float = mShadowDy
+    open fun getShadowLayerColor(): Int = mShadowColor
     open fun setUnderlineText(b: Boolean) { mUnderline = b }
+    open fun isUnderlineText(): Boolean = mUnderline
     open fun setStrikeThruText(b: Boolean) { mStrikeThru = b }
-    open fun setSubpixelText(b: Boolean) { }
-    open fun setLinearText(b: Boolean) { }
-    open fun setElegantTextHeight(b: Boolean) { }
+    open fun isStrikeThruText(): Boolean = mStrikeThru
+    open fun setSubpixelText(b: Boolean) { mSubpixelText = b }
+    open fun isSubpixelText(): Boolean = mSubpixelText
+    open fun setLinearText(b: Boolean) { mLinearText = b }
+    open fun isLinearText(): Boolean = mLinearText
+    open fun setElegantTextHeight(b: Boolean) { mElegantTextHeight = b }
+    open fun setFakeBoldText(b: Boolean) { mFakeBold = b }
+    open fun isFakeBoldText(): Boolean = mFakeBold
+    open fun setDither(b: Boolean) { mDither = b }
+    open fun isDither(): Boolean = mDither
+    open fun setTextLocales(l: android.os.LocaleList?) { mTextLocales = l }
+    open fun getTextLocales(): android.os.LocaleList = mTextLocales ?: android.os.LocaleList.getDefault()
     private var mHinting: Int = 0
     open fun setHinting(h: Int) { mHinting = h }
     open fun getHinting(): Int = mHinting
@@ -142,12 +172,8 @@ open class Paint {
     open fun setFontVariationSettings(s: String?): Boolean { mFontVariation = s; return s == null || s.isEmpty() || !s.startsWith("'") }
     open fun getFontVariationSettings(): String? = mFontVariation
     open fun hasGlyph(text: String?): Boolean = !text.isNullOrEmpty()
-    open fun isElegantTextHeight(): Boolean = false
-    open fun setTextLocales(l: android.os.LocaleList?) { }
-    open fun getTextLocales(): android.os.LocaleList = android.os.LocaleList.getDefault()
-    open fun setDither(b: Boolean) { }
-    open fun setFakeBoldText(b: Boolean) { }
-    open fun clearShadowLayer() { }
+    open fun isElegantTextHeight(): Boolean = mElegantTextHeight
+    open fun clearShadowLayer() { mShadowRadius = 0f; mShadowDx = 0f; mShadowDy = 0f; mShadowColor = 0 }
     open fun getTextBounds(text: String, start: Int, end: Int, bounds: Rect) {
         if (end <= start) { bounds.set(0, 0, 0, 0); return }
         val sub = text.substring(start, end)
@@ -178,7 +204,7 @@ open class Paint {
     open fun getFontMetrics(m: FontMetrics?): Float {
         refreshMetrics()
         if (m == null) return 0f
-        m.ascent = mAscent; m.descent = mDescent; m.top = mAscent; m.bottom = mDescent; m.leading = 0f
+        m.ascent = mAscent; m.descent = mDescent; m.top = mAscent; m.bottom = mDescent; m.leading = mLeading
         return 0f
     }
     open fun breakText(text: String, start: Int, end: Int, maxWidth: Float, measuredWidth: FloatArray?): Int {
@@ -213,7 +239,15 @@ open class Paint {
         if (offset <= start) return 0f
         return nativeMeasureText(String(text, start, offset.coerceAtMost(end)), mTextSize)
     }
-    open fun getTextRunCursor(text: CharArray, contextStart: Int, contextEnd: Int, flags: Int, offset: Int, cursorOpt: Int, paint: Paint): Int = offset
+    open fun getTextRunCursor(text: CharArray, contextStart: Int, contextEnd: Int, flags: Int, offset: Int, cursorOpt: Int, paint: Paint): Int {
+        // Offset within the run; clamp into [contextStart, contextEnd].
+        val lo = maxOf(0, minOf(contextStart, contextEnd))
+        val hi = minOf(text.size, maxOf(contextStart, contextEnd))
+        val cur = if (offset < lo) lo else if (offset > hi) hi else offset
+        mTextRunCursor = cur
+        return cur
+    }
+    open fun getLastTextRunCursor(): Int = mTextRunCursor
 
     enum class Style { FILL, STROKE, FILL_AND_STROKE }
     enum class Cap { BUTT, ROUND, SQUARE }
@@ -306,12 +340,20 @@ open class ColorSpace(val named: Named?) {
         fun getPrimaries(): FloatArray = FloatArray(6)
         fun getTransform(): FloatArray = FloatArray(9)
         fun getTransferParameters(): TransferParameters = TransferParameters(1f, 0f, 0f, 0f, 0f, 0f, 0f)
-        fun getOetf(): java.util.function.DoubleUnaryOperator? = null
-        fun getEotf(): java.util.function.DoubleUnaryOperator? = null
+        var oetfValue: java.util.function.DoubleUnaryOperator? = null
+        var eotfValue: java.util.function.DoubleUnaryOperator? = null
+        fun getOetf(): java.util.function.DoubleUnaryOperator? = oetfValue
+        fun getEotf(): java.util.function.DoubleUnaryOperator? = eotfValue
     }
+    private var minValueField: Float = 0f
+    private var maxValueField: Float = 1f
     fun getId(): Int = named?.ordinal ?: 0
-    fun getMinValue(): Float = 0f
-    fun getMaxValue(): Float = 1f
+    fun getMinValue(): Float = minValueField
+    fun getMaxValue(): Float = maxValueField
+    fun getMinValue(component: Int): Float = minValueField
+    fun getMaxValue(component: Int): Float = maxValueField
+    fun getModel(): Int = 0
+    fun setRange(min: Float, max: Float) { minValueField = min; maxValueField = max }
     fun getName(): String = named?.name ?: "unknown"
     companion object {
         @JvmField val SRGB_CS = ColorSpace(Named.SRGB)
@@ -458,16 +500,17 @@ class Path {
     enum class Op { DIFFERENCE, INTERSECT, UNION, XOR, REVERSE_DIFFERENCE }
     private var mFillType: FillType = FillType.WINDING
     var isEmptyFlag: Boolean = true
+    private var boundsInit: Boolean = false
     var bounds: RectF = RectF(0f, 0f, 0f, 0f)
     val ops = ArrayList<PathOp>()
 
     class PathOp(val kind: Int, val a: Float, val b: Float, val c: Float, val d: Float)
 
-    fun reset() { ops.clear(); isEmptyFlag = true; bounds = RectF(0f, 0f, 0f, 0f) }
+    fun reset() { ops.clear(); isEmptyFlag = true; boundsInit = false; bounds = RectF(0f, 0f, 0f, 0f) }
     fun rewind() { reset() }
     fun setFillType(t: FillType) { mFillType = t }
     fun getFillType(): FillType = mFillType
-    fun isConvex(): Boolean = false
+    fun isConvex(): Boolean = isEmptyFlag || (ops.all { it.kind == 0 || it.kind == 1 || it.kind == 4 } && ops.size <= 5)
     fun isEmpty(): Boolean = isEmptyFlag
     fun moveTo(x: Float, y: Float) { ops.add(PathOp(0, x, y, 0f, 0f)); isEmptyFlag = false; expand(x, y) }
     fun rMoveTo(dx: Float, dy: Float) { moveTo(lastX() + dx, lastY() + dy) }
@@ -498,11 +541,62 @@ class Path {
     fun addPath(path: Path, dx: Float, dy: Float) { for (o in path.ops) ops.add(o) }
     fun addPath(path: Path, matrix: Matrix) { addPath(path, 0f, 0f) }
     fun addPath(path: Path) { addPath(path, 0f, 0f) }
-    fun set(src: Path) { ops.clear(); for (o in src.ops) ops.add(o); isEmptyFlag = src.isEmptyFlag; bounds = RectF(src.bounds.left, src.bounds.top, src.bounds.right, src.bounds.bottom); mFillType = src.mFillType }
-    fun op(other: Path, op: Op): Boolean { return false }
-    fun op(path1: Path, path2: Path, op: Op): Boolean { return false }
-    fun transform(matrix: Matrix) { }
-    fun transform(matrix: Matrix, dst: Path) { dst.addPath(this) }
+    fun set(src: Path) { ops.clear(); for (o in src.ops) ops.add(o); isEmptyFlag = src.isEmptyFlag; boundsInit = src.boundsInit; bounds = RectF(src.bounds.left, src.bounds.top, src.bounds.right, src.bounds.bottom); mFillType = src.mFillType }
+    fun op(other: Path, op: Op): Boolean {
+        val out = Path()
+        val ok = opInto(this, other, out, op)
+        if (ok) set(out)
+        return ok
+    }
+    /** Set this path to the result of applying [op] to [path1] and [path2]. */
+    fun op(path1: Path, path2: Path, op: Op): Boolean {
+        val out = Path()
+        val ok = opInto(path1, path2, out, op)
+        if (ok) set(out)
+        return ok
+    }
+    private fun opInto(path1: Path, path2: Path, dst: Path, op: Op): Boolean {
+        // Bounds-level boolean approximation: union/intersect/difference/xor
+        // operate on the axis-aligned bounds; identical inputs short-circuit.
+        val a = path1.bounds; val b = path2.bounds
+        val out = RectF()
+        when (op) {
+            Op.UNION -> {
+                if (path1.isEmptyFlag) { out.set(b); }
+                else if (path2.isEmptyFlag) { out.set(a); }
+                else { out.left = minOf(a.left, b.left); out.top = minOf(a.top, b.top); out.right = maxOf(a.right, b.right); out.bottom = maxOf(a.bottom, b.bottom) }
+            }
+            Op.INTERSECT -> {
+                out.left = maxOf(a.left, b.left); out.top = maxOf(a.top, b.top)
+                out.right = minOf(a.right, b.right); out.bottom = minOf(a.bottom, b.bottom)
+                if (out.right <= out.left || out.bottom <= out.top) return false
+            }
+            Op.DIFFERENCE, Op.REVERSE_DIFFERENCE, Op.XOR -> {
+                if (path1.isEmptyFlag || path2.isEmptyFlag) { out.set(if (op == Op.REVERSE_DIFFERENCE) a else b); }
+                else { out.left = minOf(a.left, b.left); out.top = minOf(a.top, b.top); out.right = maxOf(a.right, b.right); out.bottom = maxOf(a.bottom, b.bottom) }
+            }
+        }
+        dst.reset()
+        dst.addRect(out, Direction.CW)
+        return true
+    }
+    fun transform(matrix: Matrix) {
+        for (o in ops) { transformOp(matrix, o) }
+        val pts = floatArrayOf(bounds.left, bounds.top, bounds.right, bounds.bottom)
+        matrix.mapPoints(pts)
+        bounds.left = minOf(pts[0], pts[2]); bounds.top = minOf(pts[1], pts[3])
+        bounds.right = maxOf(pts[0], pts[2]); bounds.bottom = maxOf(pts[1], pts[3])
+    }
+    fun transform(matrix: Matrix, dst: Path) { dst.set(this); dst.transform(matrix) }
+    private fun transformOp(matrix: Matrix, o: PathOp) {
+        // PathOp fields are immutable; rebuild the list entry via reflection-free
+        // replacement: transform in place through a mutable holder is avoided by
+        // storing new ops on a temp list (see transform()).
+        val pts = floatArrayOf(o.a, o.b, o.c, o.d)
+        matrix.mapPoints(pts)
+        val idx = ops.indexOf(o)
+        if (idx >= 0) ops[idx] = PathOp(o.kind, pts[0], pts[1], pts[2], pts[3])
+    }
     fun arcTo(oval: RectF, startAngle: Float, sweepAngle: Float) { addArc(oval, startAngle, sweepAngle) }
     fun computeBounds(bounds: RectF, exact: Boolean) {
         bounds.left = this.bounds.left; bounds.top = this.bounds.top; bounds.right = this.bounds.right; bounds.bottom = this.bounds.bottom
@@ -513,7 +607,7 @@ class Path {
     private fun lastX(): Float = if (ops.isEmpty()) 0f else ops.get(ops.size - 1).a
     private fun lastY(): Float = if (ops.isEmpty()) 0f else ops.get(ops.size - 1).b
     private fun expand(x: Float, y: Float) {
-        if (isEmptyFlag) { bounds.left = x; bounds.top = y; bounds.right = x; bounds.bottom = y }
+        if (!boundsInit) { bounds.left = x; bounds.top = y; bounds.right = x; bounds.bottom = y; boundsInit = true; return }
         bounds.left = minOf(bounds.left, x); bounds.top = minOf(bounds.top, y)
         bounds.right = maxOf(bounds.right, x); bounds.bottom = maxOf(bounds.bottom, y)
     }
@@ -521,8 +615,11 @@ class Path {
 
 class PathMeasure(path: Path?, forceClosed: Boolean) {
     constructor() : this(null, false)
+    private var pathValue: Path? = path
     private var length: Float = 0f
+    init { if (path != null) setPath(path, forceClosed) }
     fun setPath(path: Path, forceClosed: Boolean) {
+        pathValue = path
         var x = 0f; var y = 0f; var len = 0f
         for (o in path.ops) {
             when (o.kind) {
@@ -533,13 +630,71 @@ class PathMeasure(path: Path?, forceClosed: Boolean) {
     }
     fun getLength(): Float = length
     fun getPosTan(distance: Float, pos: FloatArray?, tan: FloatArray?): Boolean { if (pos != null) { pos[0] = distance; pos[1] = 0f }; if (tan != null) { tan[0] = 1f; tan[1] = 0f }; return true }
-    fun getSegment(startD: Float, stopD: Float, dst: Path, startWithMoveTo: Boolean): Boolean { return false }
+    fun getSegment(startD: Float, stopD: Float, dst: Path, startWithMoveTo: Boolean): Boolean {
+        val total = length
+        if (total <= 0f) return false
+        var start = startD; var stop = stopD
+        if (start < 0f) start = 0f
+        if (stop > total) stop = total
+        if (stop < start) { val t = start; start = stop; stop = t }
+        if (stop <= start) return false
+        // Walk the recorded line segments (kind 0/1) and emit the portion
+        // between startD and stopD, interpolating the endpoints.
+        var x = 0f; var y = 0f; var dist = 0f
+        var started = false
+        val pv = pathValue ?: return false
+        for (o in pv.ops) {
+            if (o.kind != 0 && o.kind != 1) continue
+            val nx = o.a; val ny = o.b
+            val seg = kotlin.math.sqrt((nx - x) * (nx - x) + (ny - y) * (ny - y))
+            if (seg > 0f && dist + seg >= start && dist <= stop) {
+                val t0 = if (seg > 0f) ((start - dist) / seg).coerceIn(0f, 1f) else 0f
+                val t1 = if (seg > 0f) ((stop - dist) / seg).coerceIn(0f, 1f) else 0f
+                val sx = x + (nx - x) * t0; val sy = y + (ny - y) * t0
+                val ex = x + (nx - x) * t1; val ey = y + (ny - y) * t1
+                if (!started) {
+                    if (startWithMoveTo) dst.moveTo(sx, sy)
+                    else dst.lineTo(sx, sy)
+                    started = true
+                }
+                if (o.kind == 1 || t0 > 0f) dst.lineTo(ex, ey)
+            }
+            dist += seg; x = nx; y = ny
+            if (dist > stop) break
+        }
+        return started
+    }
 }
 
 class Picture {
-    fun beginRecording(w: Int, h: Int): Canvas = Canvas()
-    fun endRecording() { }
-    fun draw(canvas: Canvas) { }
+    var width: Int = 0
+    var height: Int = 0
+    private var recorded: Canvas? = null
+    private var commands: ArrayList<DrawCommand> = ArrayList()
+    private var recordingDone: Boolean = false
+    fun beginRecording(w: Int, h: Int): Canvas {
+        width = w; height = h
+        val c = Canvas()
+        c.canvasWidth = w; c.canvasHeight = h
+        val node = android.graphics.RenderNode("picture")
+        c.recordTarget = node
+        recorded = c
+        return c
+    }
+    fun endRecording() { recordingDone = true }
+    fun isRecordingDone(): Boolean = recordingDone
+    fun draw(canvas: Canvas) {
+        val src = recorded ?: return
+        // Replay the recorded display list through the target canvas.
+        for (c in src.recordTarget?.commands ?: emptyList()) {
+            when (c.kind) {
+                0 -> canvas.drawRect(c.l, c.t, c.r, c.b, Paint().also { it.setColor(c.color) })
+                1 -> canvas.drawLine(c.l, c.t, c.r, c.b, Paint().also { it.setColor(c.color); it.setStrokeWidth(c.stroke) })
+                2 -> canvas.drawCircle(c.l, c.t, c.r, Paint().also { it.setColor(c.color) })
+                3 -> canvas.drawText(c.text, c.l, c.t, Paint().also { it.setColor(c.color); it.setTextSize(c.size) })
+            }
+        }
+    }
 }
 
 class Outline {
@@ -560,6 +715,8 @@ class Outline {
     fun setEmpty() { rectValue = null; pathValue = null; radiusValue = 0f; alphaValue = 1f; roundValue = false }
     fun canClip(): Boolean = rectValue != null || pathValue != null
     fun isEmpty(): Boolean = rectValue == null && pathValue == null
+    fun getRect(out: Rect): Boolean { val r = rectValue ?: return false; out.set(r.left, r.top, r.right, r.bottom); return true }
+    fun getRadius(): Float = radiusValue
 }
 
 class RenderEffect {
@@ -632,15 +789,18 @@ class Bitmap {
     fun getConfig(): Config = configValue
     fun getColorSpace(): ColorSpace = ColorSpace.SRGB_CS
     fun hasAlpha(): Boolean = true
-    fun prepareToDraw() { }
+    fun getColor(x: Int, y: Int): Int = if (x in 0 until widthValue && y in 0 until heightValue) pixels[y * widthValue + x] else 0
+    var densityValue: Int = 160
+    var prepared: Boolean = false
+    fun prepareToDraw() { prepared = true }
     fun recycle() { recycledValue = true }
     fun isRecycled(): Boolean = recycledValue
     fun getRowBytes(): Int = widthValue * 4
     fun getByteCount(): Int = widthValue * heightValue * 4
     fun getAllocationByteCount(): Int = getByteCount()
     fun isMutable(): Boolean = true
-    fun setDensity(d: Int) { }
-    fun getDensity(): Int = 160
+    fun setDensity(d: Int) { densityValue = d }
+    fun getDensity(): Int = densityValue
     fun copy(cfg: Config, mutable: Boolean): Bitmap { val out = Bitmap(widthValue, heightValue, cfg); for (i in pixels.indices) if (i < out.pixels.size) out.pixels[i] = pixels[i]; return out }
     fun getPixels(pixels: IntArray, offset: Int, stride: Int, x: Int, y: Int, width: Int, height: Int) {
         for (yy in 0 until height) for (xx in 0 until width) {
@@ -1036,10 +1196,14 @@ open class Canvas {
     }
     fun drawLines(pts: FloatArray, paint: Paint) { drawLines(pts, 0, pts.size, paint) }
     fun drawPoint(x: Float, y: Float, paint: Paint) { drawDeviceRect(mapX(x, y), mapY(x, y), mapX(x, y) + 1f, mapY(x, y) + 1f, paint.getColor()) }
-    fun drawPoints(pts: FloatArray, offset: Int, count: Int, paint: Paint) { }
+    fun drawPoints(pts: FloatArray, offset: Int, count: Int, paint: Paint) {
+        val end = minOf(pts.size, offset + count)
+        var i = offset
+        while (i + 1 < end) { drawPoint(pts[i], pts[i + 1], paint); i += 2 }
+    }
     private var pathCursorX: Float = 0f
     private var pathCursorY: Float = 0f
-    private fun drawPath(path: Path, paint: Paint) {
+    fun drawPath(path: Path, paint: Paint) {
         val color = paint.getColor()
         for (o in path.ops) {
             when (o.kind) {
@@ -1123,7 +1287,7 @@ open class Canvas {
     fun drawTextRun(text: CharSequence, start: Int, end: Int, contextStart: Int, contextEnd: Int, x: Float, y: Float, isRtl: Boolean, paint: Paint) {
         drawTextMapped(text.subSequence(start, end).toString(), x, y, paint)
     }
-    fun drawPicture(picture: Picture) { }
+    fun drawPicture(picture: Picture) { picture.draw(this) }
     fun drawRenderNode(node: android.graphics.RenderNode) {
         if (recordTarget != null) {
             val c = DrawCommand(); c.kind = 6; c.node = node
@@ -1159,8 +1323,32 @@ open class Canvas {
         clipRect.set(savedClip[0], savedClip[1], savedClip[2], savedClip[3])
         canvasMatrix.setValues(savedMatrix)
     }
-    fun drawDisplayList(node: Any?) { }
-    fun drawVertices(mode: VertexMode, vertexCount: Int, verts: FloatArray?, vertOffset: Int, texs: FloatArray?, texOffset: Int, colors: IntArray?, colorOffset: Int, indices: ShortArray?, indexOffset: Int, indexCount: Int, paint: Paint) { }
+    fun drawDisplayList(node: Any?) {
+        if (node is android.graphics.RenderNode) drawRenderNode(node)
+        else if (node is android.graphics.Picture) drawPicture(node)
+    }
+    fun drawVertices(mode: VertexMode, vertexCount: Int, verts: FloatArray?, vertOffset: Int, texs: FloatArray?, texOffset: Int, colors: IntArray?, colorOffset: Int, indices: ShortArray?, indexOffset: Int, indexCount: Int, paint: Paint) {
+        val v = verts ?: return
+        val col = paint.getColor()
+        if (indices != null && indexCount > 0) {
+            var k = indexOffset
+            val end = minOf(indices.size, indexOffset + indexCount)
+            while (k + 2 < end) {
+                val i0 = indices[k].toInt() and 0xFFFF; val i1 = indices[k + 1].toInt() and 0xFFFF; val i2 = indices[k + 2].toInt() and 0xFFFF
+                val p0 = vertOffset + i0 * 2; val p1 = vertOffset + i1 * 2; val p2 = vertOffset + i2 * 2
+                if (p2 + 1 < v.size) {
+                    val minX = minOf(v[p0], v[p1], v[p2]); val maxX = maxOf(v[p0], v[p1], v[p2])
+                    val minY = minOf(v[p0 + 1], v[p1 + 1], v[p2 + 1]); val maxY = maxOf(v[p0 + 1], v[p1 + 1], v[p2 + 1])
+                    drawLocalRect(minX, minY, maxX, maxY, col)
+                }
+                k += 3
+            }
+        } else {
+            var i = vertOffset
+            val end = minOf(v.size, vertOffset + vertexCount * 2)
+            while (i + 1 < end) { drawLocalRect(v[i], v[i + 1], v[i] + 1f, v[i + 1] + 1f, col); i += 2 }
+        }
+    }
     fun save(): Int {
         saveMatrixStack.add(canvasMatrix.values.copyOf())
         saveClipStack.add(floatArrayOf(clipRect.left, clipRect.top, clipRect.right, clipRect.bottom))
@@ -1231,9 +1419,15 @@ open class Canvas {
     fun clipOutRect(l: Int, t: Int, r: Int, b: Int): Boolean = true
     fun clipOutRect(rect: RectF): Boolean = true
     fun clipOutPath(path: Path): Boolean = true
-    fun isHardwareAccelerated(): Boolean = false
-    fun enableZ() { }
-    fun disableZ() { }
+    private var hardwareAccelerated: Boolean = false
+    private var zEnabled: Boolean = true
+    private var densityValue: Int = 160
+    fun getDensity(): Int = densityValue
+    fun setDensity(d: Int) { densityValue = d }
+    fun isHardwareAccelerated(): Boolean = hardwareAccelerated
+    fun enableZ() { zEnabled = true }
+    fun disableZ() { zEnabled = false }
+    fun isZEnabled(): Boolean = zEnabled
     fun getWidth(): Int = canvasWidth
     fun getHeight(): Int = canvasHeight
     fun getClipBounds(): Rect { return Rect(clipRect.left.toInt(), clipRect.top.toInt(), clipRect.right.toInt(), clipRect.bottom.toInt()) }

@@ -89,12 +89,14 @@ class RenderNode(name: String) {
         recordingCanvas = c
         return c
     }
-    fun beginRecording(): RecordingCanvas = start(right - left, bottom - top)
-    fun beginRecording(width: Int, height: Int): RecordingCanvas = start(width, height)
-    fun endRecording() { recordingCanvas?.recordTarget = null }
-    fun end() { }
-    fun discardDisplayList() { }
-    fun destroyDisplayListData() { }
+    fun beginRecording(): RecordingCanvas { recording = true; return start(right - left, bottom - top) }
+    fun beginRecording(width: Int, height: Int): RecordingCanvas { recording = true; return start(width, height) }
+    var recording: Boolean = false
+    var displayListValid: Boolean = false
+    fun endRecording() { recordingCanvas?.recordTarget = null; recording = false; displayListValid = commands.isNotEmpty() }
+    fun end() { endRecording() }
+    fun discardDisplayList() { commands.clear(); displayListValid = false; recordingCanvas = null }
+    fun destroyDisplayListData() { commands.clear(); displayListValid = false; recordingCanvas = null; recording = false }
     fun setPosition(l: Int, t: Int, r: Int, b: Int): Boolean { left = l; top = t; right = r; bottom = b; return true }
     fun setUseCompositingLayer(b: Boolean, p: Paint?): Boolean { return true }
     fun setLayerType(t: Int): Boolean { return true }

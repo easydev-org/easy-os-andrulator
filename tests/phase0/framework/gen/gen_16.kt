@@ -18,9 +18,11 @@ open class Font {
 }
 
 open class FontFamily {
+    private var fonts: ArrayList<android.graphics.fonts.Font> = ArrayList()
     constructor()
-    open fun getFont(i: Int): android.graphics.fonts.Font = Stub.make("Landroid/graphics/fonts/Font;", 2) as android.graphics.fonts.Font
-    open fun getSize(): Int = 0
+    constructor(font: android.graphics.fonts.Font) { fonts.add(font) }
+    open fun getFont(i: Int): android.graphics.fonts.Font = if (i in 0 until fonts.size) fonts[i] else android.graphics.fonts.Font()
+    open fun getSize(): Int = fonts.size
 
     open class Builder {
         constructor(landroidgraphicsfontsfont: android.graphics.fonts.Font)
@@ -30,9 +32,11 @@ open class FontFamily {
 }
 
 open class FontStyle {
-    constructor(i: Int, i2: Int)
-    open fun getSlant(): Int = 0
-    open fun getWeight(): Int = 0
+    private var weightValue: Int = 400
+    private var slantValue: Int = 0
+    constructor(i: Int, i2: Int) { weightValue = i; slantValue = i2 }
+    open fun getSlant(): Int = slantValue
+    open fun getWeight(): Int = weightValue
 }
 
 open class FontVariationAxis {

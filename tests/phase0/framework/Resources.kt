@@ -241,9 +241,9 @@ open class Resources {
                 return when (root) {
                     "vector" -> { val vd = android.graphics.drawable.VectorDrawable(); vd.sourceResId = id; vd }
                     "layer-list", "level-list" -> { buildLayerList(raw) }
-                    "shape" -> android.graphics.drawable.GradientDrawable()
+                    "shape" -> buildShapeFromRaw(raw)
                     "ripple" -> android.graphics.drawable.RippleDrawable()
-                    "selector", "animated-selector" -> android.graphics.drawable.StateListDrawable()
+                    "selector", "animated-selector" -> buildStateList(raw)
                     "inset" -> android.graphics.drawable.InsetDrawable()
                     "scale" -> android.graphics.drawable.ScaleDrawable()
                     "rotate" -> android.graphics.drawable.RotateDrawable()
@@ -265,44 +265,179 @@ open class Resources {
         }
         return null
     }
+    /** Parse one line's attribute map ("k=v\u0002k=v" with a "\u0004<type>" suffix). */
+    private fun lineAttrs(parts: List<String>): HashMap<String, String> {
+        val out = HashMap<String, String>()
+        if (parts.size < 3) return out
+        for (kv in parts[2].split('\u0002')) {
+            val eq = kv.indexOf('=')
+            if (eq <= 0) continue
+            var v = kv.substring(eq + 1)
+            val sep = v.lastIndexOf('\u0004')
+            if (sep >= 0) v = v.substring(0, sep)
+            out[parts[0].let { kv.substring(0, eq) }] = v
+        }
+        return out
+    }
+    private fun dimenAttr(attrs: HashMap<String, String>, name: String): Int {
+        val s = attrs[name] ?: return 0
+        val m = getDisplayMetrics()
+        val d = m.density
+        val iv = s.toIntOrNull()
+        if (iv != null) {
+            val unit = iv and 0xf
+            val radix = (iv shr 4) and 3
+            val mant = (iv and -256).toFloat()
+            val v = mant / (256.0f * (1 shl (8 * radix)))
+            return when (unit) {
+                1 -> (v * d).toInt()
+                2 -> (v * m.scaledDensity).toInt()
+                3 -> (v * m.xdpi / 72f).toInt()
+                4 -> (v * m.xdpi).toInt()
+                5 -> (v * m.xdpi / 25.4f).toInt()
+                else -> v.toInt()
+            }
+        }
+        return when {
+            s.endsWith("dp") || s.endsWith("dip") -> (s.dropLast(2).toFloatOrNull()?.times(d) ?: 0f).toInt()
+            s.endsWith("sp") -> (s.dropLast(2).toFloatOrNull()?.times(m.scaledDensity) ?: 0f).toInt()
+            s.endsWith("px") -> s.dropLast(2).toFloatOrNull()?.toInt() ?: 0
+            else -> s.toFloatOrNull()?.toInt() ?: 0
+        }
+    }
+    private fun parseColorAttr(v: String?): Int? {
+        if (v == null) return null
+        if (v.startsWith("#")) return parseColor(v)
+        val id = if (v.startsWith("@")) v.substring(1).toIntOrNull() ?: 0 else v.toIntOrNull() ?: 0
+        if (id == 0) return null
+        return try { getColor(id, null) } catch (e: Throwable) { null }
+    }
     private fun buildLayerList(raw: String): android.graphics.drawable.LayerDrawable {
         val ld = android.graphics.drawable.LayerDrawable()
         // Parse the line-based tree: <item> children at depth 1, each may have
-        // a nested drawable element at depth 2 and an android:id attribute.
+        // a nested drawable element at depth 2, per-item insets/size and an
+        // android:id attribute.
         val lines = raw.split('\n')
         var itemIndex = -1
+        var itemAttrs: HashMap<String, String> = HashMap()
         for (line in lines) {
             val parts = line.split('\u0001')
             if (parts.size < 2) continue
             val depth = parts[0].toIntOrNull() ?: -1
             val name = parts[1]
-            var id = 0
-            if (parts.size >= 3) {
-                for (kv in parts[2].split('\u0002')) {
-                    val eq = kv.indexOf('=')
-                    if (eq <= 0) continue
-                    val k = kv.substring(0, eq); var v = kv.substring(eq + 1)
-                    val sep = v.lastIndexOf('\u0004')
-                    if (sep >= 0) v = v.substring(0, sep)
-                    if (k == "\u0040id" || k == "16842960") {
-                        id = if (v.startsWith("@")) v.substring(1).toIntOrNull() ?: 0 else v.toIntOrNull() ?: 0
-                    }
-                }
-            }
+            val attrs = lineAttrs(parts)
             if (depth == 1 && name == "item") {
                 itemIndex = ld.getNumberOfLayers()
+                itemAttrs = attrs
+                val idv = attrs["\u0040id"] ?: attrs["16842960"] ?: ""
+                val id = if (idv.startsWith("@")) idv.substring(1).toIntOrNull() ?: 0 else idv.toIntOrNull() ?: 0
                 ld.addLayer(android.graphics.drawable.ColorDrawable(), id)
+                val l = dimenAttr(attrs, "\u0040left") ; val t = dimenAttr(attrs, "\u0040top")
+                val r = dimenAttr(attrs, "\u0040right"); val b = dimenAttr(attrs, "\u0040bottom")
+                if (l != 0 || t != 0 || r != 0 || b != 0) ld.setLayerInset(itemIndex, l, t, r, b)
+                val sw = dimenAttr(attrs, "\u0040width"); val sh = dimenAttr(attrs, "\u0040height")
+                if (sw != 0 || sh != 0) ld.setLayerSize(itemIndex, if (sw != 0) sw else -1, if (sh != 0) sh else -1)
+                val grav = attrs["\u0040gravity"]?.toIntOrNull() ?: 0
+                if (grav != 0) ld.setLayerGravity(itemIndex, grav)
             } else if (depth == 2 && itemIndex >= 0) {
                 val child: android.graphics.drawable.Drawable = when (name) {
-                    "shape" -> android.graphics.drawable.GradientDrawable()
+                    "shape" -> buildShapeDrawable(attrs)
                     "vector" -> android.graphics.drawable.VectorDrawable()
-                    "color" -> android.graphics.drawable.ColorDrawable()
+                    "color" -> android.graphics.drawable.ColorDrawable(parseColorAttr(attrs["\u0040color"]) ?: 0)
+                    "inset" -> android.graphics.drawable.InsetDrawable()
+                    "bitmap" -> android.graphics.drawable.BitmapDrawable()
                     else -> android.graphics.drawable.ColorDrawable()
                 }
                 ld.setDrawable(itemIndex, child)
             }
         }
         return ld
+    }
+    /** Parse a <selector> into a StateListDrawable (items -> state sets + drawables). */
+    private fun buildStateList(raw: String): android.graphics.drawable.StateListDrawable {
+        val sd = android.graphics.drawable.StateListDrawable()
+        val lines = raw.split('\n')
+        for (line in lines) {
+            val parts = line.split('\u0001')
+            if (parts.size < 2) continue
+            val depth = parts[0].toIntOrNull() ?: -1
+            if (depth != 1 || parts[1] != "item") continue
+            val attrs = lineAttrs(parts)
+            val state = ArrayList<Int>()
+            for (k in attrs.keys) {
+                if (!k.startsWith("@state_")) continue
+                val name = k.substring("@state_".length)
+                val id = when (name) {
+                    "pressed" -> 16842919; "focused" -> 16842908; "selected" -> 16842913
+                    "enabled" -> 16842910; "checked" -> 16842912; "activated" -> 16842924
+                    "hovered" -> 16842911; "window_focused" -> 16842909; "disabled" -> -16842910
+                    "checkable" -> 16842911; else -> 0
+                }
+                if (id != 0) {
+                    val v = attrs[k] ?: "true"
+                    if (v == "false" || v == "0") state.add(-id) else state.add(id)
+                }
+            }
+            val dref = attrs["\u0040drawable"]
+            val cref = attrs["\u0040color"]
+            var d: android.graphics.drawable.Drawable? = null
+            if (dref != null) {
+                val rid = if (dref.startsWith("@")) dref.substring(1).toIntOrNull() ?: 0 else dref.toIntOrNull() ?: 0
+                if (rid != 0) {
+                    val t = try { nativeResolveType(rid) } catch (e: Throwable) { 0 }
+                    val tn = try { nativeGetTypeName(rid) } catch (e: Throwable) { "" }
+                    if (t == 1 && tn == "drawable") {
+                        val target = nativeResolveData(rid)
+                        if (target != 0 && target != rid) d = getDrawable(target, null)
+                    } else d = getDrawable(rid, null)
+                }
+            }
+            if (d == null && cref != null) {
+                val c = parseColorAttr(cref)
+                if (c != null) d = android.graphics.drawable.ColorDrawable(c)
+            }
+            if (d != null) sd.addState(state.toIntArray(), d)
+        }
+        return sd
+    }
+    /** Build a GradientDrawable from a <shape> XML document: root attrs plus
+     *  child elements (<size>, <solid>, <corners>, <stroke>, <gradient>). */
+    private fun buildShapeFromRaw(raw: String): android.graphics.drawable.GradientDrawable {
+        val gd = android.graphics.drawable.GradientDrawable()
+        val lines = raw.split('\n')
+        val rootAttrs = lineAttrs(lines.firstOrNull()?.split('\u0001') ?: listOf("0", "shape", ""))
+        val shape = rootAttrs["\u0040shape"]?.toIntOrNull() ?: 0
+        gd.setShape(shape)
+        for (line in lines) {
+            val parts = line.split('\u0001')
+            if (parts.size < 2) continue
+            val name = parts[1]
+            val attrs = lineAttrs(parts)
+            when (name) {
+                "size" -> {
+                    val w = dimenAttr(attrs, "\u0040width"); val h = dimenAttr(attrs, "\u0040height")
+                    if (w > 0 || h > 0) gd.setSize(w, h)
+                }
+                "solid" -> { val c = parseColorAttr(attrs["\u0040color"]); if (c != null) gd.setColor(c) }
+                "corners" -> { val r = dimenAttr(attrs, "\u0040radius"); if (r > 0) gd.setCornerRadius(r.toFloat()) }
+                "stroke" -> {
+                    val w = dimenAttr(attrs, "\u0040width"); val c = parseColorAttr(attrs["\u0040color"])
+                    if (w > 0 && c != null) gd.setStroke(w, c)
+                }
+            }
+        }
+        return gd
+    }
+    /** Build a GradientDrawable from a <shape> element's attributes (size/color/solid). */
+    private fun buildShapeDrawable(attrs: HashMap<String, String>): android.graphics.drawable.GradientDrawable {
+        val gd = android.graphics.drawable.GradientDrawable()
+        val sw = dimenAttr(attrs, "\u0040width"); val sh = dimenAttr(attrs, "\u0040height")
+        if (sw > 0 || sh > 0) gd.setSize(sw, sh)
+        val col = parseColorAttr(attrs["\u0040color"])
+        if (col != null) gd.setColor(col)
+        val shape = attrs["\u0040shape"]?.toIntOrNull() ?: 0
+        gd.setShape(shape)
+        return gd
     }
     private fun bytesContains(b: ByteArray, s: String): Boolean {
         val pat = s.toByteArray()

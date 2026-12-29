@@ -84,7 +84,13 @@ open class BitmapFactory {
         }
         @JvmStatic fun decodeFile(pathName: String?): Bitmap? = decodeFile(pathName, null)
 
-        @JvmStatic fun decodeFileDescriptor(fd: java.io.FileDescriptor?, outPadding: Rect?, opts: Options?): Bitmap? = null
+        @JvmStatic fun decodeFileDescriptor(fd: java.io.FileDescriptor?, outPadding: Rect?, opts: Options?): Bitmap? {
+            if (fd == null) return null
+            return try {
+                val bytes = java.io.FileInputStream(fd).use { readAll(it) }
+                decodeBytes(bytes, opts)
+            } catch (e: Throwable) { null }
+        }
 
         private fun readAll(is_: java.io.InputStream): ByteArray {
             val bos = java.io.ByteArrayOutputStream()

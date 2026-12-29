@@ -41,7 +41,12 @@ HOOK_PREFIXES = ("onViewAdded", "onViewRemoved", "onVisibilityChanged", "onFinis
                  # Binder / callbacks overridable by apps
                  "onTransact", "onCallbackDied", "onReceiveResult",
                  # Parcelable contract: Bundle.describeContents() legitimately returns 0
-                 "describeContents")
+                 "describeContents",
+                 # Drawable / Shape / Drawable.Callback overridable extension points
+                 # (base impls are intentionally empty/no-op on Android)
+                 "draw(", "getOutline(", "inflate(", "isStateful(", "jumpToCurrentState(",
+                 "onBoundsChange(", "onLevelChange(", "onStateChange(", "onResize(",
+                 "hasAlpha(", "invalidateDrawable(", "scheduleDrawable(", "unscheduleDrawable(")
 
 
 def is_hook(key):

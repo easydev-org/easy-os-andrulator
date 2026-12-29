@@ -25,30 +25,57 @@ open class ColorDrawable(color: Int = 0) : Drawable() {
 open class LayerDrawable(vararg layers: Drawable?) : Drawable() {
     private val layers: ArrayList<Drawable?> = ArrayList()
     private val layerIds: ArrayList<Int> = ArrayList()
-    init { for (l in layers) { this.layers.add(l); this.layerIds.add(0) } }
+    private val insetLeft: ArrayList<Int> = ArrayList()
+    private val insetTop: ArrayList<Int> = ArrayList()
+    private val insetRight: ArrayList<Int> = ArrayList()
+    private val insetBottom: ArrayList<Int> = ArrayList()
+    private val gravity: ArrayList<Int> = ArrayList()
+    private val layerWidth: ArrayList<Int> = ArrayList()
+    private val layerHeight: ArrayList<Int> = ArrayList()
+    private val layerStart: ArrayList<Int> = ArrayList()
+    private val layerEnd: ArrayList<Int> = ArrayList()
+    init {
+        for (l in layers) {
+            this.layers.add(l); this.layerIds.add(0)
+            insetLeft.add(0); insetTop.add(0); insetRight.add(0); insetBottom.add(0)
+            gravity.add(0); layerWidth.add(-1); layerHeight.add(-1); layerStart.add(-1); layerEnd.add(-1)
+        }
+    }
     fun getNumberOfLayers(): Int = layers.size
     fun getDrawable(index: Int): Drawable? = if (index in 0 until layers.size) layers[index] else null
-    fun addLayer(d: Drawable?, id: Int) { layers.add(d); layerIds.add(id) }
+    fun addLayer(d: Drawable?, id: Int) {
+        layers.add(d); layerIds.add(id)
+        insetLeft.add(0); insetTop.add(0); insetRight.add(0); insetBottom.add(0)
+        gravity.add(0); layerWidth.add(-1); layerHeight.add(-1); layerStart.add(-1); layerEnd.add(-1)
+    }
     fun findDrawableByLayerId(id: Int): Drawable? {
         for (i in 0 until layerIds.size) if (layerIds[i] == id) return layers[i]
         return null
     }
     fun setId(index: Int, id: Int) { if (index in 0 until layerIds.size) layerIds[index] = id }
-    fun setLayerInset(index: Int, l: Int, t: Int, r: Int, b: Int) { }
-    fun setLayerGravity(index: Int, gravity: Int) { }
-    fun setLayerSize(index: Int, w: Int, h: Int) { }
-    fun setLayerWidth(index: Int, w: Int) { }
-    fun setLayerHeight(index: Int, h: Int) { }
-    fun setLayerInsetLeft(index: Int, l: Int) { }
-    fun setLayerInsetTop(index: Int, t: Int) { }
-    fun setLayerInsetRight(index: Int, r: Int) { }
-    fun setLayerInsetBottom(index: Int, b: Int) { }
-    fun setLayerInsetStart(index: Int, s: Int) { }
-    fun setLayerInsetEnd(index: Int, e: Int) { }
-    fun getLayerInsetLeft(index: Int): Int = 0
-    fun getLayerInsetTop(index: Int): Int = 0
-    fun getLayerInsetRight(index: Int): Int = 0
-    fun getLayerInsetBottom(index: Int): Int = 0
+    private fun valid(index: Int): Boolean = index in 0 until layers.size
+    fun setLayerInset(index: Int, l: Int, t: Int, r: Int, b: Int) {
+        if (!valid(index)) return
+        insetLeft[index] = l; insetTop[index] = t; insetRight[index] = r; insetBottom[index] = b
+    }
+    fun setLayerGravity(index: Int, g: Int) { if (valid(index)) gravity[index] = g }
+    fun setLayerSize(index: Int, w: Int, h: Int) { if (!valid(index)) return; layerWidth[index] = w; layerHeight[index] = h }
+    fun setLayerWidth(index: Int, w: Int) { if (valid(index)) layerWidth[index] = w }
+    fun setLayerHeight(index: Int, h: Int) { if (valid(index)) layerHeight[index] = h }
+    fun setLayerInsetLeft(index: Int, l: Int) { if (valid(index)) insetLeft[index] = l }
+    fun setLayerInsetTop(index: Int, t: Int) { if (valid(index)) insetTop[index] = t }
+    fun setLayerInsetRight(index: Int, r: Int) { if (valid(index)) insetRight[index] = r }
+    fun setLayerInsetBottom(index: Int, b: Int) { if (valid(index)) insetBottom[index] = b }
+    fun setLayerInsetStart(index: Int, s: Int) { if (valid(index)) layerStart[index] = s }
+    fun setLayerInsetEnd(index: Int, e: Int) { if (valid(index)) layerEnd[index] = e }
+    fun getLayerInsetLeft(index: Int): Int = if (valid(index)) insetLeft[index] else 0
+    fun getLayerInsetTop(index: Int): Int = if (valid(index)) insetTop[index] else 0
+    fun getLayerInsetRight(index: Int): Int = if (valid(index)) insetRight[index] else 0
+    fun getLayerInsetBottom(index: Int): Int = if (valid(index)) insetBottom[index] else 0
+    fun getLayerInsetStart(index: Int): Int = if (valid(index)) layerStart[index] else -1
+    fun getLayerInsetEnd(index: Int): Int = if (valid(index)) layerEnd[index] else -1
+    fun getLayerWidth(index: Int): Int = if (valid(index)) layerWidth[index] else -1
+    fun getLayerHeight(index: Int): Int = if (valid(index)) layerHeight[index] else -1
     fun setDrawable(index: Int, d: Drawable?) { if (index in 0 until layers.size) layers[index] = d }
     override fun draw(canvas: android.graphics.Canvas) { for (l in layers) l?.draw(canvas) }
     override fun setState(state: IntArray): Boolean { var ch = false; for (l in layers) if (l?.setState(state) == true) ch = true; return ch }
@@ -64,6 +91,13 @@ open class LayerDrawable(vararg layers: Drawable?) : Drawable() {
 open class GradientDrawable : Drawable() {
     private var shapeVal: Int = 0
     private var cornerRadiusVal: Float = 0f
+    private var sizeWidth: Int = -1
+    private var sizeHeight: Int = -1
+    fun setSize(w: Int, h: Int) { sizeWidth = w; sizeHeight = h }
+    fun getSizeWidth(): Int = sizeWidth
+    fun getSizeHeight(): Int = sizeHeight
+    override fun getIntrinsicWidth(): Int = sizeWidth
+    override fun getIntrinsicHeight(): Int = sizeHeight
     var fillColor: Int = 0
     var hasFill: Boolean = false
     var strokeWidth: Int = 0
@@ -74,7 +108,7 @@ open class GradientDrawable : Drawable() {
     fun getCornerRadius(): Float = cornerRadiusVal
     fun setColor(c: Int) { fillColor = c; hasFill = true }
     fun setStroke(w: Int, c: Int) { strokeWidth = w; strokeColor = c }
-    fun getColor(): Any? = null
+    fun getColor(): Any? = if (hasFill) android.content.res.ColorStateList.valueOf(fillColor) else null
 }
 
 open class RippleDrawable : LayerDrawable {
@@ -85,8 +119,9 @@ open class RippleDrawable : LayerDrawable {
     constructor(color: android.content.res.ColorStateList?, content: Drawable?, mask: Drawable?) : super(content)
     fun setColor(color: Int) { baseColor = color }
     fun setColor(color: android.content.res.ColorStateList?) { if (color != null) baseColor = color.getDefaultColor() }
-    fun setRadius(r: Float) { }
-    fun setMaxRadius(r: Int) { }
+    private var radiusValue: Int = -1
+    fun setRadius(r: Int) { radiusValue = r }
+    fun getRadius(): Int = radiusValue
 }
 
 open class StateListDrawable : Drawable() {
@@ -144,7 +179,8 @@ open class DrawableWrapper(private var wrapped: Drawable?) : Drawable() {
     override fun getIntrinsicHeight(): Int = wrapped?.getIntrinsicHeight() ?: -1
     override fun mutate(): Drawable { wrapped?.mutate(); return this }
     override fun setAlpha(a: Int) { wrapped?.setAlpha(a) }
-    override fun setColorFilter(c: android.graphics.ColorFilter) { }
+    override fun setColorFilter(c: android.graphics.ColorFilter?) { wrapped?.setColorFilter(c) }
+    override fun getColorFilter(): android.graphics.ColorFilter? = wrapped?.getColorFilter()
     override fun getOpacity(): Int = wrapped?.getOpacity() ?: 0
     override fun setVisible(visible: Boolean, restart: Boolean): Boolean = wrapped?.setVisible(visible, restart) ?: false
     override fun isStateful(): Boolean = wrapped?.isStateful() ?: false
@@ -174,8 +210,16 @@ open class ShapeDrawable : Drawable {
     fun setShape(shape: android.graphics.drawable.shapes.Shape?) { shapeValue = shape }
     fun setShape(shape: Any?) { shapeValue = shape }
     fun getShape(): Any? = shapeValue
-    override fun getIntrinsicWidth(): Int = 0
-    override fun getIntrinsicHeight(): Int = 0
+    override fun getIntrinsicWidth(): Int { val s = shapeValue as? android.graphics.drawable.shapes.Shape ?: return 0; return s.getWidth().toInt() }
+    override fun getIntrinsicHeight(): Int { val s = shapeValue as? android.graphics.drawable.shapes.Shape ?: return 0; return s.getHeight().toInt() }
     override fun getOpacity(): Int = -1
-    override fun draw(canvas: android.graphics.Canvas) { }
+    override fun draw(canvas: android.graphics.Canvas) {
+        val s = shapeValue as? android.graphics.drawable.shapes.Shape ?: return
+        val b = getBounds()
+        s.resize(b.width().toFloat(), b.height().toFloat())
+        canvas.save()
+        canvas.translate(b.left.toFloat(), b.top.toFloat())
+        s.draw(canvas, getPaint())
+        canvas.restore()
+    }
 }

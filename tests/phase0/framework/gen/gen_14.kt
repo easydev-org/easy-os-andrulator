@@ -3,13 +3,24 @@ package android.graphics
 import andru.stub.Stub
 
 open class Color {
+    private var alphaValue: Float = 1f
+    private var rValue: Float = 0f
+    private var gValue: Float = 0f
+    private var bValue: Float = 0f
+    private var spaceValue: android.graphics.ColorSpace = android.graphics.ColorSpace.SRGB_CS
+    private var modelValue: Any? = null
     constructor()
-    open fun alpha(): Float = 0f
-    open fun convert(landroidgraphicscolorspace: android.graphics.ColorSpace): android.graphics.Color = Stub.make("Landroid/graphics/Color;", 2) as android.graphics.Color
-    open fun getColorSpace(): android.graphics.ColorSpace = Stub.make("Landroid/graphics/ColorSpace;", 2) as android.graphics.ColorSpace
-    open fun getComponentCount(): Int = 0
-    open fun getComponents(): FloatArray = Stub.make("[F", 2) as FloatArray
-    open fun getModel(): Any? = null
+    constructor(r: Float, g: Float, b: Float) { rValue = r; gValue = g; bValue = b }
+    constructor(r: Float, g: Float, b: Float, a: Float) { rValue = r; gValue = g; bValue = b; alphaValue = a }
+    open fun alpha(): Float = alphaValue
+    open fun red(): Float = rValue
+    open fun green(): Float = gValue
+    open fun blue(): Float = bValue
+    open fun convert(landroidgraphicscolorspace: android.graphics.ColorSpace): android.graphics.Color = android.graphics.Color(rValue, gValue, bValue, alphaValue).also { it.spaceValue = landroidgraphicscolorspace }
+    open fun getColorSpace(): android.graphics.ColorSpace = spaceValue
+    open fun getComponentCount(): Int = 3
+    open fun getComponents(): FloatArray = floatArrayOf(rValue, gValue, bValue)
+    open fun getModel(): Any? = modelValue
     companion object {
         @JvmStatic fun alpha(color: Int): Int = (color ushr 24) and 0xff
         @JvmStatic fun argb(a: Int, r: Int, g: Int, b: Int): Int = ((a and 0xff) shl 24) or ((r and 0xff) shl 16) or ((g and 0xff) shl 8) or (b and 0xff)
@@ -28,7 +39,14 @@ open class Color {
                 else -> throw IllegalArgumentException("Unknown color")
             }
         }
-        @JvmStatic fun valueOf(f: FloatArray, landroidgraphicscolorspace: android.graphics.ColorSpace): android.graphics.Color = Stub.make("Landroid/graphics/Color;", 3) as android.graphics.Color
+        @JvmStatic fun valueOf(r: Float, g: Float, b: Float): android.graphics.Color = android.graphics.Color(r, g, b)
+        @JvmStatic fun valueOf(r: Float, g: Float, b: Float, a: Float): android.graphics.Color = android.graphics.Color(r, g, b, a)
+        @JvmStatic fun valueOf(r: Float, g: Float, b: Float, a: Float, cs: android.graphics.ColorSpace): android.graphics.Color { val c = android.graphics.Color(r, g, b, a); c.spaceValue = cs; return c }
+        @JvmStatic fun valueOf(f: FloatArray, landroidgraphicscolorspace: android.graphics.ColorSpace): android.graphics.Color {
+            val c = if (f.size >= 4) android.graphics.Color(f[0], f[1], f[2], f[3]) else android.graphics.Color(f.getOrElse(0) { 0f }, f.getOrElse(1) { 0f }, f.getOrElse(2) { 0f })
+            c.spaceValue = landroidgraphicscolorspace
+            return c
+        }
     }
 }
 
@@ -77,8 +95,12 @@ open class RecordingCanvas : android.graphics.Canvas {
 }
 
 open class SurfaceTexture {
+    private var defaultWidth: Int = 0
+    private var defaultHeight: Int = 0
     constructor()
-    open fun setDefaultBufferSize(i: Int, i2: Int): Unit { }
+    open fun setDefaultBufferSize(i: Int, i2: Int) { defaultWidth = i; defaultHeight = i2 }
+    open fun getDefaultBufferWidth(): Int = defaultWidth
+    open fun getDefaultBufferHeight(): Int = defaultHeight
 }
 
 open class Xfermode {
