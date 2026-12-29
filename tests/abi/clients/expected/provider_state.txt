@@ -1,0 +1,8 @@
+settings.str=v
+settings.int=7
+settings.overlay=false
+config.dp=180x320 orient=true
+docs=true,true,false
+docs.remove=true
+media.limit=100
+END

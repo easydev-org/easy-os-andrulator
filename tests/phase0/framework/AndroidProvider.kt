@@ -72,7 +72,16 @@ open class Settings {
             @JvmStatic fun getFloat(cr: ContentResolver?, name: String?): Float = Base.getFloat("system", cr, name)
             @JvmStatic fun putFloat(cr: ContentResolver?, name: String?, value: Float): Boolean = Base.putFloat("system", cr, name, value)
             @JvmStatic fun canWrite(context: android.content.Context?): Boolean = true
-            @JvmStatic fun getConfiguration(cr: ContentResolver?, outConfig: android.content.res.Configuration?) { }
+            @JvmStatic fun getConfiguration(cr: ContentResolver?, outConfig: android.content.res.Configuration?) {
+                if (outConfig == null) return
+                // Report the current display configuration (the sandbox has a
+                // single default display); mode/rotation/screen size are
+                // derived from DisplayInfo + the settings namespace.
+                outConfig.orientation = if (android.util.DisplayInfo.width() > android.util.DisplayInfo.height()) 2 else 1
+                outConfig.screenWidthDp = (android.util.DisplayInfo.width() / 1.0f).toInt().let { if (it <= 0) 360 else it }
+                outConfig.screenHeightDp = (android.util.DisplayInfo.height() / 1.0f).toInt().let { if (it <= 0) 640 else it }
+                outConfig.setLocale(java.util.Locale.getDefault())
+            }
             @JvmField val DEFAULT_NOTIFICATION_URI: Uri = Uri.parse("content://settings/system/notification_sound")
             @JvmField val SCREEN_BRIGHTNESS_MODE_AUTOMATIC: Int = 1
             @JvmField val SCREEN_BRIGHTNESS_MODE_MANUAL: Int = 0
@@ -96,8 +105,12 @@ open class Settings {
         }
     }
 
+    private var canDrawOverlaysValue: Boolean = false
+    fun setCanDrawOverlays(b: Boolean) { canDrawOverlaysValue = b }
     companion object {
-        @JvmStatic fun canDrawOverlays(context: android.content.Context?): Boolean = false
+        private var canDrawOverlaysDefault: Boolean = false
+        @JvmStatic fun setCanDrawOverlaysEnabled(b: Boolean) { canDrawOverlaysDefault = b }
+        @JvmStatic fun canDrawOverlays(context: android.content.Context?): Boolean = canDrawOverlaysDefault
         const val ACTION_APPLICATION_DETAILS_SETTINGS: String = "android.settings.APPLICATION_DETAILS_SETTINGS"
         const val ACTION_SETTINGS: String = "android.settings.SETTINGS"
         const val ACTION_WIFI_SETTINGS: String = "android.settings.WIFI_SETTINGS"

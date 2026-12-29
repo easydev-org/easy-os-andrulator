@@ -194,9 +194,9 @@
   },
   "android/provider": {
    "overlay_shallow": 499,
-   "pct": 95.3,
-   "real": 161,
-   "shallow": 8
+   "pct": 100.0,
+   "real": 187,
+   "shallow": 0
   },
   "android/renderscript": {
    "overlay_shallow": 720,
@@ -298,8 +298,8 @@
  "totals": {
   "overlay_real": 538,
   "overlay_shallow": 31928,
-  "pct": 97.3,
-  "real": 11411,
-  "shallow": 317
+  "pct": 97.37,
+  "real": 11437,
+  "shallow": 309
  }
 }
