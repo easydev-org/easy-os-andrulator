@@ -36,13 +36,18 @@ object Build {
 }
 
 object Trace {
-    @JvmStatic fun beginSection(name: String): Unit { }
-    @JvmStatic fun beginSection(name: String, layer: Int): Unit { }
-    @JvmStatic fun endSection(): Unit { }
-    @JvmStatic fun isEnabled(): Boolean = false
-    @JvmStatic fun beginAsyncSection(name: String, cookie: Int): Unit { }
-    @JvmStatic fun endAsyncSection(name: String, cookie: Int): Unit { }
-    @JvmStatic fun setCounter(name: String, counterValue: Long): Unit { }
+    @JvmField var enabled: Boolean = false
+    @JvmField var sectionDepth: Int = 0
+    @JvmField var lastSection: String = ""
+    @JvmField var counters: HashMap<String, Long> = HashMap()
+    @JvmField var asyncSections: HashMap<String, Int> = HashMap()
+    @JvmStatic fun beginSection(name: String) { lastSection = name; sectionDepth++ }
+    @JvmStatic fun beginSection(name: String, layer: Int) { lastSection = name; sectionDepth++ }
+    @JvmStatic fun endSection() { if (sectionDepth > 0) sectionDepth-- }
+    @JvmStatic fun isEnabled(): Boolean = enabled
+    @JvmStatic fun beginAsyncSection(name: String, cookie: Int) { asyncSections[name] = cookie }
+    @JvmStatic fun endAsyncSection(name: String, cookie: Int) { asyncSections.remove(name) }
+    @JvmStatic fun setCounter(name: String, counterValue: Long) { counters[name] = counterValue }
 }
 
 class LocaleList {

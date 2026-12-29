@@ -1360,6 +1360,8 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/util/Hashtable;", "values", "()Ljava/util/Collection;", ACC_PUBLIC, native_map_values);
     vm.reg_method("Ljava/util/Hashtable;", "entrySet", "()Ljava/util/Set;", ACC_PUBLIC, native_map_entry_set);
     vm.reg_method("Ljava/util/Hashtable;", "putAll", "(Ljava/util/Map;)V", ACC_PUBLIC, native_map_put_all);
+    vm.reg_method("Ljava/util/Hashtable;", "keys", "()Ljava/util/Enumeration;", ACC_PUBLIC, native_hashtable_keys);
+    vm.reg_method("Ljava/util/Hashtable;", "elements", "()Ljava/util/Enumeration;", ACC_PUBLIC, native_hashtable_elements);
     vm.reg_class("Ljava/util/HashMap;", Some("Ljava/lang/Object;"), &["Ljava/util/Map;", "Ljava/io/Serializable;", "Ljava/lang/Cloneable;"], ACC_PUBLIC);
     vm.reg_inst_field("Ljava/util/HashMap;", "keys", "[Ljava/lang/Object;");
     vm.reg_inst_field("Ljava/util/HashMap;", "vals", "[Ljava/lang/Object;");
@@ -6515,6 +6517,14 @@ fn native_coll_list_enum(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
         }
     }
     Ok(Val::Ref(out))
+}
+fn native_hashtable_keys(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let set = native_map_key_set(vm, args)?;
+    native_coll_enumeration(vm, &[set])
+}
+fn native_hashtable_elements(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let list = native_map_values(vm, args)?;
+    native_coll_enumeration(vm, &[list])
 }
 fn native_coll_enumeration(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let coll = args.first().map(|v| v.as_ref()).unwrap_or(0);

@@ -33,6 +33,13 @@ open class AuthenticatorException : AccountsException {
     constructor(cause: Throwable?) : super(cause)
 }
 
+open class OperationCanceledException : AccountsException {
+    constructor() : super()
+    constructor(message: String?) : super(message)
+    constructor(message: String?, cause: Throwable?) : super(message, cause)
+    constructor(cause: Throwable?) : super(cause)
+}
+
 open class NetworkErrorException : AccountsException {
     constructor() : super()
     constructor(message: String?) : super(message)
@@ -40,12 +47,6 @@ open class NetworkErrorException : AccountsException {
     constructor(cause: Throwable?) : super(cause)
 }
 
-open class OperationCanceledException : AccountsException {
-    constructor() : super()
-    constructor(message: String?) : super(message)
-    constructor(message: String?, cause: Throwable?) : super(message, cause)
-    constructor(cause: Throwable?) : super(cause)
-}
 
 interface AccountManagerCallback<V> {
     fun run(future: AccountManagerFuture<V>?)

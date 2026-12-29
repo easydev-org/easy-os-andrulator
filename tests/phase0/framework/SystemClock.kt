@@ -11,5 +11,6 @@ object SystemClock {
     @JvmStatic fun currentThreadTimeMillis(): Long = nativeUptimeMillis()
     @JvmStatic fun currentGnssTimeClock(): Long = nativeUptimeMillis()
     @JvmStatic fun setCurrentTimeMillis(millis: Long): Boolean = true
-    @JvmStatic fun sleep(ms: Long) { }
+    @JvmField var sleptMs: Long = 0L
+    @JvmStatic fun sleep(ms: Long) { if (ms > 0) sleptMs += ms }
 }

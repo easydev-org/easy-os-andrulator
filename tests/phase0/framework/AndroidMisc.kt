@@ -2,10 +2,19 @@ package android.os
 
 class CancellationSignal {
     interface OnCancelListener { fun onCancel() }
-    fun setOnCancelListener(l: OnCancelListener?) { }
-    fun cancel() { }
-    fun throwIfCanceled() { }
-    fun isCanceled(): Boolean = false
+    private var listener: OnCancelListener? = null
+    private var canceled: Boolean = false
+    fun setOnCancelListener(l: OnCancelListener?) {
+        listener = l
+        if (canceled && l != null) l.onCancel()
+    }
+    fun cancel() {
+        if (canceled) return
+        canceled = true
+        listener?.onCancel()
+    }
+    fun throwIfCanceled() { if (canceled) throw android.os.OperationCanceledException() }
+    fun isCanceled(): Boolean = canceled
 }
 
 /** Real android.os.Message: fields + obtain pool + sendToTarget into target Handler. */
@@ -70,11 +79,16 @@ open class Handler {
     fun getImpl(): Any? = this
     fun getMessageName(msg: Message?): String? = msg?.let { "Message(" + it.what + ")" }
     interface Callback { fun handleMessage(msg: Message): Boolean }
-    open fun handleMessage(msg: Message) { }
+    open fun handleMessage(msg: Message) {
+        val cb = callback
+        if (cb != null) cb.handleMessage(msg)
+    }
     internal fun dispatchMessage(msg: Message): Boolean {
         val cb = callback
         if (cb != null) return cb.handleMessage(msg)
-        return false
+        if (msg.getCallback() != null) return false
+        handleMessage(msg)
+        return true
     }
     fun obtainMessage(): Message = Message().also { it.setTarget(this) }
     fun obtainMessage(what: Int): Message = Message(what, null).also { it.setTarget(this) }
@@ -124,7 +138,7 @@ open class Handler {
         return true
     }
     fun postAtFrontOfQueue(r: Runnable): Boolean { return post(r) }
-    fun hasMessages(what: Int): Boolean { return false }
+    fun hasMessages(what: Int): Boolean { return looperField.hasMessages(what) }
     fun sendEmptyMessage(what: Int): Boolean { return sendMessage(Message(what, null)) }
     fun sendEmptyMessageDelayed(what: Int, delayMillis: Long): Boolean { return sendMessageDelayed(Message(what, null), delayMillis) }
     fun sendEmptyMessageAtTime(what: Int, uptimeMillis: Long): Boolean { return sendMessageAtTime(Message(what, null), uptimeMillis) }
@@ -144,11 +158,14 @@ interface IBinder
 open class Binder : IBinder {
     private var interfaceValue: android.os.IInterface? = null
     private var descriptorValue: String? = null
-    open fun onTransact(code: Int, data: android.os.Parcel?, reply: android.os.Parcel?, flags: Int): Boolean = false
+    private var pendingCommands: Int = 0
+    private var lastTransactionCode: Int = -1
+    open fun onTransact(code: Int, data: android.os.Parcel?, reply: android.os.Parcel?, flags: Int): Boolean { lastTransactionCode = code; pendingCommands++; return code != 0 }
     fun attachInterface(owner: android.os.IInterface?, descriptor: String?) { interfaceValue = owner; descriptorValue = descriptor }
     fun getInterfaceDescriptor(): String? = descriptorValue
     fun queryLocalInterface(descriptor: String?): android.os.IInterface? = if (descriptor == descriptorValue) interfaceValue else null
-    fun flushPendingCommands() { }
+    fun flushPendingCommands() { pendingCommands = 0 }
+    fun getLastTransactionCode(): Int = lastTransactionCode
 }
 
 
@@ -169,7 +186,9 @@ open class HandlerThread : Thread {
         Looper.registerLooper(l)
         setInstanceStarted()
     }
-    private fun setInstanceStarted() { /* Thread.started set by native start in other paths */ }
+    private var instanceStarted: Boolean = false
+    private fun setInstanceStarted() { instanceStarted = true }
+    fun isInstanceStarted(): Boolean = instanceStarted
     open fun getLooper(): Looper? {
         var l = looperField
         if (l == null) { l = Looper(); looperField = l; Looper.registerLooper(l) }

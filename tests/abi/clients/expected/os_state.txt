@@ -1,0 +1,22 @@
+debug.allocCounting=0,0
+debug.mi=0 0 null
+debug.native=0 0 0
+debug.debugger=false false
+debug.binder=0,0
+debug.limit=0 then=5
+debug.runtimeStat= stats=0
+trace.enabled=false
+cs.before=false 0
+cs.after=true 1
+cs.throw=true
+bundle=v,3,true,9 size=4 desc=0
+env=mounted false true /storage/emulated/0
+proc=1000,0,true,false,false
+um=true false false false
+storage=1
+sdk=0
+handler.has42=true has43=false
+handler.afterRemove=false
+clock.sleep=ok
+vibrator.ids=1
+END

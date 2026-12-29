@@ -2104,9 +2104,44 @@ pub fn register(vm: &mut Vm) {
         });
     }
     vm.reg_class("Ljava/security/AlgorithmParameters;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    // JCA SPI base classes and the exception/parameter types real APKs link
+    // against (BouncyCastle, Conscrypt, OkHttp keystore code). They are plain
+    // abstract classes in the JDK; register them so the VM does not fail with
+    // "class not found" when an app's provider classes extend them.
+    for spi in ["KeyFactorySpi", "KeyPairGeneratorSpi", "SignatureSpi", "MessageDigestSpi",
+                "AlgorithmParametersSpi", "AlgorithmParameterGeneratorSpi", "KeyStoreSpi",
+                "SecureRandomSpi"] {
+        let d = alloc::format!("Ljava/security/{};", spi);
+        vm.reg_class(&d, Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
+    }
+    vm.reg_class("Ljava/security/KeyStore$LoadStoreParameter;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_class("Ljava/security/KeyStore$ProtectionParameter;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+    vm.reg_class("Ljava/security/KeyStore$PasswordProtection;", Some("Ljava/lang/Object;"), &["Ljava/security/KeyStore$ProtectionParameter;"], ACC_PUBLIC);
+    vm.reg_class("Ljava/security/KeyStore$CallbackHandlerProtection;", Some("Ljava/lang/Object;"), &["Ljava/security/KeyStore$ProtectionParameter;"], ACC_PUBLIC);
+    vm.reg_class("Ljava/security/Provider$Service;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);
+    vm.reg_class("Ljava/security/KeyStoreException;", Some("Ljava/security/GeneralSecurityException;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/security/KeyStoreException;", "<init>", "()V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/security/KeyStoreException;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, crate::javautil::native_throwable_init_msg_pub);
+    vm.reg_class("Ljava/security/UnrecoverableKeyException;", Some("Ljava/security/GeneralSecurityException;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/security/UnrecoverableKeyException;", "<init>", "()V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/security/UnrecoverableKeyException;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, crate::javautil::native_throwable_init_msg_pub);
+    vm.reg_class("Ljava/security/NoSuchProviderException;", Some("Ljava/security/GeneralSecurityException;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/security/NoSuchProviderException;", "<init>", "()V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/security/NoSuchProviderException;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, crate::javautil::native_throwable_init_msg_pub);
+    vm.reg_class("Ljava/security/AccessControlException;", Some("Ljava/lang/SecurityException;"), &[], ACC_PUBLIC);
+    vm.reg_method("Ljava/security/AccessControlException;", "<init>", "()V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/security/AccessControlException;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, crate::javautil::native_throwable_init_msg_pub);
+    vm.reg_class("Ljava/security/PrivilegedActionException;", Some("Ljava/lang/Exception;"), &[], ACC_PUBLIC);
 
     vm.reg_class("Ljava/security/SecureRandom;", Some("Ljava/util/Random;"), &[], ACC_PUBLIC);
     vm.reg_method("Ljava/security/SecureRandom;", "<init>", "()V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/security/SecureRandom;", "<init>", "(Ljava/security/SecureRandomSpi;Ljava/security/Provider;)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/security/SecureRandom;", "getInstance", "(Ljava/lang/String;)Ljava/security/SecureRandom;", ACC_PUBLIC | ACC_STATIC, |vm, _a| { let o = vm.alloc_obj("Ljava/security/SecureRandom;")?; Ok(Val::Ref(o)) });
+    vm.reg_method("Ljava/security/SecureRandom;", "getInstance", "(Ljava/lang/String;Ljava/security/Provider;)Ljava/security/SecureRandom;", ACC_PUBLIC | ACC_STATIC, |vm, _a| { let o = vm.alloc_obj("Ljava/security/SecureRandom;")?; Ok(Val::Ref(o)) });
+    vm.reg_method("Ljava/security/SecureRandom;", "getSeed", "(I)[B", ACC_PUBLIC | ACC_STATIC, |vm, a| { let n = a.get(0).map(|v| v.as_int()).unwrap_or(0).max(0) as usize; let arr = vm.alloc_array("[B", n, Val::Int(0))?; Ok(Val::Ref(arr)) });
+    vm.reg_method("Ljava/security/SecureRandom;", "generateSeed", "(I)[B", ACC_PUBLIC, |vm, a| { let n = a.get(1).map(|v| v.as_int()).unwrap_or(0).max(0) as usize; let arr = vm.alloc_array("[B", n, Val::Int(0))?; Ok(Val::Ref(arr)) });
+    vm.reg_method("Ljava/security/SecureRandom;", "setSeed", "([B)V", ACC_PUBLIC, noop);
+    vm.reg_method("Ljava/security/SecureRandom;", "getAlgorithm", "()Ljava/lang/String;", ACC_PUBLIC, |vm, _a| { let s = vm.alloc_string("SHA1PRNG"); Ok(Val::Ref(s)) });
     vm.reg_method("Ljava/security/SecureRandom;", "getInstanceStrong", "()Ljava/security/SecureRandom;", ACC_PUBLIC | ACC_STATIC, |vm, _a| { let o = vm.alloc_obj("Ljava/security/SecureRandom;")?; Ok(Val::Ref(o)) });
     vm.reg_method("Ljava/security/SecureRandom;", "nextBytes", "([B)V", ACC_PUBLIC, secure_random_next_bytes);
     vm.reg_class("Ljavax/crypto/KeyGenerator;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC);

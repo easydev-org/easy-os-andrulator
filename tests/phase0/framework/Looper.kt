@@ -103,6 +103,15 @@ class Looper private constructor(isMain: Boolean) {
         return removed
     }
     fun hasMessages(): Boolean = head != tail
+    fun hasMessages(what: Int): Boolean {
+        var i = head
+        while (i < tail) {
+            val m = items[i]
+            if (m != null && m.what == what) return true
+            i++
+        }
+        return false
+    }
     fun addIdleHandler(h: Runnable) { idleHandlers.add(h) }
     fun removeIdleHandler(h: Runnable) { idleHandlers.remove(h) }
 
@@ -169,7 +178,8 @@ class Looper private constructor(isMain: Boolean) {
             if (Thread.currentThread() === main.thread) return main
             return threadingLocal.get()
         }
-        @JvmStatic fun prepareMainLooper() { }
+        @JvmField var mainPrepared: Boolean = true
+        @JvmStatic fun prepareMainLooper() { mainPrepared = true }
         @JvmStatic fun prepare() { threadingLocal.set(main) }
         private val threadingLocal = ThreadLocal<Looper?>()
         @JvmStatic external fun nativeNowMillis(): Long

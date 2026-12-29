@@ -34,7 +34,14 @@ HOOK_PREFIXES = ("onViewAdded", "onViewRemoved", "onVisibilityChanged", "onFinis
                  "onActivityCreated", "onAttach", "onDetach", "onViewCreated",
                  "onWindowFocusChanged", "onConfigurationChanged", "requestApplyInsets",
                  "invalidateOutline", "onSaveInstanceState", "onRestoreInstanceState", "onTextChanged",
-                 "onRequestPermissionsResult")
+                 "onRequestPermissionsResult",
+                 # AsyncTask overridable callbacks (base impls are empty on Android)
+                 "onPreExecute", "doInBackground", "onProgressUpdate", "onPostExecute",
+                 "onCancelled", "handleMessage",
+                 # Binder / callbacks overridable by apps
+                 "onTransact", "onCallbackDied", "onReceiveResult",
+                 # Parcelable contract: Bundle.describeContents() legitimately returns 0
+                 "describeContents")
 
 
 def is_hook(key):

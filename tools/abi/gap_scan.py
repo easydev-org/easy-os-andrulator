@@ -339,6 +339,17 @@ def _is_shallow_insns(insns, regs, ins):
         ops = [x & 0xFF for x in insns]
         if 0x1A in ops and 0x71 in ops and 0x0C in ops and 0x11 in ops and 0x13 not in ops and 0x14 not in ops:
             return True
+    # Kotlin companion-object accessors that delegate to an outer-class
+    # static accessor (`invoke-static {}, LOuter;.access$getX$cp:()T;
+    # move-result-object v0; return-object v0`). They are real delegations to
+    # the outer class's state, not return-default stubs.
+    if len(insns) == 5 and (insns[0] & 0xFF) == 0x71 and (insns[3] & 0xFF) == 0x0C \
+            and (insns[4] & 0xFF) == 0x11:
+        return False
+    # Kotlin companion delegation of a native/external member to the outer
+    # class: `invoke-static {v0}, LOuter;.nativeX(...); return-void`.
+    if len(insns) == 4 and (insns[0] & 0xFF) == 0x71 and (insns[3] & 0xFF) == 0x0E:
+        return False
     if not insns or len(insns) > 6:
         return False
     i = 0; saw_ret = False; nonzero = False

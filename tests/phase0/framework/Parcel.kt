@@ -51,8 +51,60 @@ class Parcel {
         pos += len * 2; rpos = pos
         return sb.toString()
     }
-    fun readValue(): Any? = null
-    fun writeValue(v: Any?) { }
+    fun writeValue(v: Any?) {
+        when (v) {
+            null -> writeInt(0)
+            is Int -> { writeInt(1); writeInt(v) }
+            is Long -> { writeInt(2); writeLong(v) }
+            is Float -> { writeInt(3); writeFloat(v) }
+            is Double -> { writeInt(4); writeDouble(v) }
+            is Boolean -> { writeInt(5); writeInt(if (v) 1 else 0) }
+            is String -> { writeInt(6); writeString(v) }
+            is Byte -> { writeInt(7); writeByte(v) }
+            is Short -> { writeInt(8); writeInt(v.toInt()) }
+            is Char -> { writeInt(9); writeInt(v.code) }
+            is IntArray -> { writeInt(10); writeInt(v.size); for (x in v) writeInt(x) }
+            is LongArray -> { writeInt(11); writeInt(v.size); for (x in v) writeLong(x) }
+            is FloatArray -> { writeInt(12); writeInt(v.size); for (x in v) writeFloat(x) }
+            is DoubleArray -> { writeInt(13); writeInt(v.size); for (x in v) writeDouble(x) }
+            is BooleanArray -> { writeInt(14); writeInt(v.size); for (x in v) writeInt(if (x) 1 else 0) }
+            is ByteArray -> { writeInt(15); writeInt(v.size); for (x in v) writeByte(x) }
+            is Bundle -> {
+                writeInt(16)
+                val bs = v.toByteArray()
+                writeInt(bs.size)
+                for (x in bs) writeByte(x)
+            }
+            else -> { writeInt(99); writeString(v.toString()) }
+        }
+    }
+    fun readValue(): Any? {
+        return when (val t = readInt()) {
+            0 -> null
+            1 -> readInt()
+            2 -> readLong()
+            3 -> readFloat()
+            4 -> readDouble()
+            5 -> readInt() != 0
+            6 -> readString()
+            7 -> readByte()
+            8 -> readInt().toShort()
+            9 -> readInt().toChar()
+            10 -> { val n = readInt(); val a = IntArray(n); for (i in 0 until n) a[i] = readInt(); a }
+            11 -> { val n = readInt(); val a = LongArray(n); for (i in 0 until n) a[i] = readLong(); a }
+            12 -> { val n = readInt(); val a = FloatArray(n); for (i in 0 until n) a[i] = readFloat(); a }
+            13 -> { val n = readInt(); val a = DoubleArray(n); for (i in 0 until n) a[i] = readDouble(); a }
+            14 -> { val n = readInt(); val a = BooleanArray(n); for (i in 0 until n) a[i] = readInt() != 0; a }
+            15 -> { val n = readInt(); val a = ByteArray(n); for (i in 0 until n) a[i] = readByte(); a }
+            16 -> {
+                val n = readInt()
+                val bs = ByteArray(n)
+                for (i in 0 until n) bs[i] = readByte()
+                Bundle.fromByteArray(bs)
+            }
+            else -> readString()
+        }
+    }
     fun dataSize(): Int = buf.size()
     fun dataPosition(): Int = pos
     fun setDataPosition(v: Int) { pos = v; rpos = -1 }

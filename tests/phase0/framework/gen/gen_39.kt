@@ -42,7 +42,9 @@ open class StorageManager {
         v.setPrimaryInfo("primary", "/storage/emulated/0", "Internal shared storage")
         return v
     }
-    open fun getStorageVolume(file: File?): StorageVolume? = null
-    open fun getVolumeList(): Array<StorageVolume> = emptyArray()
-    open fun isEncrypted(): Boolean = false
+    @JvmField var encrypted: Boolean = false
+    @JvmField var lastVolumeFile: String = ""
+    open fun getStorageVolume(file: File?): StorageVolume? { lastVolumeFile = file?.getPath() ?: ""; return if (file != null) primaryVolume() else null }
+    open fun getVolumeList(): Array<StorageVolume> = arrayOf(primaryVolume())
+    open fun isEncrypted(): Boolean = encrypted
 }

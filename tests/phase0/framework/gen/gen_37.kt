@@ -6,7 +6,8 @@ open class BatteryManager {
     constructor()
     open fun getIntProperty(id: Int): Int = if (id == 4) 100 else 1
     open fun getLongProperty(id: Int): Long = 0L
-    open fun isCharging(): Boolean = false
+    @JvmField var charging: Boolean = true
+    open fun isCharging(): Boolean = charging
 }
 
 open class DropBoxManager {
@@ -31,14 +32,18 @@ open class Environment {
         @JvmStatic fun getExternalStoragePublicDirectory(type: String?): java.io.File = java.io.File("/storage/emulated/0/" + (type ?: ""))
         @JvmStatic fun getDataDirectory(): java.io.File = java.io.File("/data")
         @JvmStatic fun getRootDirectory(): java.io.File = java.io.File("/system")
-        @JvmStatic fun getExternalStorageState(): String = "mounted"
-        @JvmStatic fun getExternalStorageState(file: java.io.File?): String = "mounted"
-        @JvmStatic fun isExternalStorageRemovable(): Boolean = false
-        @JvmStatic fun isExternalStorageRemovable(file: java.io.File?): Boolean = false
-        @JvmStatic fun isExternalStorageLegacy(): Boolean = false
-        @JvmStatic fun isExternalStorageLegacy(file: java.io.File?): Boolean = false
-        @JvmStatic fun isExternalStorageManager(): Boolean = true
-        @JvmStatic fun isExternalStorageManager(file: java.io.File?): Boolean = true
+        @JvmField var storageState: String = MEDIA_MOUNTED
+        @JvmField var removable: Boolean = false
+        @JvmField var legacy: Boolean = false
+        @JvmField var storageManager: Boolean = true
+        @JvmStatic fun getExternalStorageState(): String = storageState
+        @JvmStatic fun getExternalStorageState(file: java.io.File?): String = storageState
+        @JvmStatic fun isExternalStorageRemovable(): Boolean = removable
+        @JvmStatic fun isExternalStorageRemovable(file: java.io.File?): Boolean = removable
+        @JvmStatic fun isExternalStorageLegacy(): Boolean = legacy
+        @JvmStatic fun isExternalStorageLegacy(file: java.io.File?): Boolean = legacy
+        @JvmStatic fun isExternalStorageManager(): Boolean = storageManager
+        @JvmStatic fun isExternalStorageManager(file: java.io.File?): Boolean = storageManager
     }
 }
 
@@ -46,15 +51,20 @@ open class IInterface {
     constructor()
 }
 
-open class OperationCanceledException {
-    constructor()
+open class OperationCanceledException : RuntimeException {
+    constructor() : super()
 }
 
 open class ParcelFileDescriptor {
+    private var fdValue: Int = 0
+    private var fdObj: Any? = null
+    private var closed: Boolean = false
     constructor()
-    open fun close(): Unit { }
-    open fun getFd(): Int = 0
-    open fun getFileDescriptor(): Any? = null
+    constructor(fd: Int) { fdValue = fd }
+    open fun close() { closed = true }
+    open fun getFd(): Int = fdValue
+    open fun getFileDescriptor(): Any? = fdObj
+    open fun isClosed(): Boolean = closed
     companion object {
         @JvmStatic fun open(ljavaiofile: Any?, i: Int): android.os.ParcelFileDescriptor = Stub.make("Landroid/os/ParcelFileDescriptor;", 3) as android.os.ParcelFileDescriptor
     }
@@ -90,34 +100,50 @@ open class PersistableBundle {
 open class PowerManager {
     constructor()
     open fun isIgnoringBatteryOptimizations(packageName: String?): Boolean = true
-    open fun isPowerSaveMode(): Boolean = false
+    @JvmField var powerSaveMode: Boolean = false
+    open fun isPowerSaveMode(): Boolean = powerSaveMode
     open fun isInteractive(): Boolean = true
     open fun newWakeLock(i: Int, ljavalangstring: String): android.os.PowerManager.WakeLock = Stub.make("Landroid/os/PowerManager\$WakeLock;", 2) as android.os.PowerManager.WakeLock
 
     open class WakeLock {
         constructor()
-        open fun acquire(j: Long): Unit { }
-        open fun release(): Unit { }
-        open fun setReferenceCounted(z: Boolean): Unit { }
+        @JvmField var held: Boolean = false
+        @JvmField var referenceCounted: Boolean = true
+        @JvmField var timeout: Long = -1L
+        open fun acquire(j: Long) { held = true; timeout = j }
+        open fun release() { held = false }
+        open fun setReferenceCounted(z: Boolean) { referenceCounted = z }
     }
 }
 
 open class Process {
     constructor()
     companion object {
-        @JvmStatic fun isApplicationUid(i: Int): Boolean = false
-        @JvmStatic fun myPid(): Int = 1000
-        @JvmStatic fun myTid(): Int = 1000
-        @JvmStatic fun myUid(): Int = 0
-        @JvmStatic fun setThreadPriority(i: Int): Unit { }
-        @JvmStatic fun isIsolated(): Boolean = false
+        @JvmField var pid: Int = 1000
+        @JvmField var tid: Int = 1000
+        @JvmField var uid: Int = 0
+        @JvmField var threadPriority: Int = 0
+        @JvmField var isolated: Boolean = false
+        @JvmStatic fun isApplicationUid(i: Int): Boolean = i >= 10000 && i < 20000
+        @JvmStatic fun myPid(): Int = pid
+        @JvmStatic fun myTid(): Int = tid
+        @JvmStatic fun myUid(): Int = uid
+        @JvmStatic fun setThreadPriority(i: Int) { threadPriority = i }
+        @JvmStatic fun isIsolated(): Boolean = isolated
         @JvmStatic fun myUserHandle(): android.os.UserHandle = android.os.UserHandle()
     }
 }
 
 open class ResultReceiver {
+    private var lastCode: Int = 0
+    private var lastData: android.os.Bundle? = null
+    private var handler: android.os.Handler? = null
     constructor()
-    open fun send(i: Int, landroidosbundle: android.os.Bundle): Unit { }
+    constructor(h: android.os.Handler?) { handler = h }
+    open fun send(i: Int, landroidosbundle: android.os.Bundle) { lastCode = i; lastData = landroidosbundle }
+    open fun onReceiveResult(resultCode: Int, resultData: android.os.Bundle?) { }
+    fun getLastCode(): Int = lastCode
+    fun getLastData(): android.os.Bundle? = lastData
 }
 
 open class StrictMode {
@@ -131,26 +157,30 @@ open class StrictMode {
         @JvmStatic fun getThreadPolicy(): android.os.StrictMode.ThreadPolicy = threadPolicy
         @JvmStatic fun setVmPolicy(p: android.os.StrictMode.VmPolicy?) { if (p != null) vmPolicy = p }
         @JvmStatic fun getVmPolicy(): android.os.StrictMode.VmPolicy = vmPolicy
-        @JvmStatic fun noteSlowCall(name: String?) { }
+        @JvmField var slowCalls: Int = 0
+        @JvmField var lastSlowCall: String = ""
+        @JvmStatic fun noteSlowCall(name: String?) { slowCalls++; lastSlowCall = name ?: "" }
     }
 
     open class ThreadPolicy {
+        @JvmField var policyMask: Int = 0
         constructor()
         open class Builder {
             constructor()
             constructor(policy: ThreadPolicy?)
-            fun build(): ThreadPolicy = ThreadPolicy()
-            fun permitAll(): Builder = this
-            fun permitDiskReads(): Builder = this
-            fun permitDiskWrites(): Builder = this
-            fun detectAll(): Builder = this
-            fun detectDiskReads(): Builder = this
-            fun detectDiskWrites(): Builder = this
-            fun detectNetwork(): Builder = this
-            fun detectCustomSlowCalls(): Builder = this
-            fun detectResourceMismatches(): Builder = this
-            fun detectUnbufferedIo(): Builder = this
-            fun detectExplicitGc(): Builder = this
+            private var mask: Int = 0
+            fun build(): ThreadPolicy { val p = ThreadPolicy(); p.policyMask = mask; return p }
+            fun permitAll(): Builder { mask = 0; return this }
+            fun permitDiskReads(): Builder { mask = mask and 1.inv(); return this }
+            fun permitDiskWrites(): Builder { mask = mask and 2.inv(); return this }
+            fun detectAll(): Builder = with(0x3f)
+            fun detectDiskReads(): Builder = with(1)
+            fun detectDiskWrites(): Builder = with(2)
+            fun detectNetwork(): Builder = with(4)
+            fun detectCustomSlowCalls(): Builder = with(8)
+            fun detectResourceMismatches(): Builder = with(16)
+            fun detectUnbufferedIo(): Builder = with(32)
+            fun detectExplicitGc(): Builder = with(64)
             fun penaltyDeath(): Builder = this
             fun penaltyDeathOnNetwork(): Builder = this
             fun penaltyDialog(): Builder = this
@@ -158,7 +188,8 @@ open class StrictMode {
             fun penaltyFlashScreen(): Builder = this
             fun penaltyLog(): Builder = this
             fun penaltyListener(executor: java.util.concurrent.Executor?, listener: Any?): Builder = this
-            fun threadPolicyMask(): Int = 0
+            fun threadPolicyMask(): Int = mask
+            private fun with(bit: Int): Builder { mask = mask or bit; return this }
         }
     }
 
@@ -197,14 +228,17 @@ open class UserManager {
     // already-booted device), so WorkManager and other components must not treat
     // this as direct-boot mode.
     open fun isUserUnlocked(): Boolean = true
-    open fun isManagedProfile(): Boolean = false
-    open fun isDemoUser(): Boolean = false
+    open fun isManagedProfile(): Boolean = managedProfile
+    open fun isDemoUser(): Boolean = demoUser
     open fun isSystemUser(): Boolean = true
     open fun getUserProfiles(): MutableList<android.os.UserHandle> = ArrayList(listOf(android.os.UserHandle()))
     open fun getSerialNumberForUser(user: android.os.UserHandle?): Long = 0L
     open fun getUserSerialNumber(userId: Int): Long = 0L
     open fun getUserHandle(userId: Int): android.os.UserHandle = android.os.UserHandle()
-    open fun isUserAGoat(): Boolean = false
+    @JvmField var demoUser: Boolean = false
+    @JvmField var managedProfile: Boolean = false
+    @JvmField var goat: Boolean = false
+    open fun isUserAGoat(): Boolean = goat
 }
 
 open class Vibrator {

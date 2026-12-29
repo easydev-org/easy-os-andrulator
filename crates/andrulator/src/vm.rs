@@ -768,6 +768,11 @@ pub fn is_stub_api_class(desc: &str) -> bool {
         || desc.starts_with("Ldalvik/")
         || desc.starts_with("Lkotlin/reflect/")
         || desc.starts_with("Lkotlinx/")
+        // JCA / JCE classes real APKs link against (BouncyCastle, Conscrypt,
+        // keystore code): java.security.spec.*, javax.security.*, javax.crypto.*
+        || desc.starts_with("Ljava/security/")
+        || desc.starts_with("Ljavax/security/")
+        || desc.starts_with("Ljavax/crypto/")
 }
 
 /// Split a JVM parameter descriptor list into individual type descriptors.

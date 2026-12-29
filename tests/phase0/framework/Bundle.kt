@@ -4,7 +4,22 @@ import java.util.LinkedHashMap
 
 open class Bundle : Parcelable {
     override fun describeContents(): Int = 0
-    override fun writeToParcel(dest: Parcel, flags: Int) { }
+    override fun writeToParcel(dest: Parcel, flags: Int) {
+        dest.writeInt(map.size)
+        for (k in map.keys) {
+            dest.writeString(k)
+            dest.writeValue(map[k])
+        }
+    }
+    /** Serialize this Bundle into a flat byte array (used by Parcel type 16). */
+    fun toByteArray(): ByteArray {
+        val p = Parcel()
+        writeToParcel(p, 0)
+        val out = ByteArray(p.dataSize())
+        p.setDataPosition(0)
+        for (i in 0 until out.size) out[i] = p.readByte()
+        return out
+    }
     private val map: LinkedHashMap<String, Any?> = LinkedHashMap()
     private var classLoader: ClassLoader? = null
 
@@ -87,5 +102,20 @@ open class Bundle : Parcelable {
 
     companion object {
         @JvmField val EMPTY = Bundle()
+        @JvmStatic fun fromByteArray(bytes: ByteArray): Bundle {
+            val p = Parcel()
+            for (b in bytes) p.writeByte(b)
+            p.setDataPosition(0)
+            return readFromParcel(p)
+        }
+        @JvmStatic fun readFromParcel(p: Parcel): Bundle {
+            val b = Bundle()
+            val n = p.readInt()
+            for (i in 0 until n) {
+                val k = p.readString() ?: continue
+                b.put(k, p.readValue())
+            }
+            return b
+        }
     }
 }
