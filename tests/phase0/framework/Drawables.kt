@@ -169,6 +169,43 @@ open class InsetDrawable : DrawableWrapper {
 
 open class ScaleDrawable : Drawable() { }
 
+
+/**
+ * Two-layer cross-fade drawable (android:drawable="@drawable/a", "@drawable/b").
+ * Used by Nextcloud's on-boarding ProgressIndicator dots (whats_new_progress_transition).
+ */
+open class TransitionDrawable : Drawable {
+    private val layers: ArrayList<Drawable?> = ArrayList()
+    private var crossFade: Boolean = false
+    private var transitionStarted: Int = 0
+    private var transitionReset: Int = 0
+    private var transitionDuration: Int = 0
+    private var levelValue: Int = 0
+    constructor() : super()
+    constructor(layers: Array<Drawable?>?) : super() {
+        if (layers != null) for (l in layers) this.layers.add(l)
+    }
+    fun startTransition(durationMillis: Int) { transitionStarted++; transitionDuration = durationMillis; levelValue = 1; invalidateSelf() }
+    fun resetTransition() { transitionReset++; levelValue = 0; invalidateSelf() }
+    fun reverseTransition(duration: Int) { transitionStarted++; transitionDuration = duration; levelValue = 1 - levelValue; invalidateSelf() }
+    fun setCrossFadeEnabled(b: Boolean) { crossFade = b }
+    fun isCrossFadeEnabled(): Boolean = crossFade
+    override fun setLevel(level: Int): Boolean { levelValue = level; return true }
+    override fun getLevel(): Int = levelValue
+    fun getTransitionStartedCount(): Int = transitionStarted
+    fun getTransitionResetCount(): Int = transitionReset
+    fun getTransitionDuration(): Int = transitionDuration
+    override fun draw(canvas: android.graphics.Canvas) {
+        val idx = if (levelValue <= 0) 0 else 1
+        if (idx < layers.size) layers[idx]?.draw(canvas)
+    }
+    override fun getIntrinsicWidth(): Int = layers.firstOrNull { it != null }?.getIntrinsicWidth() ?: -1
+    override fun getIntrinsicHeight(): Int = layers.firstOrNull { it != null }?.getIntrinsicHeight() ?: -1
+    override fun setAlpha(a: Int) { for (l in layers) l?.setAlpha(a) }
+    override fun invalidateSelf() { for (l in layers) l?.invalidateSelf() }
+    override fun setState(state: IntArray): Boolean { var ch = false; for (l in layers) if (l?.setState(state) == true) ch = true; return ch }
+}
+
 open class DrawableWrapper(private var wrapped: Drawable?) : Drawable() {
     constructor() : this(null)
     fun setDrawable(d: Drawable?) { wrapped = d }

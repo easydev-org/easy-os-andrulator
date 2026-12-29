@@ -24,16 +24,16 @@
   "wall_ms": 3200
  },
  "com.nextcloud.client.apk": {
-  "fb_hash": "b3f01229fd7df325",
+  "fb_hash": "54ead7588876323f",
   "lit_pixels": 230400,
   "rc": 0,
-  "wall_ms": 9636
+  "wall_ms": 13349
  },
  "com.termux.tasker.apk": {
-  "fb_hash": "407f54a4adeba88e",
+  "fb_hash": "9c3817b419f4cfdd",
   "lit_pixels": 230400,
   "rc": 0,
-  "wall_ms": 1145
+  "wall_ms": 1184
  },
  "de.danoeh.antennapod.apk": {
   "fb_hash": "3d0e5cd011577674",
@@ -42,16 +42,16 @@
   "wall_ms": 4025
  },
  "io.github.domi04151309.home.apk": {
-  "fb_hash": "f2ac56302df42d38",
+  "fb_hash": "453656478e5b7563",
   "lit_pixels": 230400,
   "rc": 0,
-  "wall_ms": 1541
+  "wall_ms": 1569
  },
  "me.zhanghai.android.files.apk": {
-  "fb_hash": "7524739b2764fe23",
+  "fb_hash": "6638d1fa59c87a23",
   "lit_pixels": 230400,
   "rc": 0,
-  "wall_ms": 2809
+  "wall_ms": 2646
  },
  "org.fdroid.fdroid.apk": {
   "fb_hash": "f6bccb3ca00a57c3",

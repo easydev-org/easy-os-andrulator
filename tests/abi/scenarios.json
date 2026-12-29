@@ -80,17 +80,21 @@
   "com.nextcloud.client.apk": {
     "back": {
       "backs": "12",
-      "frames": 30
+      "frames": 30,
+      "step_limit": 60000000
     },
     "launch": {
-      "frames": 25
+      "frames": 25,
+      "step_limit": 60000000
     },
     "restart": {
       "frames": 25,
-      "restart": true
+      "restart": true,
+      "step_limit": 60000000
     },
     "type_login": {
       "frames": 35,
+      "step_limit": 60000000,
       "texts": "8:2131362504:alice"
     }
   },

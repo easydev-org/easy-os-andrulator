@@ -18,9 +18,24 @@ OVERLAY = os.path.join(ROOT, "tests", "phase0", "out", "overlay.dex")
 BASELINE = os.path.join(ROOT, "tests", "abi", "perf_baseline.json")
 
 
+def scenario_step_limit(apk):
+    """Per-APK interpreter step budget from scenarios.json (if set)."""
+    try:
+        sc = json.load(open(os.path.join(ROOT, "tests", "abi", "scenarios.json")))
+        entry = sc.get(os.path.basename(apk), {})
+        for mode in ("launch", "back", "restart"):
+            v = entry.get(mode, {}).get("step_limit")
+            if v: return int(v)
+    except Exception:
+        pass
+    return None
+
+
 def run_one(apk, frames=20, step_limit=15000000):
     tmp = tempfile.mkdtemp(prefix="perf_")
     env = dict(os.environ)
+    sl = scenario_step_limit(apk)
+    if sl: step_limit = sl
     env.update({
         "ANDR_DATA_DIR": os.path.join(tmp, "data"),
         "ANDR_NO_NET": "1",

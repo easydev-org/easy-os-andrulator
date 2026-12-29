@@ -253,36 +253,109 @@ open class LinearLayout : ViewGroup {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
+        val wMode = MeasureSpec.getMode(widthMeasureSpec)
+        val hMode = MeasureSpec.getMode(heightMeasureSpec)
+        val vertical = orientationValue == VERTICAL
+        val weightMainExact = if (vertical) hMode == MeasureSpec.EXACTLY else wMode == MeasureSpec.EXACTLY
         var totalW = 0; var totalH = 0; var maxW = 0; var maxH = 0
+        // First pass: measure non-weighted children; collect weighted ones so
+        // they share the remaining main-axis space (Android LinearLayout
+        // weight semantics: weight children get remaining = size - sum(other)).
+        val weighted = ArrayList<View>()
+        val weightValues = ArrayList<Float>()
+        var weightSum = 0f
         for (i in 0 until getChildCount()) {
             val c = getChildAt(i) ?: continue
             if (c.getVisibility() == View.GONE) continue
             val lpAny = c.getLayoutParams()
             val lpW = lpAny?.width ?: ViewGroup.LayoutParams.WRAP_CONTENT
             val lpH = lpAny?.height ?: ViewGroup.LayoutParams.WRAP_CONTENT
+            val lpWeight = (lpAny as? LayoutParams)?.weight ?: 0f
+            val isDrawer = c.javaClass.name.contains("DrawerLayout")
+            // Weight shares the remaining main-axis space. Defer children whose
+            // main-axis layout size is WRAP_CONTENT / unset; children requesting
+            // MATCH_PARENT keep the legacy EXACTLY(full parent) measurement
+            // (DrawerLayout requires EXACTLY and must not be measured UNSPECIFIED).
+            val mainWrap = if (vertical) lpH == ViewGroup.LayoutParams.WRAP_CONTENT else lpW == ViewGroup.LayoutParams.WRAP_CONTENT
+            val mainFixedPos = if (vertical) lpH > 0 else lpW > 0
+            if (lpWeight > 0f && weightMainExact && !isDrawer && !mainFixedPos && (mainWrap || (vertical && lpH == 0) || (!vertical && lpW == 0))) {
+                weighted.add(c); weightValues.add(lpWeight); weightSum += lpWeight
+                // Natural first pass: UNSPECIFIED on the main axis.
+                val crossWSpec = if (lpW == ViewGroup.LayoutParams.MATCH_PARENT) MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
+                    else MeasureSpec.makeMeasureSpec(if (lpW > 0) lpW else w, MeasureSpec.AT_MOST)
+                val crossHSpec = if (lpH == ViewGroup.LayoutParams.MATCH_PARENT) MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+                    else MeasureSpec.makeMeasureSpec(if (lpH > 0) lpH else h, MeasureSpec.AT_MOST)
+                if (vertical) c.measure(crossWSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+                else c.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), crossHSpec)
+                totalW += c.measuredWidth; totalH += c.measuredHeight
+                if (c.measuredWidth > maxW) maxW = c.measuredWidth
+                if (c.measuredHeight > maxH) maxH = c.measuredHeight
+                continue
+            }
             val cw = if (lpW > 0) lpW else w
             val ch = if (lpH > 0) lpH else h
-            // Android LinearLayout weight semantics: a weighted child of an
-            // EXACTLY-measured parent gets an EXACTLY spec (so full-size
-            // children like DrawerLayout do not see AT_MOST). Other children
-            // keep the legacy AT_MOST behavior.
-            val lpWeight = (lpAny as? LayoutParams)?.weight ?: 0f
-            val wSpec = if (lpWeight > 0f && orientationValue == HORIZONTAL && MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY)
-                MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
-            else if (lpW == ViewGroup.LayoutParams.MATCH_PARENT && MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY)
-                MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
+            // Android getChildMeasureSpec: a child under an UNSPECIFIED parent
+            // axis is measured with UNSPECIFIED too (e.g. ScrollView measuring
+            // its content vertically), not AT_MOST 0.
+            // A DrawerLayout child always wants an EXACTLY parent (it throws
+            // "DrawerLayout must be measured with MeasureSpec.EXACTLY" otherwise);
+            // when the parent is UNSPECIFIED (e.g. inside a ScrollView), fall
+            // back to the parent's current measured size.
+            val wBase = if (wMode == MeasureSpec.UNSPECIFIED) if (measuredWidth > 0) measuredWidth else 0 else w
+            val hBase = if (hMode == MeasureSpec.UNSPECIFIED) if (measuredHeight > 0) measuredHeight else 0 else h
+            val wSpec = if (isDrawer) MeasureSpec.makeMeasureSpec(if (wMode == MeasureSpec.EXACTLY) w else maxOf(wBase, if (lpW > 0) lpW else 360), MeasureSpec.EXACTLY)
+            else if (lpW == ViewGroup.LayoutParams.MATCH_PARENT && wMode == MeasureSpec.EXACTLY) MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
+            else if (wMode == MeasureSpec.UNSPECIFIED) MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
             else MeasureSpec.makeMeasureSpec(cw, MeasureSpec.AT_MOST)
-            val hSpec = if (lpWeight > 0f && orientationValue == VERTICAL && MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY)
-                MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
-            else if (lpH == ViewGroup.LayoutParams.MATCH_PARENT && MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY)
-                MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+            val hSpec = if (isDrawer) MeasureSpec.makeMeasureSpec(if (hMode == MeasureSpec.EXACTLY) h else maxOf(hBase, 640), MeasureSpec.EXACTLY)
+            else if (lpH == ViewGroup.LayoutParams.MATCH_PARENT && hMode == MeasureSpec.EXACTLY) MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+            else if (hMode == MeasureSpec.UNSPECIFIED) MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
             else MeasureSpec.makeMeasureSpec(ch, MeasureSpec.AT_MOST)
             c.measure(wSpec, hSpec)
             totalW += c.measuredWidth; totalH += c.measuredHeight
             if (c.measuredWidth > maxW) maxW = c.measuredWidth
             if (c.measuredHeight > maxH) maxH = c.measuredHeight
         }
-        if (orientationValue == VERTICAL) setMeasuredDimension(if (fixedWidth > 0) fixedWidth else maxW, if (fixedHeight > 0) fixedHeight else totalH)
+        if (weighted.isNotEmpty() && weightSum > 0f) {
+            val parentMain = if (vertical) h else w
+            var used = 0
+            for (i in 0 until getChildCount()) {
+                val c = getChildAt(i) ?: continue
+                if (c.getVisibility() == View.GONE) continue
+                if (weighted.contains(c)) continue
+                used += if (vertical) c.measuredHeight else c.measuredWidth
+            }
+            val remaining = (parentMain - used).coerceAtLeast(0)
+            val denom = if (weightSumValue > 0f) weightSumValue else weightSum
+            for (k in weighted.indices) {
+                val c = weighted[k]
+                val share = (remaining * weightValues[k] / denom).toInt()
+                if (vertical) {
+                    val lp = c.getLayoutParams()
+                    val lpW = lp?.width ?: ViewGroup.LayoutParams.WRAP_CONTENT
+                    val wSpec = if (lpW == ViewGroup.LayoutParams.MATCH_PARENT && wMode == MeasureSpec.EXACTLY)
+                        MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
+                    else MeasureSpec.makeMeasureSpec(if (lpW > 0) lpW else w, MeasureSpec.AT_MOST)
+                    c.measure(wSpec, MeasureSpec.makeMeasureSpec(share, MeasureSpec.EXACTLY))
+                } else {
+                    val lp = c.getLayoutParams()
+                    val lpH = lp?.height ?: ViewGroup.LayoutParams.WRAP_CONTENT
+                    val hSpec = if (lpH == ViewGroup.LayoutParams.MATCH_PARENT && hMode == MeasureSpec.EXACTLY)
+                        MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+                    else MeasureSpec.makeMeasureSpec(if (lpH > 0) lpH else h, MeasureSpec.AT_MOST)
+                    c.measure(MeasureSpec.makeMeasureSpec(share, MeasureSpec.EXACTLY), hSpec)
+                }
+            }
+            totalW = 0; totalH = 0; maxW = 0; maxH = 0
+            for (i in 0 until getChildCount()) {
+                val c = getChildAt(i) ?: continue
+                if (c.getVisibility() == View.GONE) continue
+                totalW += c.measuredWidth; totalH += c.measuredHeight
+                if (c.measuredWidth > maxW) maxW = c.measuredWidth
+                if (c.measuredHeight > maxH) maxH = c.measuredHeight
+            }
+        }
+        if (vertical) setMeasuredDimension(if (fixedWidth > 0) fixedWidth else maxW, if (fixedHeight > 0) fixedHeight else totalH)
         else setMeasuredDimension(if (fixedWidth > 0) fixedWidth else totalW, if (fixedHeight > 0) fixedHeight else maxH)
     }
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {

@@ -144,6 +144,7 @@ bash tools/abi/check_symbols.sh --regen      # 重写 symbol/surface 基线
 | `build_dex.sh` | `error:` 0 个，`rc=0` |
 | SDK surface | 4464/4464 类、39720/39720 方法、27095/27095 字段 **100%**；shape 0；constants ok=16787 bad=0 missing=0 clinit=96 |
 | ABI 客户端 | **45/45 PASS**（含 vm_semantics：Throwable cause / 数组受者 / Math float 标量 / Intrinsics.areEqual） |
+| Nextcloud 登录页 | 真实 `TransitionDrawable` + `<transition>` 解析、`LinearLayout` weight/UNSPECIFIED 测量、`SSLSocketFactory` InetAddress 重载；FirstRun 按钮入屏可点击 → `AuthenticatorActivity` 登录页 UI（`et_host_url_input`）出现 |
 | 框架实现覆盖率（P2） | real=**11548** / shallow=**288** → **97.57%**；**`android/*` 非 hook shallow = 0**（剩余 288 均为 hooks：生命周期/回调扩展点） |
 | 行为覆盖（14-APK 语料） | shallow=67（含 hooks）/ **stub=0**（NewPipe 的 268 次 Room3 bundled SQLite stub 调用已由真实 `libsqlite3` prepared-statement 绑定消除） |
 | 场景门禁（14 APK，含 com.bnyro.clock） | launch/back/click/type/restart 全 PASS（时钟文本归一化） |

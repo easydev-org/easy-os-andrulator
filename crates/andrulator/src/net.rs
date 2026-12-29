@@ -660,6 +660,68 @@ fn socket_factory_create_socket(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmErr
     Ok(Val::Ref(o))
 }
 
+fn socket_factory_create_socket_inet(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let addr = ref_arg(args, 1);
+    let port = int_arg(args, 2);
+    let host = inet_host_string(vm, addr);
+    let o = vm.alloc_obj("Ljava/net/Socket;")?;
+    vm.set_instance_field(o, "fd", Val::Long(0))?;
+    vm.set_instance_field(o, "closed", Val::Int(0))?;
+    vm.set_instance_field(o, "timeout", Val::Int(0))?;
+    socket_do_connect(vm, o, host, port, 0)?;
+    Ok(Val::Ref(o))
+}
+/// SSLSocketFactory.createSocket() (unconnected): AdvancedSslSocketFactory
+/// binds/connects it later and casts the result to SSLSocket.
+fn ssl_socket_factory_create_socket_empty(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    let s = vm.alloc_obj("Ljavax/net/ssl/SSLSocket;")?;
+    vm.set_instance_field(s, "fd", Val::Long(0))?;
+    vm.set_instance_field(s, "closed", Val::Int(0))?;
+    vm.set_instance_field(s, "timeout", Val::Int(0))?;
+    vm.set_instance_field(s, "handshakeDone", Val::Int(0))?;
+    Ok(Val::Ref(s))
+}
+fn inet_host_string(vm: &Vm, r: u32) -> String {
+    if r == 0 { return String::new(); }
+    match vm.get_instance_field(r, "hostName") {
+        Ok(Val::Ref(s)) if s != 0 => vm.str_of(s).map(String::from).unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+/// SSLSocketFactory.createSocket(InetAddress, int) -> a real SSLSocket
+/// (AdvancedSslSocketFactory casts the result to SSLSocket for protocol setup).
+fn ssl_socket_factory_create_socket_inet(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let addr = ref_arg(args, 1);
+    let port = int_arg(args, 2);
+    let host = inet_host_string(vm, addr);
+    let s = vm.alloc_obj("Ljavax/net/ssl/SSLSocket;")?;
+    let h = vm.host.net_connect(&host, port, 0);
+    if h <= 0 { return Err(vm.make_exception("Ljava/net/ConnectException;", &format!("Failed to connect to {}:{}", host, port))); }
+    vm.set_instance_field(s, "fd", Val::Long(h))?;
+    vm.set_instance_field(s, "closed", Val::Int(0))?;
+    vm.set_instance_field(s, "timeout", Val::Int(0))?;
+    let hs = vm.alloc_string(&host);
+    vm.set_instance_field(s, "host", Val::Ref(hs))?;
+    vm.set_instance_field(s, "port", Val::Int(port))?;
+    vm.set_instance_field(s, "handshakeDone", Val::Int(0))?;
+    Ok(Val::Ref(s))
+}
+/// SSLSocketFactory.createSocket(String, int, InetAddress, int) / (InetAddress, int, InetAddress, int)
+fn ssl_socket_factory_create_socket_host(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let host = str_arg(vm, args, 1);
+    let port = int_arg(args, 2);
+    let s = vm.alloc_obj("Ljavax/net/ssl/SSLSocket;")?;
+    let h = vm.host.net_connect(&host, port, 0);
+    if h <= 0 { return Err(vm.make_exception("Ljava/net/ConnectException;", &format!("Failed to connect to {}:{}", host, port))); }
+    vm.set_instance_field(s, "fd", Val::Long(h))?;
+    vm.set_instance_field(s, "closed", Val::Int(0))?;
+    vm.set_instance_field(s, "timeout", Val::Int(0))?;
+    let hs = vm.alloc_string(&host);
+    vm.set_instance_field(s, "host", Val::Ref(hs))?;
+    vm.set_instance_field(s, "port", Val::Int(port))?;
+    vm.set_instance_field(s, "handshakeDone", Val::Int(0))?;
+    Ok(Val::Ref(s))
+}
 fn socket_factory_create_socket_host(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let o = socket_factory_create_socket(vm, &[])?;
     let r = o.as_ref();
@@ -1747,8 +1809,14 @@ pub fn register(vm: &mut Vm) {
         let o = vm.alloc_obj("Ljavax/net/ssl/SSLSocketFactory;")?;
         Ok(Val::Ref(o))
     });
-    vm.reg_method("Ljavax/net/ssl/SSLSocketFactory;", "createSocket", "()Ljava/net/Socket;", ACC_PUBLIC, socket_factory_create_socket);
-    vm.reg_method("Ljavax/net/ssl/SSLSocketFactory;", "createSocket", "(Ljava/lang/String;I)Ljava/net/Socket;", ACC_PUBLIC, socket_factory_create_socket_host);
+    vm.reg_method("Ljavax/net/ssl/SSLSocketFactory;", "createSocket", "()Ljava/net/Socket;", ACC_PUBLIC, ssl_socket_factory_create_socket_empty);
+    vm.reg_method("Ljavax/net/ssl/SSLSocketFactory;", "createSocket", "(Ljava/lang/String;I)Ljava/net/Socket;", ACC_PUBLIC, ssl_socket_factory_create_socket_host);
+    vm.reg_method("Ljavax/net/ssl/SSLSocketFactory;", "createSocket", "(Ljava/net/InetAddress;I)Ljava/net/Socket;", ACC_PUBLIC, ssl_socket_factory_create_socket_inet);
+    vm.reg_method("Ljavax/net/ssl/SSLSocketFactory;", "createSocket", "(Ljava/lang/String;ILjava/net/InetAddress;I)Ljava/net/Socket;", ACC_PUBLIC, ssl_socket_factory_create_socket_host);
+    vm.reg_method("Ljavax/net/ssl/SSLSocketFactory;", "createSocket", "(Ljava/net/InetAddress;ILjava/net/InetAddress;I)Ljava/net/Socket;", ACC_PUBLIC, ssl_socket_factory_create_socket_inet);
+    vm.reg_method("Ljavax/net/SocketFactory;", "createSocket", "(Ljava/net/InetAddress;I)Ljava/net/Socket;", ACC_PUBLIC, socket_factory_create_socket_inet);
+    vm.reg_method("Ljavax/net/SocketFactory;", "createSocket", "(Ljava/lang/String;ILjava/net/InetAddress;I)Ljava/net/Socket;", ACC_PUBLIC, socket_factory_create_socket_host);
+    vm.reg_method("Ljavax/net/SocketFactory;", "createSocket", "(Ljava/net/InetAddress;ILjava/net/InetAddress;I)Ljava/net/Socket;", ACC_PUBLIC, socket_factory_create_socket_inet);
     vm.reg_method("Ljavax/net/ssl/SSLSocketFactory;", "createSocket", "(Ljava/net/Socket;Ljava/lang/String;IZ)Ljava/net/Socket;", ACC_PUBLIC, ssl_socket_factory_create_socket);
 
     vm.reg_class("Ljavax/net/ssl/SSLSocket;", Some("Ljava/net/Socket;"), &[], ACC_PUBLIC | ACC_ABSTRACT);

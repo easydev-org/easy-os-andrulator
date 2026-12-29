@@ -244,6 +244,7 @@ open class Resources {
                     "shape" -> buildShapeFromRaw(raw)
                     "ripple" -> android.graphics.drawable.RippleDrawable()
                     "selector", "animated-selector" -> buildStateList(raw)
+                    "transition" -> buildTransitionDrawable(raw)
                     "inset" -> android.graphics.drawable.InsetDrawable()
                     "scale" -> android.graphics.drawable.ScaleDrawable()
                     "rotate" -> android.graphics.drawable.RotateDrawable()
@@ -352,6 +353,25 @@ open class Resources {
             }
         }
         return ld
+    }
+    /** Parse a <transition> drawable: two <item android:drawable="@drawable/..."/> layers. */
+    private fun buildTransitionDrawable(raw: String): android.graphics.drawable.TransitionDrawable {
+        val layers = ArrayList<android.graphics.drawable.Drawable?>()
+        for (line in raw.split('\n')) {
+            val parts = line.split('\u0001')
+            if (parts.size < 2) continue
+            val depth = parts[0].toIntOrNull() ?: -1
+            if (depth != 1 || parts[1] != "item") continue
+            val attrs = lineAttrs(parts)
+            val dref = attrs["\u0040drawable"]
+            var d: android.graphics.drawable.Drawable? = null
+            if (dref != null) {
+                val rid = if (dref.startsWith("@")) dref.substring(1).toIntOrNull() ?: 0 else dref.toIntOrNull() ?: 0
+                if (rid != 0) d = getDrawable(rid, null)
+            }
+            layers.add(d ?: android.graphics.drawable.ColorDrawable())
+        }
+        return android.graphics.drawable.TransitionDrawable(layers.toTypedArray<android.graphics.drawable.Drawable?>())
     }
     /** Parse a <selector> into a StateListDrawable (items -> state sets + drawables). */
     private fun buildStateList(raw: String): android.graphics.drawable.StateListDrawable {

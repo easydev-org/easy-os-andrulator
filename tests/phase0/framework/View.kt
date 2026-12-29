@@ -544,6 +544,7 @@ open class View {
     }
     private var mTags: HashMap<Int, Any?> = HashMap()
     private var mTag: Any? = null
+    open fun hasTransientState(): Boolean = false
     open fun getTag(): Any? = mTag
     open fun setTag(tag: Any?) { mTag = tag }
     open fun getTag(key: Int): Any? = mTags.get(key)
