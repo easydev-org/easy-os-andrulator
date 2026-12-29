@@ -24,7 +24,9 @@ class WindowManager(private val context: Context?) {
         constructor(type: Int) : this() { this.type = type }
         constructor(w: Int, h: Int, type: Int, flags: Int, format: Int, animations: Int) : this(w, h, type, flags, format) { this.windowAnimations = animations }
         var softInputMode: Int = 0
-        fun setTitle(t: CharSequence?) { }
+        private var titleValue: CharSequence? = null
+        fun setTitle(t: CharSequence?) { titleValue = t }
+        fun getTitle(): CharSequence? = titleValue
         companion object {
             @JvmField val MATCH_PARENT = -1
             @JvmField val WRAP_CONTENT = -2
@@ -55,7 +57,11 @@ class WindowManager(private val context: Context?) {
     }
     fun addView(view: View, params: Any?) { addView(view, params as? LayoutParams) }
     fun addView(view: View) { addView(view, null as LayoutParams?) }
-    fun updateViewLayout(view: View, params: LayoutParams?) { }
+    fun updateViewLayout(view: View, params: LayoutParams?) {
+        if (view == null || params == null) return
+        view.setLayoutParams(params)
+        view.requestLayout()
+    }
     fun removeView(view: View) { added.remove(view); if (focused === view) focused = null }
     fun removeViewImmediate(view: View) { removeView(view) }
     fun setFocusedRoot(root: ViewRootImpl?) { focusedRoot = root }

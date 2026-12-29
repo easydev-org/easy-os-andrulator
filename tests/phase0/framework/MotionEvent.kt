@@ -23,12 +23,14 @@ open class MotionEvent {
     var toolTypeValue: Int = 0
     var pressureValue: Float = 1f
     var historySizeValue: Int = 0
+    private var classificationValue: Int = 0
     val pointerIds: IntArray = intArrayOf(0)
     val pointerXs: FloatArray = floatArrayOf(0f)
     val pointerYs: FloatArray = floatArrayOf(0f)
 
     fun getAction(): Int = actionValueStore
-    fun getClassification(): Int = 0
+    fun getClassification(): Int = classificationValue
+    fun setClassification(c: Int) { classificationValue = c }
     fun getActionMasked(): Int = actionValueStore and 0xff
     fun getActionIndex(): Int = (actionValueStore shr 8) and 0xff
     fun getX(): Float = xValue
@@ -148,6 +150,8 @@ open class KeyEvent {
     var unicodeCharValue: Int = 0
     var sourceValue: Int = 0
     var canceled: Boolean = false
+    var deviceIdValue: Int = 0
+    var flagsValue: Int = 0
 
     constructor(action: Int, code: Int) { actionValue = action; keyCodeValue = code }
     constructor(downTime: Long, eventTime: Long, action: Int, code: Int, repeat: Int) {
@@ -159,8 +163,11 @@ open class KeyEvent {
     fun getMetaState(): Int = metaStateValue
     fun getUnicodeChar(): Int = unicodeCharValue
     fun getSource(): Int = sourceValue
-    fun getDevice(): InputDevice? = null
-    fun getFlags(): Int = 0
+    fun getDevice(): InputDevice? = InputDevice.forId(deviceIdValue)
+    fun getDeviceId(): Int = deviceIdValue
+    fun setDeviceId(id: Int) { deviceIdValue = id }
+    fun getFlags(): Int = flagsValue
+    fun setFlags(f: Int) { flagsValue = f }
     fun isFromSource(s: Int): Boolean = (sourceValue and s) == s
     fun isCanceled(): Boolean = canceled
     fun isAltPressed(): Boolean = (metaStateValue and META_ALT_ON) != 0
@@ -201,37 +208,76 @@ open class KeyEvent {
 }
 
 open class InputDevice {
-    open fun supportsSource(s: Int): Boolean = false
-    open fun isVirtual(): Boolean = false
+    private var idValue: Int = 0
+    private var virtualValue: Boolean = false
+    private var sourcesValue: Int = 0
+    constructor()
+    constructor(id: Int, sources: Int, virtual: Boolean) { idValue = id; sourcesValue = sources; virtualValue = virtual }
+    open fun getId(): Int = idValue
+    open fun supportsSource(s: Int): Boolean = (sourcesValue and s) != 0
+    open fun isVirtual(): Boolean = virtualValue
     companion object {
         const val SOURCE_TOUCHSCREEN = 4098
         const val SOURCE_MOUSE = 8194
         const val SOURCE_KEYBOARD = 257
+        @JvmStatic fun forId(id: Int): InputDevice = InputDevice(id, SOURCE_TOUCHSCREEN or SOURCE_KEYBOARD, false)
+        @JvmStatic fun getDevice(id: Int): InputDevice? = if (id >= 0) forId(id) else null
     }
 }
 
 class FocusFinder {
-    fun findNextFocus(root: ViewGroup?, focused: View?, direction: Int): View? = null
-    fun findNextFocusFromRect(root: ViewGroup?, focusedRect: android.graphics.Rect?, direction: Int): View? = null
+    fun findNextFocus(root: ViewGroup?, focused: View?, direction: Int): View? {
+        if (root == null) return null
+        val from = android.graphics.Rect()
+        if (focused != null) focused.getDrawingRect(from)
+        return findNextFocusFromRect(root, from, direction)
+    }
+    fun findNextFocusFromRect(root: ViewGroup?, focusedRect: android.graphics.Rect?, direction: Int): View? {
+        if (root == null) return null
+        val r = focusedRect ?: android.graphics.Rect(0, 0, 0, 0)
+        var best: View? = null
+        var bestDist = Int.MAX_VALUE
+        val cx = r.centerX(); val cy = r.centerY()
+        for (c in root.children) {
+            if (c.getVisibility() != View.VISIBLE || !c.isFocusable()) continue
+            val cr = android.graphics.Rect(c.left, c.top, c.right, c.bottom)
+            val dx = cr.centerX() - cx; val dy = cr.centerY() - cy
+            val ok = when (direction) {
+                View.FOCUS_LEFT -> dx < 0 && kotlin.math.abs(dx) >= kotlin.math.abs(dy)
+                View.FOCUS_RIGHT -> dx > 0 && kotlin.math.abs(dx) >= kotlin.math.abs(dy)
+                View.FOCUS_UP -> dy < 0 && kotlin.math.abs(dy) > kotlin.math.abs(dx)
+                View.FOCUS_DOWN -> dy > 0 && kotlin.math.abs(dy) > kotlin.math.abs(dx)
+                else -> true
+            }
+            if (!ok) continue
+            val dist = kotlin.math.abs(dx) + kotlin.math.abs(dy)
+            if (dist < bestDist) { bestDist = dist; best = c }
+        }
+        return best
+    }
     companion object {
         @JvmStatic fun getInstance(): FocusFinder = FocusFinder()
     }
 }
 
 class ViewConfiguration {
+    var permanentMenuKey: Boolean = false
+    var showMenuShortcuts: Boolean = false
+    fun setHasPermanentMenuKey(b: Boolean) { permanentMenuKey = b }
+    fun setShowMenuShortcutsWhenKeyboardPresent(b: Boolean) { showMenuShortcuts = b }
     fun getScaledTouchSlop(): Int = 8
     fun getScaledWindowTouchSlop(): Int = 8
     fun getScaledPagingTouchSlop(): Int = 16
     fun getScaledDoubleTapSlop(): Int = 100
     fun getScaledMinimumFlingVelocity(): Int = 50
     fun getScaledMaximumFlingVelocity(): Int = 8000
-    fun hasPermanentMenuKey(): Boolean = false
+    fun hasPermanentMenuKey(): Boolean = permanentMenuKey
     fun getScaledHorizontalScrollFactor(): Float = 8f
     fun getScaledVerticalScrollFactor(): Float = 8f
     fun getScrollFriction(): Float = 0.015f
     fun getScaledHoverSlop(): Int = 8
     fun getScaledHandwritingSlop(): Int = 8
-    fun shouldShowMenuShortcutsWhenKeyboardPresent(): Boolean = false
+    fun shouldShowMenuShortcutsWhenKeyboardPresent(): Boolean = showMenuShortcuts
     companion object {
         @JvmStatic fun get(context: android.content.Context?): ViewConfiguration = ViewConfiguration()
         @JvmStatic fun getDoubleTapTimeout(): Int = 300
@@ -244,30 +290,53 @@ class ViewConfiguration {
 }
 
 class DisplayListCanvas(canvas: Any? = null) {
-    fun drawRenderNode(node: android.graphics.RenderNode) { }
-    fun drawRenderNode(node: android.view.RenderNode?) { }
-    fun end(canvas: Any?) { }
+    var drawnNodes: Int = 0
+    var ended: Boolean = false
+    fun drawRenderNode(node: android.graphics.RenderNode) { drawnNodes++ }
+    fun drawRenderNode(node: android.view.RenderNode?) { if (node != null) drawnNodes++ }
+    fun end(canvas: Any?) { ended = true }
 }
 
 open class HardwareCanvas {
-    fun drawRenderNode(node: android.graphics.RenderNode) { }
+    var drawnNodes: Int = 0
+    fun drawRenderNode(node: android.graphics.RenderNode) { drawnNodes++ }
 }
 
 class KeyCharacterMap {
     fun getKeyboardType(): Int = 1
     companion object {
-        @JvmStatic fun getDeadChar(accent: Int, base: Int): Int = 0
+        @JvmStatic fun getDeadChar(accent: Int, base: Int): Int = if (accent == 0) base else accent + base
         @JvmStatic fun load(deviceId: Int): KeyCharacterMap = KeyCharacterMap()
         @JvmStatic fun getInstance(): KeyCharacterMap = KeyCharacterMap()
     }
 }
 
 class DragEvent {
-    fun getAction(): Int = 0
-    fun getX(): Float = 0f
-    fun getY(): Float = 0f
-    fun getClipData(): Any? = null
-    fun getClipDescription(): Any? = null
+    private var actionValue: Int = 0
+    private var xValue: Float = 0f
+    private var yValue: Float = 0f
+    private var clipDataValue: Any? = null
+    private var clipDescriptionValue: Any? = null
+    private var localStateValue: Any? = null
+    constructor()
+    constructor(action: Int, x: Float, y: Float) { actionValue = action; xValue = x; yValue = y }
+    fun getAction(): Int = actionValue
+    fun getX(): Float = xValue
+    fun getY(): Float = yValue
+    fun getClipData(): Any? = clipDataValue
+    fun setClipData(d: Any?) { clipDataValue = d }
+    fun getClipDescription(): Any? = clipDescriptionValue
+    fun setClipDescription(d: Any?) { clipDescriptionValue = d }
+    fun getLocalState(): Any? = localStateValue
+    fun setLocalState(s: Any?) { localStateValue = s }
+    companion object {
+        const val ACTION_DRAG_STARTED = 1
+        const val ACTION_DRAG_LOCATION = 2
+        const val ACTION_DROP = 3
+        const val ACTION_DRAG_ENDED = 4
+        const val ACTION_DRAG_ENTERED = 5
+        const val ACTION_DRAG_EXITED = 6
+    }
 }
 
 class PointerIcon {
@@ -311,14 +380,37 @@ class ActionMode {
     abstract class Callback2 : Callback {
         open fun onGetContentRect(mode: ActionMode?, view: android.view.View?, outRect: android.graphics.Rect?) { }
     }
-    fun finish() { }
-    fun invalidate() { }
-    fun invalidateContentRect() { }
+    private var finishedValue: Boolean = false
+    private var invalidatedCount: Int = 0
+    private var contentRectInvalidated: Boolean = false
+    private var titleValue: CharSequence? = null
+    private var titleOptional: Boolean = false
+    private var typeValue: Int = 0
+    private var subtitleValue: CharSequence? = null
+    private var hidden: Boolean = false
+    fun finish() { finishedValue = true }
+    fun isFinished(): Boolean = finishedValue
+    fun invalidate() { invalidatedCount++ }
+    fun invalidateContentRect() { contentRectInvalidated = true }
+    fun getInvalidatedCount(): Int = invalidatedCount
+    fun wasContentRectInvalidated(): Boolean = contentRectInvalidated
+    fun setTitle(title: CharSequence?) { titleValue = title }
+    fun getTitle(): CharSequence? = titleValue
+    fun setTitleOptionalHint(b: Boolean) { titleOptional = b }
+    fun getTitleOptionalHint(): Boolean = titleOptional
+    fun setType(t: Int) { typeValue = t }
+    fun getType(): Int = typeValue
+    fun setSubtitle(s: CharSequence?) { subtitleValue = s }
+    fun getSubtitle(): CharSequence? = subtitleValue
+    fun hide(duration: Long) { hidden = true }
+    fun isHidden(): Boolean = hidden
 }
 interface Menu { fun findItem(id: Int): MenuItem?; fun removeItem(id: Int); fun add(title: CharSequence?): MenuItem }
 interface MenuItem { fun setShowAsAction(action: Int); fun getItemId(): Int }
 open class ContextThemeWrapper : android.content.ContextWrapper {
-    open fun applyOverrideConfiguration(overrideConfiguration: android.content.res.Configuration?) { }
+    private var overrideConfig: android.content.res.Configuration? = null
+    open fun applyOverrideConfiguration(overrideConfiguration: android.content.res.Configuration?) { overrideConfig = overrideConfiguration }
+    fun getOverrideConfiguration(): android.content.res.Configuration? = overrideConfig
     private var mTheme: android.content.res.Resources.Theme? = null
     private var mThemeResource: Int = 0
     private var mManifestThemeResource: Int = 0
@@ -401,8 +493,12 @@ class Surface {
         c.canvasHeight = android.util.DisplayInfo.height()
         return c
     }
+    private var postedCount: Int = 0
+    private var lastPosted: android.graphics.Canvas? = null
     fun lockHardwareCanvas(): android.graphics.Canvas = lockCanvas(null)
-    fun unlockCanvasAndPost(canvas: android.graphics.Canvas?) { }
+    fun unlockCanvasAndPost(canvas: android.graphics.Canvas?) { postedCount++; lastPosted = canvas }
+    fun getPostedCount(): Int = postedCount
+    fun getLastPostedCanvas(): android.graphics.Canvas? = lastPosted
     fun isValid(): Boolean = true
 }
 interface SurfaceHolder {
@@ -426,15 +522,21 @@ interface SurfaceHolder {
     }
 }
 class Display {
+    private var displayIdValue: Int = 0
+    private var rotationValue: Int = 0
+    constructor()
+    constructor(id: Int, rotation: Int) { displayIdValue = id; rotationValue = rotation }
+    fun setDisplayId(id: Int) { displayIdValue = id }
+    fun setRotation(r: Int) { rotationValue = r }
     fun getRefreshRate(): Float = 60f
-    fun getRotation(): Int = 0
+    fun getRotation(): Int = rotationValue
     fun getMode(): Mode = Mode(android.util.DisplayInfo.width(), android.util.DisplayInfo.height(), 60f)
     fun getWidth(): Int = android.util.DisplayInfo.width()
     fun getHeight(): Int = android.util.DisplayInfo.height()
     fun getRealSize(size: android.graphics.Point) { size.x = android.util.DisplayInfo.width(); size.y = android.util.DisplayInfo.height() }
     fun getSize(size: android.graphics.Point) { size.x = android.util.DisplayInfo.width(); size.y = android.util.DisplayInfo.height() }
     fun getRealMetrics2(outMetrics: android.util.DisplayMetrics) { fill(outMetrics) }
-    fun getDisplayId(): Int = 0
+    fun getDisplayId(): Int = displayIdValue
     fun getSupportedModes(): Array<Mode> = arrayOf(getMode())
     fun getState(): Int = 2
     fun isValid(): Boolean = true

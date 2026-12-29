@@ -6,7 +6,7 @@ bigtext=true
 channel=id 1
 shape.paint=ff00ff00 shape=true
 shape.rr=true rect=true
-kcm.type=1 dead=0
+kcm.type=1 dead=3
 rcl.empty=true
 rcl.killed=0
 debug=false

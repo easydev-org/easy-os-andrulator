@@ -45,8 +45,8 @@ class RenderNode(name: String) {
     fun end() { node.end() }
     fun end(canvas: DisplayListCanvas?) { node.end() }
     fun start(width: Int, height: Int): android.view.DisplayListCanvas = DisplayListCanvas()
-    fun destroyDisplayListData() { }
-    fun discardDisplayList() { }
+    fun destroyDisplayListData() { node.destroyDisplayListData() }
+    fun discardDisplayList() { node.discardDisplayList() }
     fun getAmbientShadowColor(): Int = node.getAmbientShadowColor()
     fun getSpotShadowColor(): Int = node.getSpotShadowColor()
     fun setAmbientShadowColor(c: Int): Boolean = node.setAmbientShadowColor(c)

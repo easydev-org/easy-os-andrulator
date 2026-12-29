@@ -95,7 +95,9 @@ open class Window {
     fun setDecorCaptionShade(shade: Int) { decorCaptionShadeValue = shade }
     fun isFloating(): Boolean = (flagsValue and 0x00001000) != 0
     fun makeActive() { activeValue = true }
-    fun takeSurface(callback: Any?) { }
+    private var surfaceCallback: Any? = null
+    fun takeSurface(callback: Any?) { surfaceCallback = callback }
+    fun getSurfaceCallback(): Any? = surfaceCallback
     fun requestFeature(feature: Int): Boolean = true
     // Android Window.findViewById returns null when the id is not present.
     // Returning the decor view here made apps' check-cast(null, Toolbar) into
@@ -441,7 +443,7 @@ object Choreographer {
 
     fun postFrameCallback(cb: FrameCallback) { callbacks.add(cb); scheduleFrame() }
     fun postFrameCallbackDelayed(cb: FrameCallback, delayMillis: Long) { callbacks.add(cb); scheduleFrame() }
-    fun postCallback(cb: Runnable) { cb.run() }
+    fun postCallback(cb: Runnable) { pendingCallbacks.add(object : FrameCallback { override fun doFrame(frameTimeNanos: Long) { cb.run() } }); scheduleFrame() }
     fun removeFrameCallback(cb: FrameCallback) { callbacks.remove(cb) }
     fun hasCallbacks(): Boolean = callbacks.size > 0
     fun isFrameScheduled(): Boolean = frameScheduled
@@ -468,10 +470,18 @@ open class ViewStub : View() {
     fun inflate(): View? = null
 }
 open class TextureView : View {
+    private var surfaceTextureListener: Any? = null
     constructor() : super()
     constructor(context: Context?) : super(context)
-    fun setSurfaceTextureListener(l: Any?) { }
-    interface SurfaceTextureListener
+    fun setSurfaceTextureListener(l: Any?) { surfaceTextureListener = l }
+    fun getSurfaceTextureListener(): Any? = surfaceTextureListener
+    fun isAvailable(): Boolean = surfaceTextureListener != null
+    interface SurfaceTextureListener {
+        fun onSurfaceTextureAvailable(surface: android.graphics.SurfaceTexture?, width: Int, height: Int) { }
+        fun onSurfaceTextureSizeChanged(surface: android.graphics.SurfaceTexture?, width: Int, height: Int) { }
+        fun onSurfaceTextureDestroyed(surface: android.graphics.SurfaceTexture?): Boolean = true
+        fun onSurfaceTextureUpdated(surface: android.graphics.SurfaceTexture?) { }
+    }
 }
 open class SurfaceView : View {
     constructor() : super()
@@ -483,6 +493,9 @@ open class SurfaceView : View {
     private val surfaceObj: Surface = Surface()
     private var holderW: Int = android.util.DisplayInfo.width()
     private var holderH: Int = android.util.DisplayInfo.height()
+    private var holderFormat: Int = 1
+    private var surfaceLifecycle: Int = 0
+    private var holderCreating: Boolean = true
     private val holderValue: SurfaceHolder = object : SurfaceHolder {
         override fun getSurface(): Surface = surfaceObj
         override fun addCallback(cb: Any?) {
@@ -491,21 +504,24 @@ open class SurfaceView : View {
             // surface is already created when the view attaches).
             try {
                 cb?.javaClass?.getMethod("surfaceCreated", SurfaceHolder::class.java)?.invoke(cb, this)
-                cb?.javaClass?.getMethod("surfaceChanged", SurfaceHolder::class.java, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)?.invoke(cb, this, 1, holderW, holderH)
+                cb?.javaClass?.getMethod("surfaceChanged", SurfaceHolder::class.java, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)?.invoke(cb, this, holderFormat, holderW, holderH)
             } catch (e: Throwable) { }
         }
         override fun removeCallback(cb: Any?) { holderCallbacks.remove(cb) }
         override fun setFixedSize(w: Int, h: Int) { holderW = w; holderH = h }
-        override fun setSizeFromLayout() { }
-        override fun setFormat(f: Int) { }
+        override fun setSizeFromLayout() { holderW = android.util.DisplayInfo.width(); holderH = android.util.DisplayInfo.height() }
+        override fun setFormat(f: Int) { holderFormat = f }
         override fun getSurfaceFrame(): Rect = Rect(0, 0, holderW, holderH)
         override fun lockCanvas(frame: android.graphics.Rect?): android.graphics.Canvas = surfaceObj.lockCanvas(frame)
         override fun lockCanvas(x: Int, y: Int, w: Int, h: Int): android.graphics.Canvas = surfaceObj.lockCanvas(null)
         override fun lockHardwareCanvas(): android.graphics.Canvas = surfaceObj.lockHardwareCanvas()
         override fun unlockCanvasAndPost(canvas: android.graphics.Canvas?) { surfaceObj.unlockCanvasAndPost(canvas) }
+        override fun isCreating(): Boolean = holderCreating
     }
     private var holderCreated: Boolean = false
-    fun setSurfaceLifecycle(strategy: Int) { }
+    fun setSurfaceLifecycle(strategy: Int) { surfaceLifecycle = strategy; holderCreating = strategy != 0 }
+    fun getSurfaceLifecycle(): Int = surfaceLifecycle
+    fun isHolderCreating(): Boolean = holderCreating
     fun getHolder(): SurfaceHolder {
         if (!holderCreated) {
             holderCreated = true

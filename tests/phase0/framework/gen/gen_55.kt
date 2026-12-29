@@ -160,8 +160,6 @@ open class AccessibilityNodeInfo {
         if (viewIdResourceNameValue == id) out.add(this)
         return out
     }
-    open fun findFocus(focus: Int): AccessibilityNodeInfo? = if (focusedValue) this else null
-    open fun focusSearch(direction: Int): AccessibilityNodeInfo? = null
     open fun getActionList(): MutableList<Any?> = ArrayList<Any?>(actionList)
     open fun getActions(): Int = actionMask
     open fun getAvailableExtraData(): MutableList<Any?> = availableExtraData
@@ -182,7 +180,6 @@ open class AccessibilityNodeInfo {
     open fun getContentDescription(): CharSequence? = contentDescriptionValue
     open fun getDrawingOrder(): Int = drawingOrderValue
     open fun getError(): CharSequence? = errorValue
-    open fun getExtraRenderingInfo(): ExtraRenderingInfo? = null
     open fun getExtras(): android.os.Bundle = android.os.Bundle()
     open fun getHintText(): CharSequence? = hintTextValue
     open fun getInputType(): Int = inputTypeValue
@@ -298,6 +295,17 @@ open class AccessibilityNodeInfo {
     open fun setTextSelectable(z: Boolean) { textSelectableValue = z }
     open fun setTextSelection(start: Int, end: Int) { textSelectionStartValue = start; textSelectionEndValue = end }
     open fun setTooltipText(c: CharSequence?) { tooltipTextValue = c }
+    open fun focusSearch(direction: Int): AccessibilityNodeInfo? {
+        val src = sourceView ?: return null
+        val root = src.getRootView()
+        val ff = android.view.FocusFinder.getInstance()
+        val next = ff.findNextFocus(root as? android.view.ViewGroup, src, direction) ?: return null
+        val info = AccessibilityNodeInfo(next)
+        return info
+    }
+    private var extraRendering: ExtraRenderingInfo? = null
+    open fun getExtraRenderingInfo(): ExtraRenderingInfo? = extraRendering
+    open fun setExtraRenderingInfo(i: ExtraRenderingInfo?) { extraRendering = i }
     open fun setTouchDelegateInfo(info: TouchDelegateInfo?) { touchDelegateInfoValue = info }
     open fun setTraversalAfter(view: android.view.View) { traversalAfter = AccessibilityNodeInfo(view) }
     open fun setTraversalAfter(view: android.view.View, virtualDescendantId: Int) { traversalAfter = AccessibilityNodeInfo(view) }
@@ -312,43 +320,61 @@ open class AccessibilityNodeInfo {
         @JvmStatic fun obtain(view: android.view.View, virtualDescendantId: Int): android.view.accessibility.AccessibilityNodeInfo = AccessibilityNodeInfo(view)
     }
     open class AccessibilityAction {
-        constructor(i: Int, ljavalangcharsequence: CharSequence)
-        @JvmField var ACTION_CONTEXT_CLICK: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_DRAG_CANCEL: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_DRAG_DROP: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_DRAG_START: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_HIDE_TOOLTIP: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_IME_ENTER: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_MOVE_WINDOW: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_PAGE_DOWN: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_PAGE_LEFT: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_PAGE_RIGHT: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_PAGE_UP: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_PRESS_AND_HOLD: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_SCROLL_DOWN: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_SCROLL_IN_DIRECTION: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_SCROLL_LEFT: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_SCROLL_RIGHT: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_SCROLL_TO_POSITION: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_SCROLL_UP: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_SET_PROGRESS: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_SET_EXTENDED_SELECTION: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_SHOW_ON_SCREEN: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_SHOW_TEXT_SUGGESTIONS: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        @JvmField var ACTION_SHOW_TOOLTIP: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$AccessibilityAction;", 1) as android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-        open fun getId(): Int = 0
-        open fun getLabel(): CharSequence = Stub.make("Ljava/lang/CharSequence;", 2) as CharSequence
+        private var idValue: Int = 0
+        private var labelValue: CharSequence? = null
+        constructor()
+        constructor(id: Int, label: CharSequence?) { idValue = id; labelValue = label }
+        open fun getId(): Int = idValue
+        open fun getLabel(): CharSequence? = labelValue
+        override fun equals(other: Any?): Boolean = other is AccessibilityAction && other.idValue == idValue
+        override fun hashCode(): Int = idValue
+        override fun toString(): String = "AccessibilityAction{id=" + idValue + "}"
+        companion object {
+        @JvmField var ACTION_CONTEXT_CLICK: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x1020036, null)
+        @JvmField var ACTION_DRAG_CANCEL: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x102003c, null)
+        @JvmField var ACTION_DRAG_DROP: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x102003a, null)
+        @JvmField var ACTION_DRAG_START: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x102003b, null)
+        @JvmField var ACTION_HIDE_TOOLTIP: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x102005a, null)
+        @JvmField var ACTION_IME_ENTER: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x102005b, null)
+        @JvmField var ACTION_MOVE_WINDOW: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x1020042, null)
+        @JvmField var ACTION_PAGE_DOWN: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x1020046, null)
+        @JvmField var ACTION_PAGE_LEFT: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x1020047, null)
+        @JvmField var ACTION_PAGE_RIGHT: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x1020048, null)
+        @JvmField var ACTION_PAGE_UP: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x1020045, null)
+        @JvmField var ACTION_PRESS_AND_HOLD: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x102003e, null)
+        @JvmField var ACTION_SCROLL_DOWN: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x1020032, null)
+        @JvmField var ACTION_SCROLL_IN_DIRECTION: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x1020058, null)
+        @JvmField var ACTION_SCROLL_LEFT: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x1020033, null)
+        @JvmField var ACTION_SCROLL_RIGHT: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x1020034, null)
+        @JvmField var ACTION_SCROLL_TO_POSITION: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x1020037, null)
+        @JvmField var ACTION_SCROLL_UP: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x1020031, null)
+        @JvmField var ACTION_SET_PROGRESS: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x102003f, null)
+        @JvmField var ACTION_SET_EXTENDED_SELECTION: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x1020059, null)
+        @JvmField var ACTION_SHOW_ON_SCREEN: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x1020030, null)
+        @JvmField var ACTION_SHOW_TEXT_SUGGESTIONS: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x1020057, null)
+        @JvmField var ACTION_SHOW_TOOLTIP: android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction = AccessibilityAction(0x1020056, null)
+        }
     }
 
     open class CollectionInfo {
-        constructor()
-        open fun getColumnCount(): Int = 0
-        open fun getRowCount(): Int = 0
-        open fun getSelectionMode(): Int = 0
-        open fun isHierarchical(): Boolean = false
+        private var rowCountValue: Int = 0
+        private var columnCountValue: Int = 0
+        private var hierarchicalValue: Boolean = false
+        private var selectionModeValue: Int = 0
+        constructor() { }
+        internal constructor(rowCount: Int, columnCount: Int, hierarchical: Boolean, selectionMode: Int) {
+            rowCountValue = rowCount; columnCountValue = columnCount; hierarchicalValue = hierarchical; selectionModeValue = selectionMode
+        }
+        open fun getColumnCount(): Int = columnCountValue
+        open fun getRowCount(): Int = rowCountValue
+        open fun getSelectionMode(): Int = selectionModeValue
+        open fun isHierarchical(): Boolean = hierarchicalValue
         companion object {
-            @JvmStatic fun obtain(i: Int, i2: Int, z: Boolean): android.view.accessibility.AccessibilityNodeInfo.CollectionInfo = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$CollectionInfo;", 3) as android.view.accessibility.AccessibilityNodeInfo.CollectionInfo
-            @JvmStatic fun obtain(i: Int, i2: Int, z: Boolean, i3: Int): android.view.accessibility.AccessibilityNodeInfo.CollectionInfo = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$CollectionInfo;", 3) as android.view.accessibility.AccessibilityNodeInfo.CollectionInfo
+            const val SELECTION_MODE_NONE = 0
+            const val SELECTION_MODE_SINGLE = 1
+            const val SELECTION_MODE_MULTIPLE = 2
+            @JvmStatic fun obtain(rowCount: Int, columnCount: Int, hierarchical: Boolean): android.view.accessibility.AccessibilityNodeInfo.CollectionInfo = CollectionInfo(rowCount, columnCount, hierarchical, 0)
+            @JvmStatic fun obtain(rowCount: Int, columnCount: Int, hierarchical: Boolean, selectionMode: Int): android.view.accessibility.AccessibilityNodeInfo.CollectionInfo = CollectionInfo(rowCount, columnCount, hierarchical, selectionMode)
         }
     }
 
@@ -401,25 +427,52 @@ open class AccessibilityNodeInfo {
     }
 
     open class ExtraRenderingInfo {
+        private var textSize: Float = 0f
+        private var layoutBounds: android.graphics.Rect? = null
+        private var textSizeUnit: Int = 0
+        private var color: Int = 0
         constructor()
+        open fun getTextSizeInPx(): Float = textSize
+        open fun setTextSizeInPx(v: Float) { textSize = v }
+        open fun getTextSizeUnit(): Int = textSizeUnit
+        open fun setTextSizeUnit(u: Int) { textSizeUnit = u }
+        open fun getLayoutBounds(): android.graphics.Rect? = layoutBounds
+        open fun setLayoutBounds(r: android.graphics.Rect?) { layoutBounds = r }
+        open fun getTextColor(): Int = color
+        open fun setTextColor(c: Int) { color = c }
     }
 
     open class RangeInfo {
-        constructor(i: Int, f: Float, f2: Float, f3: Float)
-        open fun getCurrent(): Float = 0f
-        open fun getMax(): Float = 0f
-        open fun getMin(): Float = 0f
-        open fun getType(): Int = 0
+        private var typeValue: Int = 0
+        private var minValue: Float = 0f
+        private var maxValue: Float = 0f
+        private var currentValue: Float = 0f
+        constructor() { }
+        constructor(type: Int, min: Float, max: Float, current: Float) { typeValue = type; minValue = min; maxValue = max; currentValue = current }
+        open fun getCurrent(): Float = currentValue
+        open fun getMax(): Float = maxValue
+        open fun getMin(): Float = minValue
+        open fun getType(): Int = typeValue
         companion object {
-            @JvmStatic fun obtain(i: Int, f: Float, f2: Float, f3: Float): android.view.accessibility.AccessibilityNodeInfo.RangeInfo = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$RangeInfo;", 3) as android.view.accessibility.AccessibilityNodeInfo.RangeInfo
+            const val TYPE_INT = 0
+            const val TYPE_FLOAT = 1
+            @JvmStatic fun obtain(type: Int, min: Float, max: Float, current: Float): android.view.accessibility.AccessibilityNodeInfo.RangeInfo = RangeInfo(type, min, max, current)
         }
     }
 
     open class TouchDelegateInfo {
-        constructor(ljavautilmap: MutableMap<Any?, Any?>)
-        open fun getRegionAt(i: Int): android.graphics.Region = Stub.make("Landroid/graphics/Region;", 2) as android.graphics.Region
-        open fun getRegionCount(): Int = 0
-        open fun getTargetForRegion(landroidgraphicsregion: android.graphics.Region): android.view.accessibility.AccessibilityNodeInfo = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo;", 2) as android.view.accessibility.AccessibilityNodeInfo
+        private val regions: ArrayList<android.graphics.Region> = ArrayList()
+        private val targets: ArrayList<AccessibilityNodeInfo> = ArrayList()
+        constructor()
+        constructor(regionToDelegate: MutableMap<android.graphics.Region, AccessibilityNodeInfo>?) {
+            if (regionToDelegate != null) for ((r, d) in regionToDelegate) { regions.add(r); targets.add(d) }
+        }
+        open fun getRegionAt(i: Int): android.graphics.Region = if (i in regions.indices) regions[i] else android.graphics.Region()
+        open fun getRegionCount(): Int = regions.size
+        open fun getTargetForRegion(region: android.graphics.Region): AccessibilityNodeInfo? {
+            for (i in regions.indices) if (regions[i] == region) return targets[i]
+            return null
+        }
     }
 }
 
@@ -560,9 +613,21 @@ open class AccessibilityWindowInfo {
 }
 
 open class CaptioningManager {
+    private var enabledValue: Boolean = false
+    private var fontScaleValue: Float = 1f
+    private var localeValue: java.util.Locale = java.util.Locale.getDefault()
+    private var userStyleValue: Any? = null
     constructor()
-    open fun isEnabled(): Boolean = false
-    open fun getCaptioningEnabled(): Boolean = false
-    open fun getFontScale(): Float = 1f
-    open fun getLocale(): java.util.Locale = java.util.Locale.getDefault()
+    open fun isEnabled(): Boolean = enabledValue
+    open fun getCaptioningEnabled(): Boolean = enabledValue
+    open fun setEnabled(b: Boolean) { enabledValue = b }
+    open fun getFontScale(): Float = fontScaleValue
+    open fun setFontScale(f: Float) { fontScaleValue = f }
+    open fun getLocale(): java.util.Locale = localeValue
+    open fun setLocale(l: java.util.Locale) { localeValue = l }
+    private val listeners: ArrayList<Any?> = ArrayList()
+    open fun getUserStyle(): Any? = userStyleValue
+    open fun addCaptioningChangeListener(l: Any?) { if (l != null && !listeners.contains(l)) listeners.add(l) }
+    open fun removeCaptioningChangeListener(l: Any?) { listeners.remove(l) }
+    fun getCaptioningChangeListenerCount(): Int = listeners.size
 }

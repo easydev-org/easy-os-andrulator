@@ -1,0 +1,24 @@
+vg.count=2 child1=true
+view.focus=true focused=true
+view.focus2=false findNull=true
+a11y.event=1 delegate=true
+collection=3,2,true,1
+range=1,0,10,4
+action=42 go
+anim.more=false alpha=1 ended=true cb=1,1
+anim.reset=false,false
+interp=0,1 mid=true
+linear=0.5 accel=0.25
+wia=3,0.25,0.25,200
+cutout=1,2,3,4 rects=1
+contentInfo=2,3
+autofillValue=true,true,true,2
+tc=hello n=2 e0=PERSON score=0.9 label=label id=id1
+vpa.duration=120 startDelay=10
+surface=320x240 valid=true
+texture.available=false
+editorInfo=ab|cd|ef
+bic=true,abc
+wrapper=true
+captioning=false fontScale=1
+END

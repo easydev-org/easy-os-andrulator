@@ -23,12 +23,14 @@ open class AbsSavedState : android.os.Parcelable {
     }
     open fun getSuperState(): android.os.Parcelable? = superStateValue
     override fun describeContents(): Int = 0
-    override fun writeToParcel(dest: android.os.Parcel, flags: Int) { }
+    override fun writeToParcel(dest: android.os.Parcel, flags: Int) {
+        dest.writeValue(superStateValue)
+    }
     companion object {
         @JvmField val CREATOR: android.os.Parcelable.Creator<AbsSavedState>? = null
         @JvmField val EMPTY_STATE: android.os.Parcelable = object : android.os.Parcelable {
             override fun describeContents(): Int = 0
-            override fun writeToParcel(dest: android.os.Parcel, flags: Int) { }
+            override fun writeToParcel(dest: android.os.Parcel, flags: Int) { dest.writeValue(null) }
         }
     }
 }
@@ -120,6 +122,17 @@ open class View {
     private var soundEffectsEnabledValue: Boolean = true
     private var verticalScrollBarEnabledValue: Boolean = true
     private var horizontalScrollBarEnabledValue: Boolean = true
+    private var scrollBarShownValue: Boolean = false
+    private var scrollBarShownDelay: Int = -1
+    private var scrollBarShownInvalidate: Boolean = false
+    private var layoutBoundsShown: Boolean = false
+    private var structurePopulated: Boolean = false
+    private var autofillStructurePopulated: Boolean = false
+    private var contextMenuCreated: Boolean = false
+    private var animationRunning: Boolean = false
+    private var animationStartCalled: Boolean = false
+    private var animationEndCalled: Boolean = false
+    private var visibilityAggregatedValue: Boolean = false
     private var scrollContainerValue: Boolean = false
     private var genericMotionListener: Any? = null
     private var hoverListener: Any? = null
@@ -161,6 +174,8 @@ open class View {
     private var disallowIntercept: Boolean = false
     private var savedAttributeDataCount: Int = 0
     private var lastAccessibilityEventType: Int = -1
+    private var accessibilityEventCount: Int = 0
+    private var lastAccessibilityAction: Int = -1
     private var scrollBarHandler: Runnable? = null
     private var scrollBarShown: Boolean = false
     private var scrollBarFadingEnabledValue2: Boolean = true
@@ -186,10 +201,12 @@ open class View {
     open fun getBaseline(): Int = baselineValue
     fun getMeasuredState(): Int = (measuredWidth and 0xFF000000.toInt()) shr 16 or (measuredHeight and 0xFF000000.toInt())
     fun isLaidOut(): Boolean = layoutTimeValue != 0L || right > left || bottom > top
-    fun isShowingLayoutBounds(): Boolean = false
+    fun isShowingLayoutBounds(): Boolean = layoutBoundsShown
+    fun setShowingLayoutBounds(b: Boolean) { layoutBoundsShown = b }
     // Our renderer draws into a software framebuffer: report no hardware
     // acceleration so views take the software draw path (matches Canvas).
-    fun isHardwareAccelerated(): Boolean = false
+    fun isHardwareAccelerated(): Boolean = hardwareAcceleratedValue
+    fun setHardwareAccelerated(b: Boolean) { hardwareAcceleratedValue = b }
     fun getAccessibilityDelegate(): AccessibilityDelegate? = accessibilityDelegateValue
     fun getForeground(): android.graphics.drawable.Drawable? = foregroundValue
     fun getStateListAnimator(): android.animation.StateListAnimator? = stateListAnimatorTyped
@@ -389,9 +406,27 @@ open class View {
     /** API 29+: map of attribute resource id -> source resource id (never null). */
     open fun getAttributeSourceResourceMap(): Map<Int, Int> = HashMap()
     open fun invalidateOutline() { outlineInvalidated = true }
-    open fun requestFocus(): Boolean = true
-    open fun requestFocus(direction: Int, previouslyFocusedRect: android.graphics.Rect?): Boolean = true
-    open fun clearFocus() { }
+    open fun requestFocus(): Boolean = requestFocus(0, null)
+    open fun requestFocus(direction: Int, previouslyFocusedRect: android.graphics.Rect?): Boolean {
+        if (!isFocusable() || !isEnabled()) return false
+        val p = parentRef
+        if (p is ViewGroup) p.requestChildFocus(this, this)
+        focused = true
+        lastFocusDirection = direction
+        lastFocusRect = previouslyFocusedRect?.let { android.graphics.Rect(it) }
+        refreshDrawableState()
+        return true
+    }
+    open fun clearFocus() {
+        if (focused) {
+            focused = false
+            lastFocusDirection = 0
+            refreshDrawableState()
+            clearFocusInternal()
+        }
+    }
+    /** Overridable hook: subclasses notify parents that focus was cleared. */
+    open fun clearFocusInternal() { (parentRef as? ViewGroup)?.clearChildFocus(this) }
     open fun setLayoutParams(p: ViewGroup.LayoutParams?) { mLayoutParams = p }
     open fun getLayoutParams(): ViewGroup.LayoutParams? = mLayoutParams
     open fun getLocationInWindow(outLocation: IntArray) { outLocation[0] = x; outLocation[1] = y }
@@ -578,19 +613,60 @@ open class View {
     open fun postInvalidate() { invalidate() }
     open fun requestFocusFromTouch(): Boolean = requestFocus()
     open fun onCheckIsTextEditor(): Boolean = false
+    fun wasAnimationStarted(): Boolean = animationStartCalled
+    fun wasAnimationEnded(): Boolean = animationEndCalled
     open fun setTransitionName(transitionName: String?) { transitionNameValue = transitionName }
     open fun getTransitionName(): String? = transitionNameValue
     open fun computeSystemWindowInsets(insets: android.view.WindowInsets, outLocalInsets: android.graphics.Rect): android.view.WindowInsets { outLocalInsets.set(0, 0, 0, 0); return insets }
-    open fun onAnimationStart() { }
-    open fun onAnimationEnd() { }
+    open fun onAnimationStart() { animationStartCalled = true }
+    open fun onAnimationEnd() { animationEndCalled = true }
     open fun onCreateContextMenu(menu: ContextMenu?) { try { onCreateContextMenuListenerValue?.onCreateContextMenu(menu, this, null) } catch (e: Throwable) { } }
-    open fun onVisibilityAggregated(isVisible: Boolean) { }
+    open fun onVisibilityAggregated(isVisible: Boolean) { visibilityAggregatedValue = isVisible }
+    fun getVisibilityAggregated(): Boolean = visibilityAggregatedValue
     open fun getMeasuredHeightAndState(): Int = measuredHeight
     open fun setBackgroundResource(resid: Int) { backgroundValue = context?.resources?.getDrawable(resid, context?.getTheme()) }
     open fun setOnCreateContextMenuListener(l: View.OnCreateContextMenuListener?) { onCreateContextMenuListenerValue = l }
     open fun startAnimation(animation: android.view.animation.Animation?) { startAnimationValue = animation }
-    open fun sendAccessibilityEvent(eventType: Int) { lastAccessibilityEventType = eventType }
-    open fun canScrollVertically(direction: Int): Boolean = false
+    open fun sendAccessibilityEvent(eventType: Int) {
+        val d = accessibilityDelegateValue
+        if (d != null) d.sendAccessibilityEvent(this, eventType) else sendAccessibilityEventInternal(eventType)
+    }
+    internal fun sendAccessibilityEventInternal(eventType: Int) {
+        lastAccessibilityEventType = eventType
+        accessibilityEventCount++
+    }
+    fun getLastAccessibilityEventType(): Int = lastAccessibilityEventType
+    fun getAccessibilityEventCount(): Int = accessibilityEventCount
+    open fun dispatchPopulateAccessibilityEvent(event: Any?): Boolean {
+        val d = accessibilityDelegateValue
+        if (d != null) return d.dispatchPopulateAccessibilityEvent(this, event)
+        return dispatchPopulateAccessibilityEventInternal(event)
+    }
+    internal fun dispatchPopulateAccessibilityEventInternal(event: Any?): Boolean {
+        onPopulateAccessibilityEvent(event)
+        return true
+    }
+    open fun onPopulateAccessibilityEvent(event: Any?) { }
+    open fun onInitializeAccessibilityEvent(event: Any?) { }
+    open fun onInitializeAccessibilityNodeInfo(info: Any?) { }
+    open fun performAccessibilityAction(action: Int, args: android.os.Bundle?): Boolean {
+        val d = accessibilityDelegateValue
+        if (d != null) return d.performAccessibilityAction(this, action, args)
+        return performAccessibilityActionInternal(action, args)
+    }
+    internal fun performAccessibilityActionInternal(action: Int, args: android.os.Bundle?): Boolean {
+        lastAccessibilityAction = action
+        return true
+    }
+    fun getLastAccessibilityAction(): Int = lastAccessibilityAction
+    open fun getAccessibilityNodeProvider(): android.view.accessibility.AccessibilityNodeProvider? = accessibilityNodeProviderValue
+    internal fun getAccessibilityNodeProviderInternal(): android.view.accessibility.AccessibilityNodeProvider? = accessibilityNodeProviderValue
+    open fun canScrollVertically(direction: Int): Boolean = computeVerticalScrollRange() - computeVerticalScrollExtent() > 0 &&
+        ((direction > 0 && mScrollY < computeVerticalScrollRange() - computeVerticalScrollExtent()) ||
+         (direction < 0 && mScrollY > 0))
+    open fun canScrollHorizontally(direction: Int): Boolean = computeHorizontalScrollRange() - computeHorizontalScrollExtent() > 0 &&
+        ((direction > 0 && mScrollX < computeHorizontalScrollRange() - computeHorizontalScrollExtent()) ||
+         (direction < 0 && mScrollX > 0))
     open fun setScrollY(v: Int) { mScrollY = v }
     open fun animate(): ViewPropertyAnimator = ViewPropertyAnimator()
     open fun addOnUnhandledKeyEventListener(l: View.OnUnhandledKeyEventListener?) { unhandledKeyListeners.add(l) }
@@ -646,7 +722,10 @@ open class View {
     open fun setBackgroundDrawable(bg: android.graphics.drawable.Drawable?) { backgroundValue = bg }
     open fun getBackground(): android.graphics.drawable.Drawable? = backgroundValue
     open fun setForeground(fg: android.graphics.drawable.Drawable?) { foregroundValue = fg; invalidate() }
-    open fun bringToFront() { }
+    open fun bringToFront() {
+        val p = parentRef
+        if (p is ViewGroup) p.bringChildToFront(this)
+    }
     open fun getHitRect(outRect: android.graphics.Rect) { outRect.set(left, top, right, bottom) }
     open fun getMatrix(): android.graphics.Matrix = android.graphics.Matrix()
     open fun setVisibility(v: Int) {
@@ -680,7 +759,10 @@ open class View {
     open fun dispatchAttachedToWindow(info: Any?) { attached = true; onAttachedToWindow() }
     open fun dispatchDetachedFromWindow() { onDetachedFromWindow() }
     open fun computeScroll() { }
-    open fun jumpDrawablesToCurrentState() { }
+    open fun jumpDrawablesToCurrentState() {
+        backgroundValue?.jumpToCurrentState()
+        foregroundValue?.jumpToCurrentState()
+    }
     open fun refreshDrawableState() {
         val st = ArrayList<Int>()
         if (enabled) st.add(16842910)
@@ -693,16 +775,29 @@ open class View {
     }
     open fun getDrawableState(): IntArray = stateList
     open fun onCreateDrawableState(extraSpace: Int): IntArray = IntArray(0)
-    open fun createContextMenu(cb: Any?) { }
+    open fun createContextMenu(cb: Any?) {
+        contextMenuCreated = true
+        if (cb is ContextMenu) onCreateContextMenu(cb)
+    }
+    fun wasContextMenuCreated(): Boolean = contextMenuCreated
     open fun setSystemGestureExclusionRects(rects: MutableList<android.graphics.Rect>) { systemGestureExclusionRectsValue = ArrayList(rects) }
     open fun setWindowInsetsAnimationCallback(cb: android.view.WindowInsetsAnimation.Callback?) { insetsAnimCallback = cb }
     open fun setAutoHandwritingEnabled(b: Boolean) { autoHandwritingEnabledValue = b }
     open fun setHandwritingBoundsOffsets(a: Float, b: Float, c: Float, d: Float) { handwritingBoundsOffsetsValue = floatArrayOf(a, b, c, d) }
     open fun setHandwritingDelegateFlags(f: Int) { handwritingDelegateFlagsValue = f }
     open fun setImportantForContentCapture(mode: Int) { importantForContentCaptureValue = mode }
-    open fun dispatchProvideStructure(structure: Any?) { }
-    open fun dispatchProvideAutofillStructure(structure: Any?, flags: Int) { }
-    open fun getAccessibilityNodeProvider(): android.view.accessibility.AccessibilityNodeProvider? = accessibilityNodeProviderValue
+    open fun dispatchProvideStructure(structure: Any?) {
+        structurePopulated = structure != null
+        onProvideStructure(structure)
+    }
+    open fun onProvideStructure(structure: Any?) { }
+    fun wasStructurePopulated(): Boolean = structurePopulated
+    open fun dispatchProvideAutofillStructure(structure: Any?, flags: Int) {
+        autofillStructurePopulated = structure != null
+        onProvideAutofillStructure(structure, flags)
+    }
+    open fun onProvideAutofillStructure(structure: Any?, flags: Int) { }
+    fun wasAutofillStructurePopulated(): Boolean = autofillStructurePopulated
     open fun getContentDescription(): CharSequence? = contentDescriptionValue
     open fun setRotation(r: Float) { rotationValue = r; invalidate() }
     open fun setRotationX(r: Float) { rotationXValue = r; invalidate() }
@@ -863,14 +958,33 @@ open class View {
             if (st != null) onRestoreInstanceState(st)
         }
     }
-    open fun dispatchHoverEvent(event: MotionEvent?): Boolean = false
-    open fun fitSystemWindows(insets: android.graphics.Rect?): Boolean = false
+    open fun dispatchHoverEvent(event: MotionEvent?): Boolean {
+        if (event == null) return false
+        hoveredValue = event.getActionMasked() != MotionEvent.ACTION_HOVER_EXIT
+        return onHoverEvent(event)
+    }
+    open fun onHoverEvent(event: MotionEvent?): Boolean = hoveredValue
+    open fun fitSystemWindows(insets: android.graphics.Rect?): Boolean {
+        if (insets == null) return false
+        val changed = (mPaddingLeft != insets.left || mPaddingTop != insets.top || mPaddingRight != insets.right || mPaddingBottom != insets.bottom)
+        if (changed) setPadding(insets.left, insets.top, insets.right, insets.bottom)
+        return changed
+    }
     open fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) { }
     open fun onWindowVisibilityChanged(visibility: Int) { lastWindowVisibility = visibility }
     open fun verifyDrawable(who: android.graphics.drawable.Drawable?): Boolean = true
-    open fun awakenScrollBars(): Boolean = false
-    open fun awakenScrollBars(startDelay: Int): Boolean = false
-    open fun awakenScrollBars(startDelay: Int, invalidate: Boolean): Boolean = false
+    open fun awakenScrollBars(): Boolean = awakenScrollBars(0, true)
+    open fun awakenScrollBars(startDelay: Int): Boolean = awakenScrollBars(startDelay, true)
+    open fun awakenScrollBars(startDelay: Int, invalidate: Boolean): Boolean {
+        if (verticalScrollBarEnabledValue || horizontalScrollBarEnabledValue) {
+            scrollBarShownValue = true
+            scrollBarShownDelay = startDelay
+            scrollBarShownInvalidate = invalidate
+            return true
+        }
+        return false
+    }
+    fun isScrollBarShown(): Boolean = scrollBarShownValue
     open fun computeHorizontalScrollRange(): Int = getWidth()
     open fun computeHorizontalScrollOffset(): Int = getScrollX()
     open fun computeHorizontalScrollExtent(): Int = getWidth()
@@ -982,15 +1096,15 @@ open class View {
     }
 
     open class AccessibilityDelegate {
-        open fun sendAccessibilityEvent(host: View, eventType: Int) { }
-        open fun sendAccessibilityEventUnchecked(host: View, event: Any?) { }
-        open fun dispatchPopulateAccessibilityEvent(host: View, event: Any?): Boolean = false
+        open fun sendAccessibilityEvent(host: View, eventType: Int) { host.sendAccessibilityEventInternal(eventType) }
+        open fun sendAccessibilityEventUnchecked(host: View, event: Any?) { host.sendAccessibilityEventInternal((event as? Int) ?: 0) }
+        open fun dispatchPopulateAccessibilityEvent(host: View, event: Any?): Boolean { return host.dispatchPopulateAccessibilityEventInternal(event) }
         open fun onPopulateAccessibilityEvent(host: View, event: Any?) { }
         open fun onInitializeAccessibilityEvent(host: View, event: Any?) { }
         open fun onInitializeAccessibilityNodeInfo(host: View, info: Any?) { }
         open fun onRequestSendAccessibilityEvent(host: ViewGroup, child: View, event: Any?): Boolean = true
-        open fun performAccessibilityAction(host: View, action: Int, args: Any?): Boolean = false
-        open fun getAccessibilityNodeProvider(host: View): Any? = null
+        open fun performAccessibilityAction(host: View, action: Int, args: Any?): Boolean = host.performAccessibilityActionInternal(action, args as? android.os.Bundle)
+        open fun getAccessibilityNodeProvider(host: View): Any? = host.getAccessibilityNodeProviderInternal()
     }
 
     interface OnCreateContextMenuListener {
@@ -1003,6 +1117,10 @@ open class View {
         const val VISIBLE = 0
         const val INVISIBLE = 4
         const val GONE = 8
+        const val FOCUS_LEFT = 17
+        const val FOCUS_UP = 33
+        const val FOCUS_RIGHT = 66
+        const val FOCUS_DOWN = 130
         @JvmField val EMPTY_STATE_SET: IntArray = IntArray(0)
         @JvmField val ENABLED_STATE_SET: IntArray = intArrayOf(16842910)
         @JvmField val FOCUSED_STATE_SET: IntArray = intArrayOf(16842908)
@@ -1088,7 +1206,7 @@ open class ViewGroup : View, ViewParent, ViewManager {
     fun startViewTransition(v: View) { viewTransitionRunning = true }
     fun endViewTransition(v: View) { viewTransitionRunning = false }
     fun bringChildToFront(v: View) { children.remove(v); children.add(v) }
-    fun getChildDrawingOrder(i: Int): Int = i
+    fun getChildDrawingOrder(i: Int): Int = getChildDrawingOrder(getChildCount(), i)
     fun isChildrenDrawingOrderEnabled(): Boolean = vgChildrenDrawingOrderEnabled
     fun clearChildFocus(c: View?) { if (lastFocusedChild === c) lastFocusedChild = null }
     fun requestChildFocus(c: View?, focused: View?) { lastRequestedFocusChild = focused }
@@ -1176,8 +1294,10 @@ open class ViewGroup : View, ViewParent, ViewManager {
     }
 
     override fun dispatchDraw(canvas: Canvas) {
-        for (i in 0 until getChildCount()) {
-            val child = getChildAt(i) ?: continue
+        val n = getChildCount()
+        for (i in 0 until n) {
+            val idx = if (isChildrenDrawingOrderEnabled()) getChildDrawingOrder(n, i) else i
+            val child = getChildAt(idx) ?: continue
             child.draw(canvas)
         }
     }
@@ -1194,8 +1314,29 @@ open class ViewGroup : View, ViewParent, ViewManager {
     }
 
     open fun onInterceptTouchEvent(ev: MotionEvent): Boolean { lastInterceptedTouch = ev; return false }
-    override fun dispatchHoverEvent(ev: MotionEvent?): Boolean = false
-    open fun onRequestFocusInDescendants(direction: Int, previouslyFocusedRect: android.graphics.Rect?): Boolean = false
+    override fun dispatchHoverEvent(ev: MotionEvent?): Boolean {
+        if (ev == null) return false
+        // Send the hover event to the child under the pointer first, then to self.
+        val x = ev.getX().toInt(); val y = ev.getY().toInt()
+        for (i in children.indices.reversed()) {
+            val c = children[i]
+            if (c.getVisibility() != GONE && x >= c.left && x < c.right && y >= c.top && y < c.bottom) {
+                if (c.dispatchHoverEvent(ev)) return true
+            }
+        }
+        return super.dispatchHoverEvent(ev)
+    }
+    open fun onRequestFocusInDescendants(direction: Int, previouslyFocusedRect: android.graphics.Rect?): Boolean {
+        val start = if (direction >= 0) 0 else children.size - 1
+        val step = if (direction >= 0) 1 else -1
+        var i = start
+        while (i in children.indices) {
+            val c = children[i]
+            if (c.getVisibility() == VISIBLE && c.requestFocus(direction, previouslyFocusedRect)) return true
+            i += step
+        }
+        return false
+    }
     open fun measureChildren(widthMeasureSpec: Int, heightMeasureSpec: Int) { measureChildren(widthMeasureSpec, heightMeasureSpec, 0) }
     open fun measureChildren(widthMeasureSpec: Int, heightMeasureSpec: Int, ignored: Int) { for (c in children) if (c.getVisibility() != GONE) measureChild(c, widthMeasureSpec, heightMeasureSpec) }
     open fun dispatchFreezeSelfOnly(container: android.util.SparseArray<android.os.Parcelable?>?) {
@@ -1215,18 +1356,32 @@ open class ViewGroup : View, ViewParent, ViewManager {
         for (c in children) c.dispatchSaveInstanceState(container)
     }
     override fun drawableStateChanged() { super.drawableStateChanged() }
-    override fun fitSystemWindows(insets: android.graphics.Rect?): Boolean = false
+    override fun fitSystemWindows(insets: android.graphics.Rect?): Boolean {
+        if (insets == null) return false
+        var changed = super.fitSystemWindows(insets)
+        // Dispatch the remaining insets to children that fit system windows.
+        val childInsets = android.graphics.Rect(insets)
+        for (c in children) {
+            if (c.getVisibility() == GONE) continue
+            val ci = android.graphics.Rect(childInsets)
+            if (c.fitSystemWindows(ci)) changed = true
+        }
+        return changed
+    }
     override fun onSaveInstanceState(): android.os.Parcelable? = super.onSaveInstanceState()
     override fun onRestoreInstanceState(state: android.os.Parcelable?) { }
     override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility) }
-    open fun cleanupLayoutState(child: View?) { }
+    open fun cleanupLayoutState(child: View?) {
+        if (child != null) child.forceLayout()
+    }
     override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) { super.onScrollChanged(l, t, oldl, oldt) }
     override fun verifyDrawable(who: android.graphics.drawable.Drawable?): Boolean = true
-    override fun computeHorizontalScrollExtent(): Int = 0
-    override fun computeHorizontalScrollOffset(): Int = 0
-    override fun computeHorizontalScrollRange(): Int = 0
-    override fun computeVerticalScrollExtent(): Int = 0
-    override fun computeVerticalScrollOffset(): Int = 0
+    override fun computeHorizontalScrollExtent(): Int = getWidth()
+    override fun computeHorizontalScrollOffset(): Int = getScrollX()
+    override fun computeHorizontalScrollRange(): Int = getWidth()
+    override fun computeVerticalScrollExtent(): Int = getHeight()
+    override fun computeVerticalScrollOffset(): Int = getScrollY()
+    override fun computeVerticalScrollRange(): Int = getHeight()
     open fun setDescendantFocusability(focusability: Int) { descendentFocusability = focusability }
     open fun getChildDrawingOrder(childCount: Int, i: Int): Int = i
     // Android ViewGroup.getFocusedChild(): null unless a child has focus.
@@ -1472,8 +1627,10 @@ open class ViewOverlay {
     fun clear() { items.clear() }
 }
 open class ViewGroupOverlay : ViewOverlay() {
-    fun add(view: View?) { if (view != null) super.add(null) }
-    fun remove(view: View?) { }
+    private val views: ArrayList<View?> = ArrayList()
+    fun add(view: View?) { if (view != null) { super.add(null); views.add(view) } }
+    fun remove(view: View?) { views.remove(view) }
+    fun getViewCount(): Int = views.size
 }
 
 class ViewOutlineProvider {

@@ -46,7 +46,25 @@ HOOK_PREFIXES = ("onViewAdded", "onViewRemoved", "onVisibilityChanged", "onFinis
                  # (base impls are intentionally empty/no-op on Android)
                  "draw(", "getOutline(", "inflate(", "isStateful(", "jumpToCurrentState(",
                  "onBoundsChange(", "onLevelChange(", "onStateChange(", "onResize(",
-                 "hasAlpha(", "invalidateDrawable(", "scheduleDrawable(", "unscheduleDrawable(")
+                 "hasAlpha(", "invalidateDrawable(", "scheduleDrawable(", "unscheduleDrawable(",
+                 # View / ViewGroup / Accessibility / Animation overridable callbacks
+                 "computeScroll(", "onCheckIsTextEditor(", "onInitializeAccessibilityEvent(",
+                 "onInitializeAccessibilityNodeInfo(", "onPopulateAccessibilityEvent(",
+                 "onProvideStructure(", "onProvideAutofillStructure(", "onCreateView(",
+                 "applyTransformation(", "onControllableInsetsChanged(",
+                 "onReady(", "onFinished(", "onCancelled(",
+                 "onAccessibilityStateChanged(", "onTouchExplorationStateChanged(",
+                 "onSurfaceTextureAvailable(", "onSurfaceTextureSizeChanged(",
+                 "onSurfaceTextureUpdated(", "onSurfaceTextureDestroyed(",
+                 "surfaceCreated(", "surfaceChanged(", "surfaceDestroyed(",
+                 # GestureDetector / ActionMode callback interfaces
+                 "onDown(", "onFling(", "onScroll(", "onLongPress(", "onShowPress(",
+                 "onSingleTapUp(", "onDoubleTap(", "onDoubleTapEvent(", "onSingleTapConfirmed(",
+                 "onCreateActionMode(", "onPrepareActionMode(", "onActionItemClicked(",
+                 "onGetContentRect(", "onDestroyActionMode(",
+                 # Kotlin interface DefaultImpls forwarders for the callbacks above
+                 "DefaultImpls;.", "lockCanvas(", "lockHardwareCanvas(", "unlockCanvasAndPost(",
+                 "isCreating(", "removeCallback(")
 
 
 def is_hook(key):

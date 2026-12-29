@@ -496,7 +496,7 @@ open class AttributeSetImpl(val node: LayoutNode, private val contextRef: Contex
         return v.toLongOrNull()?.toInt() ?: 0
     }
     override fun getClassAttribute(): String? = node.named["class"]
-    override fun getPositionDescription(): String? = null
+    override fun getPositionDescription(): String? = "<" + node.name + ">"
     fun getAttr(attrId: Int): android.util.AttrValue? {
         val cached = node.attrValueCache[attrId]
         if (cached != null) return if (cached === MISSING_ATTR) null else cached
@@ -572,7 +572,10 @@ open class LayoutInflater(val context: Context?) {
         return v
     }
     external fun nativeInflate(resId: Int): String?
-    fun nativeParseLayout(parser: Any?): LayoutNode? = null
+    fun nativeParseLayout(parser: Any?): LayoutNode? {
+        if (parser is String) return parseLayoutTree(parser)
+        return null
+    }
 
     /** Parse the host's line-based layout encoding into a LayoutNode tree. */
     fun parseLayoutTree(raw: String): LayoutNode? {

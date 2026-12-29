@@ -7,40 +7,66 @@ open class ActionProvider {
 }
 
 open class ContentInfo {
-    constructor()
-    open fun getClip(): android.content.ClipData = Stub.make("Landroid/content/ClipData;", 2) as android.content.ClipData
-    open fun getExtras(): android.os.Bundle = Stub.make("Landroid/os/Bundle;", 2) as android.os.Bundle
-    open fun getFlags(): Int = 0
-    open fun getLinkUri(): android.net.Uri = Stub.make("Landroid/net/Uri;", 2) as android.net.Uri
-    open fun getSource(): Int = 0
-
+    private var clipValue: android.content.ClipData? = null
+    private var extrasValue: android.os.Bundle = android.os.Bundle()
+    private var flagsValue: Int = 0
+    private var linkUriValue: android.net.Uri? = null
+    private var sourceValue: Int = 0
+    constructor() { }
+    internal constructor(clip: android.content.ClipData?, source: Int, flags: Int) { clipValue = clip; sourceValue = source; flagsValue = flags }
+    open fun getClip(): android.content.ClipData? = clipValue
+    open fun getExtras(): android.os.Bundle = extrasValue
+    open fun getFlags(): Int = flagsValue
+    open fun getLinkUri(): android.net.Uri? = linkUriValue
+    open fun getSource(): Int = sourceValue
     open class Builder {
-        constructor(landroidcontentclipdata: android.content.ClipData, i: Int)
-        constructor(landroidviewcontentinfo: android.view.ContentInfo)
-        open fun build(): android.view.ContentInfo = Stub.make("Landroid/view/ContentInfo;", 2) as android.view.ContentInfo
-        open fun setClip(landroidcontentclipdata: android.content.ClipData): android.view.ContentInfo.Builder = Stub.make("Landroid/view/ContentInfo\$Builder;", 2) as android.view.ContentInfo.Builder
-        open fun setExtras(landroidosbundle: android.os.Bundle): android.view.ContentInfo.Builder = Stub.make("Landroid/view/ContentInfo\$Builder;", 2) as android.view.ContentInfo.Builder
-        open fun setFlags(i: Int): android.view.ContentInfo.Builder = Stub.make("Landroid/view/ContentInfo\$Builder;", 2) as android.view.ContentInfo.Builder
-        open fun setLinkUri(landroidneturi: android.net.Uri): android.view.ContentInfo.Builder = Stub.make("Landroid/view/ContentInfo\$Builder;", 2) as android.view.ContentInfo.Builder
-        open fun setSource(i: Int): android.view.ContentInfo.Builder = Stub.make("Landroid/view/ContentInfo\$Builder;", 2) as android.view.ContentInfo.Builder
+        private val info: ContentInfo
+        constructor(clip: android.content.ClipData?, source: Int) { info = ContentInfo(clip, source, 0) }
+        constructor(other: android.view.ContentInfo) { info = other }
+        open fun setClip(clip: android.content.ClipData?): android.view.ContentInfo.Builder { info.clipValue = clip; return this }
+        open fun setExtras(extras: android.os.Bundle?): android.view.ContentInfo.Builder { if (extras != null) info.extrasValue = extras; return this }
+        open fun setFlags(flags: Int): android.view.ContentInfo.Builder { info.flagsValue = flags; return this }
+        open fun setLinkUri(uri: android.net.Uri?): android.view.ContentInfo.Builder { info.linkUriValue = uri; return this }
+        open fun setSource(source: Int): android.view.ContentInfo.Builder { info.sourceValue = source; return this }
+        open fun build(): android.view.ContentInfo = info
     }
 }
 
 open class DisplayCutout {
-    constructor(landroidgraphicsinsets: android.graphics.Insets, landroidgraphicsrect: android.graphics.Rect, landroidgraphicsrect2: android.graphics.Rect, landroidgraphicsrect3: android.graphics.Rect, landroidgraphicsrect4: android.graphics.Rect)
-    constructor(landroidgraphicsinsets: android.graphics.Insets, landroidgraphicsrect: android.graphics.Rect, landroidgraphicsrect2: android.graphics.Rect, landroidgraphicsrect3: android.graphics.Rect, landroidgraphicsrect4: android.graphics.Rect, landroidgraphicsinsets2: android.graphics.Insets)
-    constructor(landroidgraphicsrect: android.graphics.Rect, ljavautillist: MutableList<Any?>)
-    open fun getBoundingRects(): MutableList<Any?> = Stub.make("Ljava/util/List;", 2) as MutableList<Any?>
-    open fun getSafeInsetBottom(): Int = 0
-    open fun getSafeInsetLeft(): Int = 0
-    open fun getSafeInsetRight(): Int = 0
-    open fun getSafeInsetTop(): Int = 0
-    open fun getWaterfallInsets(): android.graphics.Insets = Stub.make("Landroid/graphics/Insets;", 2) as android.graphics.Insets
+    private var safeLeft: Int = 0
+    private var safeTop: Int = 0
+    private var safeRight: Int = 0
+    private var safeBottom: Int = 0
+    private var waterfall: android.graphics.Insets = android.graphics.Insets.NONE
+    private var boundingRects: MutableList<android.graphics.Rect> = ArrayList()
+    constructor()
+    constructor(safeInsets: android.graphics.Insets?, boundLeft: android.graphics.Rect?, boundTop: android.graphics.Rect?, boundRight: android.graphics.Rect?, boundBottom: android.graphics.Rect?) {
+        if (safeInsets != null) { safeLeft = safeInsets.left; safeTop = safeInsets.top; safeRight = safeInsets.right; safeBottom = safeInsets.bottom }
+        for (r in listOf(boundLeft, boundTop, boundRight, boundBottom)) if (r != null && !r.isEmpty()) boundingRects.add(android.graphics.Rect(r))
+    }
+    constructor(safeInsets: android.graphics.Insets?, boundLeft: android.graphics.Rect?, boundTop: android.graphics.Rect?, boundRight: android.graphics.Rect?, boundBottom: android.graphics.Rect?, waterfallInsets: android.graphics.Insets?) : this(safeInsets, boundLeft, boundTop, boundRight, boundBottom) {
+        if (waterfallInsets != null) waterfall = waterfallInsets
+    }
+    constructor(safeInsets: android.graphics.Rect?, boundingRects: MutableList<Any?>?) {
+        if (safeInsets != null) { safeLeft = safeInsets.left; safeTop = safeInsets.top; safeRight = safeInsets.right; safeBottom = safeInsets.bottom }
+        if (boundingRects != null) for (r in boundingRects) if (r is android.graphics.Rect) this.boundingRects.add(android.graphics.Rect(r))
+    }
+    open fun getBoundingRects(): MutableList<android.graphics.Rect> = boundingRects
+    open fun getSafeInsetBottom(): Int = safeBottom
+    open fun getSafeInsetLeft(): Int = safeLeft
+    open fun getSafeInsetRight(): Int = safeRight
+    open fun getSafeInsetTop(): Int = safeTop
+    open fun getWaterfallInsets(): android.graphics.Insets = waterfall
+    companion object {
+        @JvmField val NO_CUTOUT: android.view.DisplayCutout = DisplayCutout()
+    }
 }
 
 open class DragAndDropPermissions {
+    private var released: Boolean = false
     constructor()
-    open fun release(): Unit { }
+    open fun release() { released = true }
+    fun isReleased(): Boolean = released
 }
 
 open class FrameMetrics {
@@ -49,18 +75,65 @@ open class FrameMetrics {
 }
 
 open class GestureDetector {
-    constructor(landroidcontentcontext: android.content.Context, landroidviewgesturedetectorongesturelistener: android.view.GestureDetector.OnGestureListener, landroidoshandler: android.os.Handler)
-    open fun isLongpressEnabled(): Boolean = false
-    open fun onTouchEvent(landroidviewmotionevent: android.view.MotionEvent): Boolean = false
-    open fun setIsLongpressEnabled(z: Boolean): Unit { }
-    open fun setOnDoubleTapListener(landroidviewgesturedetectorondoubletaplistener: android.view.GestureDetector.OnDoubleTapListener): Unit { }
+    private var listener: OnGestureListener? = null
+    private var doubleTapListener: OnDoubleTapListener? = null
+    private var longpressEnabled: Boolean = true
+    private var lastDownTime: Long = -1L
+    private var lastX: Float = 0f
+    private var lastY: Float = 0f
+    private var downX: Float = 0f
+    private var downY: Float = 0f
+    private var lastAction: Int = -1
+    constructor(context: android.content.Context?, listener: OnGestureListener?) { this.listener = listener }
+    constructor(context: android.content.Context?, listener: OnGestureListener?, handler: android.os.Handler?) { this.listener = listener }
+    constructor(listener: OnGestureListener?) { this.listener = listener }
+    open fun isLongpressEnabled(): Boolean = longpressEnabled
+    open fun setIsLongpressEnabled(z: Boolean) { longpressEnabled = z }
+    open fun setOnDoubleTapListener(l: OnDoubleTapListener?) { doubleTapListener = l }
+    open fun onTouchEvent(ev: android.view.MotionEvent): Boolean {
+        val action = ev.getActionMasked()
+        val x = ev.getX(); val y = ev.getY()
+        lastAction = action; lastX = x; lastY = y
+        when (action) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                downX = x; downY = y
+                val now = ev.getEventTime()
+                if (lastDownTime >= 0L && now - lastDownTime <= 300L && doubleTapListener != null) doubleTapListener?.onDoubleTap(ev)
+                lastDownTime = now
+                listener?.onDown(ev)
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                val dx = x - downX; val dy = y - downY
+                if (kotlin.math.abs(dx) > 8f || kotlin.math.abs(dy) > 8f) {
+                    listener?.onScroll(ev, ev, downX - x, downY - y)
+                }
+            }
+            android.view.MotionEvent.ACTION_UP -> {
+                if (kotlin.math.abs(x - downX) <= 8f && kotlin.math.abs(y - downY) <= 8f) listener?.onSingleTapUp(ev)
+            }
+        }
+        return true
+    }
+    fun getLastAction(): Int = lastAction
+    fun getLastX(): Float = lastX
+    fun getLastY(): Float = lastY
+    fun getLastDownTime(): Long = lastDownTime
 
     open class OnDoubleTapListener {
         constructor()
+        open fun onSingleTapConfirmed(e: android.view.MotionEvent?): Boolean = false
+        open fun onDoubleTap(e: android.view.MotionEvent?): Boolean = false
+        open fun onDoubleTapEvent(e: android.view.MotionEvent?): Boolean = false
     }
 
     open class OnGestureListener {
         constructor()
+        open fun onDown(e: android.view.MotionEvent?): Boolean = false
+        open fun onFling(e1: android.view.MotionEvent?, e2: android.view.MotionEvent?, velocityX: Float, velocityY: Float): Boolean = false
+        open fun onScroll(e1: android.view.MotionEvent?, e2: android.view.MotionEvent?, distanceX: Float, distanceY: Float): Boolean = false
+        open fun onLongPress(e: android.view.MotionEvent?) { }
+        open fun onShowPress(e: android.view.MotionEvent?) { }
+        open fun onSingleTapUp(e: android.view.MotionEvent?): Boolean = false
     }
 }
 
@@ -70,9 +143,28 @@ open class OnReceiveContentListener {
 }
 
 open class ScaleGestureDetector {
+    private var quickScaleEnabled: Boolean = true
+    private var scaleFactorValue: Float = 1f
+    private var inProgress: Boolean = false
+    private var focusXValue: Float = 0f
+    private var focusYValue: Float = 0f
     constructor()
-    open fun isQuickScaleEnabled(): Boolean = false
-    open fun setQuickScaleEnabled(z: Boolean): Unit { }
+    open fun isQuickScaleEnabled(): Boolean = quickScaleEnabled
+    open fun setQuickScaleEnabled(z: Boolean) { quickScaleEnabled = z }
+    open fun onTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.getPointerCount() >= 2) {
+            inProgress = true
+            focusXValue = (ev.getX(0) + ev.getX(1)) * 0.5f
+            focusYValue = (ev.getY(0) + ev.getY(1)) * 0.5f
+            if (ev.getActionMasked() == android.view.MotionEvent.ACTION_UP) inProgress = false
+        } else if (ev.getActionMasked() == android.view.MotionEvent.ACTION_UP) inProgress = false
+        return inProgress
+    }
+    open fun isInProgress(): Boolean = inProgress
+    open fun getScaleFactor(): Float = scaleFactorValue
+    open fun setScaleFactor(f: Float) { scaleFactorValue = f }
+    open fun getFocusX(): Float = focusXValue
+    open fun getFocusY(): Float = focusYValue
 }
 
 open class ScrollCaptureCallback {
@@ -85,8 +177,20 @@ open class ScrollCaptureSession {
 }
 
 open class ScrollCaptureTarget {
-    constructor(landroidviewview: android.view.View, landroidgraphicsrect: android.graphics.Rect, landroidgraphicspoint: android.graphics.Point, landroidviewscrollcapturecallback: android.view.ScrollCaptureCallback)
-    open fun setScrollBounds(landroidgraphicsrect: android.graphics.Rect): Unit { }
+    private var scrollBoundsValue: android.graphics.Rect = android.graphics.Rect()
+    private var viewValue: android.view.View? = null
+    private var positionInScrollerValue: android.graphics.Point? = null
+    private var callbackValue: android.view.ScrollCaptureCallback? = null
+    constructor()
+    constructor(view: android.view.View?, bounds: android.graphics.Rect?, positionInScroller: android.graphics.Point?, callback: android.view.ScrollCaptureCallback?) {
+        viewValue = view; positionInScrollerValue = positionInScroller; callbackValue = callback
+        if (bounds != null) scrollBoundsValue = android.graphics.Rect(bounds)
+    }
+    open fun setScrollBounds(rect: android.graphics.Rect?) { if (rect != null) scrollBoundsValue = android.graphics.Rect(rect) }
+    open fun getScrollBounds(): android.graphics.Rect = android.graphics.Rect(scrollBoundsValue)
+    open fun getContainingView(): android.view.View? = viewValue
+    open fun getPositionInScroller(): android.graphics.Point? = positionInScrollerValue
+    open fun getCallback(): android.view.ScrollCaptureCallback? = callbackValue
 }
 
 open class SubMenu {
@@ -130,44 +234,93 @@ open class VelocityTracker {
 }
 
 open class ViewPropertyAnimator {
+    private var startedValue: Boolean = false
+    private var cancelledValue: Boolean = false
+    private var startCount: Int = 0
+    private var cancelCount: Int = 0
+    private var durationValue: Long = 0L
+    private var startDelayValue: Long = 0L
+    private var interpolatorValue: android.animation.TimeInterpolator? = null
+    private var listenerValue: android.animation.Animator.AnimatorListener? = null
+    private var updateListenerValue: android.animation.ValueAnimator.AnimatorUpdateListener? = null
+    private var endActionValue: Runnable? = null
+    private var startActionValue: Runnable? = null
+    private var alphaValue: Float = 0f
+    private var rotationValue: Float = 0f
+    private var rotationXValue: Float = 0f
+    private var rotationYValue: Float = 0f
+    private var scaleXValue: Float = 0f
+    private var scaleYValue: Float = 0f
+    private var translationXValue: Float = 0f
+    private var translationYValue: Float = 0f
+    private var translationZValue: Float = 0f
+    private var xValue: Float = 0f
+    private var yValue: Float = 0f
+    private var zValue: Float = 0f
     constructor()
-    open fun alpha(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun alphaBy(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun cancel(): Unit { }
-    open fun getDuration(): Long = 0L
-    open fun getInterpolator(): android.animation.TimeInterpolator = Stub.make("Landroid/animation/TimeInterpolator;", 2) as android.animation.TimeInterpolator
-    open fun getStartDelay(): Long = 0L
-    open fun rotation(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun rotationBy(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun rotationX(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun rotationXBy(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun rotationY(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun rotationYBy(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun scaleX(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun scaleXBy(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun scaleY(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun scaleYBy(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun setDuration(j: Long): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun setInterpolator(landroidanimationtimeinterpolator: android.animation.TimeInterpolator): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun setListener(landroidanimationanimatoranimatorlistener: android.animation.Animator.AnimatorListener): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun setStartDelay(j: Long): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun setUpdateListener(landroidanimationvalueanimatoranimatorupdatelistener: android.animation.ValueAnimator.AnimatorUpdateListener): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun start(): Unit { }
-    open fun translationX(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun translationXBy(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun translationY(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun translationYBy(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun translationZ(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun translationZBy(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun withEndAction(ljavalangrunnable: Runnable): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun withLayer(): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun withStartAction(ljavalangrunnable: Runnable): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun x(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun xBy(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun y(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun yBy(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun z(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
-    open fun zBy(f: Float): android.view.ViewPropertyAnimator = Stub.make("Landroid/view/ViewPropertyAnimator;", 2) as android.view.ViewPropertyAnimator
+    open fun isStarted(): Boolean = startedValue
+    open fun isCancelled(): Boolean = cancelledValue
+    fun getStartCount(): Int = startCount
+    fun getCancelCount(): Int = cancelCount
+    open fun getAlphaValue(): Float = alphaValue
+    open fun getRotationValue(): Float = rotationValue
+    open fun getRotationXValue(): Float = rotationXValue
+    open fun getRotationYValue(): Float = rotationYValue
+    open fun getScaleXValue(): Float = scaleXValue
+    open fun getScaleYValue(): Float = scaleYValue
+    open fun getTranslationXValue(): Float = translationXValue
+    open fun getTranslationYValue(): Float = translationYValue
+    open fun getTranslationZValue(): Float = translationZValue
+    open fun getXValue(): Float = xValue
+    open fun getYValue(): Float = yValue
+    open fun getZValue(): Float = zValue
+    open fun alpha(f: Float): android.view.ViewPropertyAnimator { alphaValue = f; return this }
+    open fun alphaBy(f: Float): android.view.ViewPropertyAnimator { alphaValue += f; return this }
+    open fun rotation(f: Float): android.view.ViewPropertyAnimator { rotationValue = f; return this }
+    open fun rotationBy(f: Float): android.view.ViewPropertyAnimator { rotationValue += f; return this }
+    open fun rotationX(f: Float): android.view.ViewPropertyAnimator { rotationXValue = f; return this }
+    open fun rotationXBy(f: Float): android.view.ViewPropertyAnimator { rotationXValue += f; return this }
+    open fun rotationY(f: Float): android.view.ViewPropertyAnimator { rotationYValue = f; return this }
+    open fun rotationYBy(f: Float): android.view.ViewPropertyAnimator { rotationYValue += f; return this }
+    open fun scaleX(f: Float): android.view.ViewPropertyAnimator { scaleXValue = f; return this }
+    open fun scaleXBy(f: Float): android.view.ViewPropertyAnimator { scaleXValue += f; return this }
+    open fun scaleY(f: Float): android.view.ViewPropertyAnimator { scaleYValue = f; return this }
+    open fun scaleYBy(f: Float): android.view.ViewPropertyAnimator { scaleYValue += f; return this }
+    open fun translationX(f: Float): android.view.ViewPropertyAnimator { translationXValue = f; return this }
+    open fun translationXBy(f: Float): android.view.ViewPropertyAnimator { translationXValue += f; return this }
+    open fun translationY(f: Float): android.view.ViewPropertyAnimator { translationYValue = f; return this }
+    open fun translationYBy(f: Float): android.view.ViewPropertyAnimator { translationYValue += f; return this }
+    open fun translationZ(f: Float): android.view.ViewPropertyAnimator { translationZValue = f; return this }
+    open fun translationZBy(f: Float): android.view.ViewPropertyAnimator { translationZValue += f; return this }
+    open fun x(f: Float): android.view.ViewPropertyAnimator { xValue = f; return this }
+    open fun xBy(f: Float): android.view.ViewPropertyAnimator { xValue += f; return this }
+    open fun y(f: Float): android.view.ViewPropertyAnimator { yValue = f; return this }
+    open fun yBy(f: Float): android.view.ViewPropertyAnimator { yValue += f; return this }
+    open fun z(f: Float): android.view.ViewPropertyAnimator { zValue = f; return this }
+    open fun zBy(f: Float): android.view.ViewPropertyAnimator { zValue += f; return this }
+    open fun setDuration(j: Long): android.view.ViewPropertyAnimator { durationValue = j; return this }
+    open fun getDuration(): Long = durationValue
+    open fun setInterpolator(i: android.animation.TimeInterpolator?): android.view.ViewPropertyAnimator { interpolatorValue = i; return this }
+    open fun getInterpolator(): android.animation.TimeInterpolator? = interpolatorValue
+    open fun setListener(l: android.animation.Animator.AnimatorListener?): android.view.ViewPropertyAnimator { listenerValue = l; return this }
+    open fun getListener(): android.animation.Animator.AnimatorListener? = listenerValue
+    open fun setStartDelay(j: Long): android.view.ViewPropertyAnimator { startDelayValue = j; return this }
+    open fun getStartDelay(): Long = startDelayValue
+    open fun setUpdateListener(l: android.animation.ValueAnimator.AnimatorUpdateListener?): android.view.ViewPropertyAnimator { updateListenerValue = l; return this }
+    open fun getUpdateListener(): android.animation.ValueAnimator.AnimatorUpdateListener? = updateListenerValue
+    open fun withEndAction(r: Runnable?): android.view.ViewPropertyAnimator { endActionValue = r; return this }
+    open fun withLayer(): android.view.ViewPropertyAnimator = this
+    open fun withStartAction(r: Runnable?): android.view.ViewPropertyAnimator { startActionValue = r; return this }
+    open fun cancel() { cancelledValue = true; startedValue = false; cancelCount++ }
+    private val animatorValue: android.animation.Animator = android.animation.Animator()
+    open fun start() {
+        startedValue = true; cancelledValue = false; startCount++
+        val l = listenerValue
+        l?.onAnimationStart(animatorValue)
+        startActionValue?.run()
+        l?.onAnimationEnd(animatorValue)
+        endActionValue?.run()
+    }
 }
 
 open class ViewStructure {
@@ -301,27 +454,61 @@ open class WindowInsets {
 }
 
 open class WindowInsetsAnimation {
-    constructor(i: Int, landroidviewanimationinterpolator: android.view.animation.Interpolator, j: Long)
-    open fun getDurationMillis(): Long = 0L
-    open fun getFraction(): Float = 0f
-    open fun getInterpolatedFraction(): Float = 0f
-    open fun getInterpolator(): android.view.animation.Interpolator = Stub.make("Landroid/view/animation/Interpolator;", 2) as android.view.animation.Interpolator
-    open fun getTypeMask(): Int = 0
-    open fun setFraction(f: Float): Unit { }
+    private var typeMaskValue: Int = 0
+    private var durationValue: Long = 0L
+    private var interpolatorValue: android.view.animation.Interpolator? = null
+    private var fractionValue: Float = 0f
+    private var interpolatedFractionValue: Float = 0f
+    constructor(typeMask: Int, interpolator: android.view.animation.Interpolator?, durationMillis: Long) {
+        typeMaskValue = typeMask; interpolatorValue = interpolator; durationValue = durationMillis
+    }
+    constructor(typeMask: Int, durationMillis: Long) { typeMaskValue = typeMask; durationValue = durationMillis }
+    open fun getDurationMillis(): Long = durationValue
+    open fun getFraction(): Float = fractionValue
+    open fun getInterpolatedFraction(): Float = interpolatedFractionValue
+    open fun getInterpolator(): android.view.animation.Interpolator? = interpolatorValue
+    open fun getTypeMask(): Int = typeMaskValue
+    open fun setFraction(f: Float) {
+        fractionValue = f
+        val i = interpolatorValue
+        interpolatedFractionValue = if (i != null) i.getInterpolation(f) else f
+    }
 
     open class Bounds {
-        constructor(landroidgraphicsinsets: android.graphics.Insets, landroidgraphicsinsets2: android.graphics.Insets)
-        open fun getLowerBound(): android.graphics.Insets = Stub.make("Landroid/graphics/Insets;", 2) as android.graphics.Insets
-        open fun getUpperBound(): android.graphics.Insets = Stub.make("Landroid/graphics/Insets;", 2) as android.graphics.Insets
+        private var lower: android.graphics.Insets = android.graphics.Insets.NONE
+        private var upper: android.graphics.Insets = android.graphics.Insets.NONE
+        constructor()
+        constructor(lower: android.graphics.Insets?, upper: android.graphics.Insets?) {
+            if (lower != null) this.lower = lower
+            if (upper != null) this.upper = upper
+        }
+        open fun getLowerBound(): android.graphics.Insets = lower
+        open fun getUpperBound(): android.graphics.Insets = upper
     }
 
     open class Callback {
-        constructor(i: Int)
+        private var dispatchMode: Int = 0
+        private var lastAnimation: WindowInsetsAnimation? = null
+        private var progressValue: Float = 0f
+        constructor(mode: Int) { dispatchMode = mode }
+        constructor() { }
+        open fun getDispatchMode(): Int = dispatchMode
+        open fun onPrepare(animation: WindowInsetsAnimation) { lastAnimation = animation }
+        open fun onStart(animation: WindowInsetsAnimation, bounds: Bounds) { lastAnimation = animation }
+        open fun onProgress(insets: android.view.WindowInsets, runningAnimations: MutableList<WindowInsetsAnimation>) {
+            progressValue = runningAnimations.size.toFloat()
+        }
+        open fun onEnd(animation: WindowInsetsAnimation) { lastAnimation = animation }
+        fun getLastAnimation(): WindowInsetsAnimation? = lastAnimation
+        fun getProgressValue(): Float = progressValue
     }
 }
 
 open class WindowInsetsAnimationControlListener {
     constructor()
+    open fun onReady(controller: WindowInsetsAnimationController?, types: Int) { }
+    open fun onFinished(controller: WindowInsetsAnimationController?) { }
+    open fun onCancelled(controller: WindowInsetsAnimationController?) { }
 }
 
 open class WindowInsetsAnimationController {
@@ -349,20 +536,40 @@ open class WindowInsetsAnimationController {
 }
 
 open class WindowInsetsController {
-    constructor()
-    open fun addOnControllableInsetsChangedListener(landroidviewwindowinsetscontrolleroncontrollableinsetschangedlistener: android.view.WindowInsetsController.OnControllableInsetsChangedListener): Unit { }
-    open fun controlWindowInsetsAnimation(i: Int, j: Long, landroidviewanimationinterpolator: android.view.animation.Interpolator, landroidoscancellationsignal: android.os.CancellationSignal, landroidviewwindowinsetsanimationcontrollistener: android.view.WindowInsetsAnimationControlListener): Unit { }
-    open fun hide(i: Int): Unit { }
-    open fun removeOnControllableInsetsChangedListener(landroidviewwindowinsetscontrolleroncontrollableinsetschangedlistener: android.view.WindowInsetsController.OnControllableInsetsChangedListener): Unit { }
     private var appearanceValue: Int = 0
     private var behaviorValue: Int = 0
+    private var shownTypes: Int = 0
+    private var hiddenTypes: Int = 0
+    private var controllableListeners: ArrayList<OnControllableInsetsChangedListener> = ArrayList()
+    private var lastAnimationTypes: Int = 0
+    private var lastAnimationDuration: Long = 0L
+    private var lastAnimationInterpolator: android.view.animation.Interpolator? = null
+    private var lastAnimationCancellation: android.os.CancellationSignal? = null
+    private var lastAnimationListener: WindowInsetsAnimationControlListener? = null
+    constructor()
+    open fun addOnControllableInsetsChangedListener(l: OnControllableInsetsChangedListener) { if (!controllableListeners.contains(l)) controllableListeners.add(l) }
+    open fun removeOnControllableInsetsChangedListener(l: OnControllableInsetsChangedListener) { controllableListeners.remove(l) }
+    open fun getControllableInsetsListeners(): Int = controllableListeners.size
+    open fun controlWindowInsetsAnimation(types: Int, durationMillis: Long, interpolator: android.view.animation.Interpolator?, cancellationSignal: android.os.CancellationSignal?, listener: WindowInsetsAnimationControlListener?) {
+        lastAnimationTypes = types; lastAnimationDuration = durationMillis; lastAnimationInterpolator = interpolator
+        lastAnimationCancellation = cancellationSignal; lastAnimationListener = listener
+        if (cancellationSignal != null && cancellationSignal.isCanceled()) listener?.onCancelled(null)
+    }
+    fun getLastAnimationTypes(): Int = lastAnimationTypes
+    fun getLastAnimationDuration(): Long = lastAnimationDuration
+    fun getLastAnimationInterpolator(): android.view.animation.Interpolator? = lastAnimationInterpolator
+    fun getLastAnimationListener(): WindowInsetsAnimationControlListener? = lastAnimationListener
+    open fun hide(types: Int) { hiddenTypes = hiddenTypes or types; shownTypes = shownTypes and types.inv() }
+    open fun show(types: Int) { shownTypes = shownTypes or types; hiddenTypes = hiddenTypes and types.inv() }
+    fun getShownTypes(): Int = shownTypes
+    fun getHiddenTypes(): Int = hiddenTypes
     open fun setSystemBarsAppearance(i: Int, i2: Int): Unit { appearanceValue = (appearanceValue and i2.inv()) or (i and i2) }
     open fun getSystemBarsAppearance(): Int = appearanceValue
     open fun setSystemBarsBehavior(behavior: Int): Unit { behaviorValue = behavior }
     open fun getSystemBarsBehavior(): Int = behaviorValue
-    open fun show(i: Int): Unit { }
 
     open class OnControllableInsetsChangedListener {
         constructor()
+        open fun onControllableInsetsChanged(controller: WindowInsetsController, typeMask: Int) { }
     }
 }

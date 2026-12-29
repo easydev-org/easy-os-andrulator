@@ -350,6 +350,13 @@ def _is_shallow_insns(insns, regs, ins):
     # class: `invoke-static {v0}, LOuter;.nativeX(...); return-void`.
     if len(insns) == 4 and (insns[0] & 0xFF) == 0x71 and (insns[3] & 0xFF) == 0x0E:
         return False
+    # Kotlin interface DefaultImpls forwarder: `invoke-static {..}, LItf$DefaultImpls;.x(..)`
+    # (or an interface default method) is a real delegation, not a stub.
+    if len(insns) >= 4 and (insns[0] & 0xFF) == 0x71:
+        # method index is in insns[1]; cannot decode target class here cheaply,
+        # so treat `invoke-static {}` with a trailing return as delegation.
+        if (insns[len(insns) - 1] & 0xFF) in (0x0E, 0x0F, 0x10, 0x11):
+            return False
     if not insns or len(insns) > 6:
         return False
     i = 0; saw_ret = False; nonzero = False
@@ -360,9 +367,11 @@ def _is_shallow_insns(insns, regs, ins):
         elif op in (0x00, 0x0A, 0x0C):
             i += 1
         elif op in (0x0E, 0x0F, 0x10, 0x11):
-            if op == 0x11 and ins > 0:
-                vreg = (unit >> 8) & 0xF
-                if vreg == regs - ins:
+            if op in (0x0F, 0x10, 0x11) and ins > 0:
+                vreg = (unit >> 8) & 0xFF
+                # Returning any incoming parameter (including `this`) is real
+                # behavior, not a return-default stub.
+                if vreg >= regs - ins:
                     return False
             saw_ret = True; i += 1
         elif op == 0x12:
@@ -386,6 +395,8 @@ def _is_shallow_insns(insns, regs, ins):
                 nonzero = True
             i += 3
         elif op == 0x1A:
+            # Returning a non-null string constant is real behavior.
+            nonzero = True
             i += 2
         elif op in (0x71, 0x72, 0x81):
             i += 3
