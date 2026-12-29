@@ -5,7 +5,7 @@
 ## 1. 仓库与分支
 
 - 上游仓库：`https://github.com/easydev-org/easy-os-andrulator`
-- 当前开发分支：`recovery/p0-p6`（基于 `a607ab7` 恢复并继续推进；`origin/main` 仍停在早期 `4c88bf9`）
+- 当前开发分支：`main`（原 `recovery/p0-p6` 已于 2026-12-29 fast-forward 合入 `main` 并删除；`origin/main` 现为 `103d04c`）
 - 本地工作副本（本环境）：`/tmp/localrepo`（工作树，含未提交改动时以 `git status` 为准）
 - 构建产物目录（gitignore）：`target/`、`tests/phase0/out/`、`tests/phase2/out/`、`tests/*/out/` 等
 
@@ -205,7 +205,7 @@ bash tools/abi/check_symbols.sh --regen      # 重写 symbol/surface 基线
 
 ## 7. 工作区状态与提交注意
 
-- 工作副本 `/tmp/localrepo`，分支 `recovery/p0-p6`。
+- 工作副本（历史记录）：`/tmp/localrepo`，当时分支 `recovery/p0-p6`；现已合入 `main`。
 - 运行 `git status --short` 确认是否有未提交文件；当前包含：
   - `tests/phase0/framework/`（Activity/Dialog/Fragment/FragmentManager/AlarmManager/AppOpsManager/Service/NotificationManager/ActivityManager/NotificationChannel/AlertDialog/Context/BroadcastReceiver 等真实状态实现）
   - `tools/abi/behavior_report.py`（`onRequestPermissionsResult` 归为 hook）
@@ -219,7 +219,7 @@ git add -A
 git -c user.name=easyos -c user.email=easyos@localhost commit -q -m "..."
 TOKEN=$(gh auth token)
 git remote set-url origin "https://x-access-token:${TOKEN}@github.com/easydev-org/easy-os-andrulator.git"
-git push origin HEAD:refs/heads/recovery/p0-p6
+git push origin HEAD:refs/heads/main
 ```
 
 - 不要提交 `core.*`（崩溃 core dump）、`target/`、`tests/phase0/out/`、`tests/phase2/out/`。
