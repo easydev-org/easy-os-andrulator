@@ -296,6 +296,36 @@ def cmd_check(args):
     return 0
 
 
+def cmd_stability(args):
+    """Repeated restart-stability gate: run the `restart` scenario (launch on an
+    existing data dir) `repeat` times per APK, in the same data dir, and require
+    rc=0 for every run. Catches crashes that only appear on persisted state
+    (e.g. the Nextcloud second-launch crash fixed in 5e41cf6)."""
+    scenarios = load_scenarios()
+    fail = False
+    for apk in args.apks:
+        name = os.path.basename(apk)
+        spec = dict((scenarios.get(name) or {}).get("restart") or {})
+        frames = int(spec.get("frames", 25))
+        kw = {}
+        for k in ("taps", "texts", "backs"):
+            if spec.get(k): kw[k] = str(spec[k])
+        data_dir = tempfile.mkdtemp(prefix="stab_")
+        rcs = []
+        for i in range(args.repeat):
+            info = run_apk(apk, frames=frames, step_limit=int(spec.get("step_limit", 15000000)),
+                           data_dir=data_dir, **kw)
+            rcs.append(info["rc"])
+            if info["rc"] != 0:
+                print("STABILITY_FAIL %s run=%d rc=%s err=%s" % (name, i + 1, info["rc"], (info.get("error") or "")[:120]))
+                fail = True
+                break
+        if not fail:
+            print("STABILITY_PASS %s runs=%d" % (name, args.repeat))
+    print("STABILITY_GATE_FAIL" if fail else "STABILITY_GATE_PASS")
+    return 1 if fail else 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -318,6 +348,10 @@ def main():
     c.add_argument("--baseline", default=BASELINE)
     c.add_argument("--frames", type=int, default=25)
     c.set_defaults(func=cmd_check)
+    st = sub.add_parser("stability")
+    st.add_argument("apks", nargs="+")
+    st.add_argument("--repeat", type=int, default=3)
+    st.set_defaults(func=cmd_stability)
     args = ap.parse_args()
     sys.exit(args.func(args))
 
