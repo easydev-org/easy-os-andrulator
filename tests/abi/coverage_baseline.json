@@ -31,9 +31,9 @@
    "shallow": 24
   },
   "android/app": {
-   "overlay_shallow": 3191,
+   "overlay_shallow": 3189,
    "pct": 88.9,
-   "real": 1003,
+   "real": 1005,
    "shallow": 125
   },
   "android/appwidget": {
@@ -116,9 +116,9 @@
   },
   "android/icu": {
    "overlay_shallow": 2133,
-   "pct": 76.2,
-   "real": 48,
-   "shallow": 15
+   "pct": 77.8,
+   "real": 49,
+   "shallow": 14
   },
   "android/inputmethodservice": {
    "overlay_shallow": 224,
@@ -297,9 +297,9 @@
  },
  "totals": {
   "overlay_real": 558,
-  "overlay_shallow": 32244,
-  "pct": 87.49,
-  "real": 9071,
-  "shallow": 1297
+  "overlay_shallow": 32242,
+  "pct": 87.5,
+  "real": 9074,
+  "shallow": 1296
  }
 }
