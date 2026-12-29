@@ -47,6 +47,54 @@ interface Spanned : CharSequence {
     fun getSpanEnd(tag: Any?): Int
     fun getSpanFlags(tag: Any?): Int
     override fun get(index: Int): Char
+    companion object {
+        const val SPAN_INCLUSIVE_EXCLUSIVE = 17
+        const val SPAN_INCLUSIVE_INCLUSIVE = 18
+        const val SPAN_EXCLUSIVE_EXCLUSIVE = 33
+        const val SPAN_EXCLUSIVE_INCLUSIVE = 34
+        const val SPAN_MARK_MARK = 17
+        const val SPAN_MARK_POINT = 18
+        const val SPAN_POINT_MARK = 33
+        const val SPAN_POINT_POINT = 34
+        const val SPAN_PARAGRAPH = 51
+        const val SPAN_COMPOSING = 256
+        const val SPAN_INTERMEDIATE = 512
+        const val SPAN_USER = -16777216
+        const val SPAN_USER_SHIFT = 24
+        const val SPAN_PRIORITY = 16711680
+        const val SPAN_PRIORITY_SHIFT = 16
+    }
+}
+
+/** android.text.InputType constants (used by KeyListener.getInputType and widgets). */
+object InputType {
+    const val TYPE_CLASS_TEXT = 1
+    const val TYPE_CLASS_NUMBER = 2
+    const val TYPE_CLASS_PHONE = 3
+    const val TYPE_CLASS_DATETIME = 4
+    const val TYPE_TEXT_FLAG_CAP_CHARACTERS = 0x1000
+    const val TYPE_TEXT_FLAG_CAP_WORDS = 0x2000
+    const val TYPE_TEXT_FLAG_CAP_SENTENCES = 0x4000
+    const val TYPE_TEXT_FLAG_AUTO_CORRECT = 0x8000
+    const val TYPE_TEXT_FLAG_AUTO_COMPLETE = 0x10000
+    const val TYPE_TEXT_FLAG_MULTI_LINE = 0x20000
+    const val TYPE_TEXT_FLAG_NO_SUGGESTIONS = 0x80000
+    const val TYPE_TEXT_VARIATION_NORMAL = 0
+    const val TYPE_TEXT_VARIATION_URI = 0x10
+    const val TYPE_TEXT_VARIATION_EMAIL_ADDRESS = 0x20
+    const val TYPE_TEXT_VARIATION_EMAIL_SUBJECT = 0x30
+    const val TYPE_TEXT_VARIATION_PASSWORD = 0x80
+    const val TYPE_TEXT_VARIATION_VISIBLE_PASSWORD = 0x90
+    const val TYPE_TEXT_VARIATION_WEB_EDIT_TEXT = 0xa0
+    const val TYPE_TEXT_VARIATION_FILTER = 0xb0
+    const val TYPE_TEXT_VARIATION_PHONETIC = 0xc0
+    const val TYPE_NUMBER_FLAG_SIGNED = 0x1000
+    const val TYPE_NUMBER_FLAG_DECIMAL = 0x2000
+    const val TYPE_NUMBER_VARIATION_PASSWORD = 0x10
+    const val TYPE_DATETIME_VARIATION_NORMAL = 0
+    const val TYPE_DATETIME_VARIATION_DATE = 0x10
+    const val TYPE_DATETIME_VARIATION_TIME = 0x20
+    const val TYPE_NULL = 0
 }
 interface Editable : GetChars, Spannable, Appendable, CharSequence {
     class Factory {
@@ -237,12 +285,20 @@ open class Layout(textValue: CharSequence, paintValue: TextPaint?, widthValue: I
     open fun getLineDescent(line: Int): Int { ensureLayout(); return metricsDescent }
     open fun getLineStart(line: Int): Int { ensureLayout(); return if (line in 0 until linesStart.size) linesStart[line] else ((textValue as Any?)?.toString()?.length ?: 0) }
     open fun getLineEnd(line: Int): Int { ensureLayout(); return if (line in 0 until linesEnd.size) linesEnd[line] else ((textValue as Any?)?.toString()?.length ?: 0) }
-    open fun getLineLeft(line: Int): Float = 0f
+    open fun getLineLeft(line: Int): Float {
+        ensureLayout()
+        val w = if (line in 0 until linesWidth.size) linesWidth[line] else 0f
+        return when (getParagraphAlignment(line)) {
+            Alignment.ALIGN_CENTER -> (widthValue - w) / 2f
+            Alignment.ALIGN_OPPOSITE -> widthValue - w
+            else -> 0f
+        }
+    }
     open fun getLineRight(line: Int): Float { ensureLayout(); return if (line in 0 until linesWidth.size) linesWidth[line] else 0f }
     open fun getLineWidth(line: Int): Float { ensureLayout(); return if (line in 0 until linesWidth.size) linesWidth[line] else 0f }
     open fun getLineMax(line: Int): Float = getLineWidth(line)
     open fun getLineVisibleEnd(line: Int): Int = getLineEnd(line)
-    open fun getLineExtra(line: Int): Int = 0
+    open fun getLineExtra(line: Int): Int = lineSpacingAdd.toInt()
     open fun getLineForOffset(offset: Int): Int {
         ensureLayout()
         for (i in linesStart.indices) if (offset <= linesEnd[i]) return i
@@ -275,13 +331,56 @@ open class Layout(textValue: CharSequence, paintValue: TextPaint?, widthValue: I
     }
     open fun getParagraphDirection(line: Int): Int = 1
     open fun getParagraphAlignment(line: Int): Alignment = Alignment.ALIGN_NORMAL
-    open fun isRtlCharAt(offset: Int): Boolean = false
-    open fun getEllipsisStart(line: Int): Int = 0
-    open fun getEllipsisCount(line: Int): Int = 0
-    open fun getTopPadding(): Int = 0
-    open fun getBottomPadding(): Int = 0
-    open fun getSelectionPath(start: Int, end: Int, dest: android.graphics.Path?) { }
-    open fun getRangeForRect(rect: android.graphics.RectF?, strategy: Any?, out: Array<Any>?): Unit { }
+    open fun isRtlCharAt(offset: Int): Boolean {
+        val text = (textValue as Any?)?.toString() ?: return false
+        if (offset < 0 || offset >= text.length) return false
+        // Arabic/Hebrew ranges (RTL scripts).
+        val c = text[offset].code
+        return (c in 0x0590..0x08FF) || (c in 0xFB1D..0xFDFF) || (c in 0xFE70..0xFEFF)
+    }
+    private var ellipsisStartValue: Int = 0
+    private var ellipsisCountValue: Int = 0
+    internal var ellipsizeValue: Any? = null
+    internal var ellipsizedWidthValue: Int = -1
+    internal fun setEllipsis(start: Int, count: Int) { ellipsisStartValue = start; ellipsisCountValue = count }
+    internal fun recomputeEllipsis() {
+        ensureLayout()
+        val text = (textValue as Any?)?.toString() ?: ""
+        if (ellipsizeValue != null) {
+            val lastEnd = getLineEnd(getLineCount() - 1)
+            if (lastEnd < text.length) setEllipsis(lastEnd, text.length - lastEnd)
+        }
+    }
+    open fun getEllipsisStart(line: Int): Int = if (line == getLineCount() - 1) ellipsisStartValue else 0
+    open fun getEllipsisCount(line: Int): Int = if (line == getLineCount() - 1) ellipsisCountValue else 0
+    private var topPaddingValue: Int = 0
+    private var bottomPaddingValue: Int = 0
+    internal fun setTopPaddingInternal(v: Int) { topPaddingValue = v }
+    internal fun setBottomPaddingInternal(v: Int) { bottomPaddingValue = v }
+    open fun getTopPadding(): Int = topPaddingValue
+    open fun getBottomPadding(): Int = bottomPaddingValue
+    open fun getSelectionPath(start: Int, end: Int, dest: android.graphics.Path?) {
+        if (dest == null) return
+        val a = minOf(start, end); val b = maxOf(start, end)
+        if (b <= a) return
+        val sLine = getLineForOffset(a); val eLine = getLineForOffset(b)
+        for (line in sLine..eLine) {
+            val ls = getLineStart(line); val le = getLineEnd(line)
+            val x0 = getPrimaryHorizontal(maxOf(a, ls).coerceAtMost(le))
+            val x1 = getPrimaryHorizontal(minOf(b, le).coerceAtLeast(ls))
+            val top = getLineTop(line).toFloat(); val bottom = getLineBottom(line).toFloat()
+            dest.addRect(minOf(x0, x1), top, maxOf(x0, x1), bottom, android.graphics.Path.Direction.CW)
+        }
+    }
+    open fun getRangeForRect(rect: android.graphics.RectF?, strategy: Any?, out: Array<Any>?) {
+        if (rect == null) return
+        val text = (textValue as Any?)?.toString() ?: ""
+        var start = 0
+        while (start < text.length && getLineBottom(getLineForOffset(start)) <= rect.top) start++
+        var end = text.length
+        while (end > start && getLineTop(getLineForOffset(end - 1)) >= rect.bottom) end--
+        if (out != null && out.size >= 2) { out[0] = start; out[1] = end }
+    }
     open fun draw(canvas: Canvas) {
         ensureLayout()
         val text = (textValue as Any?)?.toString() ?: ""
@@ -313,7 +412,9 @@ class StaticLayout : Layout {
     var spacingAdd: Float = 0f
     var spacingMult: Float = 1f
     var includePad: Boolean = true
-    var ellipsize: Any? = null
+    var ellipsize: Any?
+        get() = ellipsizeValue
+        set(v) { ellipsizeValue = v }
     var ellipsizedWidth: Int = 0
     var maxLines: Int = Int.MAX_VALUE
     var lineBreakConfig: Any? = null
@@ -338,13 +439,17 @@ class StaticLayout : Layout {
     }
     constructor(source: CharSequence, start: Int, end: Int, paint: TextPaint, width: Int, align: Layout.Alignment, spacingMult: Float, spacingAdd: Float, includePad: Boolean, ellipsize: TextUtils.TruncateAt?, ellipsizedWidth: Int, maxLines: Int) : super(source.subSequence(start, end), paint, width) {
         alignment = align; this.spacingMult = spacingMult; this.spacingAdd = spacingAdd; this.includePad = includePad; this.maxLines = maxLines
+        ellipsizeValue = ellipsize
         applySpacing(spacingMult, spacingAdd); setMaxLinesInternal(maxLines)
+        recomputeEllipsis()
     }
     private fun applySpacing(mult: Float, add: Float) {
         // Layout's private spacing knobs are set via a helper to avoid exposing fields.
         setLineSpacingInternal(mult, add)
     }
-    fun isFallbackLineSpacingEnabled(): Boolean = false
+    private var fallbackLineSpacing: Boolean = false
+    fun isFallbackLineSpacingEnabled(): Boolean = fallbackLineSpacing
+    fun setFallbackLineSpacingEnabled(b: Boolean) { fallbackLineSpacing = b }
 
     class Builder(source: CharSequence, paint: TextPaint, width: Int) {
         var layout: StaticLayout = StaticLayout(source, paint, width, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, true)
@@ -354,9 +459,9 @@ class StaticLayout : Layout {
         fun setLineBreakConfig(c: Any?): Builder { layout.lineBreakConfig = c; return this }
         fun setTextDirection(d: TextDirectionHeuristic?): Builder { layout.textDirection = d; return this }
         fun setAlignment(a: Layout.Alignment): Builder { layout.alignment = a; return this }
-        fun setMaxLines(m: Int): Builder { layout.maxLines = m; layout.setMaxLinesInternal(m); return this }
-        fun setEllipsize(e: Any?): Builder { layout.ellipsize = e; return this }
-        fun setEllipsize(e: TextUtils.TruncateAt?): Builder { layout.ellipsize = e; return this }
+        fun setMaxLines(m: Int): Builder { layout.maxLines = m; layout.setMaxLinesInternal(m); layout.recomputeEllipsis(); return this }
+        fun setEllipsize(e: Any?): Builder { layout.ellipsize = e; layout.recomputeEllipsis(); return this }
+        fun setEllipsize(e: TextUtils.TruncateAt?): Builder { layout.ellipsize = e; layout.recomputeEllipsis(); return this }
         fun setLineBreakConfig(c: android.graphics.text.LineBreakConfig?): Builder { layout.lineBreakConfig = c; return this }
         fun setUseBoundsForWidth(b: Boolean): Builder { return this }
         fun setShiftDrawingOffsetForStartOverhang(b: Boolean): Builder { return this }
@@ -386,9 +491,10 @@ open class BoringLayout : Layout {
     constructor(source: CharSequence, paint: TextPaint, width: Int, align: Layout.Alignment, spacingMult: Float, spacingAdd: Float, metrics: BoringLayout.Metrics?, includePad: Boolean, ellipsize: TextUtils.TruncateAt?, ellipsizedWidth: Int, useFallbackLineSpacing: Boolean) : super(source, paint, width) {
         this.metrics = metrics
     }
-    fun isFallbackLineSpacingEnabled(flag: Boolean): Boolean = false
+    private var fallbackLineSpacing: Boolean = false
+    fun isFallbackLineSpacingEnabled(flag: Boolean): Boolean { fallbackLineSpacing = flag; return fallbackLineSpacing }
     fun isBoring(text: CharSequence, paint: TextPaint): Boolean = true
-    fun isFallbackLineSpacingEnabled(): Boolean = false
+    fun isFallbackLineSpacingEnabled(): Boolean = fallbackLineSpacing
     class Metrics {
         var width: Int = 0
         var ascent: Int = 0
@@ -442,7 +548,9 @@ object TextDirectionHeuristics {
     @JvmField val LTR: TextDirectionHeuristic = object : TextDirectionHeuristic {
         override fun isRtl(charSequence: CharSequence, start: Int, count: Int): Boolean = false
     }
-    @JvmField val RTL: TextDirectionHeuristic = LTR
+    @JvmField val RTL: TextDirectionHeuristic = object : TextDirectionHeuristic {
+        override fun isRtl(charSequence: CharSequence, start: Int, count: Int): Boolean = true
+    }
     @JvmField val ANYRTL_LTR: TextDirectionHeuristic = LTR
     @JvmField val LOCALE: TextDirectionHeuristic = LTR
     @JvmField val FIRSTSTRONG_LTR: TextDirectionHeuristic = LTR
@@ -464,7 +572,17 @@ class GraphemeClusterSegmentFinder(text: CharSequence, vararg args: Any?) : Segm
 }
 
 object TextUtils {
-    @JvmStatic fun getCapsMode(cs: CharSequence, reqModes: Int, off: Int): Int = 0
+    @JvmStatic fun getCapsMode(cs: CharSequence?, off: Int, reqModes: Int): Int {
+        if (cs == null) return 0
+        var caps = 0
+        val pos = off.coerceIn(0, cs.length)
+        if ((reqModes and 1) != 0 && pos == 0) caps = caps or 1
+        if ((reqModes and 2) != 0 && pos > 0) {
+            val before = cs[pos - 1]
+            if (before == '.' || before == '!' || before == '?' || before == '\n') caps = caps or 2
+        }
+        return caps
+    }
     @JvmStatic fun getChars(s: CharSequence, start: Int, end: Int, dest: CharArray, destoff: Int) {
         for (i in start until end) dest[destoff + i - start] = s[i]
     }
@@ -549,7 +667,7 @@ object TextUtils {
             nextPos = -1
             return text.substring(start, end)
         }
-        fun remove() { }
+        fun remove() { throw UnsupportedOperationException("remove() is not supported") }
     }
 
     /** android.text.TextUtils.StringSplitter (legacy interface). */

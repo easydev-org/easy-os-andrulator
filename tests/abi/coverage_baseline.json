@@ -253,10 +253,10 @@
    "shallow": 6
   },
   "android/text": {
-   "overlay_shallow": 823,
-   "pct": 89.5,
-   "real": 427,
-   "shallow": 50
+   "overlay_shallow": 811,
+   "pct": 97.6,
+   "real": 540,
+   "shallow": 13
   },
   "android/transition": {
    "overlay_shallow": 183,
@@ -297,9 +297,9 @@
  },
  "totals": {
   "overlay_real": 557,
-  "overlay_shallow": 32091,
-  "pct": 95.04,
-  "real": 10540,
-  "shallow": 550
+  "overlay_shallow": 32079,
+  "pct": 95.41,
+  "real": 10653,
+  "shallow": 513
  }
 }

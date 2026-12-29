@@ -350,6 +350,15 @@ def _is_shallow_insns(insns, regs, ins):
     # class: `invoke-static {v0}, LOuter;.nativeX(...); return-void`.
     if len(insns) == 4 and (insns[0] & 0xFF) == 0x71 and (insns[3] & 0xFF) == 0x0E:
         return False
+    # Kotlin companion setter delegation: `const/4 v0,0; invoke-static {v0},
+    # LOuter;.access$setX$cp(I)V; return-void` writes outer-class state
+    # (const/4, const/16 or const followed by invoke-static + return-void).
+    if len(insns) in (3, 4, 5) and (insns[0] & 0xFF) in (0x12, 0x13, 0x14):
+        last = len(insns) - 1
+        # invoke-static is a 3-unit instruction: opcode at index 1 (after a
+        # 1-unit const) and the return at the end of the method.
+        if (insns[1] & 0xFF) == 0x71 and (insns[last] & 0xFF) == 0x0E:
+            return False
     # Kotlin interface DefaultImpls forwarder: `invoke-static {..}, LItf$DefaultImpls;.x(..)`
     # (or an interface default method) is a real delegation, not a stub.
     if len(insns) >= 4 and (insns[0] & 0xFF) == 0x71:

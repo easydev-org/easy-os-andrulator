@@ -1,0 +1,23 @@
+layout=2 top=true bottom=true left=0
+layout.rtl=false ellipsis=0,0
+ellipsis=2 start=11 count=6
+selectionPath=true
+fallback=false
+precomputed=3 p0=0-2 p1=3-5
+precomputed.span=0,2 n=1
+precomputed.removed=true
+params=3,2 rtl=true paint=true
+selection=2,5
+selection.collapsed=1,1
+selection.removed=-1,-1
+linkify=true n=2 first=https://example.com
+linkify.custom=true n=2
+meta=0 after=0 clearedIsUnit=true
+meta.reset=0
+key=1 shouldCap=false
+fg=ff00ff00
+absSize=30
+replacement=73 fm=0
+caps=1,2,0
+dir=false,true
+END

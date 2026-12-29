@@ -58,30 +58,57 @@ open class Html {
 }
 
 open class PrecomputedText {
-    constructor()
-    open fun getParagraphCount(): Int = 0
-    open fun getParagraphEnd(i: Int): Int = 0
-    open fun getParagraphStart(i: Int): Int = 0
-    open fun getSpans(i: Int, i2: Int, ljavalangclass: Class<*>): Array<Any?> = Stub.make("[Ljava/lang/Object;", 2) as Array<Any?>
-    open fun removeSpan(ljavalangobject: Any?): Unit { }
-    open fun setSpan(ljavalangobject: Any?, i: Int, i2: Int, i3: Int): Unit { }
+    private var textValue: CharSequence = ""
+    private val paraStarts: IntArray
+    private val paraEnds: IntArray
+    private val spans: ArrayList<Triple<Any?, Int, Int>> = ArrayList()
+    constructor() { paraStarts = intArrayOf(0); paraEnds = intArrayOf(0) }
+    internal constructor(text: CharSequence) {
+        textValue = text
+        val starts = ArrayList<Int>(); val ends = ArrayList<Int>()
+        var s = 0
+        for (i in 0 until text.length) {
+            if (text[i] == '\n') { starts.add(s); ends.add(i); s = i + 1 }
+        }
+        starts.add(s); ends.add(text.length)
+        paraStarts = starts.toIntArray(); paraEnds = ends.toIntArray()
+    }
+    open fun getParagraphCount(): Int = paraStarts.size
+    open fun getParagraphEnd(i: Int): Int = if (i in paraEnds.indices) paraEnds[i] else textValue.length
+    open fun getParagraphStart(i: Int): Int = if (i in paraStarts.indices) paraStarts[i] else textValue.length
+    open fun getSpans(start: Int, end: Int, type: Class<*>): Array<Any?> {
+        val out = ArrayList<Any?>()
+        for (sp in spans) if (type.isInstance(sp.first) && sp.second <= end && sp.third >= start) out.add(sp.first)
+        return out.toTypedArray()
+    }
+    open fun removeSpan(what: Any?) { spans.removeAll { it.first == what } }
+    open fun setSpan(what: Any?, start: Int, end: Int, flags: Int) { spans.removeAll { it.first == what }; spans.add(Triple(what, start, end)) }
+    open fun getSpanStart(what: Any?): Int = spans.firstOrNull { it.first == what }?.second ?: -1
+    open fun getSpanEnd(what: Any?): Int = spans.firstOrNull { it.first == what }?.third ?: -1
+    fun getText(): CharSequence = textValue
     companion object {
-        @JvmStatic fun create(ljavalangcharsequence: CharSequence, landroidtextprecomputedtextparams: android.text.PrecomputedText.Params): android.text.PrecomputedText = Stub.make("Landroid/text/PrecomputedText;", 3) as android.text.PrecomputedText
+        @JvmStatic fun create(text: CharSequence?, params: android.text.PrecomputedText.Params?): android.text.PrecomputedText = PrecomputedText(text ?: "")
     }
 
     open class Params {
+        private var breakStrategyValue: Int = 0
+        private var hyphenationFrequencyValue: Int = 0
+        private var textDirectionValue: android.text.TextDirectionHeuristic = android.text.TextDirectionHeuristics.LTR
+        private var textPaintValue: android.text.TextPaint = android.text.TextPaint()
         constructor()
-        open fun getBreakStrategy(): Int = 0
-        open fun getHyphenationFrequency(): Int = 0
-        open fun getTextDirection(): android.text.TextDirectionHeuristic = Stub.make("Landroid/text/TextDirectionHeuristic;", 2) as android.text.TextDirectionHeuristic
-        open fun getTextPaint(): android.text.TextPaint = Stub.make("Landroid/text/TextPaint;", 2) as android.text.TextPaint
+        internal constructor(paint: android.text.TextPaint) { textPaintValue = paint }
+        open fun getBreakStrategy(): Int = breakStrategyValue
+        open fun getHyphenationFrequency(): Int = hyphenationFrequencyValue
+        open fun getTextDirection(): android.text.TextDirectionHeuristic = textDirectionValue
+        open fun getTextPaint(): android.text.TextPaint = textPaintValue
 
         open class Builder {
-            constructor(landroidtexttextpaint: android.text.TextPaint)
-            open fun build(): android.text.PrecomputedText.Params = Stub.make("Landroid/text/PrecomputedText\$Params;", 2) as android.text.PrecomputedText.Params
-            open fun setBreakStrategy(i: Int): android.text.PrecomputedText.Params.Builder = Stub.make("Landroid/text/PrecomputedText\$Params\$Builder;", 2) as android.text.PrecomputedText.Params.Builder
-            open fun setHyphenationFrequency(i: Int): android.text.PrecomputedText.Params.Builder = Stub.make("Landroid/text/PrecomputedText\$Params\$Builder;", 2) as android.text.PrecomputedText.Params.Builder
-            open fun setTextDirection(landroidtexttextdirectionheuristic: android.text.TextDirectionHeuristic): android.text.PrecomputedText.Params.Builder = Stub.make("Landroid/text/PrecomputedText\$Params\$Builder;", 2) as android.text.PrecomputedText.Params.Builder
+            private val p: Params
+            constructor(paint: android.text.TextPaint) { p = Params(paint) }
+            open fun build(): android.text.PrecomputedText.Params = p
+            open fun setBreakStrategy(i: Int): android.text.PrecomputedText.Params.Builder { p.breakStrategyValue = i; return this }
+            open fun setHyphenationFrequency(i: Int): android.text.PrecomputedText.Params.Builder { p.hyphenationFrequencyValue = i; return this }
+            open fun setTextDirection(h: android.text.TextDirectionHeuristic?): android.text.PrecomputedText.Params.Builder { if (h != null) p.textDirectionValue = h; return this }
         }
     }
 }
@@ -89,10 +116,35 @@ open class PrecomputedText {
 open class Selection {
     constructor()
     companion object {
-        @JvmStatic fun getSelectionEnd(ljavalangcharsequence: CharSequence): Int = 0
-        @JvmStatic fun getSelectionStart(ljavalangcharsequence: CharSequence): Int = 0
-        @JvmStatic fun removeSelection(landroidtextspannable: android.text.Spannable): Unit { }
-        @JvmStatic fun setSelection(landroidtextspannable: android.text.Spannable, i: Int): Unit { }
+        private const val SELECTION_START = 0
+        private const val SELECTION_END = 1
+        private class START(val pos: Int = -1) : NoCopySpan
+        private class END(val pos: Int = -1) : NoCopySpan
+        @JvmStatic fun getSelectionStart(text: CharSequence?): Int {
+            if (text !is android.text.Spanned) return -1
+            val arr = text.getSpans(0, text.length, START::class.java)
+            val s = arr.firstOrNull() as? START ?: return -1
+            return s.pos
+        }
+        @JvmStatic fun getSelectionEnd(text: CharSequence?): Int {
+            if (text !is android.text.Spanned) return -1
+            val arr = text.getSpans(0, text.length, END::class.java)
+            val e = arr.firstOrNull() as? END ?: return -1
+            return e.pos
+        }
+        @JvmStatic fun removeSelection(text: android.text.Spannable?) {
+            if (text == null) return
+            for (s in text.getSpans(0, text.length, START::class.java)) text.removeSpan(s)
+            for (s in text.getSpans(0, text.length, END::class.java)) text.removeSpan(s)
+        }
+        @JvmStatic fun setSelection(text: android.text.Spannable?, start: Int, stop: Int) {
+            if (text == null) return
+            removeSelection(text)
+            text.setSpan(START(start), start, start, android.text.Spanned.SPAN_POINT_POINT)
+            text.setSpan(END(stop), stop, stop, android.text.Spanned.SPAN_POINT_POINT)
+        }
+        @JvmStatic fun setSelection(text: android.text.Spannable?, index: Int) { setSelection(text, index, index) }
     }
 }
+interface NoCopySpan
 

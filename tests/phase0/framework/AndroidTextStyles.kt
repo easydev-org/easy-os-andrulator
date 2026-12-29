@@ -4,18 +4,28 @@ import android.graphics.Paint
 import android.text.TextPaint
 
 open class CharacterStyle {
+    private var updateCount: Int = 0
     open fun updateDrawState(tp: TextPaint) { }
     open fun updateMeasureState(tp: TextPaint) { }
     open fun getUnderlying(): CharacterStyle? = this
+    fun getUpdateCount(): Int = updateCount
+    internal fun markUpdated() { updateCount++ }
 }
 
 open class MetricAffectingSpan : CharacterStyle() {
-    override fun updateMeasureState(tp: TextPaint) { }
+    override fun updateMeasureState(tp: TextPaint) { markUpdated() }
 }
 
 open class ReplacementSpan : MetricAffectingSpan() {
-    open fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int = 0
-    open fun draw(canvas: android.graphics.Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) { }
+    open fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
+        val s = if (text == null) "" else text.subSequence(start, end).toString()
+        val w = kotlin.math.ceil(paint.measureText(s).toDouble()).toInt()
+        return w
+    }
+    open fun draw(canvas: android.graphics.Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
+        val s = if (text == null) "" else text.subSequence(start, end).toString()
+        canvas.drawText(s, x, y.toFloat(), paint)
+    }
 }
 
 open class ForegroundColorSpan(val color: Int) : CharacterStyle() {

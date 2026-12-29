@@ -78,7 +78,9 @@ HOOK_PREFIXES = ("onViewAdded", "onViewRemoved", "onVisibilityChanged", "onFinis
                  # Widget overridable callbacks / base adapter defaults
                  "getGroupCount(", "getChildrenCount(", "getGroup(", "getChild(",
                  "hasStableIds(", "bindView(", "newView(", "onSelectionChanged(",
-                 "setIsIndicator(", "onScrollStateChanged(")
+                 "setIsIndicator(", "onScrollStateChanged(",
+                 # Text style / direction heuristic overridable callbacks
+                 "updateDrawState(", "updateMeasureState(", "isRtl(")
 
 
 def is_hook(key):
