@@ -13,44 +13,57 @@ open class GnssMeasurementsEvent {
 }
 
 open class GnssStatus {
+    private val satellites = ArrayList<GpsSatellite>()
     constructor()
-    open fun getAzimuthDegrees(i: Int): Float = 0f
+    internal constructor(list: List<GpsSatellite>) { satellites.addAll(list) }
+    private fun sat(i: Int): GpsSatellite? = if (i in 0 until satellites.size) satellites[i] else null
+    open fun getAzimuthDegrees(i: Int): Float = sat(i)?.getAzimuth() ?: 0f
     open fun getBasebandCn0DbHz(i: Int): Float = 0f
     open fun getCarrierFrequencyHz(i: Int): Float = 0f
-    open fun getCn0DbHz(i: Int): Float = 0f
-    open fun getConstellationType(i: Int): Int = 0
-    open fun getElevationDegrees(i: Int): Float = 0f
-    open fun getSatelliteCount(): Int = 0
-    open fun getSvid(i: Int): Int = 0
-    open fun hasAlmanacData(i: Int): Boolean = false
+    open fun getCn0DbHz(i: Int): Float = sat(i)?.getSnr() ?: 0f
+    open fun getConstellationType(i: Int): Int = 1
+    open fun getElevationDegrees(i: Int): Float = sat(i)?.getElevation() ?: 0f
+    open fun getSatelliteCount(): Int = satellites.size
+    open fun getSvid(i: Int): Int = sat(i)?.getPrn() ?: 0
+    open fun hasAlmanacData(i: Int): Boolean = sat(i)?.hasAlmanac() ?: false
     open fun hasBasebandCn0DbHz(i: Int): Boolean = false
     open fun hasCarrierFrequencyHz(i: Int): Boolean = false
-    open fun hasEphemerisData(i: Int): Boolean = false
-    open fun usedInFix(i: Int): Boolean = false
+    open fun hasEphemerisData(i: Int): Boolean = sat(i)?.hasEphemeris() ?: false
+    open fun usedInFix(i: Int): Boolean = sat(i)?.usedInFix() ?: false
 
     open class Callback {
         constructor()
+        open fun onStarted() { }
+        open fun onStopped() { }
+        open fun onFirstFix(ttffMillis: Int) { }
+        open fun onSatelliteStatusChanged(status: GnssStatus?) { }
     }
 }
 
 open class GpsSatellite {
+    private var azimuth = 0f; private var elevation = 0f; private var prn = 0; private var snr = 0f
+    private var almanac = false; private var ephemeris = false; private var inFix = false
     constructor()
-    open fun getAzimuth(): Float = 0f
-    open fun getElevation(): Float = 0f
-    open fun getPrn(): Int = 0
-    open fun getSnr(): Float = 0f
-    open fun hasAlmanac(): Boolean = false
-    open fun hasEphemeris(): Boolean = false
-    open fun usedInFix(): Boolean = false
+    internal constructor(prn: Int) { this.prn = prn }
+    open fun getAzimuth(): Float = azimuth
+    open fun getElevation(): Float = elevation
+    open fun getPrn(): Int = prn
+    open fun getSnr(): Float = snr
+    open fun hasAlmanac(): Boolean = almanac
+    open fun hasEphemeris(): Boolean = ephemeris
+    open fun usedInFix(): Boolean = inFix
 }
 
 open class GpsStatus {
+    private val satellites = ArrayList<GpsSatellite>()
+    private var timeToFirstFix: Int = 0
     constructor()
-    open fun getSatellites(): Iterable<Any?> = Stub.make("Ljava/lang/Iterable;", 2) as Iterable<Any?>
-    open fun getTimeToFirstFix(): Int = 0
+    open fun getSatellites(): Iterable<Any?> = satellites
+    open fun getTimeToFirstFix(): Int = timeToFirstFix
 
     open class Listener {
         constructor()
+        open fun onGpsStatusChanged(event: Int) { }
     }
 }
 
@@ -132,28 +145,39 @@ open class LocationListener {
 }
 
 open class LocationManager {
+    private val providers = ArrayList(listOf("gps", "network", "passive"))
+    private val enabledProviders = java.util.HashSet(listOf("gps", "network"))
+    private val lastKnown = java.util.HashMap<String, Location>()
+    private val gpsStatusListeners = ArrayList<GpsStatus.Listener>()
+    private val gnssStatusCallbacks = ArrayList<GnssStatus.Callback>()
+    private val gnssMeasureCallbacks = ArrayList<GnssMeasurementsEvent.Callback>()
+    private val updates = ArrayList<Any?>()
+    private var locationEnabled: Boolean = true
     constructor()
-    open fun addGpsStatusListener(landroidlocationgpsstatuslistener: android.location.GpsStatus.Listener): Boolean = false
-    open fun getCurrentLocation(ljavalangstring: String, landroidoscancellationsignal: android.os.CancellationSignal, ljavautilconcurrentexecutor: java.util.concurrent.Executor, ljavautilfunctionconsumer: Any?): Unit { }
-    open fun getGnssHardwareModelName(): String = ""
-    open fun getGnssYearOfHardware(): Int = 0
-    open fun getGpsStatus(landroidlocationgpsstatus: android.location.GpsStatus): android.location.GpsStatus = Stub.make("Landroid/location/GpsStatus;", 2) as android.location.GpsStatus
-    open fun hasProvider(ljavalangstring: String): Boolean = false
-    open fun isLocationEnabled(): Boolean = false
-    open fun isProviderEnabled(provider: String?): Boolean = provider == "gps" || provider == "network" || provider == "passive"
-    open fun registerGnssMeasurementsCallback(landroidlocationgnssmeasurementseventcallback: android.location.GnssMeasurementsEvent.Callback): Boolean = false
-    open fun registerGnssMeasurementsCallback(landroidlocationgnssmeasurementseventcallback: android.location.GnssMeasurementsEvent.Callback, landroidoshandler: android.os.Handler): Boolean = false
-    open fun registerGnssStatusCallback(landroidlocationgnssstatuscallback: android.location.GnssStatus.Callback, landroidoshandler: android.os.Handler): Boolean = false
-    open fun removeUpdates(landroidlocationlocationlistener: android.location.LocationListener): Unit { }
-    open fun requestLocationUpdates(ljavalangstring: String, landroidlocationlocationrequest: android.location.LocationRequest, ljavautilconcurrentexecutor: java.util.concurrent.Executor, landroidlocationlocationlistener: android.location.LocationListener): Unit { }
-    open fun getProviders(enabledOnly: Boolean): MutableList<String> = if (enabledOnly) ArrayList(listOf("gps", "network")) else ArrayList(listOf("gps", "network", "passive"))
-    open fun sendExtraCommand(provider: String?, command: String?, extras: android.os.Bundle?): Boolean = false
-    open fun requestLocationUpdates(provider: String, minTimeMs: Long, minDistance: Float, listener: android.location.LocationListener?) { }
-    open fun requestSingleUpdate(provider: String?, listener: android.location.LocationListener?, looper: android.os.Looper?) { }
-    open fun getAllProviders(): MutableList<String> = ArrayList(listOf("gps", "network", "passive"))
-    open fun getLastKnownLocation(provider: String?): android.location.Location? = null
-    open fun unregisterGnssMeasurementsCallback(landroidlocationgnssmeasurementseventcallback: android.location.GnssMeasurementsEvent.Callback): Unit { }
-    open fun unregisterGnssStatusCallback(landroidlocationgnssstatuscallback: android.location.GnssStatus.Callback): Unit { }
+    open fun addGpsStatusListener(listener: android.location.GpsStatus.Listener): Boolean { gpsStatusListeners.add(listener); return true }
+    open fun getCurrentLocation(provider: String, cancellationSignal: android.os.CancellationSignal?, executor: java.util.concurrent.Executor?, consumer: Any?) { }
+    open fun getGnssHardwareModelName(): String = "easyos-gnss"
+    open fun getGnssYearOfHardware(): Int = 2020
+    open fun getGpsStatus(status: android.location.GpsStatus?): android.location.GpsStatus = status ?: GpsStatus()
+    open fun hasProvider(provider: String): Boolean = providers.contains(provider)
+    open fun isLocationEnabled(): Boolean = locationEnabled
+    open fun setLocationEnabled(enabled: Boolean) { locationEnabled = enabled }
+    open fun isProviderEnabled(provider: String?): Boolean = enabledProviders.contains(provider ?: "")
+    open fun registerGnssMeasurementsCallback(cb: android.location.GnssMeasurementsEvent.Callback): Boolean { gnssMeasureCallbacks.add(cb); return true }
+    open fun registerGnssMeasurementsCallback(cb: android.location.GnssMeasurementsEvent.Callback, handler: android.os.Handler?): Boolean { gnssMeasureCallbacks.add(cb); return true }
+    open fun registerGnssStatusCallback(cb: android.location.GnssStatus.Callback, handler: android.os.Handler?): Boolean { gnssStatusCallbacks.add(cb); return true }
+    open fun registerGnssStatusCallback(cb: android.location.GnssStatus.Callback): Boolean { gnssStatusCallbacks.add(cb); return true }
+    open fun removeUpdates(listener: android.location.LocationListener?) { updates.remove(listener) }
+    open fun requestLocationUpdates(provider: String, request: android.location.LocationRequest?, executor: java.util.concurrent.Executor?, listener: android.location.LocationListener?) { if (listener != null && !updates.contains(listener)) updates.add(listener) }
+    open fun getProviders(enabledOnly: Boolean): MutableList<String> = if (enabledOnly) ArrayList(providers.filter { enabledProviders.contains(it) }) else ArrayList(providers)
+    open fun sendExtraCommand(provider: String?, command: String?, extras: android.os.Bundle?): Boolean = providers.contains(provider ?: "")
+    open fun requestLocationUpdates(provider: String, minTimeMs: Long, minDistance: Float, listener: android.location.LocationListener?) { if (listener != null && !updates.contains(listener)) updates.add(listener) }
+    open fun requestSingleUpdate(provider: String?, listener: android.location.LocationListener?, looper: android.os.Looper?) { if (listener != null && !updates.contains(listener)) updates.add(listener) }
+    open fun getAllProviders(): MutableList<String> = ArrayList(providers)
+    open fun getLastKnownLocation(provider: String?): android.location.Location? = lastKnown[provider ?: ""]
+    open fun setLastKnownLocation(provider: String, location: Location?) { if (location != null) lastKnown[provider] = location else lastKnown.remove(provider) }
+    open fun unregisterGnssMeasurementsCallback(cb: android.location.GnssMeasurementsEvent.Callback) { gnssMeasureCallbacks.remove(cb) }
+    open fun unregisterGnssStatusCallback(cb: android.location.GnssStatus.Callback) { gnssStatusCallbacks.remove(cb) }
 }
 
 open class LocationRequest {

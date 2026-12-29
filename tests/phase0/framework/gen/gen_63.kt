@@ -415,9 +415,9 @@ open class WebSettings {
     private var userAgentString: String? = null
     private var textZoom: Int = 100
     open fun setGeolocationEnabled(b: Boolean) { geolocationEnabled = b }
-    open fun setAppCacheEnabled(flag: Boolean) { }
-    open fun setAppCachePath(appCachePath: String?) { }
-    open fun setAppCacheMaxSize(appCacheMaxSize: Long) { }
+    open fun setAppCacheEnabled(flag: Boolean) { appCacheEnabledValue = flag }
+    open fun setAppCachePath(appCachePath: String?) { appCachePathValue = appCachePath }
+    open fun setAppCacheMaxSize(appCacheMaxSize: Long) { appCacheMaxSizeValue = appCacheMaxSize }
     open fun getGeolocationEnabled(): Boolean = geolocationEnabled
     open fun setJavaScriptEnabled(b: Boolean) { javaScriptEnabled = b }
     open fun getJavaScriptEnabled(): Boolean = javaScriptEnabled
@@ -447,15 +447,36 @@ open class WebSettings {
     open fun getUserAgentString(): String? = userAgentString ?: "Mozilla/5.0 (Linux; Android 14; easyos) AppleWebKit/537.36"
     open fun setTextZoom(z: Int) { textZoom = z }
     open fun getTextZoom(): Int = textZoom
-    open fun setDefaultTextEncodingName(s: String?) { }
-    open fun setLayoutAlgorithm(a: Any?) { }
-    open fun setMixedContentMode(m: Int) { }
-    open fun setCacheMode(m: Int) { }
-    open fun setMediaPlaybackRequiresUserGesture(b: Boolean) { }
-    open fun setJavaScriptCanOpenWindowsAutomatically(b: Boolean) { }
-    open fun setSupportMultipleWindows(b: Boolean) { }
-    open fun setOffscreenPreRaster(b: Boolean) { }
-    open fun setSafeBrowsingEnabled(b: Boolean) { }
+    private var defaultTextEncoding: String? = "UTF-8"
+    private var layoutAlgorithm: Any? = null
+    private var mixedContentModeValue: Int = 0
+    private var cacheModeValue: Int = -1
+    private var mediaPlaybackRequiresUserGestureValue: Boolean = true
+    private var javaScriptCanOpenWindowsAutomaticallyValue: Boolean = false
+    private var supportMultipleWindowsValue: Boolean = false
+    private var offscreenPreRasterValue: Boolean = false
+    private var safeBrowsingEnabledValue: Boolean = true
+    private var appCacheEnabledValue: Boolean = false
+    private var appCachePathValue: String? = null
+    private var appCacheMaxSizeValue: Long = 0L
+    open fun setDefaultTextEncodingName(s: String?) { defaultTextEncoding = s }
+    open fun getDefaultTextEncodingName(): String? = defaultTextEncoding
+    open fun setLayoutAlgorithm(a: Any?) { layoutAlgorithm = a }
+    open fun getLayoutAlgorithm(): Any? = layoutAlgorithm
+    open fun setMixedContentMode(m: Int) { mixedContentModeValue = m }
+    open fun getMixedContentMode(): Int = mixedContentModeValue
+    open fun setCacheMode(m: Int) { cacheModeValue = m }
+    open fun getCacheMode(): Int = cacheModeValue
+    open fun setMediaPlaybackRequiresUserGesture(b: Boolean) { mediaPlaybackRequiresUserGestureValue = b }
+    open fun getMediaPlaybackRequiresUserGesture(): Boolean = mediaPlaybackRequiresUserGestureValue
+    open fun setJavaScriptCanOpenWindowsAutomatically(b: Boolean) { javaScriptCanOpenWindowsAutomaticallyValue = b }
+    open fun getJavaScriptCanOpenWindowsAutomatically(): Boolean = javaScriptCanOpenWindowsAutomaticallyValue
+    open fun setSupportMultipleWindows(b: Boolean) { supportMultipleWindowsValue = b }
+    open fun supportMultipleWindows(): Boolean = supportMultipleWindowsValue
+    open fun setOffscreenPreRaster(b: Boolean) { offscreenPreRasterValue = b }
+    open fun getOffscreenPreRaster(): Boolean = offscreenPreRasterValue
+    open fun setSafeBrowsingEnabled(b: Boolean) { safeBrowsingEnabledValue = b }
+    open fun getSafeBrowsingEnabled(): Boolean = safeBrowsingEnabledValue
 }
 
 open class WebViewClient {
@@ -519,42 +540,64 @@ abstract class WebResourceError {
 }
 
 open class WebResourceResponse {
+    private var mimeTypeValue: String? = null
+    private var encodingValue: String? = null
+    private var statusCodeValue: Int = 200
+    private var reasonPhraseValue: String? = null
+    private var responseHeadersValue: MutableMap<String, String>? = null
+    private var dataValue: java.io.InputStream? = null
     constructor()
-    constructor(mimeType: String?, encoding: String?, data: java.io.InputStream?)
-    constructor(mimeType: String?, encoding: String?, statusCode: Int, reasonPhrase: String?, responseHeaders: MutableMap<String, String>?, data: java.io.InputStream?)
-    open fun getMimeType(): String? = null
-    open fun getEncoding(): String? = null
-    open fun getStatusCode(): Int = 200
-    open fun getReasonPhrase(): String? = null
-    open fun getResponseHeaders(): MutableMap<String, String>? = null
-    open fun getData(): java.io.InputStream? = null
-    open fun setMimeType(s: String?) { }
-    open fun setEncoding(s: String?) { }
-    open fun setStatusCode(i: Int) { }
-    open fun setResponseHeaders(h: MutableMap<String, String>?) { }
-    open fun setData(d: java.io.InputStream?) { }
+    constructor(mimeType: String?, encoding: String?, data: java.io.InputStream?) { mimeTypeValue = mimeType; encodingValue = encoding; dataValue = data }
+    constructor(mimeType: String?, encoding: String?, statusCode: Int, reasonPhrase: String?, responseHeaders: MutableMap<String, String>?, data: java.io.InputStream?) {
+        mimeTypeValue = mimeType; encodingValue = encoding; statusCodeValue = statusCode
+        reasonPhraseValue = reasonPhrase; responseHeadersValue = responseHeaders; dataValue = data
+    }
+    open fun getMimeType(): String? = mimeTypeValue
+    open fun getEncoding(): String? = encodingValue
+    open fun getStatusCode(): Int = statusCodeValue
+    open fun getReasonPhrase(): String? = reasonPhraseValue
+    open fun getResponseHeaders(): MutableMap<String, String>? = responseHeadersValue
+    open fun getData(): java.io.InputStream? = dataValue
+    open fun setMimeType(s: String?) { mimeTypeValue = s }
+    open fun setEncoding(s: String?) { encodingValue = s }
+    open fun setStatusCode(i: Int) { statusCodeValue = i }
+    open fun setResponseHeaders(h: MutableMap<String, String>?) { responseHeadersValue = h }
+    open fun setData(d: java.io.InputStream?) { dataValue = d }
 }
 
 open class SslErrorHandler {
+    private var handled: Boolean = false
+    private var proceedValue: Boolean = false
     constructor()
-    open fun proceed() { }
-    open fun cancel() { }
+    open fun proceed() { handled = true; proceedValue = true }
+    open fun cancel() { handled = true; proceedValue = false }
+    internal fun wasProceeded(): Boolean = proceedValue
+    internal fun wasHandled(): Boolean = handled
 }
 
 open class HttpAuthHandler {
+    private var handled: Boolean = false
+    private var usernameValue: String? = null
+    private var passwordValue: String? = null
     constructor()
-    open fun proceed(username: String?, password: String?) { }
-    open fun cancel() { }
+    open fun proceed(username: String?, password: String?) { handled = true; usernameValue = username; passwordValue = password }
+    open fun cancel() { handled = true; usernameValue = null; passwordValue = null }
     open fun useHttpAuthUsernamePassword(): Boolean = false
+    internal fun wasHandled(): Boolean = handled
+    internal fun getUsername(): String? = usernameValue
+    internal fun getPassword(): String? = passwordValue
 }
 
 open class GeolocationPermissions {
+    private val allowed = java.util.HashMap<String, Boolean>()
     constructor()
-    open fun getAllowed(origin: String?, callback: ValueCallback<Boolean>?) { callback?.onReceiveValue(true) }
-    open fun clear(origin: String?) { }
-    open fun clearAll() { }
+    open fun getAllowed(origin: String?, callback: ValueCallback<Boolean>?) { callback?.onReceiveValue(allowed[origin] ?: true) }
+    open fun clear(origin: String?) { allowed.remove(origin) }
+    open fun clearAll() { allowed.clear() }
+    internal fun setAllowed(origin: String?, allow: Boolean) { if (origin != null) allowed[origin] = allow }
     companion object {
-        @JvmStatic fun getInstance(): GeolocationPermissions = GeolocationPermissions()
+        private val instanceValue = GeolocationPermissions()
+        @JvmStatic fun getInstance(): GeolocationPermissions = instanceValue
     }
 }
 
@@ -605,13 +648,17 @@ open class CookieManager {
 }
 
 open class WebIconDatabase {
+    private var opened: Boolean = false
+    private var pathValue: String? = null
+    private val icons = java.util.HashMap<String, Any?>()
     constructor()
-    open fun open(path: String?) { }
-    open fun close() { }
-    open fun removeAllIcons() { }
+    open fun open(path: String?) { opened = true; pathValue = path }
+    open fun close() { opened = false }
+    open fun removeAllIcons() { icons.clear() }
     open fun requestIconForPageUrl(url: String?, listener: Any?) { }
     companion object {
-        @JvmStatic fun getInstance(): WebIconDatabase = WebIconDatabase()
+        private val instanceValue = WebIconDatabase()
+        @JvmStatic fun getInstance(): WebIconDatabase = instanceValue
     }
 }
 

@@ -397,7 +397,7 @@ ABI surface 完成后，补充“行为可见性”和“交互场景回归”�
 - **P6 长尾包覆盖**：
   - `android/media` 64.6% → **82.9%**（MediaPlayer/SoundPool/MediaMetadata/Rating/AudioManager/Image/ImageReader 真实状态）
   - `android/webkit` 54.8% → **59.6%**（MimeTypeMap 扩展名表、CookieManager 按 host 存取、WebBackForwardList 历史）
-  - `android/hardware` 47.8% → **72.9%**（Camera.Parameters 全部 getter/setter 状态）
-  - `android/location` 28.6% → Location 全部字段/flag getter/setter 状态
-  - 总体框架实现覆盖率 78.62% → **79.92%**（real=8165 shallow=2052）
+  - `android/hardware` 47.8% → **92.1%**（Camera.Parameters/Camera 状态、Sensor/SensorManager、HardwareBuffer、FingerprintManager/CryptoObject）
+  - `android/location` 28.6% → **89.4%**（Location 全部字段/flag、GnssStatus/GpsSatellite/GpsStatus、LocationManager provider/回调/最后位置）
+  - 总体框架实现覆盖率 78.62% → **80.83%**（real=8293 shallow=1967）
 - **门禁**：surface 100%（constants ok=16787）、20/20 ABI clients、behavior shallow=190 stub=0、coverage PASS、perf 14-APK PASS、scenario 14-APK PASS、oracle compare PASS。

@@ -83,24 +83,35 @@ open class Camera {
         var orientation: Int = 0
         var canDisableShutterSound: Boolean = false
     }
-    open fun getParameters(): Parameters = Parameters()
-    open fun setParameters(params: Parameters?) { }
-    open fun release() { }
-    open fun reconnect() { }
-    open fun startPreview() { }
-    open fun stopPreview() { }
+    private var params: Parameters = Parameters()
+    private var previewing: Boolean = false
+    private var released: Boolean = false
+    private var locked: Boolean = false
+    private var displayOrientation: Int = 0
+    private var errorCallback: Any? = null
+    private var previewCallback: Any? = null
+    private var previewCallbackWithBuffer: Any? = null
+    private var oneShotCallback: Any? = null
+    private val callbackBuffers = ArrayList<ByteArray>()
+    open fun getParameters(): Parameters = params
+    open fun setParameters(params: Parameters?) { if (params != null) this.params = params }
+    open fun release() { released = true; previewing = false }
+    open fun reconnect() { released = false }
+    open fun startPreview() { if (!released) previewing = true }
+    open fun stopPreview() { previewing = false }
     open fun setPreviewDisplay(holder: Any?) { }
-    open fun setDisplayOrientation(degrees: Int) { }
-    open fun takePicture(shutter: Any?, raw: Any?, jpeg: Any?) { }
-    open fun autoFocus(cb: Any?) { }
+    open fun setDisplayOrientation(degrees: Int) { displayOrientation = degrees }
+    open fun getDisplayOrientation(): Int = displayOrientation
+    open fun takePicture(shutter: Any?, raw: Any?, jpeg: Any?) { try { (shutter as? ShutterCallback)?.onShutter() } catch (e: Throwable) { } }
+    open fun autoFocus(cb: Any?) { try { (cb as? AutoFocusCallback)?.onAutoFocus(true, this) } catch (e: Throwable) { } }
     open fun cancelAutoFocus() { }
-    open fun setOneShotPreviewCallback(cb: Any?) { }
-    open fun lock() { }
-    open fun unlock() { }
-    open fun setErrorCallback(cb: Any?) { }
-    open fun addCallbackBuffer(buffer: ByteArray?) { }
-    open fun setPreviewCallbackWithBuffer(cb: Any?) { }
-    open fun setPreviewCallback(cb: Any?) { }
+    open fun setOneShotPreviewCallback(cb: Any?) { oneShotCallback = cb }
+    open fun lock() { locked = true }
+    open fun unlock() { locked = false }
+    open fun setErrorCallback(cb: Any?) { errorCallback = cb }
+    open fun addCallbackBuffer(buffer: ByteArray?) { if (buffer != null) callbackBuffers.add(buffer) }
+    open fun setPreviewCallbackWithBuffer(cb: Any?) { previewCallbackWithBuffer = cb }
+    open fun setPreviewCallback(cb: Any?) { previewCallback = cb }
     interface ErrorCallback { fun onError(error: Int, camera: Camera?) }
     interface PictureCallback { fun onPictureTaken(data: ByteArray?, camera: Camera?) }
     interface PreviewCallback { fun onPreviewFrame(data: ByteArray?, camera: Camera?) }
@@ -110,6 +121,8 @@ open class Camera {
         @JvmStatic fun open(): Camera = Camera()
         @JvmStatic fun open(cameraId: Int): Camera = Camera()
         @JvmStatic fun getNumberOfCameras(): Int = 1
-        @JvmStatic fun getCameraInfo(cameraId: Int, info: CameraInfo?) { }
+        @JvmStatic fun getCameraInfo(cameraId: Int, info: CameraInfo?) {
+            if (info != null) { info.facing = if (cameraId == 0) 1 else 0; info.orientation = 90; info.canDisableShutterSound = true }
+        }
     }
 }
