@@ -41,10 +41,17 @@ def ensure_emulator(boot_timeout=600):
     if "emulator-" in out and "\tdevice" in out:
         return True
     env = dict(os.environ)
-    env["ANDROID_I_WANT_MY_TCG"] = "yes"
-    log = open("/tmp/emu_oracle.log", "w")
+    # Use KVM when the host exposes /dev/kvm; fall back to TCG otherwise.
+    accel = "off"
+    if os.access("/dev/kvm", os.R_OK | os.W_OK):
+        accel = "on"
+    else:
+        env["ANDROID_I_WANT_MY_TCG"] = "yes"
+    log_path = os.environ.get("ANDROID_ORACLE_LOG") or os.path.join(
+        os.environ.get("TMPDIR", "/tmp"), "emu_oracle.log")
+    log = open(log_path, "w")
     subprocess.Popen([EMULATOR, "-avd", AVD, "-no-window", "-no-audio", "-no-boot-anim",
-                      "-gpu", "swiftshader_indirect", "-accel", "off", "-memory", "1536",
+                      "-gpu", "swiftshader_indirect", "-accel", accel, "-memory", "1536",
                       "-no-snapshot", "-no-metrics"], stdout=log, stderr=subprocess.STDOUT, env=env,
                      start_new_session=True)
     t0 = time.time()
@@ -128,23 +135,43 @@ def run_scenario(apk, scenario, workdir, timeout=90, install=True):
             break
         time.sleep(3)
     time.sleep(int(scenario.get("wait", 12)))
-    # Dismiss Android runtime-permission prompts (they don't exist in our VM).
-    for _ in range(3):
+    # Dismiss Android runtime-permission prompts (they don't exist in our VM)
+    # and system ANR dialogs ("Process system isn't responding"), which can
+    # appear on a freshly booted / loaded emulator and would otherwise hide
+    # the app under test.
+    for _ in range(8):
         act = top_activity()
-        if "permissioncontroller" not in act:
+        rc, focus, _ = adb("shell", "dumpsys", "window", "windows", timeout=30)
+        focus_line = ""
+        for line in focus.splitlines():
+            if "mCurrentFocus=" in line or "mFocusedApp=" in line:
+                focus_line += " " + line.strip()
+        anr = "Not Responding" in focus_line or "isn't responding" in focus_line
+        if "permissioncontroller" not in act and not anr:
             break
         nodes = dump_ui("perm")
         tapped = False
-        for n in nodes:
-            t = (n["text"] or "").strip().lower()
-            if t in ("allow", "while using the app", "only this time"):
-                if n["bounds"]:
+        if anr:
+            for n in nodes:
+                t = (n["text"] or "").strip().lower()
+                if t in ("wait", "close app") and n["bounds"]:
                     x = (n["bounds"][0] + n["bounds"][2]) // 2
                     y = (n["bounds"][1] + n["bounds"][3]) // 2
                     adb("shell", "input", "tap", str(x), str(y), timeout=20)
                     tapped = True
-                    time.sleep(4)
+                    time.sleep(5)
                     break
+        else:
+            for n in nodes:
+                t = (n["text"] or "").strip().lower()
+                if t in ("allow", "while using the app", "only this time"):
+                    if n["bounds"]:
+                        x = (n["bounds"][0] + n["bounds"][2]) // 2
+                        y = (n["bounds"][1] + n["bounds"][3]) // 2
+                        adb("shell", "input", "tap", str(x), str(y), timeout=20)
+                        tapped = True
+                        time.sleep(4)
+                        break
         if not tapped:
             adb("shell", "input", "keyevent", "4", timeout=20)
             time.sleep(3)
@@ -299,7 +326,7 @@ def cmd_compare(args):
 
 
 def cmd_shell(args):
-    rc, out, err = adb(*(args.cmd), timeout=120)
+    rc, out, err = adb(*args.cmd, timeout=120)
     sys.stdout.write(out); sys.stderr.write(err)
     return rc
 

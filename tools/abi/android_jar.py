@@ -7,6 +7,7 @@ declarations needs real JVM descriptors (method/field signatures), access flags
 This module parses `android.jar` class files without external tools.
 """
 import io
+import os
 import struct
 import zipfile
 
@@ -131,9 +132,17 @@ def parse_classfile(b):
 
 
 def load_jar(path=None):
-    """Load class signatures from an android.jar path or platform.zip."""
-    if path is None or path.endswith(".zip"):
-        z = zipfile.ZipFile(path or "/opt/android-tools/platform.zip")
+    """Load class signatures from an android.jar path or platform.zip.
+
+    With no explicit path, honor ANDROID_JAR / ANDROID_PLATFORM_ZIP from the
+    environment before falling back to the historical /opt/android-tools path.
+    """
+    if path is None:
+        path = (os.environ.get("ANDROID_JAR")
+                or os.environ.get("ANDROID_PLATFORM_ZIP")
+                or "/opt/android-tools/platform.zip")
+    if path.endswith(".zip"):
+        z = zipfile.ZipFile(path)
         data = z.read("android-35/android.jar")
         zf = zipfile.ZipFile(io.BytesIO(data))
     else:
