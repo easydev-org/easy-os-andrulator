@@ -1,0 +1,10 @@
+num.text=42 unit=temperature-celsius
+num.measure=36.5 unit=temperature-celsius
+num.withLocale=7
+dfs=0,,,.,- digits=10
+dpg.hourCycle=HOUR_CYCLE_23 pattern=yMd
+cal=gregorian millis=123456789 firstDay=2 lenient=false
+tz=America/New_York raw=3600000 default=UTC
+measure=5 unit=length-meter str=5 length-meter
+ulocale=fr,CA tag=fr-CA
+END
