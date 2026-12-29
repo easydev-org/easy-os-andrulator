@@ -301,26 +301,55 @@ class AttrValue {
 
 class LruCache<K, V>(private val maxSize: Int) {
     private val map = LinkedHashMap<K, V>()
+    private var createCountValue: Int = 0
+    private var evictionCountValue: Int = 0
+    private var hitCountValue: Int = 0
+    private var missCountValue: Int = 0
+    private var putCountValue: Int = 0
+    protected open fun create(key: K): V? = null
+    protected open fun sizeOf(key: K, value: V): Int = 1
+    protected open fun entryRemoved(evicted: Boolean, key: K, oldValue: V, newValue: V?) { }
     fun put(key: K, value: V): V? {
+        putCountValue++
         val old = map.put(key, value)
+        if (old != null) entryRemoved(false, key, old, value)
         trimToSize(maxSize)
         return old
     }
-    fun get(key: K): V? = map.get(key)
-    fun remove(key: K): V? = map.remove(key)
-    fun evictAll() { map.clear() }
+    fun get(key: K): V? {
+        val v = map.get(key)
+        if (v != null) { hitCountValue++; return v }
+        missCountValue++
+        val created = create(key)
+        if (created != null) { createCountValue++; map.put(key, created); trimToSize(maxSize) }
+        return created
+    }
+    fun remove(key: K): V? {
+        val old = map.remove(key)
+        if (old != null) entryRemoved(false, key, old, null)
+        return old
+    }
+    fun evictAll() {
+        val n = map.size
+        map.clear()
+        if (n > 0) { evictionCountValue += n; }
+    }
     fun size(): Int = map.size
     fun maxSize(): Int = maxSize
     fun snapshot(): MutableMap<K, V> = LinkedHashMap(map)
-    fun createCount(): Int = 0
-    fun hitCount(): Int = 0
-    fun missCount(): Int = 0
-    fun putCount(): Int = 0
-    fun evictionCount(): Int = 0
+    fun createCount(): Int = createCountValue
+    fun hitCount(): Int = hitCountValue
+    fun missCount(): Int = missCountValue
+    fun putCount(): Int = putCountValue
+    fun evictionCount(): Int = evictionCountValue
     private fun trimToSize(max: Int) {
         while (map.size > max) {
             val it = map.keys.iterator()
-            if (it.hasNext()) { it.next(); it.remove() } else break
+            if (it.hasNext()) {
+                val k = it.next(); val v = map[k]
+                it.remove()
+                if (v != null) { evictionCountValue++; entryRemoved(true, k, v, null) }
+            } else break
         }
     }
 }

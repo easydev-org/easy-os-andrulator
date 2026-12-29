@@ -20,15 +20,23 @@ open class Pair {
 }
 
 open class SparseLongArray {
+    private val map = java.util.TreeMap<Int, Long>()
     constructor()
-    open fun clear(): Unit { }
-    open fun delete(i: Int): Unit { }
-    open fun indexOfKey(i: Int): Int = 0
-    open fun keyAt(i: Int): Int = 0
-    open fun put(i: Int, j: Long): Unit { }
-    open fun removeAt(i: Int): Unit { }
-    open fun size(): Int = 0
-    open fun valueAt(i: Int): Long = 0L
+    constructor(initialCapacity: Int)
+    open fun clear() { map.clear() }
+    open fun delete(key: Int) { map.remove(key) }
+    open fun indexOfKey(key: Int): Int = map.keys.toList().indexOf(key)
+    open fun indexOfValue(value: Long): Int = map.values.toList().indexOf(value)
+    open fun keyAt(i: Int): Int = map.keys.toList().getOrNull(i) ?: 0
+    open fun put(key: Int, value: Long) { map[key] = value }
+    open fun append(key: Int, value: Long) { map[key] = value }
+    open fun get(key: Int): Long = map[key] ?: 0L
+    open fun get(key: Int, defaultValue: Long): Long = map[key] ?: defaultValue
+    open fun removeAt(i: Int) { val k = map.keys.toList().getOrNull(i) ?: return; map.remove(k) }
+    open fun size(): Int = map.size
+    open fun valueAt(i: Int): Long = map.values.toList().getOrNull(i) ?: 0L
+    override fun toString(): String = map.toString()
+    fun clone(): SparseLongArray { val c = SparseLongArray(); c.map.putAll(map); return c }
 }
 
 open class StateSet {

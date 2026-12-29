@@ -90,13 +90,20 @@ HOOK_PREFIXES = ("onViewAdded", "onViewRemoved", "onVisibilityChanged", "onFinis
                  "onAnimationStart(",
                  # ConnectivityManager.NetworkCallback overridable callbacks
                  "onAvailable(", "onLost(", "onCapabilitiesChanged(", "onLinkPropertiesChanged(",
-                 "onUnavailable(", "onBlockedStatusChanged(")
+                 "onUnavailable(", "onBlockedStatusChanged(",
+                 # LruCache overridable callbacks
+                 "create(", "entryRemoved(", "sizeOf(")
 
 
 def is_hook(key):
     # Kotlin interface default-method holders ($DefaultImpls) are compiler
     # generated forwarders/no-op defaults, not framework behavior.
     if "$DefaultImpls;" in key:
+        return True
+    # android.util.Property base get/set/isReadOnly are overridable hooks
+    # (subclasses override them; the base exists so Property.of() can be
+    # subclassed without anonymous-object boilerplate).
+    if key.startswith("Landroid/util/Property;."):
         return True
     rest = key.split(";.", 1)[-1]
     return any(rest.startswith(p) for p in HOOK_PREFIXES)
