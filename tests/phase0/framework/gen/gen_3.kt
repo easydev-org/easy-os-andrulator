@@ -27,15 +27,18 @@ open class ActivityOptions {
 }
 
 open class AlarmManager {
+    private var exactAlarmsAllowed: Boolean = true
+    internal val scheduled = java.util.ArrayList<AlarmEntry>()
+    class AlarmEntry(val type: Int, val triggerAtMillis: Long, val intervalMillis: Long, val operation: android.app.PendingIntent?)
     constructor()
-    open fun canScheduleExactAlarms(): Boolean = false
-    open fun setAlarmClock(landroidappalarmmanageralarmclockinfo: android.app.AlarmManager.AlarmClockInfo, landroidapppendingintent: android.app.PendingIntent): Unit { }
-    open fun setAndAllowWhileIdle(i: Int, j: Long, landroidapppendingintent: android.app.PendingIntent): Unit { }
-    open fun setExact(i: Int, j: Long, landroidapppendingintent: android.app.PendingIntent): Unit { }
-    open fun set(interval: Int, triggerAtMillis: Long, operation: android.app.PendingIntent?) { }
-    open fun setExactAndAllowWhileIdle(i: Int, j: Long, landroidapppendingintent: android.app.PendingIntent): Unit { }
-    open fun setInexactRepeating(interval: Int, triggerAtMillis: Long, intervalMillis: Long, operation: android.app.PendingIntent?) { }
-    open fun cancel(operation: android.app.PendingIntent?) { }
+    open fun canScheduleExactAlarms(): Boolean = exactAlarmsAllowed
+    open fun setAlarmClock(info: android.app.AlarmManager.AlarmClockInfo?, operation: android.app.PendingIntent?) { scheduled.add(AlarmEntry(0, 0L, 0L, operation)) }
+    open fun setAndAllowWhileIdle(type: Int, triggerAtMillis: Long, operation: android.app.PendingIntent?) { scheduled.add(AlarmEntry(type, triggerAtMillis, 0L, operation)) }
+    open fun setExact(type: Int, triggerAtMillis: Long, operation: android.app.PendingIntent?) { scheduled.add(AlarmEntry(type, triggerAtMillis, 0L, operation)) }
+    open fun set(interval: Int, triggerAtMillis: Long, operation: android.app.PendingIntent?) { scheduled.add(AlarmEntry(interval, triggerAtMillis, 0L, operation)) }
+    open fun setExactAndAllowWhileIdle(type: Int, triggerAtMillis: Long, operation: android.app.PendingIntent?) { scheduled.add(AlarmEntry(type, triggerAtMillis, 0L, operation)) }
+    open fun setInexactRepeating(interval: Int, triggerAtMillis: Long, intervalMillis: Long, operation: android.app.PendingIntent?) { scheduled.add(AlarmEntry(interval, triggerAtMillis, intervalMillis, operation)) }
+    open fun cancel(operation: android.app.PendingIntent?) { scheduled.removeAll { it.operation === operation } }
 
     open class AlarmClockInfo {
         constructor(j: Long, landroidapppendingintent: android.app.PendingIntent)
@@ -52,40 +55,55 @@ open class AppComponentFactory {
 }
 
 open class AppOpsManager {
+    private val opResults = java.util.HashMap<String, Int>()
+    private val activeOps = java.util.HashSet<String>()
     constructor()
-    open fun checkOpNoThrow(ljavalangstring: String, i: Int, ljavalangstring2: String): Int = 0
-    open fun unsafeCheckOpNoThrow(op: String?, uid: Int, packageName: String?): Int = 0
-    open fun checkOp(op: String?, uid: Int, packageName: String?): Int = 0
-    open fun startOpNoThrow(op: String?, uid: Int, packageName: String?): Int = 0
-    open fun finishOp(op: String?, uid: Int, packageName: String?) { }
-    open fun isOpAllowed(op: String?): Boolean = true
-    open fun noteOp(ljavalangstring: String, i: Int, ljavalangstring2: String): Int = 0
-    open fun noteOpNoThrow(ljavalangstring: String, i: Int, ljavalangstring2: String): Int = 0
-    open fun noteProxyOp(ljavalangstring: String, ljavalangstring2: String): Int = 0
-    open fun noteProxyOpNoThrow(ljavalangstring: String, ljavalangstring2: String): Int = 0
+    open fun setOpResult(op: String, result: Int) { opResults[op] = result }
+    private fun resultFor(op: String?): Int = opResults[op ?: ""] ?: MODE_ALLOWED
+    open fun checkOpNoThrow(op: String, uid: Int, packageName: String): Int = resultFor(op)
+    open fun unsafeCheckOpNoThrow(op: String?, uid: Int, packageName: String?): Int = resultFor(op)
+    open fun checkOp(op: String?, uid: Int, packageName: String?): Int = resultFor(op)
+    open fun startOpNoThrow(op: String?, uid: Int, packageName: String?): Int { if (op != null) activeOps.add(op); return resultFor(op) }
+    open fun finishOp(op: String?, uid: Int, packageName: String?) { if (op != null) activeOps.remove(op) }
+    open fun isOpAllowed(op: String?): Boolean = resultFor(op) == MODE_ALLOWED
+    open fun noteOp(op: String, uid: Int, packageName: String): Int = resultFor(op)
+    open fun noteOpNoThrow(op: String, uid: Int, packageName: String): Int = resultFor(op)
+    open fun noteProxyOp(op: String, packageName: String?): Int = resultFor(op)
+    open fun noteProxyOpNoThrow(op: String, packageName: String?): Int = resultFor(op)
     companion object {
-        @JvmStatic fun permissionToOp(ljavalangstring: String): String = ""
+        const val MODE_ALLOWED: Int = 0
+        const val MODE_IGNORED: Int = 1
+        const val MODE_ERRORED: Int = 2
+        const val MODE_DEFAULT: Int = 3
+        @JvmStatic fun permissionToOp(permission: String): String = "android:" + permission
     }
 }
 
 open class Dialog : android.view.Window.Callback {
-    open fun onContentChanged() { }
+    open fun onContentChanged() { contentChangedCount += 1 }
     internal var contextValue: android.content.Context? = null
     internal var windowValue: android.view.Window = android.view.Window()
     internal var contentView: android.view.View? = null
     internal var showing: Boolean = false
+    private var cancelableValue: Boolean = true
+    private var canceledOnTouchOutsideValue: Boolean = true
+    private var titleValue: CharSequence? = null
+    private var contentChangedCount: Int = 0
+    private var backPressedCount: Int = 0
+    private var startCount: Int = 0
+    private var stopCount: Int = 0
     constructor() { windowValue.setCallback(this); windowValue.prepareContentRoot() }
     constructor(context: android.content.Context?, themeResId: Int) { contextValue = context; windowValue.setCallback(this); windowValue.attachContext(context); windowValue.prepareContentRoot() }
     constructor(context: android.content.Context?) { contextValue = context; windowValue.setCallback(this); windowValue.attachContext(context); windowValue.prepareContentRoot() }
     constructor(context: android.content.Context?, cancelable: Boolean, cancelListener: android.content.DialogInterface.OnCancelListener?) { contextValue = context; windowValue.setCallback(this); windowValue.attachContext(context); windowValue.prepareContentRoot() }
-    open fun addContentView(view: android.view.View?, params: android.view.ViewGroup.LayoutParams?) { }
+    open fun addContentView(view: android.view.View?, params: android.view.ViewGroup.LayoutParams?) { if (view != null) { try { windowValue.getDecorViewGroup().addView(view) } catch (e: Throwable) { } } }
     open fun getWindow(): android.view.Window = windowValue
     open fun getContext(): android.content.Context? = contextValue
-    open fun onBackPressed(): Unit { }
-    open fun onCreate(savedInstanceState: android.os.Bundle?) { }
+    open fun onBackPressed(): Unit { backPressedCount += 1 }
+    open fun onCreate(savedInstanceState: android.os.Bundle?) { contentChangedCount += 1 }
     open fun onSaveInstanceState(): android.os.Bundle = android.os.Bundle()
-    open fun onStart(): Unit { }
-    open fun onStop(): Unit { }
+    open fun onStart(): Unit { startCount += 1 }
+    open fun onStop(): Unit { stopCount += 1 }
     open fun requireViewById(i: Int): android.view.View? = contentView?.findViewById<android.view.View>(i)
     open fun findViewById(i: Int): android.view.View? = contentView?.findViewById<android.view.View>(i) ?: windowValue.findViewById(i)
     open fun setContentView(i: Int) {
@@ -125,10 +143,13 @@ open class Dialog : android.view.Window.Callback {
     internal fun getOnShowListener(): Any? = onShowListener
     open fun isShowing(): Boolean = showing
     open fun getOnBackInvokedDispatcher(): android.window.OnBackInvokedDispatcher = android.window.OnBackInvokedDispatcher()
-    open fun setCancelable(b: Boolean) { }
-    open fun setCanceledOnTouchOutside(b: Boolean) { }
-    open fun setTitle(t: CharSequence?) { }
-    open fun setTitle(i: Int) { }
+    private var ownerActivityValue: android.app.Activity? = null
+    open fun setOwnerActivity(activity: android.app.Activity?) { ownerActivityValue = activity }
+    open fun getOwnerActivity(): android.app.Activity? = ownerActivityValue
+    open fun setCancelable(b: Boolean) { cancelableValue = b }
+    open fun setCanceledOnTouchOutside(b: Boolean) { canceledOnTouchOutsideValue = b }
+    open fun setTitle(t: CharSequence?) { titleValue = t; windowValue.setTitle(t) }
+    open fun setTitle(i: Int) { titleValue = contextValue?.resources?.getText(i); windowValue.setTitle(titleValue) }
 }
 
 open class DownloadManager {
@@ -149,19 +170,20 @@ open class Fragment {
     internal var resumed: Boolean = false
     internal var containerId: Int = 0
     constructor()
-    open fun onAttach(activity: android.app.Activity?) { activityValue = activity }
-    open fun onDetach() { }
-    open fun onCreate(savedInstanceState: android.os.Bundle?) { }
+    internal var lifecycleEvents: ArrayList<String> = ArrayList()
+    open fun onAttach(activity: android.app.Activity?) { activityValue = activity; lifecycleEvents.add("attach") }
+    open fun onDetach() { lifecycleEvents.add("detach") }
+    open fun onCreate(savedInstanceState: android.os.Bundle?) { created = true; lifecycleEvents.add("create") }
     open fun onCreateView(inflater: android.view.LayoutInflater, container: android.view.ViewGroup?, savedInstanceState: android.os.Bundle?): android.view.View? = null
-    open fun onViewCreated(view: android.view.View, savedInstanceState: android.os.Bundle?) { }
-    open fun onActivityCreated(savedInstanceState: android.os.Bundle?) { }
-    open fun onStart() { }
-    open fun onResume() { }
-    open fun onPause() { }
-    open fun onStop() { }
-    open fun onDestroyView() { }
-    open fun onDestroy() { }
-    open fun onSaveInstanceState(outState: android.os.Bundle) { }
+    open fun onViewCreated(view: android.view.View, savedInstanceState: android.os.Bundle?) { lifecycleEvents.add("viewCreated") }
+    open fun onActivityCreated(savedInstanceState: android.os.Bundle?) { lifecycleEvents.add("activityCreated") }
+    open fun onStart() { started = true; lifecycleEvents.add("start") }
+    open fun onResume() { resumed = true; lifecycleEvents.add("resume") }
+    open fun onPause() { resumed = false; lifecycleEvents.add("pause") }
+    open fun onStop() { started = false; lifecycleEvents.add("stop") }
+    open fun onDestroyView() { lifecycleEvents.add("destroyView") }
+    open fun onDestroy() { created = false; lifecycleEvents.add("destroy") }
+    open fun onSaveInstanceState(outState: android.os.Bundle) { lifecycleEvents.add("saveState") }
     open fun getActivity(): android.app.Activity? = activityValue
     open fun getView(): android.view.View? = viewValue
     open fun getTag(): String? = tagValue
@@ -195,14 +217,18 @@ open class FragmentManager {
     private val lifecycleCallbacks: ArrayList<Any?> = ArrayList()
     open fun registerFragmentLifecycleCallbacks(cb: FragmentLifecycleCallbacks?, recursive: Boolean) { if (cb != null) lifecycleCallbacks.add(cb) }
     open fun unregisterFragmentLifecycleCallbacks(cb: FragmentLifecycleCallbacks?) { lifecycleCallbacks.remove(cb) }
-    open fun addOnBackStackChangedListener(l: Any?) { }
-    open fun removeOnBackStackChangedListener(l: Any?) { }
-    open fun popBackStack(): Boolean = false
-    open fun popBackStackImmediate(): Boolean = false
-    open fun getBackStackEntryCount(): Int = 0
-    open fun isStateSaved(): Boolean = false
-    open fun putFragment(b: android.os.Bundle, key: String, fragment: android.app.Fragment) { }
-    open fun getFragment(b: android.os.Bundle, key: String): android.app.Fragment? = null
+    private val backStackListeners = java.util.ArrayList<Any?>()
+    private var backStackCount: Int = 0
+    private var stateSaved: Boolean = false
+    private val savedFragmentKeys = java.util.HashMap<String, android.app.Fragment>()
+    open fun addOnBackStackChangedListener(l: Any?) { if (l != null && !backStackListeners.contains(l)) backStackListeners.add(l) }
+    open fun removeOnBackStackChangedListener(l: Any?) { backStackListeners.remove(l) }
+    open fun popBackStack(): Boolean { if (backStackCount <= 0) return false; backStackCount -= 1; return true }
+    open fun popBackStackImmediate(): Boolean = popBackStack()
+    open fun getBackStackEntryCount(): Int = backStackCount
+    open fun isStateSaved(): Boolean = stateSaved
+    open fun putFragment(b: android.os.Bundle, key: String, fragment: android.app.Fragment) { savedFragmentKeys[key] = fragment }
+    open fun getFragment(b: android.os.Bundle, key: String): android.app.Fragment? = savedFragmentKeys[key]
     internal fun add(f: android.app.Fragment, tag: String?, containerId: Int) {
         f.managerValue = this
         f.activityValue = activityValue
@@ -362,13 +388,19 @@ open class GrammaticalInflectionManager {
 }
 
 open class KeyguardManager {
+    private var lockedValue: Boolean = false
+    private var secureValue: Boolean = false
+    private var deviceLockedValue: Boolean = false
+    private var deviceSecureValue: Boolean = false
     constructor()
-    open fun isKeyguardLocked(): Boolean = false
-    open fun isKeyguardSecure(): Boolean = false
-    open fun inKeyguardRestrictedInputMode(): Boolean = false
-    open fun isDeviceLocked(): Boolean = false
-    open fun isDeviceSecure(): Boolean = false
-    open fun newKeyguardLock(tag: String?): Any? = null
+    open fun setLocked(v: Boolean) { lockedValue = v; deviceLockedValue = v }
+    open fun setSecure(v: Boolean) { secureValue = v; deviceSecureValue = v }
+    open fun isKeyguardLocked(): Boolean = lockedValue
+    open fun isKeyguardSecure(): Boolean = secureValue
+    open fun inKeyguardRestrictedInputMode(): Boolean = lockedValue
+    open fun isDeviceLocked(): Boolean = deviceLockedValue
+    open fun isDeviceSecure(): Boolean = deviceSecureValue
+    open fun newKeyguardLock(tag: String?): Any? = Any()
 }
 
 open class LocaleManager {
@@ -385,7 +417,11 @@ open class NotificationChannel {
     private var allowBubblesValue: Boolean = false
     constructor(id: String?, name: CharSequence?, importance: Int) { idValue = id ?: ""; nameValue = name ?: ""; importanceValue = importance }
     open fun canBubble(): Boolean = allowBubblesValue
-    open fun canBypassDnd(): Boolean = false
+    private var bypassDndValue: Boolean = false
+    private var conversationIdValue: String = ""
+    private var parentChannelIdValue: String = ""
+    private var importantConversationValue: Boolean = false
+    open fun canBypassDnd(): Boolean = bypassDndValue
     private var lightsValue: Boolean = false
     private var vibrationValue: Boolean = false
     private var showBadgeValue: Boolean = true
@@ -401,7 +437,7 @@ open class NotificationChannel {
     open fun getSound(): android.net.Uri? = soundValue
     open fun getVibrationPattern(): LongArray? = vibrationPatternValue
     open fun getAudioAttributes(): android.media.AudioAttributes = Stub.make("Landroid/media/AudioAttributes;", 2) as android.media.AudioAttributes
-    open fun getConversationId(): String = ""
+    open fun getConversationId(): String = conversationIdValue
     private var descriptionValue: String = ""
     private var groupValue: String? = null
     open fun getDescription(): String = descriptionValue
@@ -410,9 +446,9 @@ open class NotificationChannel {
     open fun getImportance(): Int = importanceValue
     open fun getLockscreenVisibility(): Int = lockscreenVisibilityValue
     open fun getName(): CharSequence = nameValue
-    open fun getParentChannelId(): String = ""
-    open fun isImportantConversation(): Boolean = false
-    open fun setConversationId(ljavalangstring: String, ljavalangstring2: String): Unit { }
+    open fun getParentChannelId(): String = parentChannelIdValue
+    open fun isImportantConversation(): Boolean = importantConversationValue
+    open fun setConversationId(parentChannelId: String?, conversationId: String?) { parentChannelIdValue = parentChannelId ?: ""; conversationIdValue = conversationId ?: "" }
     open fun setDescription(ljavalangstring: String): Unit { descriptionValue = ljavalangstring ?: "" }
     open fun setGroup(ljavalangstring: String): Unit { groupValue = ljavalangstring }
     open fun setLightColor(i: Int): Unit { lightColorValue = i }

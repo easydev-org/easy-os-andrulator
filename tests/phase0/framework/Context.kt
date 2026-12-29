@@ -185,8 +185,12 @@ open class Context {
     }
 
     external fun createServiceObject(desc: String): Any?
-    fun registerComponentCallbacks(cb: ComponentCallbacks) { }
-    fun unregisterComponentCallbacks(cb: ComponentCallbacks) { }
+    private val componentCallbacksList = ArrayList<ComponentCallbacks>()
+    fun registerComponentCallbacks(cb: ComponentCallbacks) { if (!componentCallbacksList.contains(cb)) componentCallbacksList.add(cb) }
+    fun unregisterComponentCallbacks(cb: ComponentCallbacks) { componentCallbacksList.remove(cb) }
+    internal fun dispatchLowMemory() { for (cb in ArrayList(componentCallbacksList)) { try { cb.onLowMemory() } catch (e: Throwable) { } } }
+    internal fun dispatchTrimMemory(level: Int) { for (cb in ArrayList(componentCallbacksList)) { try { (cb as? ComponentCallbacks2)?.onTrimMemory(level) } catch (e: Throwable) { } } }
+    internal fun dispatchConfigurationChanged(config: android.content.res.Configuration) { for (cb in ArrayList(componentCallbacksList)) { try { cb.onConfigurationChanged(config) } catch (e: Throwable) { } } }
     fun getContentResolver(): ContentResolver = ContentResolver()
     open fun getDisplay(): android.view.Display = android.view.Display()
     private var classLoaderValue: ClassLoader? = null
@@ -202,7 +206,7 @@ open class Context {
     // process, so a permission check for our own pid/uid is granted (matches the
     // previous Activity.checkPermission default; checkSelfPermission remains the
     // API for runtime permission state).
-    open fun checkPermission(perm: String?, pid: Int, uid: Int): Int = 0
+    open fun checkPermission(perm: String?, pid: Int, uid: Int): Int = if (perm == null || nativeCheckPermission(packageName, perm) == 0) 0 else -1
     open fun isUiContext(): Boolean = true
     private val receivers = ArrayList<Any?>()
     open fun registerReceiver(receiver: Any?, filter: Any?): android.content.Intent? { if (receiver != null) receivers.add(receiver); return null }
@@ -229,10 +233,47 @@ open class Context {
     }
     open fun startActivity(intent: Intent) { }
     open fun startActivity(intent: Intent, options: Bundle?) { startActivity(intent) }
-    fun sendBroadcast(intent: Intent) { }
-    fun sendBroadcast(intent: Intent, receiverPermission: String?) { }
+    internal val sentBroadcasts = ArrayList<Intent>()
+    fun sendBroadcast(intent: Intent) { sentBroadcasts.add(intent) }
+    fun sendBroadcast(intent: Intent, receiverPermission: String?) { sentBroadcasts.add(intent) }
     fun getMainExecutor(): java.util.concurrent.Executor = java.util.concurrent.Executors.newSingleThreadExecutor()
-    fun getSystemServiceName(serviceClass: Class<*>): String? = null
+    fun getSystemServiceName(serviceClass: Class<*>): String? = when (serviceClass.name) {
+        "android.view.WindowManager" -> "window"
+        "android.view.LayoutInflater" -> "layout_inflater"
+        "android.app.ActivityManager" -> "activity"
+        "android.app.NotificationManager" -> "notification"
+        "android.app.AlarmManager" -> "alarm"
+        "android.app.KeyguardManager" -> "keyguard"
+        "android.app.AppOpsManager" -> "appops"
+        "android.content.ClipboardManager" -> "clipboard"
+        "android.content.pm.PackageManager" -> "package"
+        "android.content.pm.ShortcutManager" -> "shortcut"
+        "android.content.pm.LauncherApps" -> "launcherapps"
+        "android.hardware.input.InputManager" -> "input"
+        "android.hardware.SensorManager" -> "sensor"
+        "android.hardware.Camera" -> "camera"
+        "android.location.LocationManager" -> "location"
+        "android.telephony.TelephonyManager" -> "phone"
+        "android.view.inputmethod.InputMethodManager" -> "input_method"
+        "android.view.accessibility.AccessibilityManager" -> "accessibility"
+        "android.net.ConnectivityManager" -> "connectivity"
+        "android.net.wifi.WifiManager" -> "wifi"
+        "android.os.VibratorManager" -> "vibrator_manager"
+        "android.os.PowerManager" -> "power"
+        "android.media.AudioManager" -> "audio"
+        "android.media.session.MediaSessionManager" -> "media_session"
+        "android.app.UiModeManager" -> "uimode"
+        "android.os.UserManager" -> "user"
+        "android.os.StorageManager" -> "storage"
+        "android.content.RestrictionsManager" -> "restrictions"
+        "android.app.role.RoleManager" -> "role"
+        "android.nfc.NfcManager" -> "nfc"
+        "android.bluetooth.BluetoothManager" -> "bluetooth"
+        "android.net.NetworkStatsManager" -> "netstats"
+        "android.app.job.JobScheduler" -> "jobscheduler"
+        "android.view.DisplayManager" -> "display"
+        else -> null
+    }
     open fun getDatabasePath(name: String): java.io.File = java.io.File(getDatabasePathPath(name))
     open fun openOrCreateDatabase(name: String, mode: Int, factory: Any?): Any =
         android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(getDatabasePathPath(name), null)
@@ -366,7 +407,7 @@ open class Context {
         if (dot >= 0) return comp
         return null
     }
-    fun getObbDir(): Any? = null
+    fun getObbDir(): java.io.File = java.io.File("/data/user/0/" + packageName + "/Android/obb")
     fun createDeviceProtectedStorageContext(): Context = this
     fun createConfigurationContext(overrideConfiguration: android.content.res.Configuration): Context {
         // Android returns a distinct context with resources for the override
@@ -376,7 +417,8 @@ open class Context {
         return Context(this, false)
     }
     fun createDisplayContext(display: android.view.Display): Context = this
-    fun isDeviceProtectedStorage(): Boolean = false
+    private var deviceProtectedStorageValue: Boolean = false
+    fun isDeviceProtectedStorage(): Boolean = deviceProtectedStorageValue
     private var themeValue: android.content.res.Resources.Theme? = null
     private var themeResId: Int = 0
     private var manifestThemeId: Int = 0
@@ -455,7 +497,8 @@ open class ContextWrapper(base: Context?) : Context(base) {
         if (!d.exists()) d.mkdirs()
         return d
     }
-    open fun isRestricted(): Boolean = false
+    private var restrictedValue: Boolean = false
+    open fun isRestricted(): Boolean = restrictedValue
     open fun checkCallingOrSelfPermission(permission: String?): Int = checkSelfPermission(permission ?: "")
     open fun getBaseContext(): Context? = baseValue
     fun setBaseContext(base: Context?) { baseValue = base; if (base != null) { packageName = base.packageName; applicationContext = base.applicationContext } }

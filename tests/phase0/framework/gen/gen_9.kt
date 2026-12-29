@@ -3,21 +3,24 @@ package android.content
 import andru.stub.Stub
 
 open class BroadcastReceiver {
+    private var lastLifecycleEvent: String = ""
+    private var lastLifecycleActivity: android.app.Activity? = null
     constructor()
-    open fun onActivityPreCreated(activity: android.app.Activity?, savedInstanceState: android.os.Bundle?) { }
-    open fun onActivityPostCreated(activity: android.app.Activity?, savedInstanceState: android.os.Bundle?) { }
-    open fun onActivityPreStarted(activity: android.app.Activity?) { }
-    open fun onActivityPostStarted(activity: android.app.Activity?) { }
-    open fun onActivityPreResumed(activity: android.app.Activity?) { }
-    open fun onActivityPostResumed(activity: android.app.Activity?) { }
-    open fun onActivityPrePaused(activity: android.app.Activity?) { }
-    open fun onActivityPostPaused(activity: android.app.Activity?) { }
-    open fun onActivityPreStopped(activity: android.app.Activity?) { }
-    open fun onActivityPostStopped(activity: android.app.Activity?) { }
-    open fun onActivityPreSaveInstanceState(activity: android.app.Activity?, outState: android.os.Bundle?) { }
-    open fun onActivityPostSaveInstanceState(activity: android.app.Activity?, outState: android.os.Bundle?) { }
-    open fun onActivityPreDestroyed(activity: android.app.Activity?) { }
-    open fun onActivityPostDestroyed(activity: android.app.Activity?) { }
+    open fun onActivityPreCreated(activity: android.app.Activity?, savedInstanceState: android.os.Bundle?) { lastLifecycleEvent = "preCreated"; lastLifecycleActivity = activity }
+    open fun onActivityPostCreated(activity: android.app.Activity?, savedInstanceState: android.os.Bundle?) { lastLifecycleEvent = "postCreated"; lastLifecycleActivity = activity }
+    open fun onActivityPreStarted(activity: android.app.Activity?) { lastLifecycleEvent = "preStarted"; lastLifecycleActivity = activity }
+    open fun onActivityPostStarted(activity: android.app.Activity?) { lastLifecycleEvent = "postStarted"; lastLifecycleActivity = activity }
+    open fun onActivityPreResumed(activity: android.app.Activity?) { lastLifecycleEvent = "preResumed"; lastLifecycleActivity = activity }
+    open fun onActivityPostResumed(activity: android.app.Activity?) { lastLifecycleEvent = "postResumed"; lastLifecycleActivity = activity }
+    open fun onActivityPrePaused(activity: android.app.Activity?) { lastLifecycleEvent = "prePaused"; lastLifecycleActivity = activity }
+    open fun onActivityPostPaused(activity: android.app.Activity?) { lastLifecycleEvent = "postPaused"; lastLifecycleActivity = activity }
+    open fun onActivityPreStopped(activity: android.app.Activity?) { lastLifecycleEvent = "preStopped"; lastLifecycleActivity = activity }
+    open fun onActivityPostStopped(activity: android.app.Activity?) { lastLifecycleEvent = "postStopped"; lastLifecycleActivity = activity }
+    open fun onActivityPreSaveInstanceState(activity: android.app.Activity?, outState: android.os.Bundle?) { lastLifecycleEvent = "preSave"; lastLifecycleActivity = activity }
+    open fun onActivityPostSaveInstanceState(activity: android.app.Activity?, outState: android.os.Bundle?) { lastLifecycleEvent = "postSave"; lastLifecycleActivity = activity }
+    open fun onActivityPreDestroyed(activity: android.app.Activity?) { lastLifecycleEvent = "preDestroyed"; lastLifecycleActivity = activity }
+    open fun onActivityPostDestroyed(activity: android.app.Activity?) { lastLifecycleEvent = "postDestroyed"; lastLifecycleActivity = activity }
+    internal fun getLastLifecycleEvent(): String = lastLifecycleEvent
 }
 
 open class ClipData {

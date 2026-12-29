@@ -74,11 +74,19 @@ open class ActivityManager(private val context: Context?) {
     }
     fun getMemoryInfo(outInfo: MemoryInfo) { outInfo.read() }
     fun getProcessMemoryInfo(pids: IntArray): Array<Any?> = Array<Any?>(pids.size) { null }
-    fun killBackgroundProcesses(packageName: String) { }
-    fun restartPackage(packageName: String) { }
-    fun isLowRamDevice(): Boolean = false
-    fun isBackgroundRestricted(): Boolean = false
-    fun setProcessStateSummary(state: ByteArray?) { }
+    private var lowRamValue: Boolean = false
+    private var backgroundRestrictedValue: Boolean = false
+    private var processStateSummary: ByteArray? = null
+    internal val killedPackages = ArrayList<String>()
+    internal val restartedPackages = ArrayList<String>()
+    fun killBackgroundProcesses(packageName: String) { killedPackages.add(packageName) }
+    fun restartPackage(packageName: String) { restartedPackages.add(packageName) }
+    fun isLowRamDevice(): Boolean = lowRamValue
+    fun setLowRamDevice(v: Boolean) { lowRamValue = v }
+    fun isBackgroundRestricted(): Boolean = backgroundRestrictedValue
+    fun setBackgroundRestricted(v: Boolean) { backgroundRestrictedValue = v }
+    fun setProcessStateSummary(state: ByteArray?) { processStateSummary = state }
+    fun getProcessStateSummary(): ByteArray? = processStateSummary
     fun getMemoryClass(): Int = 256
     fun getLargeMemoryClass(): Int = 512
     fun getDeviceConfigurationInfo(): android.content.pm.ConfigurationInfo = android.content.pm.ConfigurationInfo()

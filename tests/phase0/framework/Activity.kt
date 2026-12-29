@@ -8,6 +8,28 @@ import android.view.ViewRootImpl
 import android.view.Window
 
 open class Activity : android.view.ContextThemeWrapper(), Window.Callback, android.view.LayoutInflater.Factory2 {
+    private var callingPackageValue: String? = null
+    private var callingActivityValue: android.content.ComponentName? = null
+    private var lastNonConfigurationInstanceValue: Any? = null
+    private var changingConfigurationsValue: Boolean = false
+    private var multiWindowModeValue: Boolean = false
+    private var pictureInPictureModeValue: Boolean = false
+    private var voiceInteractionValue: Boolean = false
+    private var voiceInteractionRootValue: Boolean = false
+    private var optionsMenuCreated: Boolean = false
+    private var lastOptionsMenuItem: Any? = null
+    private var lastPanelMenu: Any? = null
+    private var lastPanelView: View? = null
+    private var lastActivityResult: IntArray? = null
+    private var contentChangedCount: Int = 0
+    private var lastKeyDownCode: Int = -1
+    private var lastKeyUpCode: Int = -1
+    private var lastBackPressed: Boolean = false
+    private var lastNewIntent: Intent? = null
+    private var actionBarValue: android.app.ActionBar? = null
+    private var parentActivityIntentValue: Intent? = null
+    private var attachedToWindow: Boolean = false
+    private var destroyedFlag: Boolean = false
     private var contentViewValue: View? = null
     private var windowValue: Window = Window()
     var rootView: ViewRootImpl? = null
@@ -51,12 +73,12 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
     open fun onResume() { }
     open fun onPause() { }
     open fun onStop() { }
-    open fun onDestroy() { }
+    open fun onDestroy() { destroyed = true; destroyedFlag = true }
     open fun onRestart() { }
     open fun onPostCreate(savedInstanceState: Bundle?) { }
     open fun onPostResume() { }
-    open fun onAttachedToWindow() { }
-    open fun onDetachedFromWindow() { }
+    open fun onAttachedToWindow() { attachedToWindow = true }
+    open fun onDetachedFromWindow() { attachedToWindow = false }
     open fun onSaveInstanceState(outState: Bundle?) {
         if (outState == null) return
         try {
@@ -66,7 +88,7 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
             outState.putSparseParcelableArray(VIEW_STATE_KEY, sparse)
         } catch (e: Throwable) { }
     }
-    open fun onNewIntent(intent: Intent) { setIntent(intent) }
+    open fun onNewIntent(intent: Intent) { lastNewIntent = intent; setIntent(intent) }
     open fun onBackPressed() {
         val cb = onBackPressedCallback
         if (cb != null) { cb.run(); return }
@@ -77,22 +99,22 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
     open fun setTaskDescription(taskDescription: android.app.ActivityManager.TaskDescription?) { taskDescriptionValue = taskDescription }
     open fun getTaskDescription(): android.app.ActivityManager.TaskDescription? = taskDescriptionValue
     open fun recreate() { }
-    open fun isInPictureInPictureMode(): Boolean = false
-    open fun isInMultiWindowMode(): Boolean = false
+    open fun isInPictureInPictureMode(): Boolean = pictureInPictureModeValue
+    open fun isInMultiWindowMode(): Boolean = multiWindowModeValue
     open fun registerForContextMenu(view: View?) { }
     open fun getPreferences(mode: Int): android.content.SharedPreferences = getSharedPreferences(javaClass.name, mode)
     open fun setPictureInPictureParams(params: android.app.PictureInPictureParams?) { }
     open fun onUserLeaveHint() { }
     open fun onTitleChanged(title: CharSequence?, color: Int) { titleValue = title ?: "" }
-    open fun invalidateOptionsMenu() { }
-    open fun onCreatePanelMenu(featureId: Int, menu: android.view.Menu?): Boolean = false
-    open fun onCreatePanelView(featureId: Int): View? = null
+    open fun invalidateOptionsMenu() { optionsMenuCreated = false }
+    open fun onCreatePanelMenu(featureId: Int, menu: android.view.Menu?): Boolean { lastPanelMenu = menu; return false }
+    open fun onCreatePanelView(featureId: Int): View? { lastPanelView = null; return null }
     open fun onPreparePanel(featureId: Int, view: View?, menu: android.view.Menu?): Boolean = false
     open fun overrideActivityTransition(overrideType: Int, enterAnim: Int, exitAnim: Int) { }
     open fun overrideActivityTransition(overrideType: Int, enterAnim: Int, exitAnim: Int, backgroundColor: Int) { }
     fun setVolumeControlStream(streamType: Int) { volumeControlStreamValue = streamType }
     fun getVolumeControlStream(): Int = volumeControlStreamValue
-    open fun onContentChanged() { }
+    open fun onContentChanged() { contentChangedCount += 1 }
     open fun onRestoreInstanceState(savedInstanceState: Bundle?) {
         if (savedInstanceState == null) return
         try {
@@ -104,10 +126,10 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
     open fun onSaveInstanceState2(outState: Bundle?) { }
     open fun onCreateDialog(id: Int): android.app.Dialog = android.app.Dialog(this)
     open fun onPrepareDialog(id: Int, dialog: android.app.Dialog?) { }
-    open fun onCreateOptionsMenu(menu: Any?): Boolean = false
-    open fun onOptionsItemSelected(item: Any?): Boolean = false
+    open fun onCreateOptionsMenu(menu: Any?): Boolean { optionsMenuCreated = true; lastPanelMenu = menu; return false }
+    open fun onOptionsItemSelected(item: Any?): Boolean { lastOptionsMenuItem = item; return false }
     open fun onTouchEvent(event: android.view.MotionEvent): Boolean = false
-    open fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean = false
+    open fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean { lastKeyDownCode = keyCode; return false }
     open fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
         val v = contentViewValue
         if (v != null) return v.dispatchTouchEvent(event)
@@ -204,8 +226,8 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
     // single-activity sandbox has no back stack of prior tasks.
     fun isTaskRoot(): Boolean = true
     fun isChild(): Boolean = false
-    fun isVoiceInteraction(): Boolean = false
-    fun isVoiceInteractionRoot(): Boolean = false
+    fun isVoiceInteraction(): Boolean = voiceInteractionValue
+    fun isVoiceInteractionRoot(): Boolean = voiceInteractionRootValue
     fun isEmbedded(): Boolean = false
     fun isDestroyed(): Boolean = destroyed
     internal fun setDestroyed(v: Boolean) { destroyed = v }
@@ -234,11 +256,11 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
     fun getIntent(): Intent = intentValue
     fun getComponentName(): android.content.ComponentName = android.content.ComponentName(packageName, javaClass.name)
     fun getTitle(): CharSequence = titleValue
-    fun getLastNonConfigurationInstance(): Any? = null
+    fun getLastNonConfigurationInstance(): Any? = lastNonConfigurationInstanceValue
     fun getCurrentFocus(): View? = windowValue.getCurrentFocus()
-    fun getParentActivityIntent(): Intent? = null
-    fun getCallingActivity(): android.content.ComponentName? = null
-    fun getCallingPackage(): String? = null
+    fun getParentActivityIntent(): Intent? = parentActivityIntentValue
+    fun getCallingActivity(): android.content.ComponentName? = callingActivityValue
+    fun getCallingPackage(): String? = callingPackageValue
     fun setIntent(i: Intent) { intentValue = i }
     fun getWindow(): Window = windowValue
     fun getWindowManager(): android.view.WindowManager = windowManagerInstance()
@@ -360,10 +382,10 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
     }
     fun managedQuery(uri: android.net.Uri?, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?, cancellationSignal: android.os.CancellationSignal?): android.database.Cursor? =
         managedQuery(uri, projection, selection, selectionArgs, sortOrder)
-    fun getActionBar(): android.app.ActionBar? = null
+    fun getActionBar(): android.app.ActionBar? = actionBarValue
     fun requestWindowFeature(feature: Int): Boolean = true
     fun overridePendingTransition(a: Int, b: Int) { }
-    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) { }
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) { lastActivityResult = intArrayOf(requestCode, resultCode) }
     fun requestPermissions(permissions: Array<String>, requestCode: Int) {
         val results = IntArray(permissions.size)
         for (i in 0 until permissions.size) {
@@ -380,7 +402,7 @@ open class Activity : android.view.ContextThemeWrapper(), Window.Callback, andro
     fun unregisterActivityLifecycleCallbacks(cb: Application.ActivityLifecycleCallbacks?) {
         if (cb != null) getApplication().unregisterActivityLifecycleCallbacks(cb)
     }
-    fun isChangingConfigurations(): Boolean = false
+    fun isChangingConfigurations(): Boolean = changingConfigurationsValue
     private var fragmentManagerValue: android.app.FragmentManager? = null
     fun getFragmentManager(): android.app.FragmentManager {
         var fm = fragmentManagerValue

@@ -90,11 +90,15 @@ open class AlertDialog : Dialog, DialogInterface {
         else -> null
     }
     open fun getListView(): ListView? = listView
-    open fun setIcon(i: Int) { }
-    open fun setIcon(d: android.graphics.drawable.Drawable?) { }
-    open fun setIconAttribute(i: Int) { }
-    open fun setInverseBackgroundForced(b: Boolean) { }
-    open fun setCustomTitle(v: View?) { }
+    private var iconDrawable: android.graphics.drawable.Drawable? = null
+    private var iconAttribute: Int = 0
+    private var inverseBackgroundForced: Boolean = false
+    private var customTitleView: View? = null
+    open fun setIcon(i: Int) { iconDrawable = contextValue?.resources?.getDrawable(i, contextValue?.getTheme()) }
+    open fun setIcon(d: android.graphics.drawable.Drawable?) { iconDrawable = d }
+    open fun setIconAttribute(i: Int) { iconAttribute = i }
+    open fun setInverseBackgroundForced(b: Boolean) { inverseBackgroundForced = b }
+    open fun setCustomTitle(v: View?) { customTitleView = v }
 
     private fun ensureButton(existing: Button?, text: CharSequence?, listener: DialogInterface.OnClickListener?, which: Int): Button {
         var b = existing

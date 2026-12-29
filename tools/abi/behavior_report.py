@@ -33,7 +33,8 @@ HOOK_PREFIXES = ("onViewAdded", "onViewRemoved", "onVisibilityChanged", "onFinis
                  "onCreate(", "onStart", "onResume", "onPause", "onStop", "onDestroy",
                  "onActivityCreated", "onAttach", "onDetach", "onViewCreated",
                  "onWindowFocusChanged", "onConfigurationChanged", "requestApplyInsets",
-                 "invalidateOutline", "onSaveInstanceState", "onRestoreInstanceState", "onTextChanged")
+                 "invalidateOutline", "onSaveInstanceState", "onRestoreInstanceState", "onTextChanged",
+                 "onRequestPermissionsResult")
 
 
 def is_hook(key):

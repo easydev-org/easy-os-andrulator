@@ -9,12 +9,13 @@ open class NotificationManager(private val context: Context?) {
 
     fun notify(id: Int, notification: Any?) {
         val text = notification?.toString() ?: ("notif#" + id)
-        posted.add(text)
+        posted.add(text); activeIds[id] = text
         nativeNotify(context?.packageName ?: "app", text)
     }
     fun notify(tag: String?, id: Int, notification: Any?) { notify(id, notification) }
-    fun cancel(id: Int) { }
-    fun cancel(tag: String?, id: Int) { }
+    private val activeIds = LinkedHashMap<Int, String>()
+    fun cancel(id: Int) { activeIds.remove(id) }
+    fun cancel(tag: String?, id: Int) { activeIds.remove(id) }
     fun cancelAll() { posted.clear() }
     fun getPosted(): ArrayList<String> = posted
     private val channels: ArrayList<String> = ArrayList()
@@ -27,13 +28,15 @@ open class NotificationManager(private val context: Context?) {
     private val channelGroups: LinkedHashMap<String, Any> = LinkedHashMap()
     fun createNotificationChannelGroup(group: android.app.NotificationChannelGroup?) { if (group != null) { try { channelGroups[group.getId()] = group } catch (e: Throwable) { } } }
     fun createNotificationChannelGroups(groups: MutableList<android.app.NotificationChannelGroup>?) { if (groups != null) for (g in groups) createNotificationChannelGroup(g) }
-    fun deleteNotificationChannelGroup(groupId: String?) { }
-    fun getNotificationChannelGroup(groupId: String?): Any? = null
+    fun deleteNotificationChannelGroup(groupId: String?) { if (groupId != null) channelGroups.remove(groupId) }
+    fun getNotificationChannelGroup(groupId: String?): Any? = if (groupId == null) null else channelGroups[groupId]
     fun getNotificationChannelGroups(): MutableList<Any?> = ArrayList()
     fun getActiveNotifications(): Array<Any?> = emptyArray()
     fun areNotificationsEnabled(): Boolean = true
-    fun isNotificationListenerAccessGranted(component: android.content.ComponentName?): Boolean = false
-    fun isNotificationPolicyAccessGranted(): Boolean = false
+    private var listenerAccessGranted: Boolean = false
+    private var policyAccessGranted: Boolean = false
+    fun isNotificationListenerAccessGranted(component: android.content.ComponentName?): Boolean = listenerAccessGranted
+    fun isNotificationPolicyAccessGranted(): Boolean = policyAccessGranted
     fun notify(tag: String?, id: Int, notification: android.app.Notification?) { notify(id, notification) }
     companion object {
         @JvmField val IMPORTANCE_NONE = 0

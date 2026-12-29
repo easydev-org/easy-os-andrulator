@@ -19,16 +19,24 @@ open class Service : Context() {
     open fun getApplication(): Application = ActivityThread.currentApplication()
     open fun onCreate() { created = true }
     open fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int { intentValue = intent; return START_STICKY }
+    private var foregroundId: Int = 0
+    private var foregroundNotification: Notification? = null
+    private var foregroundActive: Boolean = false
+    private var foregroundFlags: Int = 0
+    private var lastUnbound: Boolean = false
+    private var rebindCount: Int = 0
+    private var taskRemovedIntent: Intent? = null
+    private var dumpCount: Int = 0
     open fun onBind(intent: Intent?): IBinder? = null
-    open fun onRebind(intent: Intent?) { }
-    open fun onUnbind(intent: Intent?): Boolean = false
-    open fun onDestroy() { destroyed = true }
-    open fun onTaskRemoved(rootIntent: Intent?) { }
-    open fun dump(fd: java.io.FileDescriptor?, writer: java.io.PrintWriter?, args: Array<String>?) { }
-    open fun startForeground(id: Int, notification: Notification?) { }
-    open fun startForeground(id: Int, notification: Notification?, type: Int) { }
-    open fun stopForeground(flags: Int) { }
-    open fun stopForeground(remove: Boolean) { }
+    open fun onRebind(intent: Intent?) { rebindCount += 1 }
+    open fun onUnbind(intent: Intent?): Boolean { lastUnbound = true; return false }
+    open fun onDestroy() { destroyed = true; foregroundActive = false }
+    open fun onTaskRemoved(rootIntent: Intent?) { taskRemovedIntent = rootIntent }
+    open fun dump(fd: java.io.FileDescriptor?, writer: java.io.PrintWriter?, args: Array<String>?) { dumpCount += 1 }
+    open fun startForeground(id: Int, notification: Notification?) { foregroundId = id; foregroundNotification = notification; foregroundActive = true }
+    open fun startForeground(id: Int, notification: Notification?, type: Int) { foregroundId = id; foregroundNotification = notification; foregroundActive = true }
+    open fun stopForeground(flags: Int) { foregroundFlags = flags; foregroundActive = false }
+    open fun stopForeground(remove: Boolean) { stopForeground(if (remove) 1 else 0) }
     fun stopSelf() { destroyed = true }
     fun stopSelf(startId: Int) { destroyed = true }
     fun getIntent(): Intent? = intentValue
