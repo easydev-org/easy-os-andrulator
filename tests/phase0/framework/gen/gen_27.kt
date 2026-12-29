@@ -55,55 +55,76 @@ open class GpsStatus {
 }
 
 open class Location {
+    private var accuracy = 0f; private var hasAccuracyFlag = false
+    private var altitude = 0.0; private var hasAltitudeFlag = false
+    private var bearing = 0f; private var hasBearingFlag = false
+    private var bearingAccuracy = 0f; private var hasBearingAccuracyFlag = false
+    private var elapsedRealtimeNanos = 0L; private var elapsedRealtimeUncertaintyNanos = 0.0
+    private var extras: android.os.Bundle = android.os.Bundle()
+    private var latitude = 0.0; private var longitude = 0.0
+    private var mslAltitudeAccuracy = 0f; private var mslAltitude = 0.0; private var hasMslAltitudeFlag = false; private var hasMslAltitudeAccuracyFlag = false
+    private var provider = ""
+    private var speed = 0f; private var speedAccuracy = 0f; private var hasSpeedFlag = false; private var hasSpeedAccuracyFlag = false
+    private var time = 0L
+    private var verticalAccuracy = 0f; private var hasVerticalAccuracyFlag = false
+    private var mock = false
     constructor()
-    open fun getAccuracy(): Float = 0f
-    open fun getAltitude(): Double = 0.0
-    open fun getBearing(): Float = 0f
-    open fun getBearingAccuracyDegrees(): Float = 0f
-    open fun getElapsedRealtimeNanos(): Long = 0L
-    open fun getElapsedRealtimeUncertaintyNanos(): Double = 0.0
-    open fun getExtras(): android.os.Bundle = Stub.make("Landroid/os/Bundle;", 2) as android.os.Bundle
-    open fun getLatitude(): Double = 0.0
-    open fun getLongitude(): Double = 0.0
-    open fun getMslAltitudeAccuracyMeters(): Float = 0f
-    open fun getMslAltitudeMeters(): Double = 0.0
-    open fun getProvider(): String = ""
-    open fun getSpeed(): Float = 0f
-    open fun getSpeedAccuracyMetersPerSecond(): Float = 0f
-    open fun getTime(): Long = 0L
-    open fun getVerticalAccuracyMeters(): Float = 0f
-    open fun hasAccuracy(): Boolean = false
-    open fun hasAltitude(): Boolean = false
-    open fun hasBearing(): Boolean = false
-    open fun hasBearingAccuracy(): Boolean = false
-    open fun hasMslAltitude(): Boolean = false
-    open fun hasMslAltitudeAccuracy(): Boolean = false
-    open fun hasSpeed(): Boolean = false
-    open fun hasSpeedAccuracy(): Boolean = false
-    open fun hasVerticalAccuracy(): Boolean = false
-    open fun isFromMockProvider(): Boolean = false
-    open fun removeBearingAccuracy(): Unit { }
-    open fun removeMslAltitude(): Unit { }
-    open fun removeMslAltitudeAccuracy(): Unit { }
-    open fun removeSpeedAccuracy(): Unit { }
-    open fun removeVerticalAccuracy(): Unit { }
-    open fun reset(): Unit { }
-    open fun setAccuracy(f: Float): Unit { }
-    open fun setAltitude(d: Double): Unit { }
-    open fun setBearing(f: Float): Unit { }
-    open fun setBearingAccuracyDegrees(f: Float): Unit { }
-    open fun setElapsedRealtimeNanos(j: Long): Unit { }
-    open fun setElapsedRealtimeUncertaintyNanos(d: Double): Unit { }
-    open fun setExtras(landroidosbundle: android.os.Bundle): Unit { }
-    open fun setLatitude(d: Double): Unit { }
-    open fun setLongitude(d: Double): Unit { }
-    open fun setMslAltitudeAccuracyMeters(f: Float): Unit { }
-    open fun setMslAltitudeMeters(d: Double): Unit { }
-    open fun setProvider(ljavalangstring: String): Unit { }
-    open fun setSpeed(f: Float): Unit { }
-    open fun setSpeedAccuracyMetersPerSecond(f: Float): Unit { }
-    open fun setTime(j: Long): Unit { }
-    open fun setVerticalAccuracyMeters(f: Float): Unit { }
+    open fun getAccuracy(): Float = accuracy
+    open fun getAltitude(): Double = altitude
+    open fun getBearing(): Float = bearing
+    open fun getBearingAccuracyDegrees(): Float = bearingAccuracy
+    open fun getElapsedRealtimeNanos(): Long = elapsedRealtimeNanos
+    open fun getElapsedRealtimeUncertaintyNanos(): Double = elapsedRealtimeUncertaintyNanos
+    open fun getExtras(): android.os.Bundle = extras
+    open fun getLatitude(): Double = latitude
+    open fun getLongitude(): Double = longitude
+    open fun getMslAltitudeAccuracyMeters(): Float = mslAltitudeAccuracy
+    open fun getMslAltitudeMeters(): Double = mslAltitude
+    open fun getProvider(): String = provider
+    open fun getSpeed(): Float = speed
+    open fun getSpeedAccuracyMetersPerSecond(): Float = speedAccuracy
+    open fun getTime(): Long = time
+    open fun getVerticalAccuracyMeters(): Float = verticalAccuracy
+    open fun hasAccuracy(): Boolean = hasAccuracyFlag
+    open fun hasAltitude(): Boolean = hasAltitudeFlag
+    open fun hasBearing(): Boolean = hasBearingFlag
+    open fun hasBearingAccuracy(): Boolean = hasBearingAccuracyFlag
+    open fun hasMslAltitude(): Boolean = hasMslAltitudeFlag
+    open fun hasMslAltitudeAccuracy(): Boolean = hasMslAltitudeAccuracyFlag
+    open fun hasSpeed(): Boolean = hasSpeedFlag
+    open fun hasSpeedAccuracy(): Boolean = hasSpeedAccuracyFlag
+    open fun hasVerticalAccuracy(): Boolean = hasVerticalAccuracyFlag
+    open fun isFromMockProvider(): Boolean = mock
+    open fun removeBearingAccuracy(): Unit { bearingAccuracy = 0f; hasBearingAccuracyFlag = false }
+    open fun removeMslAltitude(): Unit { mslAltitude = 0.0; hasMslAltitudeFlag = false }
+    open fun removeMslAltitudeAccuracy(): Unit { mslAltitudeAccuracy = 0f; hasMslAltitudeAccuracyFlag = false }
+    open fun removeSpeedAccuracy(): Unit { speedAccuracy = 0f; hasSpeedAccuracyFlag = false }
+    open fun removeVerticalAccuracy(): Unit { verticalAccuracy = 0f; hasVerticalAccuracyFlag = false }
+    open fun reset(): Unit {
+        accuracy = 0f; hasAccuracyFlag = false; altitude = 0.0; hasAltitudeFlag = false
+        bearing = 0f; hasBearingFlag = false; bearingAccuracy = 0f; hasBearingAccuracyFlag = false
+        elapsedRealtimeNanos = 0L; elapsedRealtimeUncertaintyNanos = 0.0; extras = android.os.Bundle()
+        latitude = 0.0; longitude = 0.0; mslAltitudeAccuracy = 0f; mslAltitude = 0.0
+        hasMslAltitudeFlag = false; hasMslAltitudeAccuracyFlag = false; provider = ""
+        speed = 0f; speedAccuracy = 0f; hasSpeedFlag = false; hasSpeedAccuracyFlag = false
+        time = 0L; verticalAccuracy = 0f; hasVerticalAccuracyFlag = false
+    }
+    open fun setAccuracy(f: Float): Unit { accuracy = f; hasAccuracyFlag = true }
+    open fun setAltitude(d: Double): Unit { altitude = d; hasAltitudeFlag = true }
+    open fun setBearing(f: Float): Unit { bearing = f; hasBearingFlag = true }
+    open fun setBearingAccuracyDegrees(f: Float): Unit { bearingAccuracy = f; hasBearingAccuracyFlag = true }
+    open fun setElapsedRealtimeNanos(j: Long): Unit { elapsedRealtimeNanos = j }
+    open fun setElapsedRealtimeUncertaintyNanos(d: Double): Unit { elapsedRealtimeUncertaintyNanos = d }
+    open fun setExtras(b: android.os.Bundle?): Unit { extras = b ?: android.os.Bundle() }
+    open fun setLatitude(d: Double): Unit { latitude = d }
+    open fun setLongitude(d: Double): Unit { longitude = d }
+    open fun setMslAltitudeAccuracyMeters(f: Float): Unit { mslAltitudeAccuracy = f; hasMslAltitudeAccuracyFlag = true }
+    open fun setMslAltitudeMeters(d: Double): Unit { mslAltitude = d; hasMslAltitudeFlag = true }
+    open fun setProvider(s: String?): Unit { provider = s ?: "" }
+    open fun setSpeed(f: Float): Unit { speed = f; hasSpeedFlag = true }
+    open fun setSpeedAccuracyMetersPerSecond(f: Float): Unit { speedAccuracy = f; hasSpeedAccuracyFlag = true }
+    open fun setTime(j: Long): Unit { time = j }
+    open fun setVerticalAccuracyMeters(f: Float): Unit { verticalAccuracy = f; hasVerticalAccuracyFlag = true }
 }
 
 open class LocationListener {

@@ -385,3 +385,19 @@ ABI surface 完成后，补充“行为可见性”和“交互场景回归”�
 | oracle compare（P1 双跑） | K-9 5/5、KeePass 4/4、AntennaPod 8/8、VLC 4/4 activity OK；Files/NewPipe 为系统权限/联网提示差异；Wikipedia 真机进入 onboarding 而我们是主界面（待对齐） |
 
 新工具：`tools/abi/coverage_trend.py`（覆盖率趋势门禁，已接入 `check_symbols.sh --all`）、`tools/abi/android_oracle.py`（真机 UI/截图 oracle + compare）。
+
+
+---
+
+## S10 — P3/P6：oracle 对齐与长尾包覆盖（2026-12-29）
+
+- **Wikipedia 首启对齐**：`startActivityForResult` 对同 App 目标立即启动（Android 语义），MainActivity 通过 `registerForActivityResult` 启动 `InitialOnboardingActivity`；真机 oracle compare 现为 activity=OK、texts 3/3。
+- **oracle compare**：K-9 5/5、KeePass 4/4、AntennaPod 8/8、VLC 4/4、Wikipedia 3/3；Files/NewPipe 仅剩系统权限/应用验证提示差异（accepted-system-ui-diff）。`ORACLE_COMPARE_PASS`。
+- **ViewGroup.dispatchFreezeSelfOnly/ThawSelfOnly** 修复递归（用 `super` 调用 self-only 保存/恢复）。
+- **P6 长尾包覆盖**：
+  - `android/media` 64.6% → **82.9%**（MediaPlayer/SoundPool/MediaMetadata/Rating/AudioManager/Image/ImageReader 真实状态）
+  - `android/webkit` 54.8% → **59.6%**（MimeTypeMap 扩展名表、CookieManager 按 host 存取、WebBackForwardList 历史）
+  - `android/hardware` 47.8% → **72.9%**（Camera.Parameters 全部 getter/setter 状态）
+  - `android/location` 28.6% → Location 全部字段/flag getter/setter 状态
+  - 总体框架实现覆盖率 78.62% → **79.92%**（real=8165 shallow=2052）
+- **门禁**：surface 100%（constants ok=16787）、20/20 ABI clients、behavior shallow=190 stub=0、coverage PASS、perf 14-APK PASS、scenario 14-APK PASS、oracle compare PASS。

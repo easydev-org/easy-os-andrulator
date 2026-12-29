@@ -3,10 +3,32 @@ package android.webkit
 import andru.stub.Stub
 
 open class MimeTypeMap {
-    constructor()
-    open fun getMimeTypeFromExtension(ljavalangstring: String): String = ""
+    private val extToMime = java.util.HashMap<String, String>()
+    private val mimeToExt = java.util.HashMap<String, String>()
+    constructor() {
+        for ((e, m) in DEFAULT_TYPES) { extToMime[e] = m; if (!mimeToExt.containsKey(m)) mimeToExt[m] = e }
+    }
+    open fun getMimeTypeFromExtension(ext: String?): String? {
+        val e = (ext ?: "").lowercase().removePrefix(".")
+        return extToMime[e]
+    }
+    open fun hasExtension(ext: String?): Boolean = getMimeTypeFromExtension(ext) != null
+    open fun getExtensionFromMimeType(mime: String?): String? = mimeToExt[(mime ?: "").lowercase()]
+    open fun hasMimeType(mime: String?): Boolean = mimeToExt.containsKey((mime ?: "").lowercase())
     companion object {
-        @JvmStatic fun getSingleton(): android.webkit.MimeTypeMap = Stub.make("Landroid/webkit/MimeTypeMap;", 3) as android.webkit.MimeTypeMap
+        private val instanceValue = MimeTypeMap()
+        private val DEFAULT_TYPES = listOf(
+            "txt" to "text/plain", "html" to "text/html", "htm" to "text/html", "css" to "text/css",
+            "js" to "application/javascript", "json" to "application/json", "xml" to "application/xml",
+            "png" to "image/png", "jpg" to "image/jpeg", "jpeg" to "image/jpeg", "gif" to "image/gif",
+            "webp" to "image/webp", "svg" to "image/svg+xml", "bmp" to "image/bmp", "ico" to "image/x-icon",
+            "mp3" to "audio/mpeg", "ogg" to "audio/ogg", "wav" to "audio/x-wav", "m4a" to "audio/mp4",
+            "mp4" to "video/mp4", "webm" to "video/webm", "mkv" to "video/x-matroska", "avi" to "video/x-msvideo",
+            "pdf" to "application/pdf", "zip" to "application/zip", "gz" to "application/gzip",
+            "apk" to "application/vnd.android.package-archive", "epub" to "application/epub+zip",
+            "ttf" to "font/ttf", "otf" to "font/otf", "woff" to "font/woff", "woff2" to "font/woff2"
+        )
+        @JvmStatic fun getSingleton(): android.webkit.MimeTypeMap = instanceValue
     }
 }
 
@@ -537,22 +559,48 @@ open class GeolocationPermissions {
 }
 
 open class CookieManager {
+    private var acceptCookieValue: Boolean = true
+    private var acceptThirdPartyValue: Boolean = true
+    private val cookies = java.util.LinkedHashMap<String, String>()
     constructor()
-    open fun setAcceptCookie(accept: Boolean) { }
-    open fun acceptCookie(): Boolean = true
-    open fun setAcceptThirdPartyCookies(webview: WebView?, accept: Boolean) { }
-    open fun acceptThirdPartyCookies(webview: WebView?): Boolean = true
-    open fun setCookie(url: String?, value: String?) { }
-    open fun setCookie(url: String?, value: String?, callback: ValueCallback<Boolean>?) { callback?.onReceiveValue(true) }
-    open fun getCookie(url: String?): String? = null
-    open fun removeAllCookies(callback: ValueCallback<Boolean>?) { callback?.onReceiveValue(true) }
-    open fun removeAllCookies() { }
-    open fun removeSessionCookies(callback: ValueCallback<Boolean>?) { callback?.onReceiveValue(true) }
-    open fun removeSessionCookies() { }
+    open fun setAcceptCookie(accept: Boolean) { acceptCookieValue = accept }
+    open fun acceptCookie(): Boolean = acceptCookieValue
+    open fun setAcceptThirdPartyCookies(webview: WebView?, accept: Boolean) { acceptThirdPartyValue = accept }
+    open fun acceptThirdPartyCookies(webview: WebView?): Boolean = acceptThirdPartyValue
+    open fun setCookie(url: String?, value: String?) {
+        if (!acceptCookieValue) return
+        val u = url ?: return
+        val host = hostKey(u)
+        if (value == null) { cookies.remove(host); return }
+        val existing = cookies[host]
+        if (existing.isNullOrEmpty()) cookies[host] = value
+        else {
+            val name = value.substringBefore("=", "").trim()
+            val parts = existing.split(";").filter { it.isNotBlank() && !(name.isNotEmpty() && it.trim().startsWith(name + "=")) }.toMutableList()
+            parts.add(value)
+            cookies[host] = parts.joinToString("; ")
+        }
+    }
+    open fun setCookie(url: String?, value: String?, callback: ValueCallback<Boolean>?) { setCookie(url, value); callback?.onReceiveValue(true) }
+    open fun getCookie(url: String?): String? {
+        val u = url ?: return null
+        return cookies[hostKey(u)]
+    }
+    private fun hostKey(url: String): String {
+        return try {
+            val h = java.net.URI(url).getHost()
+            if (h.isNullOrEmpty()) url else h.lowercase()
+        } catch (e: Throwable) { url.lowercase() }
+    }
+    open fun removeAllCookies(callback: ValueCallback<Boolean>?) { cookies.clear(); callback?.onReceiveValue(true) }
+    open fun removeAllCookies() { cookies.clear() }
+    open fun removeSessionCookies(callback: ValueCallback<Boolean>?) { cookies.clear(); callback?.onReceiveValue(true) }
+    open fun removeSessionCookies() { cookies.clear() }
     open fun flush() { }
     companion object {
-        @JvmStatic fun getInstance(): CookieManager = CookieManager()
-        @JvmStatic fun getInstance(context: android.content.Context?): CookieManager = CookieManager()
+        private val instanceValue = CookieManager()
+        @JvmStatic fun getInstance(): CookieManager = instanceValue
+        @JvmStatic fun getInstance(context: android.content.Context?): CookieManager = instanceValue
     }
 }
 
@@ -568,10 +616,20 @@ open class WebIconDatabase {
 }
 
 open class WebBackForwardList {
+    private val items = ArrayList<Any?>()
+    private var currentIndexValue: Int = -1
     constructor()
-    open fun getCurrentIndex(): Int = 0
-    open fun getSize(): Int = 0
-    open fun getItemAtIndex(index: Int): Any? = null
-    open fun getCurrentItem(): Any? = null
-    open fun clone(): WebBackForwardList = WebBackForwardList()
+    open fun getCurrentIndex(): Int = currentIndexValue
+    open fun getSize(): Int = items.size
+    open fun getItemAtIndex(index: Int): Any? = if (index in 0 until items.size) items[index] else null
+    open fun getCurrentItem(): Any? = if (currentIndexValue in 0 until items.size) items[currentIndexValue] else null
+    open fun clone(): WebBackForwardList {
+        val c = WebBackForwardList()
+        c.items.addAll(items); c.currentIndexValue = currentIndexValue
+        return c
+    }
+    internal fun addHistoryItem(item: Any?) {
+        if (currentIndexValue < items.size - 1) { while (items.size > currentIndexValue + 1) items.removeAt(items.size - 1) }
+        items.add(item); currentIndexValue = items.size - 1
+    }
 }

@@ -56,23 +56,36 @@ open class RingtoneManager(private val context: Context?) {
 /** Minimal SoundPool: loads/plays are accepted but produce no audio. */
 open class SoundPool {
     private var nextId: Int = 1
+    private var nextStreamId: Int = 1
+    private var loadCompleteListener: OnLoadCompleteListener? = null
+    private var released: Boolean = false
+    private val streamState = java.util.HashMap<Int, Int>()
+    private val streamVolume = java.util.HashMap<Int, Float>()
+    private val streamLoop = java.util.HashMap<Int, Int>()
+    private val streamRate = java.util.HashMap<Int, Float>()
+    private val streamPriority = java.util.HashMap<Int, Int>()
     constructor()
     constructor(maxStreams: Int, streamType: Int, srcQuality: Int)
-    fun load(path: String, priority: Int): Int { val id = nextId; nextId += 1; return id }
-    fun load(context: Context?, resId: Int, priority: Int): Int { val id = nextId; nextId += 1; return id }
-    fun load(afd: android.content.res.AssetFileDescriptor, priority: Int): Int { val id = nextId; nextId += 1; return id }
-    fun load(fd: java.io.FileDescriptor, offset: Long, length: Long, priority: Int): Int { val id = nextId; nextId += 1; return id }
-    fun play(soundID: Int, leftVolume: Float, rightVolume: Float, priority: Int, loop: Int, rate: Float): Int = 1
-    fun stop(streamID: Int) { }
-    fun pause(streamID: Int) { }
-    fun resume(streamID: Int) { }
-    fun release() { }
+    fun load(path: String, priority: Int): Int { val id = nextId; nextId += 1; try { loadCompleteListener?.onLoadComplete(this, id, 0) } catch (e: Throwable) { }; return id }
+    fun load(context: Context?, resId: Int, priority: Int): Int { val id = nextId; nextId += 1; try { loadCompleteListener?.onLoadComplete(this, id, 0) } catch (e: Throwable) { }; return id }
+    fun load(afd: android.content.res.AssetFileDescriptor, priority: Int): Int { val id = nextId; nextId += 1; try { loadCompleteListener?.onLoadComplete(this, id, 0) } catch (e: Throwable) { }; return id }
+    fun load(fd: java.io.FileDescriptor, offset: Long, length: Long, priority: Int): Int { val id = nextId; nextId += 1; try { loadCompleteListener?.onLoadComplete(this, id, 0) } catch (e: Throwable) { }; return id }
+    fun play(soundID: Int, leftVolume: Float, rightVolume: Float, priority: Int, loop: Int, rate: Float): Int {
+        if (released) return 0
+        val sid = nextStreamId; nextStreamId += 1
+        streamState[sid] = 1; streamVolume[sid] = leftVolume; streamLoop[sid] = loop; streamRate[sid] = rate; streamPriority[sid] = priority
+        return sid
+    }
+    fun stop(streamID: Int) { streamState[streamID] = 0 }
+    fun pause(streamID: Int) { if (streamState[streamID] == 1) streamState[streamID] = 2 }
+    fun resume(streamID: Int) { if (streamState[streamID] == 2) streamState[streamID] = 1 }
+    fun release() { released = true; streamState.clear() }
     fun unload(soundID: Int): Boolean = true
-    fun setVolume(streamID: Int, leftVolume: Float, rightVolume: Float) { }
-    fun setLoop(streamID: Int, loop: Int) { }
-    fun setRate(streamID: Int, rate: Float) { }
-    fun setPriority(streamID: Int, priority: Int) { }
-    fun setOnLoadCompleteListener(l: OnLoadCompleteListener?) { }
+    fun setVolume(streamID: Int, leftVolume: Float, rightVolume: Float) { streamVolume[streamID] = leftVolume }
+    fun setLoop(streamID: Int, loop: Int) { streamLoop[streamID] = loop }
+    fun setRate(streamID: Int, rate: Float) { streamRate[streamID] = rate }
+    fun setPriority(streamID: Int, priority: Int) { streamPriority[streamID] = priority }
+    fun setOnLoadCompleteListener(l: OnLoadCompleteListener?) { loadCompleteListener = l }
     interface OnLoadCompleteListener { fun onLoadComplete(soundPool: SoundPool?, sampleId: Int, status: Int) }
     open class Builder {
         private var maxStreams: Int = 1
@@ -87,40 +100,60 @@ open class SoundPool {
 open class MediaPlayer {
     private var prepared: Boolean = false
     private var playing: Boolean = false
+    private var dataSource: String? = null
+    private var loop: Boolean = false
+    private var volumeLeft: Float = 1f
+    private var volumeRight: Float = 1f
+    private var audioAttributes: android.media.AudioAttributes? = null
+    private var audioStreamType: Int = 3
+    private var wakeMode: Int = 0
+    private var durationMs: Int = 0
+    private var positionMs: Int = 0
+    private var videoWidth: Int = 0
+    private var videoHeight: Int = 0
+    private var surface: android.view.Surface? = null
+    private var display: android.view.SurfaceHolder? = null
+    private var timedText: ArrayList<Pair<String, String>> = ArrayList()
     private var onPreparedListener: OnPreparedListener? = null
     private var onCompletionListener: OnCompletionListener? = null
+    private var onErrorListener: OnErrorListener? = null
+    private var onInfoListener: OnInfoListener? = null
+    private var onBufferingUpdateListener: OnBufferingUpdateListener? = null
+    private var onSeekCompleteListener: OnSeekCompleteListener? = null
+    private var onVideoSizeChangedListener: OnVideoSizeChangedListener? = null
     constructor()
-    open fun setDataSource(path: String?) { }
-    open fun setDataSource(context: android.content.Context?, uri: android.net.Uri?) { }
-    open fun setDataSource(fd: java.io.FileDescriptor?, offset: Long, length: Long) { }
+    open fun setDataSource(path: String?) { dataSource = path }
+    open fun setDataSource(context: android.content.Context?, uri: android.net.Uri?) { dataSource = uri?.toString() }
+    open fun setDataSource(fd: java.io.FileDescriptor?, offset: Long, length: Long) { dataSource = "fd" }
     open fun prepare() { prepared = true; try { onPreparedListener?.onPrepared(this) } catch (e: Throwable) { } }
     open fun prepareAsync() { prepare() }
     open fun start() { playing = true }
     open fun pause() { playing = false }
-    open fun stop() { playing = false; prepared = false }
-    open fun reset() { playing = false; prepared = false }
-    open fun release() { playing = false; prepared = false }
+    open fun stop() { playing = false; prepared = false; positionMs = 0 }
+    open fun reset() { playing = false; prepared = false; dataSource = null; positionMs = 0; loop = false }
+    open fun release() { playing = false; prepared = false; dataSource = null; surface = null; display = null }
     open fun isPlaying(): Boolean = playing
-    open fun seekTo(msec: Int) { }
-    open fun setLooping(looping: Boolean) { }
-    open fun setVolume(left: Float, right: Float) { }
-    open fun setAudioAttributes(attributes: android.media.AudioAttributes?) { }
-    open fun setAudioStreamType(streamType: Int) { }
-    open fun setWakeMode(context: android.content.Context?, mode: Int) { }
+    open fun seekTo(msec: Int) { positionMs = msec.coerceAtLeast(0); try { onSeekCompleteListener?.onSeekComplete(this) } catch (e: Throwable) { } }
+    open fun setLooping(looping: Boolean) { loop = looping }
+    open fun isLooping(): Boolean = loop
+    open fun setVolume(left: Float, right: Float) { volumeLeft = left; volumeRight = right }
+    open fun setAudioAttributes(attributes: android.media.AudioAttributes?) { audioAttributes = attributes }
+    open fun setAudioStreamType(streamType: Int) { audioStreamType = streamType }
+    open fun setWakeMode(context: android.content.Context?, mode: Int) { wakeMode = mode }
     open fun setOnPreparedListener(listener: OnPreparedListener?) { onPreparedListener = listener }
     open fun setOnCompletionListener(listener: OnCompletionListener?) { onCompletionListener = listener }
-    open fun setOnErrorListener(listener: OnErrorListener?) { }
-    open fun setOnInfoListener(listener: OnInfoListener?) { }
-    open fun setOnBufferingUpdateListener(listener: OnBufferingUpdateListener?) { }
-    open fun setOnSeekCompleteListener(listener: OnSeekCompleteListener?) { }
-    open fun setOnVideoSizeChangedListener(listener: OnVideoSizeChangedListener?) { }
-    open fun getDuration(): Int = 0
-    open fun getCurrentPosition(): Int = 0
-    open fun getVideoWidth(): Int = 0
-    open fun getVideoHeight(): Int = 0
-    open fun setVideoSurface(surface: android.view.Surface?) { }
-    open fun setDisplay(holder: android.view.SurfaceHolder?) { }
-    open fun addTimedTextSource(path: String?, mimeType: String?) { }
+    open fun setOnErrorListener(listener: OnErrorListener?) { onErrorListener = listener }
+    open fun setOnInfoListener(listener: OnInfoListener?) { onInfoListener = listener }
+    open fun setOnBufferingUpdateListener(listener: OnBufferingUpdateListener?) { onBufferingUpdateListener = listener }
+    open fun setOnSeekCompleteListener(listener: OnSeekCompleteListener?) { onSeekCompleteListener = listener }
+    open fun setOnVideoSizeChangedListener(listener: OnVideoSizeChangedListener?) { onVideoSizeChangedListener = listener }
+    open fun getDuration(): Int = durationMs
+    open fun getCurrentPosition(): Int = positionMs
+    open fun getVideoWidth(): Int = videoWidth
+    open fun getVideoHeight(): Int = videoHeight
+    open fun setVideoSurface(surface: android.view.Surface?) { this.surface = surface }
+    open fun setDisplay(holder: android.view.SurfaceHolder?) { display = holder }
+    open fun addTimedTextSource(path: String?, mimeType: String?) { timedText.add((path ?: "") to (mimeType ?: "")) }
     interface OnPreparedListener { fun onPrepared(mp: MediaPlayer?) }
     interface OnCompletionListener { fun onCompletion(mp: MediaPlayer?) }
     interface OnErrorListener { fun onError(mp: MediaPlayer?, what: Int, extra: Int): Boolean }

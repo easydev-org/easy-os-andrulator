@@ -1,23 +1,26 @@
 package android.media
 
 open class MediaMetadata {
+    internal val values = java.util.LinkedHashMap<String, Any?>()
     constructor()
-    fun getString(key: String?): CharSequence? = null
-    fun getLong(key: String?): Long = 0L
-    fun getBitmap(key: String?): android.graphics.Bitmap? = null
-    fun getText(key: String?): CharSequence? = null
-    fun keySet(): MutableSet<String> = HashSet()
-    fun size(): Int = 0
+    constructor(other: MediaMetadata?) { if (other != null) values.putAll(other.values) }
+    fun getString(key: String?): CharSequence? = values[key] as? CharSequence
+    fun getLong(key: String?): Long = (values[key] as? Number)?.toLong() ?: 0L
+    fun getBitmap(key: String?): android.graphics.Bitmap? = values[key] as? android.graphics.Bitmap
+    fun getText(key: String?): CharSequence? = values[key] as? CharSequence
+    fun keySet(): MutableSet<String> = values.keys
+    fun size(): Int = values.size
     fun describeContents(): Int = 0
     fun writeToParcel(dest: android.os.Parcel?, flags: Int) { }
     open class Builder {
+        private val md = MediaMetadata()
         constructor()
-        constructor(source: MediaMetadata?)
-        fun putText(key: String?, value: CharSequence?): Builder = this
-        fun putString(key: String?, value: String?): Builder = this
-        fun putLong(key: String?, value: Long): Builder = this
-        fun putBitmap(key: String?, value: android.graphics.Bitmap?): Builder = this
-        fun build(): MediaMetadata = MediaMetadata()
+        constructor(source: MediaMetadata?) { if (source != null) md.values.putAll(source.values) }
+        fun putText(key: String?, value: CharSequence?): Builder { if (key != null) md.values[key] = value; return this }
+        fun putString(key: String?, value: String?): Builder { if (key != null) md.values[key] = value; return this }
+        fun putLong(key: String?, value: Long): Builder { if (key != null) md.values[key] = value; return this }
+        fun putBitmap(key: String?, value: android.graphics.Bitmap?): Builder { if (key != null) md.values[key] = value; return this }
+        fun build(): MediaMetadata = MediaMetadata(md)
     }
     companion object {
         const val METADATA_KEY_TITLE: String = "android.media.metadata.TITLE"
@@ -28,15 +31,33 @@ open class MediaMetadata {
 }
 
 open class Rating {
-    constructor()
-    fun isRated(): Boolean = false
-    fun getStarRating(): Float = 0f
-    fun getRatingStyle(): Int = 0
-    fun hasHeart(): Boolean = false
-    fun isThumbUp(): Boolean = false
+    private var style: Int = RATING_NONE
+    private var starRating: Float = -1f
+    private var heart: Boolean = false
+    private var thumbUp: Boolean = false
+    private var percent: Int = -1
+    constructor() { }
+    constructor(style: Int) { this.style = style }
+    fun isRated(): Boolean = when (style) {
+        RATING_HEART -> heart
+        RATING_THUMB_UP_DOWN -> thumbUp
+        RATING_3_STARS, RATING_4_STARS, RATING_5_STARS -> starRating >= 0f
+        RATING_PERCENTAGE -> percent >= 0
+        else -> false
+    }
+    fun getStarRating(): Float = if (starRating >= 0f) starRating else -1f
+    fun getRatingStyle(): Int = style
+    fun hasHeart(): Boolean = style == RATING_HEART && heart
+    fun isThumbUp(): Boolean = style == RATING_THUMB_UP_DOWN && thumbUp
+    fun getPercentRating(): Int = percent
     fun describeContents(): Int = 0
     fun writeToParcel(dest: android.os.Parcel?, flags: Int) { }
     companion object {
+        @JvmStatic fun newHeartRating(hasHeart: Boolean): Rating = Rating(RATING_HEART).also { it.heart = hasHeart }
+        @JvmStatic fun newThumbRating(thumbUp: Boolean): Rating = Rating(RATING_THUMB_UP_DOWN).also { it.thumbUp = thumbUp }
+        @JvmStatic fun newStarRating(starRatingStyle: Int, starRating: Float): Rating = Rating(starRatingStyle).also { it.starRating = starRating }
+        @JvmStatic fun newPercentageRating(percent: Int): Rating = Rating(RATING_PERCENTAGE).also { it.percent = percent }
+        @JvmStatic fun newUnratedRating(ratingStyle: Int): Rating = Rating(ratingStyle)
         const val RATING_NONE: Int = 0
         const val RATING_HEART: Int = 1
         const val RATING_THUMB_UP_DOWN: Int = 2
