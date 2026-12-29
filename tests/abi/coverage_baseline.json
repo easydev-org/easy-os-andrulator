@@ -104,9 +104,9 @@
   },
   "android/hardware": {
    "overlay_shallow": 901,
-   "pct": 92.9,
-   "real": 130,
-   "shallow": 10
+   "pct": 97.4,
+   "real": 148,
+   "shallow": 4
   },
   "android/health": {
    "overlay_shallow": 852,
@@ -298,8 +298,8 @@
  "totals": {
   "overlay_real": 545,
   "overlay_shallow": 31982,
-  "pct": 96.85,
-  "real": 11173,
-  "shallow": 363
+  "pct": 96.91,
+  "real": 11191,
+  "shallow": 357
  }
 }

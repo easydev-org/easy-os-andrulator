@@ -104,6 +104,9 @@ HOOK_PREFIXES = ("onViewAdded", "onViewRemoved", "onVisibilityChanged", "onFinis
                  "onSkipToNext(", "onSkipToPrevious(", "onStop(",
                  # MediaBrowserService overridable callbacks
                  "onGetRoot(", "onLoadChildren(", "onLoadItem(",
+                 # FingerprintManager.AuthenticationCallback overridable callbacks
+                 "onAuthenticationError(", "onAuthenticationFailed(", "onAuthenticationHelp(",
+                 "onAuthenticationSucceeded(",
                  # WebViewClient / WebChromeClient / DownloadListener overridable callbacks
                  "doUpdateVisitedHistory(", "onLoadResource(", "onPageFinished(", "onPageStarted(",
                  "onReceivedError(", "onReceivedHttpAuthRequest(", "onReceivedHttpError(",

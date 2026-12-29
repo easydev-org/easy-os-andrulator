@@ -1,0 +1,6 @@
+camera=ok
+params.ev=0,0,1 video=false
+fp.auth=1,0 enrolled=false
+fp.canceled=5
+crypto.sig=true cipher=true mac=true
+END

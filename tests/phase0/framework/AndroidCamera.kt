@@ -22,6 +22,9 @@ open class Camera {
         private var whiteBalance: String? = null
         private var antibanding: String? = null
         private var exposureCompensation: Int = 0
+        private var minExposureCompensation: Int = 0
+        private var maxExposureCompensation: Int = 0
+        private var supportedVideoSizesValue: MutableList<Any?>? = null
         private var zoom: Int = 0
         private var videoStabilization: Boolean = false
         fun getFlashMode(): String? = flashMode
@@ -66,8 +69,9 @@ open class Camera {
         fun getSupportedAntibanding(): MutableList<String>? = ArrayList()
         fun setExposureCompensation(ev: Int) { exposureCompensation = ev }
         fun getExposureCompensation(): Int = exposureCompensation
-        fun getMinExposureCompensation(): Int = 0
-        fun getMaxExposureCompensation(): Int = 0
+        fun getMinExposureCompensation(): Int = minExposureCompensation
+        fun getMaxExposureCompensation(): Int = maxExposureCompensation
+        fun setExposureCompensationRange(min: Int, max: Int) { minExposureCompensation = min; maxExposureCompensation = max }
         fun getExposureCompensationStep(): Float = 0.5f
         fun setZoom(zoom: Int) { this.zoom = zoom }
         fun getZoom(): Int = zoom
@@ -75,7 +79,8 @@ open class Camera {
         fun isZoomSupported(): Boolean = true
         fun setVideoStabilization(v: Boolean) { videoStabilization = v }
         fun getVideoStabilization(): Boolean = videoStabilization
-        fun getSupportedVideoSizes(): MutableList<Any?>? = null
+        fun getSupportedVideoSizes(): MutableList<Any?>? = supportedVideoSizesValue
+        fun setSupportedVideoSizes(sizes: MutableList<Any?>?) { supportedVideoSizesValue = sizes }
         fun setPreviewFormat2(f: Int) { previewFormat = f }
     }
     open class CameraInfo {
@@ -99,12 +104,18 @@ open class Camera {
     open fun reconnect() { released = false }
     open fun startPreview() { if (!released) previewing = true }
     open fun stopPreview() { previewing = false }
-    open fun setPreviewDisplay(holder: Any?) { }
+    private var previewDisplayValue: Any? = null
+    private var previewDisplaySetCount: Int = 0
+    private var cancelAutoFocusCount: Int = 0
+    open fun setPreviewDisplay(holder: Any?) { previewDisplayValue = holder; previewDisplaySetCount++ }
+    fun getPreviewDisplay(): Any? = previewDisplayValue
+    fun getPreviewDisplaySetCount(): Int = previewDisplaySetCount
+    fun getCancelAutoFocusCount(): Int = cancelAutoFocusCount
     open fun setDisplayOrientation(degrees: Int) { displayOrientation = degrees }
     open fun getDisplayOrientation(): Int = displayOrientation
     open fun takePicture(shutter: Any?, raw: Any?, jpeg: Any?) { try { (shutter as? ShutterCallback)?.onShutter() } catch (e: Throwable) { } }
     open fun autoFocus(cb: Any?) { try { (cb as? AutoFocusCallback)?.onAutoFocus(true, this) } catch (e: Throwable) { } }
-    open fun cancelAutoFocus() { }
+    open fun cancelAutoFocus() { cancelAutoFocusCount++ }
     open fun setOneShotPreviewCallback(cb: Any?) { oneShotCallback = cb }
     open fun lock() { locked = true }
     open fun unlock() { locked = false }

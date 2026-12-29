@@ -89,6 +89,7 @@ open class Context {
             simple.endsWith("AutofillManager") -> AUTOFILL_SERVICE
             simple.endsWith("UserManager") -> USER_SERVICE
             simple.endsWith("JobScheduler") -> "jobscheduler"
+            simple.endsWith("FingerprintManager") -> "fingerprint"
             simple.endsWith("PowerManager") -> POWER_SERVICE
             simple.endsWith("SensorManager") -> SENSOR_SERVICE
             simple.endsWith("CameraManager") -> "camera"
@@ -176,6 +177,7 @@ open class Context {
         "role" -> ensureService("Landroid/app/role/RoleManager;")
         "bluetooth" -> ensureService("Landroid/bluetooth/BluetoothManager;")
         "nfc" -> ensureService("Landroid/nfc/NfcManager;")
+        "fingerprint" -> ensureService("Landroid/hardware/fingerprint/FingerprintManager;")
         "input" -> ensureService("Landroid/hardware/input/InputManager;")
         "usb" -> ensureService("Landroid/hardware/usb/UsbManager;")
         "batteryproperties" -> ensureService("Landroid/os/BatteryPropertiesRegistrar;")

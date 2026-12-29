@@ -5,8 +5,30 @@ import andru.stub.Stub
 open class FingerprintManager {
     private var enrolled: Boolean = false
     private var detected: Boolean = true
+    private var authCrypto: android.hardware.fingerprint.FingerprintManager.CryptoObject? = null
+    private var authCallback: android.hardware.fingerprint.FingerprintManager.AuthenticationCallback? = null
+    private var authCancel: android.os.CancellationSignal? = null
+    private var authFlags: Int = 0
+    private var authHandler: android.os.Handler? = null
+    private var authCount: Int = 0
+    private var autoSucceed: Boolean = true
     constructor()
-    open fun authenticate(cryptoObject: android.hardware.fingerprint.FingerprintManager.CryptoObject?, cancel: android.os.CancellationSignal?, flags: Int, callback: android.hardware.fingerprint.FingerprintManager.AuthenticationCallback?, handler: android.os.Handler?): Unit { }
+    open fun authenticate(cryptoObject: android.hardware.fingerprint.FingerprintManager.CryptoObject?, cancel: android.os.CancellationSignal?, flags: Int, callback: android.hardware.fingerprint.FingerprintManager.AuthenticationCallback?, handler: android.os.Handler?) {
+        authCrypto = cryptoObject; authCancel = cancel; authFlags = flags; authCallback = callback; authHandler = handler
+        authCount++
+        if (cancel != null && cancel.isCanceled()) {
+            try { callback?.onAuthenticationError(5, "canceled") } catch (e: Throwable) { }
+        } else if (autoSucceed) {
+            try { callback?.onAuthenticationSucceeded(AuthenticationResult(cryptoObject)) } catch (e: Throwable) { }
+        }
+    }
+    fun setAutoSucceedForTest(b: Boolean) { autoSucceed = b }
+    fun getAuthCount(): Int = authCount
+    fun getLastAuthCrypto(): android.hardware.fingerprint.FingerprintManager.CryptoObject? = authCrypto
+    fun getLastAuthCallback(): android.hardware.fingerprint.FingerprintManager.AuthenticationCallback? = authCallback
+    fun getLastAuthCancel(): android.os.CancellationSignal? = authCancel
+    fun getLastAuthFlags(): Int = authFlags
+    fun getLastAuthHandler(): android.os.Handler? = authHandler
     open fun hasEnrolledFingerprints(): Boolean = enrolled
     open fun isHardwareDetected(): Boolean = detected
     open fun setEnrolled(v: Boolean) { enrolled = v }
