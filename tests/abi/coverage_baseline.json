@@ -223,10 +223,10 @@
    "shallow": 0
   },
   "android/service": {
-   "overlay_shallow": 999,
-   "pct": 43.5,
-   "real": 10,
-   "shallow": 13
+   "overlay_shallow": 996,
+   "pct": 91.8,
+   "real": 45,
+   "shallow": 4
   },
   "android/speech": {
    "overlay_shallow": 181,
@@ -297,9 +297,9 @@
  },
  "totals": {
   "overlay_real": 545,
-  "overlay_shallow": 31985,
-  "pct": 96.77,
-  "real": 11138,
-  "shallow": 372
+  "overlay_shallow": 31982,
+  "pct": 96.85,
+  "real": 11173,
+  "shallow": 363
  }
 }

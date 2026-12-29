@@ -102,6 +102,8 @@ HOOK_PREFIXES = ("onViewAdded", "onViewRemoved", "onVisibilityChanged", "onFinis
                  "onPrepare(", "onPrepareFromMediaId(", "onPrepareFromSearch(", "onPrepareFromUri(",
                  "onRewind(", "onSeekTo(", "onSetPlaybackSpeed(", "onSetRating(",
                  "onSkipToNext(", "onSkipToPrevious(", "onStop(",
+                 # MediaBrowserService overridable callbacks
+                 "onGetRoot(", "onLoadChildren(", "onLoadItem(",
                  # WebViewClient / WebChromeClient / DownloadListener overridable callbacks
                  "doUpdateVisitedHistory(", "onLoadResource(", "onPageFinished(", "onPageStarted(",
                  "onReceivedError(", "onReceivedHttpAuthRequest(", "onReceivedHttpError(",

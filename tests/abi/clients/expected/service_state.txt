@@ -1,0 +1,5 @@
+mbs.token=true
+mbs.root=root-com.client v
+mbs.bind=1
+tile=ok
+END
