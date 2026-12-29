@@ -1,0 +1,8 @@
+mgr.ids=0
+mgr.opts=100 missing=0
+mgr.viewData=ok
+host.ids=1,2 idsList=
+host.view=true
+host.idsAfter=
+host.done=ok
+END

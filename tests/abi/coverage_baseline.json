@@ -37,10 +37,10 @@
    "shallow": 50
   },
   "android/appwidget": {
-   "overlay_shallow": 62,
-   "pct": 64.0,
-   "real": 16,
-   "shallow": 9
+   "overlay_shallow": 61,
+   "pct": 100.0,
+   "real": 43,
+   "shallow": 0
   },
   "android/bluetooth": {
    "overlay_shallow": 632,
@@ -56,9 +56,9 @@
   },
   "android/content": {
    "overlay_shallow": 1415,
-   "pct": 99.0,
-   "real": 1331,
-   "shallow": 14
+   "pct": 98.9,
+   "real": 1330,
+   "shallow": 15
   },
   "android/credentials": {
    "overlay_shallow": 112,
@@ -284,9 +284,9 @@
   },
   "android/widget": {
    "overlay_shallow": 1874,
-   "pct": 97.5,
-   "real": 906,
-   "shallow": 23
+   "pct": 97.6,
+   "real": 907,
+   "shallow": 22
   },
   "android/window": {
    "overlay_shallow": 27,
@@ -297,9 +297,9 @@
  },
  "totals": {
   "overlay_real": 538,
-  "overlay_shallow": 31929,
-  "pct": 97.14,
-  "real": 11361,
-  "shallow": 335
+  "overlay_shallow": 31928,
+  "pct": 97.22,
+  "real": 11388,
+  "shallow": 326
  }
 }

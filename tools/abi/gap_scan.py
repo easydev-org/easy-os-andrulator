@@ -366,6 +366,16 @@ def _is_shallow_insns(insns, regs, ins):
         # so treat `invoke-static {}` with a trailing return as delegation.
         if (insns[len(insns) - 1] & 0xFF) in (0x0E, 0x0F, 0x10, 0x11):
             return False
+    # Companion forwarder: invoke-static (3 units) + move-result + return-object,
+    # e.g. `String.valueOf(j) -> Uri.Builder.appendPath(s) -> return-object v2`
+    # (ContentUris.appendId). Any static call whose result is returned is real
+    # delegation, not a default-value stub.
+    if len(insns) == 5 and (insns[0] & 0xFF) == 0x71 and (insns[3] & 0xFF) == 0x0C \
+            and (insns[4] & 0xFF) == 0x11:
+        return False
+    if len(insns) >= 4 and (insns[0] & 0xFF) in (0x6E, 0x6F, 0x70, 0x71, 0x72, 0x74, 0x75) \
+            and (insns[3] & 0xFF) == 0x0C and (insns[4] & 0xFF) in (0x0F, 0x10, 0x11):
+        return False
     if not insns or len(insns) > 6:
         return False
     i = 0; saw_ret = False; nonzero = False
