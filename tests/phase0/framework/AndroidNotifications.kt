@@ -18,13 +18,19 @@ open class NotificationManager(private val context: Context?) {
     fun cancel(tag: String?, id: Int) { activeIds.remove(id) }
     fun cancelAll() { posted.clear() }
     fun getPosted(): ArrayList<String> = posted
-    private val channels: ArrayList<String> = ArrayList()
-    private val channelMap: LinkedHashMap<String, Any> = LinkedHashMap()
-    fun createNotificationChannel(channel: Any?) { if (channel != null) { channels.add(channel.toString()); try { channelMap[channel.javaClass.getMethod("getId").invoke(channel) as String] = channel } catch (e: Throwable) { } } }
-    fun createNotificationChannels(channelsList: MutableList<Any?>?) { if (channelsList != null) for (c in channelsList) if (c != null) createNotificationChannel(c) }
-    fun getNotificationChannels(): MutableList<Any?> = ArrayList(channels)
-    fun getNotificationChannel(channelId: String?): Any? = if (channelId == null) null else channelMap[channelId]
-    fun deleteNotificationChannel(channelId: String?) { if (channelId != null) { channelMap.remove(channelId) } }
+    private val channels: ArrayList<android.app.NotificationChannel> = ArrayList()
+    private val channelMap: LinkedHashMap<String, android.app.NotificationChannel> = LinkedHashMap()
+    fun createNotificationChannel(channel: android.app.NotificationChannel?) {
+        if (channel == null) return
+        val id = channel.getId()
+        val existing = channelMap[id]
+        if (existing != null) channels.remove(existing)
+        channelMap[id] = channel; channels.add(channel)
+    }
+    fun createNotificationChannels(channelsList: MutableList<android.app.NotificationChannel>?) { if (channelsList != null) for (c in channelsList) if (c != null) createNotificationChannel(c) }
+    fun getNotificationChannels(): MutableList<android.app.NotificationChannel> = ArrayList(channels)
+    fun getNotificationChannel(channelId: String?): android.app.NotificationChannel? = if (channelId == null) null else channelMap[channelId]
+    fun deleteNotificationChannel(channelId: String?) { if (channelId != null) { val old = channelMap.remove(channelId); if (old != null) channels.remove(old) } }
     private val channelGroups: LinkedHashMap<String, Any> = LinkedHashMap()
     fun createNotificationChannelGroup(group: android.app.NotificationChannelGroup?) { if (group != null) { try { channelGroups[group.getId()] = group } catch (e: Throwable) { } } }
     fun createNotificationChannelGroups(groups: MutableList<android.app.NotificationChannelGroup>?) { if (groups != null) for (g in groups) createNotificationChannelGroup(g) }
@@ -32,6 +38,9 @@ open class NotificationManager(private val context: Context?) {
     fun getNotificationChannelGroup(groupId: String?): Any? = if (groupId == null) null else channelGroups[groupId]
     fun getNotificationChannelGroups(): MutableList<Any?> = ArrayList()
     fun getActiveNotifications(): Array<Any?> = emptyArray()
+    private var fullScreenIntentAllowed: Boolean = false
+    fun canUseFullScreenIntent(): Boolean = fullScreenIntentAllowed
+    fun setCanUseFullScreenIntentForTest(b: Boolean) { fullScreenIntentAllowed = b }
     fun areNotificationsEnabled(): Boolean = true
     private var listenerAccessGranted: Boolean = false
     private var policyAccessGranted: Boolean = false

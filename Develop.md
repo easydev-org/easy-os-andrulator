@@ -137,16 +137,16 @@ bash tools/abi/check_symbols.sh --regen      # 重写 symbol/surface 基线
 
 ## 5. 当前进度（截至最近提交）
 
-### 5.1 已通过门禁
+### 5.1 已通过门禁（截至 2026-12-29）
 
 | 门禁 | 结果 |
 |---|---|
 | `build_dex.sh` | `error:` 0 个，`rc=0` |
 | SDK surface | 4464/4464 类、39720/39720 方法、27095/27095 字段 **100%**；shape 0；constants ok=16787 bad=0 missing=0 clinit=96 |
-| ABI 客户端 | **21/21 PASS**（`surface_probe` 4443 类/14014 常量；新增 `widgets_state` 状态行为断言） |
-| 框架实现覆盖率（P2） | real≈9071 / shallow≈1297 → **≈87.5%**（overlay_shallow≈32244，overlay_real=558） |
-| 行为覆盖（14-APK 语料） | shallow≈122（含 hooks）/ **stub=0** |
-| 场景门禁（14 APK） | launch/back/click/type/restart 全 PASS（时钟文本归一化） |
+| ABI 客户端 | **44/44 PASS**（新增 graphics/view/content/app/widget/text/database/animation/net/util/transition/media/media2/webkit/service/hardware/icu/location/appwidget/accounts/provider/telephony/final 等状态客户端） |
+| 框架实现覆盖率（P2） | real=**11529** / shallow=**288** → **97.56%**；**`android/*` 非 hook shallow = 0**（剩余 288 均为 hooks：生命周期/回调扩展点） |
+| 行为覆盖（14-APK 语料） | shallow=75（含 hooks）/ **stub=0** |
+| 场景门禁（14 APK，含 com.bnyro.clock） | launch/back/click/type/restart 全 PASS（时钟文本归一化） |
 | 性能基线（14 APK） | `PERF_GATE_PASS`（wall 1.1s–9.6s，lit=230400） |
 | 真机 oracle | Android 15 AOSP ATD x86_64（TCG），7 APK 基线入库 `tests/abi/oracle/` |
 | oracle compare（P1） | K-9 5/5、KeePass 4/4、AntennaPod 8/8、VLC 4/4、Wikipedia 3/3；Files/NewPipe 为 accepted-system-ui-diff（见 §6） |
@@ -193,15 +193,12 @@ bash tools/abi/check_symbols.sh --regen      # 重写 symbol/surface 基线
 1. **oracle compare 的 accepted-system-ui-diff**：`Files`（`me.zhanghai.android.files`）真机卡在 MANAGE_EXTERNAL_STORAGE 系统权限页，`NewPipe` 真机卡在 "Keep Android Open" 应用验证提示；我们的 VM 无对应系统 UI，compare 将这类“仅系统提示文本差异”记为 accepted。要彻底对齐需：
    - 在 VM 中模拟系统权限/应用验证提示页（或让 app 在无权限时展示相同提示）；
    - 为 Files/NewPipe 建立可执行的权限/联网场景（`ANDR_TAPS`/`ANDR_TEXTS` + 本地 mock HTTP 服务）并在 oracle 端预授权（`pm grant` / `appops set`）后重采基线，使 matched 非 0。
-2. **P2 zero-shallow 未达成**：framework shallow≈1297（覆盖率≈87.5%），behavior shallow≈122（含 hooks）。剩余热点主要在：
-   - `android/view`（约 224）：View 生命周期回调（hooks，属设计扩展点）、TextClassification/Animation/WindowInsets 等；
-   - `android/content`（约 155）：PackageInstaller SessionParams/ShortcutManager/ShortcutInfo/LauncherApps/PackageManager 少量、ContentProvider/Intent/ClipData 等；
-   - `android/app`（约 125）：Activity/Fragment/Dialog 生命周期 hooks、Application$ActivityLifecycleCallbacks$DefaultImpls、FragmentLifecycleCallbacks 等；
-   - `android/os`（约 125）、`android/graphics`（约 125）、`android/widget`（约 78）、`android/webkit`（约 58）、`android/media`（约 50）。
-   - 注意：`behavior_report.py` 把生命周期/可覆写回调归类为 hooks；要“zero-shallow”需明确 hooks 策略（或补真实默认行为，或把纯扩展点排除在 shallow 之外并形成文档化白名单）。
-3. **android/content 本轮改动尚未提交**（见 §7 工作区状态）。
-4. **oracle 端**：模拟器当前未运行（TCG 慢）；重跑 `android_oracle.py baseline/compare` 前需先启动模拟器。
-5. **corpus APK**：`/tmp/corpus10` 为本轮重新从 F-Droid 下载的 14 个 APK（部分版本与旧基线可能不同，已刷新 baseline）；`/tmp/corpus2..9` 与 `/tmp/realapps` 已丢失。
+2. **P2 非 hook shallow 已清零**：`android/*` 下非 hook shallow = 0（framework shallow=288，均为文档化 hooks：View/Activity/Fragment 生命周期回调、WebViewClient/WebChromeClient 回调、Animation/Transition 回调、MediaSession.Callback、GNSS 回调等，由 `behavior_report.py` 的 hooks 白名单统一判定）。后续增量只需防止新增非 hook shallow。
+   - 最新一轮（2026-12-29）逐批清零：android/net、util、transition、media、webkit、service、hardware、icu、location、appwidget、accounts、provider、telephony+nfc 及 final sweep（AccessibilityServiceInfo/BackEvent/ColorSpace.Model/PreferenceManager/PermissionControllerManager）；详见 `docs/FINDINGS.md` 末节。
+   - 同时修复 `com.bnyro.clock`（Clock You）启动崩溃：`NotificationManager.createNotificationChannel` 保存真实 `NotificationChannel` 对象（此前 `toString` 导致 `ClassCastException`），该 APK 已纳入 scenarios/perf 基线（launch/back rc=0，`fb_hash=06deb364f6e1e8e5`）。
+3. **oracle 端**：模拟器当前未运行（TCG 慢）；重跑 `android_oracle.py baseline/compare` 前需先启动模拟器。
+4. **corpus APK**：本 Zone 使用 `$HOME/corpus10`（14 个 APK，`ANDR_CORPUS=$HOME/corpus10`）；`/tmp/corpus2..9` 与 `/tmp/realapps` 已丢失。
+5. **com.bnyro.clock 首屏**：崩溃已修复、ComposeView 已 attach 并调度 Recomposer，但首帧树仍为空（`texts=0`，纯色 `fb_hash=06deb364f6e1e8e5`），后续帧未产出 Compose 节点，是下一个可继续排查的真实 APK 缺口。
 
 ## 7. 工作区状态与提交注意
 

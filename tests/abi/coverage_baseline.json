@@ -31,15 +31,15 @@
    "shallow": 5
   },
   "android/app": {
-   "overlay_shallow": 3178,
+   "overlay_shallow": 3175,
    "pct": 95.9,
-   "real": 1173,
+   "real": 1175,
    "shallow": 50
   },
   "android/appwidget": {
-   "overlay_shallow": 61,
+   "overlay_shallow": 60,
    "pct": 100.0,
-   "real": 43,
+   "real": 45,
    "shallow": 0
   },
   "android/bluetooth": {
@@ -297,9 +297,9 @@
  },
  "totals": {
   "overlay_real": 538,
-  "overlay_shallow": 31923,
+  "overlay_shallow": 31919,
   "pct": 97.56,
-  "real": 11525,
+  "real": 11529,
   "shallow": 288
  }
 }

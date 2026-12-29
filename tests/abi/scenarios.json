@@ -8,6 +8,15 @@
       "frames": 25
     }
   },
+  "com.bnyro.clock.apk": {
+    "back": {
+      "backs": "12",
+      "frames": 30
+    },
+    "launch": {
+      "frames": 25
+    }
+  },
   "com.fsck.k9.apk": {
     "back": {
       "backs": "12",

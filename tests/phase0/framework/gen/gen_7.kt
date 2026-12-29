@@ -42,6 +42,12 @@ open class AppWidgetManager {
     open fun getInstalledProviders(): MutableList<Any?> = ArrayList()
     fun setInstalledProvidersCount(n: Int) { installedProvidersCount = n }
     fun getInstalledProvidersCount(): Int = installedProvidersCount
+    private val widgetPreviews: ArrayList<Triple<String?, Int, android.widget.RemoteViews?>> = ArrayList()
+    open fun setWidgetPreview(provider: android.content.ComponentName?, previewCategory: Int, preview: android.widget.RemoteViews?): Boolean {
+        widgetPreviews.add(Triple(provider?.flattenToString(), previewCategory, preview))
+        return true
+    }
+    fun getWidgetPreviewCount(): Int = widgetPreviews.size
     companion object {
         private var instanceValue: AppWidgetManager? = null
         @JvmStatic fun getInstance(context: android.content.Context?): AppWidgetManager { var i = instanceValue; if (i == null) { i = AppWidgetManager(); instanceValue = i }; return i }

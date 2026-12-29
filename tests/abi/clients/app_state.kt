@@ -75,5 +75,14 @@ fun main() {
     df.onCancel(null)
     println("dialog=" + df.showsDialog)
 
+    // NotificationManager channels are real NotificationChannel objects (bnyro.clock crash fix)
+    val nm = ctx.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+    val ch = android.app.NotificationChannel("clock", "Clock", 3)
+    nm.createNotificationChannel(ch)
+    val chans = nm.getNotificationChannels()
+    println("channels=" + chans.size + " same=" + (chans[0] === ch) + " id=" + nm.getNotificationChannel("clock")?.getId())
+    nm.deleteNotificationChannel("clock")
+    println("channels.afterDelete=" + nm.getNotificationChannels().size + " get=" + (nm.getNotificationChannel("clock") == null))
+
     println("END")
 }

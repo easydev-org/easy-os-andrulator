@@ -12,4 +12,6 @@ uimode=1
 role=false,false
 job=0
 dialog=false
+channels=1 same=true id=clock
+channels.afterDelete=0 get=true
 END
