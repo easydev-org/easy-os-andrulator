@@ -92,7 +92,10 @@ HOOK_PREFIXES = ("onViewAdded", "onViewRemoved", "onVisibilityChanged", "onFinis
                  "onAvailable(", "onLost(", "onCapabilitiesChanged(", "onLinkPropertiesChanged(",
                  "onUnavailable(", "onBlockedStatusChanged(",
                  # LruCache overridable callbacks
-                 "create(", "entryRemoved(", "sizeOf(")
+                 "create(", "entryRemoved(", "sizeOf(",
+                 # Transition listener callbacks
+                 "onTransitionStart(", "onTransitionEnd(", "onTransitionCancel(",
+                 "onTransitionPause(", "onTransitionResume(")
 
 
 def is_hook(key):

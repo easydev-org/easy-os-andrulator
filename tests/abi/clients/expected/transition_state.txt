@@ -1,0 +1,7 @@
+t=200,50,true path=true
+set.count=2 true dur=150 ordering=1 edge=3
+set.afterRemove=1
+scene=1,1 current=true
+tm.delayed=ok
+changeBounds=true props=0
+END
