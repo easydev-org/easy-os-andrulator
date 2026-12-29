@@ -12,31 +12,69 @@ open class JobInfo {
     open fun getService(): android.content.ComponentName? = serviceValue
     open fun getExtras(): android.os.PersistableBundle? = extrasValue
     internal fun setExtrasValue(b: android.os.PersistableBundle?) { extrasValue = b }
+    private var expeditedValue: Boolean = false
+    private var persistedValue: Boolean = false
+    private var requiresChargingValue: Boolean = false
+    private var requiresDeviceIdleValue: Boolean = false
+    private var requiresBatteryNotLowValue: Boolean = false
+    private var requiresStorageNotLowValue: Boolean = false
+    private var requiredNetworkTypeValue: Int = 0
+    private var overrideDeadlineValue: Long = -1L
+    private var minimumLatencyValue: Long = -1L
+    private var backoffDelayValue: Long = -1L
+    private var backoffPolicyValue: Int = 0
+    internal fun setBuilderState(ex: Boolean, p: Boolean, ch: Boolean, idle: Boolean, bat: Boolean, stor: Boolean, net: Int, dl: Long, lat: Long, bd: Long, bp: Int) {
+        expeditedValue = ex; persistedValue = p; requiresChargingValue = ch; requiresDeviceIdleValue = idle
+        requiresBatteryNotLowValue = bat; requiresStorageNotLowValue = stor; requiredNetworkTypeValue = net
+        overrideDeadlineValue = dl; minimumLatencyValue = lat; backoffDelayValue = bd; backoffPolicyValue = bp
+    }
+    open fun isExpedited(): Boolean = expeditedValue
+    open fun isPersisted(): Boolean = persistedValue
+    open fun isRequireCharging(): Boolean = requiresChargingValue
+    open fun isRequireDeviceIdle(): Boolean = requiresDeviceIdleValue
+    open fun isRequireBatteryNotLow(): Boolean = requiresBatteryNotLowValue
+    open fun isRequireStorageNotLow(): Boolean = requiresStorageNotLowValue
+    open fun getNetworkType(): Int = requiredNetworkTypeValue
+    open fun getMaxExecutionDelayMillis(): Long = overrideDeadlineValue
+    open fun getMinLatencyMillis(): Long = minimumLatencyValue
+    open fun getBackoffDelayMillis(): Long = backoffDelayValue
+    open fun getBackoffPolicy(): Int = backoffPolicyValue
 
     open class Builder {
         private var jobId: Int = 0
         private var svc: android.content.ComponentName? = null
         private var extrasBundle: android.os.PersistableBundle? = null
+        private var expedited: Boolean = false
+        private var persisted: Boolean = false
+        private var requiresCharging: Boolean = false
+        private var requiresDeviceIdle: Boolean = false
+        private var requiresBatteryNotLow: Boolean = false
+        private var requiresStorageNotLow: Boolean = false
+        private var requiredNetworkType: Int = 0
+        private var overrideDeadline: Long = -1L
+        private var minimumLatency: Long = -1L
+        private var backoffDelay: Long = -1L
+        private var backoffPolicy: Int = 0
         constructor(i: Int, landroidcontentcomponentname: android.content.ComponentName) { jobId = i; svc = landroidcontentcomponentname }
         open fun build(): android.app.job.JobInfo {
-            val j = android.app.job.JobInfo(jobId, svc); j.setExtrasValue(extrasBundle); return j
+            val j = android.app.job.JobInfo(jobId, svc); j.setExtrasValue(extrasBundle); j.setBuilderState(expedited, persisted, requiresCharging, requiresDeviceIdle, requiresBatteryNotLow, requiresStorageNotLow, requiredNetworkType, overrideDeadline, minimumLatency, backoffDelay, backoffPolicy); return j
         }
-        open fun setOverrideDeadline(j: Long): android.app.job.JobInfo.Builder = this
-        open fun setMinimumLatency(j: Long): android.app.job.JobInfo.Builder = this
+        open fun setOverrideDeadline(j: Long): android.app.job.JobInfo.Builder { overrideDeadline = j; return this }
+        open fun setMinimumLatency(j: Long): android.app.job.JobInfo.Builder { minimumLatency = j; return this }
         open fun setExtras(b: android.os.PersistableBundle?): android.app.job.JobInfo.Builder { extrasBundle = b; return this }
         open fun setTriggerContentUpdateDelay(j: Long): android.app.job.JobInfo.Builder = this
         open fun setTriggerContentMaxDelay(j: Long): android.app.job.JobInfo.Builder = this
         open fun setTraceTag(s: String?): android.app.job.JobInfo.Builder = this
-        open fun setRequiresStorageNotLow(b: Boolean): android.app.job.JobInfo.Builder = this
-        open fun setRequiresDeviceIdle(b: Boolean): android.app.job.JobInfo.Builder = this
-        open fun setRequiresCharging(b: Boolean): android.app.job.JobInfo.Builder = this
-        open fun setRequiresBatteryNotLow(b: Boolean): android.app.job.JobInfo.Builder = this
-        open fun setRequiredNetworkType(t: Int): android.app.job.JobInfo.Builder = this
+        open fun setRequiresStorageNotLow(b: Boolean): android.app.job.JobInfo.Builder { requiresStorageNotLow = b; return this }
+        open fun setRequiresDeviceIdle(b: Boolean): android.app.job.JobInfo.Builder { requiresDeviceIdle = b; return this }
+        open fun setRequiresCharging(b: Boolean): android.app.job.JobInfo.Builder { requiresCharging = b; return this }
+        open fun setRequiresBatteryNotLow(b: Boolean): android.app.job.JobInfo.Builder { requiresBatteryNotLow = b; return this }
+        open fun setRequiredNetworkType(t: Int): android.app.job.JobInfo.Builder { requiredNetworkType = t; return this }
         open fun setRequiredNetwork(r: Any?): android.app.job.JobInfo.Builder = this
-        open fun setPersisted(b: Boolean): android.app.job.JobInfo.Builder = this
+        open fun setPersisted(b: Boolean): android.app.job.JobInfo.Builder { persisted = b; return this }
         open fun setImportantWhileForeground(b: Boolean): android.app.job.JobInfo.Builder = this
-        open fun setExpedited(b: Boolean): android.app.job.JobInfo.Builder = this
-        open fun setBackoffCriteria(j: Long, i: Int): android.app.job.JobInfo.Builder = this
+        open fun setExpedited(b: Boolean): android.app.job.JobInfo.Builder { expedited = b; return this }
+        open fun setBackoffCriteria(j: Long, i: Int): android.app.job.JobInfo.Builder { backoffDelay = j; backoffPolicy = i; return this }
         open fun addTriggerContentUri(u: Any?): android.app.job.JobInfo.Builder = this
     }
 }

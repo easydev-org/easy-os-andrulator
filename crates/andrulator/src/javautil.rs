@@ -159,7 +159,7 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Throwable;", "setStackTrace", "([Ljava/lang/StackTraceElement;)V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/lang/Throwable;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_throwable_init_msg);
     vm.reg_method("Ljava/lang/Throwable;", "<init>", "(Ljava/lang/String;Ljava/lang/Throwable;)V", ACC_PUBLIC, native_throwable_init_msg);
-    vm.reg_method("Ljava/lang/Throwable;", "<init>", "(Ljava/lang/Throwable;)V", ACC_PUBLIC, native_noop);
+    vm.reg_method("Ljava/lang/Throwable;", "<init>", "(Ljava/lang/Throwable;)V", ACC_PUBLIC, native_throwable_init_cause2);
     vm.reg_method("Ljava/lang/Throwable;", "<init>", "()V", ACC_PUBLIC, native_noop);
     vm.reg_inst_field("Ljava/lang/StackTraceElement;", "declaringClass", "Ljava/lang/String;");
     vm.reg_inst_field("Ljava/lang/StackTraceElement;", "methodName", "Ljava/lang/String;");
@@ -3080,6 +3080,12 @@ pub fn native_throwable_init_msg_pub(vm: &mut Vm, args: &[Val]) -> Result<Val, V
 fn native_throwable_init_msg(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     vm.set_instance_field(args[0].as_ref(), "detailMessage", args.get(1).copied().unwrap_or(Val::Ref(0)))?;
     if let Some(c) = args.get(2) { vm.set_instance_field(args[0].as_ref(), "cause", *c)?; }
+    Ok(Val::Int(0))
+}
+fn native_throwable_init_cause2(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let c = args.get(1).copied().unwrap_or(Val::Ref(0));
+    vm.set_instance_field(r, "cause", c)?;
     Ok(Val::Int(0))
 }
 fn native_throwable_init_cause(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -8396,3 +8402,4 @@ fn native_message_parse_pos(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 
 pub fn native_objects_equals_pub(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { native_objects_equals(vm, args) }
+pub fn native_objects_hash_pub(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> { native_objects_hash(vm, args) }

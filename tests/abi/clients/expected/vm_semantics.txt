@@ -1,0 +1,9 @@
+throwable.cause=true msg=root
+throwable.cause2=true
+throwable.nocause=true
+array.eqself=true eqother=false str=true
+scalb.f=6 d=6 neg=0.25
+ulp.f=0.00000011920929 f2=0.00000023841858
+exp.f=3 zero=-1
+areEqual.arrays=false same=true
+END

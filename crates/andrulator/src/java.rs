@@ -100,7 +100,7 @@ pub fn register_builtins(vm: &mut Vm) {
             vm.reg_method(desc, "<init>", "(Ljava/lang/String;Ljava/lang/Throwable;)V", ACC_PUBLIC, native_exc_init_msg);
         }
         if vm.class_info(desc).map(|c| c.methods.get("<init>(Ljava/lang/Throwable;)V").is_none()).unwrap_or(false) {
-            vm.reg_method(desc, "<init>", "(Ljava/lang/Throwable;)V", ACC_PUBLIC, native_exc_init_msg);
+            vm.reg_method(desc, "<init>", "(Ljava/lang/Throwable;)V", ACC_PUBLIC, native_exc_init_cause);
         }
     }
 
@@ -689,6 +689,16 @@ pub fn register_builtins(vm: &mut Vm) {
         vm.reg_method(cls, "getExponent", "(D)I", ACC_PUBLIC | ACC_STATIC, native_math_get_exponent_d);
         vm.reg_method(cls, "nextAfter", "(DD)D", ACC_PUBLIC | ACC_STATIC, native_math_next_after);
         vm.reg_method(cls, "ulp", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_ulp);
+        vm.reg_method(cls, "ulp", "(F)F", ACC_PUBLIC | ACC_STATIC, native_math_ulp_f);
+        vm.reg_method(cls, "scalb", "(FI)F", ACC_PUBLIC | ACC_STATIC, native_math_scalb_f);
+        vm.reg_method(cls, "scalb", "(DI)D", ACC_PUBLIC | ACC_STATIC, native_math_scalb_d);
+        vm.reg_method(cls, "getExponent", "(F)I", ACC_PUBLIC | ACC_STATIC, native_math_get_exponent_f);
+        vm.reg_method(cls, "nextAfter", "(FF)F", ACC_PUBLIC | ACC_STATIC, native_math_next_after_f);
+        vm.reg_method(cls, "nextUp", "(F)F", ACC_PUBLIC | ACC_STATIC, native_math_next_up_f);
+        vm.reg_method(cls, "nextDown", "(F)F", ACC_PUBLIC | ACC_STATIC, native_math_next_down_f);
+        vm.reg_method(cls, "fma", "(FFF)F", ACC_PUBLIC | ACC_STATIC, native_math_fma_f);
+        vm.reg_method(cls, "fma", "(DDD)D", ACC_PUBLIC | ACC_STATIC, native_math_fma_d);
+        vm.reg_method(cls, "rint", "(F)F", ACC_PUBLIC | ACC_STATIC, native_math_rint_f);
         vm.reg_method(cls, "signum", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_signum_d);
         vm.reg_method(cls, "signum", "(F)F", ACC_PUBLIC | ACC_STATIC, native_math_signum_f);
         vm.reg_method(cls, "asinh", "(D)D", ACC_PUBLIC | ACC_STATIC, native_math_asinh);
@@ -2684,6 +2694,21 @@ fn native_system_gc(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_nano_time(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Long(vm.host.now_ms().saturating_mul(1_000_000)))
+}
+/// Exception/Throwable (Throwable cause) constructor: stores the cause and
+/// derives the detail message from cause.toString() (matches JDK behaviour).
+fn native_exc_init_cause(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let c = args.get(1).copied().unwrap_or(Val::Ref(0));
+    let _ = vm.set_instance_field(r, "cause", c);
+    if let Val::Ref(cr) = c {
+        if cr != 0 {
+            if let Ok(Val::Ref(msg)) = vm.invoke_virtual(cr, "toString()Ljava/lang/String;", &[]) {
+                if msg != 0 { let _ = vm.set_instance_field(r, "detailMessage", Val::Ref(msg)); }
+            }
+        }
+    }
+    Ok(Val::Int(0))
 }
 fn native_exc_init_msg(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
@@ -5394,8 +5419,18 @@ fn native_object_equals(_vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Int(if args[0].as_ref() == args.get(1).map(|v| v.as_ref()).unwrap_or(0) { 1 } else { 0 }))
 }
 fn native_object_to_string(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
-    let cls = vm.class_of(args[0].as_ref()).map(String::from).unwrap_or_else(|_| String::from("?"));
-    let s = alloc::format!("@{}", cls);
+    let r0 = args[0].as_ref();
+    let cls = vm.class_of(r0).map(String::from).unwrap_or_else(|_| String::from("?"));
+    // JDK Object.toString(): getClass().getName() + "@" + hashCode (hex).
+    let name = if cls.starts_with('[') {
+        // array descriptors: "[I" -> "[I", "[Ljava.lang.String;" -> "[Ljava.lang.String;"
+        let base = cls.replace('/', ".");
+        base
+    } else {
+        cls.strip_prefix('L').unwrap_or(&cls).trim_end_matches(';').replace('/', ".")
+    };
+    let hash = crate::javautil::native_objects_hash_pub(vm, &[Val::Ref(r0)]).map(|v| v.as_int()).unwrap_or(0);
+    let s = alloc::format!("{}@{:x}", name, hash as u32);
     let r = vm.alloc_string(&s);
     Ok(Val::Ref(r))
 }
@@ -5597,6 +5632,79 @@ fn native_math_ulp(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
     let exp = ((bits >> 52) & 0x7ff) as i64;
     let ulp_exp = if exp == 0 { 1i64 } else { exp } - 1023 - 52 + 1023;
     if ulp_exp < -1022 { Ok(Val::Double(f64::from_bits(1))) } else { Ok(Val::Double(f64::from_bits((ulp_exp as u64) << 52))) }
+}
+fn math_scalb_d(x: f64, n: i32) -> f64 {
+    if x == 0.0 || x.is_nan() || x.is_infinite() { return x; }
+    // Clamp absurd shifts to the overflow/underflow result.
+    if n > 2200 { return if x > 0.0 { f64::INFINITY } else { f64::NEG_INFINITY }; }
+    if n < -2200 { return if x > 0.0 { 0.0 } else { -0.0 }; }
+    let mut y = x; let mut k = n;
+    // 2^512 and 2^-512 (exponent fields 1535 and 511)
+    while k > 1023 { y *= f64::from_bits(0x5FF0_0000_0000_0000); k -= 512; }
+    while k < -1022 { y *= f64::from_bits(0x1FF0_0000_0000_0000); k += 512; }
+    y * f64::from_bits(((k + 1023) as u64) << 52)
+}
+fn native_math_scalb_d(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let x = a[0].as_double(); let n = a[1].as_int();
+    Ok(Val::Double(math_scalb_d(x, n)))
+}
+fn math_scalb_f(x: f32, n: i32) -> f32 {
+    if x == 0.0 || x.is_nan() || x.is_infinite() { return x; }
+    if n > 300 { return if x > 0.0 { f32::INFINITY } else { f32::NEG_INFINITY }; }
+    if n < -300 { return if x > 0.0 { 0.0 } else { -0.0 }; }
+    let mut y = x; let mut k = n;
+    // 2^127 (0x7F000000) and 2^-126 (0x00800000)
+    while k > 127 { y *= f32::from_bits(0x7F00_0000); k -= 127; }
+    while k < -126 { y *= f32::from_bits(0x0080_0000); k += 126; }
+    y * f32::from_bits(((k + 127) as u32) << 23)
+}
+fn native_math_scalb_f(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let x = a[0].as_float(); let n = a[1].as_int();
+    Ok(Val::Float(math_scalb_f(x, n)))
+}
+fn native_math_get_exponent_f(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let bits = a[0].as_float().to_bits();
+    let exp = ((bits >> 23) & 0xff) as i32;
+    Ok(Val::Int(if exp == 0 { -127 } else if exp == 0xff { 128 } else { exp - 127 }))
+}
+fn native_math_ulp_f(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let x = a[0].as_float();
+    if x.is_nan() { return Ok(Val::Float(f32::NAN)); }
+    if x.is_infinite() { return Ok(Val::Float(f32::INFINITY)); }
+    let bits = x.abs().to_bits();
+    let exp = ((bits >> 23) & 0xff) as i32;
+    Ok(Val::Float(if exp == 0 { f32::from_bits(1) } else { f32::from_bits(((exp - 127 + 127 - 23) as u32) << 23) }))
+}
+fn native_math_next_after_f(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let x = a[0].as_float(); let dir = a[1].as_float();
+    if x.is_nan() || dir.is_nan() { return Ok(Val::Float(f32::NAN)); }
+    if x == dir { return Ok(Val::Float(dir)); }
+    if x == 0.0 { return Ok(Val::Float(f32::from_bits(if dir > 0.0 { 1 } else { 0x8000_0001 }))); }
+    let mut bits = x.to_bits();
+    if (x > 0.0) == (dir > x) { bits = bits.wrapping_add(1); } else { bits = bits.wrapping_sub(1); }
+    Ok(Val::Float(f32::from_bits(bits)))
+}
+fn native_math_next_up_f(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let x = a[0].as_float();
+    if x.is_nan() || x == f32::INFINITY { return Ok(Val::Float(x)); }
+    let bits = if x == 0.0 { 1 } else if x > 0.0 { x.to_bits() + 1 } else { x.to_bits() - 1 };
+    Ok(Val::Float(f32::from_bits(bits)))
+}
+fn native_math_next_down_f(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let x = a[0].as_float();
+    if x.is_nan() || x == f32::NEG_INFINITY { return Ok(Val::Float(x)); }
+    let bits = if x == 0.0 { 0x8000_0001 } else if x > 0.0 { x.to_bits() - 1 } else { x.to_bits() + 1 };
+    Ok(Val::Float(f32::from_bits(bits)))
+}
+fn native_math_fma_f(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    Ok(Val::Float(a[0].as_float() * a[1].as_float() + a[2].as_float()))
+}
+fn native_math_fma_d(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    Ok(Val::Double(a[0].as_double() * a[1].as_double() + a[2].as_double()))
+}
+fn native_math_rint_f(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let x = a[0].as_float(); let f = crate::mathutil::floor(x as f64); let d = x as f64 - f;
+    Ok(Val::Float(if d > 0.5 { (f + 1.0) as f32 } else if d < 0.5 { f as f32 } else if (f as i64) % 2 != 0 { (f + 1.0) as f32 } else { f as f32 }))
 }
 fn native_math_asinh(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let x = a[0].as_double(); Ok(Val::Double(if x >= 0.0 { crate::mathutil::ln(x + crate::mathutil::sqrt(x * x + 1.0)) } else { -crate::mathutil::ln(-x + crate::mathutil::sqrt(x * x + 1.0)) })) }
 fn native_math_acosh(_vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { let x = a[0].as_double(); Ok(Val::Double(crate::mathutil::ln(x + crate::mathutil::sqrt(x * x - 1.0)))) }

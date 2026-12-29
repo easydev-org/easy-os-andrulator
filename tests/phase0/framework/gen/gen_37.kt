@@ -103,16 +103,26 @@ open class PowerManager {
     @JvmField var powerSaveMode: Boolean = false
     open fun isPowerSaveMode(): Boolean = powerSaveMode
     open fun isInteractive(): Boolean = true
-    open fun newWakeLock(i: Int, ljavalangstring: String): android.os.PowerManager.WakeLock = Stub.make("Landroid/os/PowerManager\$WakeLock;", 2) as android.os.PowerManager.WakeLock
+    open fun newWakeLock(i: Int, tag: String): android.os.PowerManager.WakeLock = android.os.PowerManager.WakeLock(tag)
 
     open class WakeLock {
+        private var tag: String = ""
+        private var acquireCount: Int = 0
+        private var releaseCount: Int = 0
         constructor()
+        constructor(tag: String?) { this.tag = tag ?: "" }
         @JvmField var held: Boolean = false
         @JvmField var referenceCounted: Boolean = true
         @JvmField var timeout: Long = -1L
-        open fun acquire(j: Long) { held = true; timeout = j }
-        open fun release() { held = false }
+        open fun acquire() { acquireCount++; held = true }
+        open fun acquire(j: Long) { acquireCount++; held = true; timeout = j }
+        open fun release() { releaseCount++; if (releaseCount >= acquireCount || !referenceCounted) held = false }
+        open fun release(count: Int) { releaseCount += count; if (releaseCount >= acquireCount || !referenceCounted) held = false }
         open fun setReferenceCounted(z: Boolean) { referenceCounted = z }
+        open fun isHeld(): Boolean = held
+        fun getAcquireCount(): Int = acquireCount
+        fun getReleaseCount(): Int = releaseCount
+        fun getTag(): String = tag
     }
 }
 

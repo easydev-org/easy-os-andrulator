@@ -1194,6 +1194,10 @@ impl<'h> Vm<'h> {
     /// Build the class table entry on demand from the loaded DEX files.
     /// Ensure `desc` and its whole superclass/interface hierarchy are loaded.
     pub fn ensure_hierarchy(&mut self, desc: &str) -> Result<(), VmError> {
+        // Array descriptors (e.g. "[I", "[Ljava/lang/Object;") are runtime
+        // classes whose superclass is Object/Cloneable/Serializable; they have
+        // no class_def to load, so treat the hierarchy as already present.
+        if desc.starts_with('[') { return Ok(()); }
         // Iterative with a visited set: the hand framework and the android.jar
         // overlay can disagree on interface direction (e.g. Editable/Spannable),
         // so a naive recursive walk over superclasses+interfaces can cycle.
@@ -1220,6 +1224,9 @@ impl<'h> Vm<'h> {
     }
 
     pub fn ensure_class(&mut self, desc: &str) -> Result<(), VmError> {
+        // Array classes are synthesized at runtime (new-array/instance-of); a
+        // class lookup for "[I" must not fall through to "class not found".
+        if desc.starts_with('[') { return Ok(()); }
         if let Some(prev) = self.classes.get(desc) {
             // A class registered by reg_method/reg_class with dex_idx None is a
             // real builtin. A placeholder created implicitly by reg_method has
@@ -2836,6 +2843,10 @@ impl<'h> Vm<'h> {
                 }
                 0x27 => { // throw vAA
                     let r = fr.regs[aa as usize].as_ref();
+                    // JVM spec: athrow with null throws NullPointerException.
+                    if r == NULL {
+                        return Err(self.throw_exception("Ljava/lang/NullPointerException;", "throw with null exception"));
+                    }
                     if self.throw_trace {
                         let mut m = self.exc_message(r);
                         if let Ok(Val::Ref(s)) = self.get_instance_field(r, "detailMessage") {
@@ -3474,6 +3485,7 @@ impl<'h> Vm<'h> {
     }
 
     fn try_catch(&mut self, _owner: &str, code: &CodeItem, pc: u32, ex: Ref, fr: &mut Frame) -> Result<bool, VmError> {
+        if ex == NULL { return Ok(false); }
         for t in &code.tries {
             if pc >= t.start_addr && pc < t.start_addr + t.insn_count as u32 {
                 let ex_cls = self.obj(ex)?.class.clone();
