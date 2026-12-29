@@ -7578,6 +7578,56 @@ pub fn framework_color(id: u32) -> Option<u32> {
         0x0106_0060 => 0xff00_0000,
         0x0106_006c => 0xff00_0000,
         0x0106_006d => 0xff00_0000,
+        // Material3 / dynamic-system color palette (android.R.color.system_*).
+        // Compose Material3 DynamicColors reads these android.R.color entries to
+        // build the dynamic ColorScheme; without them every scheme color is 0
+        // (Color.Unspecified) and Compose Text paints with setColor(0).
+        0x0106_005e => 0xffeaddff, // system_primary_container_light
+        0x0106_005f => 0xff21005d, // system_on_primary_container_light
+        0x0106_0060 => 0xff6750a4, // system_primary_light
+        0x0106_0061 => 0xffffffff, // system_on_primary_light
+        0x0106_0062 => 0xffe8def8, // system_secondary_container_light
+        0x0106_0063 => 0xff1d192b, // system_on_secondary_container_light
+        0x0106_0064 => 0xff625b71, // system_secondary_light
+        0x0106_0065 => 0xffffffff, // system_on_secondary_light
+        0x0106_0066 => 0xffeaddff, // system_tertiary_container_light
+        0x0106_0067 => 0xff21005d, // system_on_tertiary_container_light
+        0x0106_0068 => 0xff7d5260, // system_tertiary_light
+        0x0106_0069 => 0xffffffff, // system_on_tertiary_light
+        0x0106_006a => 0xfffffbfe, // system_background_light
+        0x0106_006b => 0xff1c1b1f, // system_on_background_light
+        0x0106_006c => 0xfffffbfe, // system_surface_light
+        0x0106_006d => 0xff1c1b1f, // system_on_surface_light
+        0x0106_006e => 0xff79747e, // system_surface_variant_light
+        0x0106_006f => 0xff49454f, // system_on_surface_variant_light
+        0x0106_0070 => 0xff79747e, // system_outline_light
+        0x0106_0071 => 0xffc4c7c5, // system_outline_variant_light
+        0x0106_0072 => 0xffe6e0e9, // system_surface_container_light
+        0x0106_0073 => 0xfff7f2fa, // system_surface_container_high_light
+        0x0106_0074 => 0xffece6f0, // system_surface_container_highest_light
+        0x0106_0075 => 0xffe7e0ec, // system_surface_variant_light (alt)
+        0x0106_0076 => 0xff49454f, // system_on_surface_variant_light (alt)
+        // dark palette
+        0x0106_0086 => 0xffd0bcff, // system_primary_dark
+        0x0106_0087 => 0xff381e72, // system_on_primary_dark
+        0x0106_0088 => 0xff4f378b, // system_primary_container_dark
+        0x0106_0089 => 0xffeaddff, // system_on_primary_container_dark
+        0x0106_008a => 0xffccc2dc, // system_secondary_dark
+        0x0106_008b => 0xff332d41, // system_on_secondary_dark
+        0x0106_008c => 0xff4a4458, // system_secondary_container_dark
+        0x0106_008d => 0xffe8def8, // system_on_secondary_container_dark
+        0x0106_008e => 0xffefb8c8, // system_tertiary_dark
+        0x0106_008f => 0xff492532, // system_on_tertiary_dark
+        0x0106_0090 => 0xff633b48, // system_tertiary_container_dark
+        0x0106_0091 => 0xffffd8e4, // system_on_tertiary_container_dark
+        0x0106_0092 => 0xff1c1b1f, // system_background_dark
+        0x0106_0093 => 0xffe6e1e5, // system_on_background_dark
+        0x0106_0094 => 0xff1c1b1f, // system_surface_dark
+        0x0106_0095 => 0xffe6e1e5, // system_on_surface_dark
+        0x0106_0096 => 0xff49454f, // system_surface_variant_dark
+        0x0106_0097 => 0xffcac4d0, // system_on_surface_variant_dark
+        0x0106_0098 => 0xff938f99, // system_outline_dark
+        0x0106_0099 => 0xff49454f, // system_outline_variant_dark
         _ => return None,
     })
 }
