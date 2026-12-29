@@ -151,10 +151,10 @@
    "shallow": 0
   },
   "android/nfc": {
-   "overlay_shallow": 242,
-   "pct": 73.3,
-   "real": 11,
-   "shallow": 4
+   "overlay_shallow": 241,
+   "pct": 100.0,
+   "real": 29,
+   "shallow": 0
   },
   "android/opengl": {
    "overlay_shallow": 1038,
@@ -248,9 +248,9 @@
   },
   "android/telephony": {
    "overlay_shallow": 1318,
-   "pct": 79.3,
-   "real": 23,
-   "shallow": 6
+   "pct": 100.0,
+   "real": 43,
+   "shallow": 0
   },
   "android/text": {
    "overlay_shallow": 811,
@@ -297,9 +297,9 @@
  },
  "totals": {
   "overlay_real": 538,
-  "overlay_shallow": 31928,
-  "pct": 97.37,
-  "real": 11437,
-  "shallow": 309
+  "overlay_shallow": 31927,
+  "pct": 97.46,
+  "real": 11475,
+  "shallow": 299
  }
 }

@@ -1,0 +1,6 @@
+tm.sub=3 phoneType=1 roaming=false
+tm.data=0 call=0 sim=5
+tm.ops=, iso=,
+sm.slot=0
+nfc.dispatch=ok reader=ok
+END
