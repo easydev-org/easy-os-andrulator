@@ -3,7 +3,7 @@
 # the host VM (crates/apkrun) with the vendored Compose 1.7.5 + AndroidX DEX
 # closure. Prints PHASE7_HOST_PASS on success.
 set -eu
-export PATH="$HOME/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH="$HOME/.cargo/bin:$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 THIRD="${THIRD_PARTY:-/tmp/compose}"

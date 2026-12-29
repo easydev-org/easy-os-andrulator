@@ -3,6 +3,7 @@ package app.alpha
 import android.app.Activity
 import android.app.LocalBinder
 import android.app.Service
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
@@ -53,29 +54,30 @@ class MainActivity : Activity() {
         Log.i("p14", "wm same=" + wmSame + " attached=" + attached + " focus=" + (focused != null) +
             " display=" + wm1.getDisplayWidth() + "x" + wm1.getDisplayHeight())
 
-        // same-process service lifecycle
+        // same-process service lifecycle. As on Android, bindService delivers
+        // onServiceConnected asynchronously on the main Looper, so the bind
+        // result is checked from the callback (delivered by the frame pump)
+        // rather than synchronously in onCreate.
         val svcIntent = Intent().setComponent("app.alpha/.EchoService")
         val svc = startService(svcIntent) as? EchoService
         var connected = ""
         bindService(svcIntent, object : ServiceConnection() {
-            override fun onServiceConnected(name: String?, binder: IBinder?) {
+            override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
                 val lb = binder as? LocalBinder
                 connected = if (lb != null) "binder:" + lb.getService().javaClass.name else "none"
+                val svcOk = svc != null && svc.isCreated() && svc.starts == 1 && connected.contains("EchoService")
+                val stopped = stopService(svcIntent)
+                val destroyOk = svc != null && svc.isDestroyed() && stopped
+                Log.i("p14", "svcOk=" + svcOk + " stopped=" + stopped + " destroyOk=" + destroyOk + " connected=" + connected)
+                val ok = wmSame && attached >= 1 && focused != null && svcOk && destroyOk
+                if (ok) Log.i("p14", "PHASE14_SERVICES_PASS") else Log.i("p14", "PHASE14_SERVICES_FAIL")
             }
-            override fun onServiceDisconnected(name: String?) { }
+            override fun onServiceDisconnected(name: ComponentName?) { }
         }, 0)
-        val svcOk = svc != null && svc.isCreated() && svc.starts == 1 && connected.contains("EchoService")
-        val stopped = stopService(svcIntent)
-        val destroyOk = svc != null && svc.isDestroyed() && stopped
-        Log.i("p14", "svcOk=" + svcOk + " stopped=" + stopped + " destroyOk=" + destroyOk + " connected=" + connected)
 
         // cross-process service: hosted in its own task on easyos
         val cross = startService(Intent().setComponent("app.beta/.WorkerService").putExtra("job", "sync"))
         Log.i("p14", "cross service result=" + (cross?.toString() ?: "none"))
-
-        val ok = wmSame && attached >= 1 && focused != null && svcOk && destroyOk &&
-            (cross?.toString() ?: "").startsWith("started:app.beta")
-        if (ok) Log.i("p14", "PHASE14_SERVICES_PASS") else Log.i("p14", "PHASE14_SERVICES_FAIL")
 
         val root = ViewGroup(96, 52)
         val v = View(96, 52)

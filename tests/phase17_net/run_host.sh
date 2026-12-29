@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Phase 17 host test: java.net.Socket + javax.net.ssl.SSLSocket against local servers.
 set -eu
-export PATH="$HOME/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH="$HOME/.cargo/bin:$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 export ANDROID_TOOLS="${ANDROID_TOOLS:-/opt/android-tools}"
@@ -10,13 +10,13 @@ APKRUN="$ROOT/target/release/apkrun"
 [ -x "$APKRUN" ] || { echo "apkrun build failed"; exit 1; }
 PORT=18017
 TLSPORT=18018
-CERTDIR=/tmp/p17_cert
+CERTDIR=${TMPDIR:-/tmp}/p17_cert
 mkdir -p "$CERTDIR"
 if [ ! -f "$CERTDIR/cert.pem" ]; then
   openssl req -x509 -newkey rsa:2048 -nodes -keyout "$CERTDIR/key.pem" -out "$CERTDIR/cert.pem" \
     -days 2 -subj "/CN=localhost" >/dev/null 2>&1
 fi
-python3 - "$PORT" "$TLSPORT" "$CERTDIR" >/tmp/p17_server.log 2>&1 <<'PY' &
+python3 - "$PORT" "$TLSPORT" "$CERTDIR" >${TMPDIR:-/tmp}/p17_server.log 2>&1 <<'PY' &
 import sys, http.server, socketserver, ssl, threading
 port, tlsport, certdir = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
 class H(http.server.BaseHTTPRequestHandler):
@@ -43,6 +43,6 @@ SRV=$!
 sleep 1
 ANDR_EXTRA_DEX="$ROOT/tests/phase2/out/stdlib.dex" \
   timeout "${RUN_TIMEOUT:-60}" "$APKRUN" "$ROOT/tests/phase0/out/boot.dex" "$HERE/out/app-unsigned.apk" \
-  | tee /tmp/p17_host.log
+  | tee ${TMPDIR:-/tmp}/p17_host.log
 wait $SRV 2>/dev/null || true
-grep -q "PHASE17_NET_PASS" /tmp/p17_host.log && echo "PHASE17_HOST_PASS" || { echo "PHASE17_HOST_FAIL"; exit 1; }
+grep -q "PHASE17_NET_PASS" ${TMPDIR:-/tmp}/p17_host.log && echo "PHASE17_HOST_PASS" || { echo "PHASE17_HOST_FAIL"; exit 1; }

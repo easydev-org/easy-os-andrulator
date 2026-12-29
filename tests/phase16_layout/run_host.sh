@@ -2,7 +2,7 @@
 # Phase 16 host test: resources.arsc themes/attributes + binary AXML layout
 # inflation with real widgets.
 set -eu
-export PATH="$HOME/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH="$HOME/.cargo/bin:$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 export ANDROID_TOOLS="${ANDROID_TOOLS:-/opt/android-tools}"
@@ -15,6 +15,6 @@ APKRUN="$ROOT/target/release/apkrun"
 
 ANDR_EXTRA_DEX="$ROOT/tests/phase2/out/stdlib.dex" \
   timeout "${RUN_TIMEOUT:-90}" "$APKRUN" "$ROOT/tests/phase0/out/boot.dex" "$HERE/out/app-unsigned.apk" \
-  | tee /tmp/p16_host.log
-grep -q "PHASE16_LAYOUT_PASS" /tmp/p16_host.log && grep -q "PHASE16_HOST_PASS" /tmp/p16_host.log \
+  | tee ${TMPDIR:-/tmp}/p16_host.log
+grep -q "PHASE16_LAYOUT_PASS" ${TMPDIR:-/tmp}/p16_host.log && grep -q "PHASE16_HOST_PASS" ${TMPDIR:-/tmp}/p16_host.log \
   && echo "PHASE16_HOST_PASS" || { echo "PHASE16_HOST_FAIL"; exit 1; }

@@ -36,7 +36,7 @@ fi
 
 CLIENT_DIR="$ROOT/tests/abi/clients"
 EXPECT_DIR="$CLIENT_DIR/expected"
-WORK="${ANDR_ABI_CLIENT_WORK:-/tmp/abi_clients}"
+WORK="${ANDR_ABI_CLIENT_WORK:-${TMPDIR:-/tmp}/abi_clients}"
 
 names=()
 if [ "$#" -gt 0 ]; then names=("$@"); else

@@ -3,7 +3,7 @@
 # Choreographer frame clock, delayed Looper messages, touch/key input,
 # PackageManager / Bundle / Intent / SharedPreferences.
 set -eu
-export PATH="$HOME/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH="$HOME/.cargo/bin:$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 export ANDROID_TOOLS="${ANDROID_TOOLS:-/opt/android-tools}"

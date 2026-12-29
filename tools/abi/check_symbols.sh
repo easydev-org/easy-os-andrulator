@@ -7,6 +7,9 @@
 #   bash tools/abi/check_symbols.sh --corpus DIR  # + run every APK in DIR and gate runtime gaps
 #   bash tools/abi/check_symbols.sh --regen       # rewrite tests/abi/symbol_baseline.json.gz
 #
+# The 14-APK corpus directory defaults to /tmp/corpus10 and can be overridden
+# with ANDR_CORPUS (e.g. ANDR_CORPUS=$HOME/corpus10).
+#
 # Files:
 #   tools/abi/android_contract.py -> tests/abi/android_contract.json.gz
 #   tools/abi/gap_scan.py         -> tests/abi/symbol_baseline.json.gz
@@ -17,6 +20,7 @@ cd "$ROOT"
 
 MODE=static
 ARGS=()
+CORPUS="${ANDR_CORPUS:-/tmp/corpus10}"
 for a in "$@"; do
   case "$a" in
     --dump|--corpus) MODE=runtime ;;
@@ -27,13 +31,13 @@ python3 tools/abi/android_surface.py >/dev/null 2>&1 || true
 python3 tools/abi/android_contract.py >/dev/null 2>&1 || true
 if [ "${1:-}" = "--behavior" ]; then
   shift
-  DIR="${1:-/tmp/corpus10}"
+  DIR="${1:-$CORPUS}"
   python3 tools/abi/behavior_report.py check "$DIR"
   exit $?
 fi
 if [ "${1:-}" = "--scenario" ]; then
   shift
-  if [ $# -eq 0 ]; then set -- /tmp/corpus10/*.apk; fi
+  if [ $# -eq 0 ]; then set -- "$CORPUS"/*.apk; fi
   python3 tools/abi/scenario_scan.py check "$@"
   exit $?
 fi
@@ -41,16 +45,16 @@ if [ "${1:-}" = "--all" ]; then
   shift
   bash tools/abi/check_symbols.sh
   python3 tools/abi/coverage_trend.py check
-  bash tools/abi/check_symbols.sh --behavior /tmp/corpus10
+  bash tools/abi/check_symbols.sh --behavior "$CORPUS"
   if [ -f tests/abi/perf_baseline.json ]; then
-    python3 tools/abi/perf_baseline.py check /tmp/corpus10/*.apk
+    python3 tools/abi/perf_baseline.py check "$CORPUS"/*.apk
   fi
-  bash tools/abi/check_symbols.sh --scenario /tmp/corpus10/com.fsck.k9.apk /tmp/corpus10/com.ichi2.anki.apk /tmp/corpus10/org.wikipedia.apk /tmp/corpus10/org.schabi.newpipe.apk /tmp/corpus10/com.kunzisoft.keepass.libre.apk /tmp/corpus10/de.danoeh.antennapod.apk /tmp/corpus10/me.zhanghai.android.files.apk /tmp/corpus10/org.videolan.vlc.apk /tmp/corpus10/com.termux.tasker.apk /tmp/corpus10/io.github.domi04151309.home.apk /tmp/corpus10/org.fdroid.fdroid.apk /tmp/corpus10/org.fossify.clock.apk
+  bash tools/abi/check_symbols.sh --scenario "$CORPUS/com.fsck.k9.apk" "$CORPUS/com.ichi2.anki.apk" "$CORPUS/org.wikipedia.apk" "$CORPUS/org.schabi.newpipe.apk" "$CORPUS/com.kunzisoft.keepass.libre.apk" "$CORPUS/de.danoeh.antennapod.apk" "$CORPUS/me.zhanghai.android.files.apk" "$CORPUS/org.videolan.vlc.apk" "$CORPUS/com.termux.tasker.apk" "$CORPUS/io.github.domi04151309.home.apk" "$CORPUS/org.fdroid.fdroid.apk" "$CORPUS/org.fossify.clock.apk"
   exit $?
 fi
 if [ "${1:-}" = "--regen" ]; then
   shift
-  python3 tools/abi/gap_scan.py baseline "${@:-/tmp/realapps}"/*.apk
+  python3 tools/abi/gap_scan.py baseline "${@:-$CORPUS}"/*.apk
   python3 tools/abi/gap_scan.py surface --write-baseline
   exit $?
 fi

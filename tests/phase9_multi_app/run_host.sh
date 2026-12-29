@@ -3,7 +3,7 @@
 # registry, runtime permission request, persistent SharedPreferences across VM
 # restarts, notification posting, cross-app startActivity scheduling.
 set -eu
-export PATH="$HOME/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH="$HOME/.cargo/bin:$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 export ANDROID_TOOLS="${ANDROID_TOOLS:-/opt/android-tools}"
