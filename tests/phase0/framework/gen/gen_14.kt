@@ -8,7 +8,6 @@ open class Color {
     private var gValue: Float = 0f
     private var bValue: Float = 0f
     private var spaceValue: android.graphics.ColorSpace = android.graphics.ColorSpace.SRGB_CS
-    private var modelValue: Any? = null
     constructor()
     constructor(r: Float, g: Float, b: Float) { rValue = r; gValue = g; bValue = b }
     constructor(r: Float, g: Float, b: Float, a: Float) { rValue = r; gValue = g; bValue = b; alphaValue = a }
@@ -20,7 +19,7 @@ open class Color {
     open fun getColorSpace(): android.graphics.ColorSpace = spaceValue
     open fun getComponentCount(): Int = 3
     open fun getComponents(): FloatArray = floatArrayOf(rValue, gValue, bValue)
-    open fun getModel(): Any? = modelValue
+    open fun getModel(): Any = spaceValue.getModel()
     companion object {
         @JvmStatic fun alpha(color: Int): Int = (color ushr 24) and 0xff
         @JvmStatic fun argb(a: Int, r: Int, g: Int, b: Int): Int = ((a and 0xff) shl 24) or ((r and 0xff) shl 16) or ((g and 0xff) shl 8) or (b and 0xff)

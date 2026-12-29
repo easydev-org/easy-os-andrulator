@@ -8,9 +8,9 @@
   },
   "android/accessibilityservice": {
    "overlay_shallow": 181,
-   "pct": 66.7,
-   "real": 2,
-   "shallow": 1
+   "pct": 100.0,
+   "real": 15,
+   "shallow": 0
   },
   "android/accounts": {
    "overlay_shallow": 50,
@@ -97,10 +97,10 @@
    "shallow": 0
   },
   "android/graphics": {
-   "overlay_shallow": 1395,
-   "pct": 98.8,
-   "real": 1341,
-   "shallow": 16
+   "overlay_shallow": 1391,
+   "pct": 98.9,
+   "real": 1352,
+   "shallow": 15
   },
   "android/hardware": {
    "overlay_shallow": 901,
@@ -170,15 +170,15 @@
   },
   "android/permission": {
    "overlay_shallow": 0,
-   "pct": 25.0,
-   "real": 1,
-   "shallow": 3
+   "pct": 100.0,
+   "real": 13,
+   "shallow": 0
   },
   "android/preference": {
    "overlay_shallow": 358,
-   "pct": 66.7,
-   "real": 4,
-   "shallow": 2
+   "pct": 100.0,
+   "real": 9,
+   "shallow": 0
   },
   "android/print": {
    "overlay_shallow": 172,
@@ -290,16 +290,16 @@
   },
   "android/window": {
    "overlay_shallow": 27,
-   "pct": 42.9,
-   "real": 6,
-   "shallow": 8
+   "pct": 78.9,
+   "real": 15,
+   "shallow": 4
   }
  },
  "totals": {
   "overlay_real": 538,
-  "overlay_shallow": 31927,
-  "pct": 97.46,
-  "real": 11475,
-  "shallow": 299
+  "overlay_shallow": 31923,
+  "pct": 97.56,
+  "real": 11525,
+  "shallow": 288
  }
 }

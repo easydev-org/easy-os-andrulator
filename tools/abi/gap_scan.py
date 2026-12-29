@@ -335,6 +335,14 @@ def parse_dex_method_bodies(data):
 
 
 def _is_shallow_insns(insns, regs, ins):
+    # Any method that ends with `move-result-*; return*` returns the result of
+    # an invocation (e.g. `iget-object; check-cast; invoke-static; move-result;
+    # return-object` in RemoteCallbackList.getRegisteredCallbackItem): real
+    # delegation to a computed value, not a default-value stub. Checked before
+    # the raw-opcode heuristics below because operands can alias opcodes.
+    if 3 <= len(insns) <= 12:
+        if (insns[-2] & 0xFF) in (0x0A, 0x0B, 0x0C) and (insns[-1] & 0xFF) in (0x0F, 0x10, 0x11):
+            return False
     if 6 <= len(insns) <= 10:
         ops = [x & 0xFF for x in insns]
         if 0x1A in ops and 0x71 in ops and 0x0C in ops and 0x11 in ops and 0x13 not in ops and 0x14 not in ops:

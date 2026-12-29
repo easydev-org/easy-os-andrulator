@@ -332,6 +332,17 @@ class ColorMatrix {
 }
 
 open class ColorSpace(val named: Named?) {
+    enum class Model {
+        RGB, XYZ, LAB, CMYK;
+        fun getComponentCount(): Int = when (this) { RGB -> 3; XYZ -> 3; LAB -> 3; CMYK -> 4 }
+    }
+    private var modelOverride: Model? = null
+    internal fun setModelInternal(m: Model?) { modelOverride = m }
+    open fun getModel(): Model = modelOverride ?: when (named) {
+        Named.CIE_XYZ -> Model.XYZ
+        Named.CIE_LAB, Named.OK_LAB -> Model.LAB
+        else -> Model.RGB
+    }
     enum class Named { SRGB, LINEAR_SRGB, EXTENDED_SRGB, LINEAR_EXTENDED_SRGB, DISPLAY_P3, BT709, BT2020, ADOBE_RGB, PRO_PHOTO_RGB, ACES, ACESCG, DCI_P3, CIE_XYZ, CIE_LAB, NTSC_1953, SMPTE_C, BT2020_HLG, BT2020_PQ, OK_LAB }
     open class Rgb(name2: String, primaries: FloatArray, whitePoint: FloatArray, oetf: Any?, eotf: Any?, min: Float, max: Float) : ColorSpace(Named.SRGB) {
         constructor(name2: String, primaries: FloatArray, whitePoint: FloatArray, oetf: Any?, eotf: Any?, min: Float, max: Float, tp: TransferParameters) : this(name2, primaries, whitePoint, oetf, eotf, min, max)
@@ -352,7 +363,6 @@ open class ColorSpace(val named: Named?) {
     fun getMaxValue(): Float = maxValueField
     fun getMinValue(component: Int): Float = minValueField
     fun getMaxValue(component: Int): Float = maxValueField
-    fun getModel(): Int = 0
     fun setRange(min: Float, max: Float) { minValueField = min; maxValueField = max }
     fun getName(): String = named?.name ?: "unknown"
     companion object {

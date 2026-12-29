@@ -1,0 +1,9 @@
+asi=0 desc=accessibility service
+back=0.5,10,20,0
+cs.models=RGB,LAB,XYZ
+color.model=RGB comps=3
+pref=ok
+pcm=true
+rcl.count=1 item=true cookie=cookie
+settings=ok
+END

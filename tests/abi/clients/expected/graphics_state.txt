@@ -22,8 +22,8 @@ pm.segBounds=50x0
 picture=40x30
 canvas.hw=false
 bitmap=320
-cs=0,1 name=SRGB model=null
-color=0.5 comps=3 model=null
+cs=0,1 name=SRGB model=RGB
+color=0.5 comps=3 model=RGB
 drawable=true cfg=7 hotspotBounds=1,2,3,4
 drawable.cf=true
 drawable.min=20x10 intrinsic=-1 opacity=-3
