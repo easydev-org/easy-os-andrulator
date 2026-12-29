@@ -1,0 +1,16 @@
+baseAdapter=3,row0,false type=0 types=1
+listView=true
+gridView=3
+spinner=1,item1,200,Choose
+animator=true,true
+textSwitcher=true
+imageView=true
+progress=50/200 secondary=75
+seekBar=5
+rating=5 stars=5 step=0.5
+autoComplete=3
+toast=0 view=true
+magnifier=120x80 zoom=3
+share=ok
+cursorAdapter=0 provider=true
+END

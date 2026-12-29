@@ -9,8 +9,9 @@ open class Toast {
     open fun setDuration(duration: Int) { durationValue = duration }
     open fun show() { shown = true }
     open fun cancel() { shown = false }
-    open fun getView(): android.view.View? = null
-    open fun setView(view: android.view.View?) { }
+    private var viewValue: android.view.View? = null
+    open fun getView(): android.view.View? = viewValue
+    open fun setView(view: android.view.View?) { viewValue = view }
     open fun getDuration(): Int = durationValue
     open fun isShown(): Boolean = shown
     companion object {

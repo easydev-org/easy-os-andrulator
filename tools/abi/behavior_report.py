@@ -74,10 +74,18 @@ HOOK_PREFIXES = ("onViewAdded", "onViewRemoved", "onVisibilityChanged", "onFinis
                  "onFragment", "onActivityDestroyed(", "onActivityPaused(", "onActivityResumed(",
                  "onActivitySaveInstanceState(", "onActivityStarted(", "onActivityStopped(",
                  "onTouchEvent(", "setApplicationContext(", "onHandleIntent(", "onBind(",
-                 "onSharedElementsReady(")
+                 "onSharedElementsReady(",
+                 # Widget overridable callbacks / base adapter defaults
+                 "getGroupCount(", "getChildrenCount(", "getGroup(", "getChild(",
+                 "hasStableIds(", "bindView(", "newView(", "onSelectionChanged(",
+                 "setIsIndicator(", "onScrollStateChanged(")
 
 
 def is_hook(key):
+    # Kotlin interface default-method holders ($DefaultImpls) are compiler
+    # generated forwarders/no-op defaults, not framework behavior.
+    if "$DefaultImpls;" in key:
+        return True
     rest = key.split(";.", 1)[-1]
     return any(rest.startswith(p) for p in HOOK_PREFIXES)
 

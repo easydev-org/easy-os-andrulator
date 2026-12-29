@@ -31,23 +31,37 @@ open class ListPopupWindow {
 }
 
 open class Magnifier {
-    constructor(landroidviewview: android.view.View)
-    open fun dismiss(): Unit { }
-    open fun getHeight(): Int = 0
-    open fun getWidth(): Int = 0
-    open fun setZoom(f: Float): Unit { }
-    open fun show(f: Float, f2: Float): Unit { }
-    open fun show(f: Float, f2: Float, f3: Float, f4: Float): Unit { }
-    open fun update(): Unit { }
+    private var widthValue: Int = 100
+    private var heightValue: Int = 100
+    private var zoomValue: Float = 1.5f
+    private var shown: Boolean = false
+    private var xValue: Float = 0f
+    private var yValue: Float = 0f
+    private var clippingEnabled: Boolean = true
+    private var cornerRadius: Float = 0f
+    private var elevation: Float = 0f
+    constructor(view: android.view.View)
+    open fun dismiss() { shown = false }
+    open fun getHeight(): Int = heightValue
+    open fun getWidth(): Int = widthValue
+    open fun setZoom(f: Float) { zoomValue = f }
+    open fun getZoom(): Float = zoomValue
+    open fun show(x: Float, y: Float) { shown = true; xValue = x; yValue = y }
+    open fun show(x: Float, y: Float, sourceCenterX: Float, sourceCenterY: Float) { shown = true; xValue = x; yValue = y }
+    open fun update() { }
+    fun isShown(): Boolean = shown
+    fun getX(): Float = xValue
+    fun getY(): Float = yValue
 
     open class Builder {
-        constructor(landroidviewview: android.view.View)
-        open fun build(): android.widget.Magnifier = Stub.make("Landroid/widget/Magnifier;", 2) as android.widget.Magnifier
-        open fun setClippingEnabled(z: Boolean): android.widget.Magnifier.Builder = Stub.make("Landroid/widget/Magnifier\$Builder;", 2) as android.widget.Magnifier.Builder
-        open fun setCornerRadius(f: Float): android.widget.Magnifier.Builder = Stub.make("Landroid/widget/Magnifier\$Builder;", 2) as android.widget.Magnifier.Builder
-        open fun setElevation(f: Float): android.widget.Magnifier.Builder = Stub.make("Landroid/widget/Magnifier\$Builder;", 2) as android.widget.Magnifier.Builder
-        open fun setInitialZoom(f: Float): android.widget.Magnifier.Builder = Stub.make("Landroid/widget/Magnifier\$Builder;", 2) as android.widget.Magnifier.Builder
-        open fun setSize(i: Int, i2: Int): android.widget.Magnifier.Builder = Stub.make("Landroid/widget/Magnifier\$Builder;", 2) as android.widget.Magnifier.Builder
+        private val m: Magnifier
+        constructor(view: android.view.View) { m = Magnifier(view) }
+        open fun build(): android.widget.Magnifier = m
+        open fun setClippingEnabled(z: Boolean): android.widget.Magnifier.Builder { m.clippingEnabled = z; return this }
+        open fun setCornerRadius(f: Float): android.widget.Magnifier.Builder { m.cornerRadius = f; return this }
+        open fun setElevation(f: Float): android.widget.Magnifier.Builder { m.elevation = f; return this }
+        open fun setInitialZoom(f: Float): android.widget.Magnifier.Builder { m.zoomValue = f; return this }
+        open fun setSize(i: Int, i2: Int): android.widget.Magnifier.Builder { m.widthValue = i; m.heightValue = i2; return this }
     }
 }
 
@@ -155,8 +169,12 @@ open class RemoteViews {
 }
 
 open class ShareActionProvider {
-    constructor(landroidcontentcontext: android.content.Context)
-    open fun setShareHistoryFileName(ljavalangstring: String): Unit { }
-    open fun setShareIntent(landroidcontentintent: android.content.Intent): Unit { }
+    private var historyFileName: String? = null
+    private var shareIntentValue: android.content.Intent? = null
+    constructor(context: android.content.Context?)
+    open fun setShareHistoryFileName(name: String?) { historyFileName = name }
+    open fun getShareHistoryFileName(): String? = historyFileName
+    open fun setShareIntent(intent: android.content.Intent?) { shareIntentValue = intent }
+    open fun getShareIntent(): android.content.Intent? = shareIntentValue
 }
 

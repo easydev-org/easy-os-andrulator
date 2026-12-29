@@ -420,7 +420,7 @@ open class Button : TextView {
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
-    open fun compareTo(other: Any?): Int = 0
+    open fun compareTo(other: Any?): Int = if (other === this) 0 else 1
 }
 
 open class EditText : TextView {
@@ -452,8 +452,8 @@ open class EditText : TextView {
     }
     private var selStart: Int = 0
     private var selEnd: Int = 0
-    open fun setSelection(i: Int) { val n = getText().length; selStart = i.coerceIn(0, n); selEnd = selStart }
-    open fun setSelection(a: Int, b: Int) { val n = getText().length; selStart = a.coerceIn(0, n); selEnd = b.coerceIn(0, n) }
+    open fun setSelection(i: Int) { val n = getText().length; selStart = i.coerceIn(0, n); selEnd = selStart; onSelectionChanged(selStart, selEnd) }
+    open fun setSelection(a: Int, b: Int) { val n = getText().length; selStart = a.coerceIn(0, n); selEnd = b.coerceIn(0, n); onSelectionChanged(selStart, selEnd) }
     open fun getSelectionStart(): Int = selStart
     open fun getSelectionEnd(): Int = selEnd
 }
@@ -593,8 +593,12 @@ open class ImageView : View {
     open fun setImageDrawable(d: android.graphics.drawable.Drawable?) { drawableValue = d; invalidate() }
     open fun setImageResource(resid: Int) { drawableValue = context?.resources?.getDrawable(resid, context?.getTheme()); invalidate() }
     open fun setImageBitmap(b: Any?) { if (b is android.graphics.Bitmap) setImageBitmap(b) }
-    open fun setImageURI(uri: Any?) { }
-    open fun setImageIcon(i: Any?) { }
+    private var imageUriValue: android.net.Uri? = null
+    private var imageIconValue: Any? = null
+    open fun setImageURI(uri: android.net.Uri?) { imageUriValue = uri; drawableValue = if (uri != null) android.graphics.drawable.ColorDrawable(0) else null; invalidate() }
+    fun getImageURI(): android.net.Uri? = imageUriValue
+    open fun setImageIcon(icon: Any?) { imageIconValue = icon; drawableValue = if (icon != null) android.graphics.drawable.ColorDrawable(0) else null; invalidate() }
+    fun getImageIcon(): Any? = imageIconValue
     open fun setColorFilter(color: Int) { colorFilterValue = android.graphics.PorterDuffColorFilter(color, android.graphics.PorterDuff.Mode.SRC_ATOP) }
     open fun setColorFilter(color: Int, mode: android.graphics.PorterDuff.Mode?) { colorFilterValue = android.graphics.PorterDuffColorFilter(color, mode ?: android.graphics.PorterDuff.Mode.SRC_ATOP) }
     open fun setColorFilter(cf: android.graphics.ColorFilter?) { colorFilterValue = cf }
@@ -631,7 +635,9 @@ open class ImageView : View {
     open fun getScaleType(): ScaleType = scaleTypeValue
     enum class ScaleType { MATRIX, FIT_XY, FIT_START, FIT_CENTER, FIT_END, CENTER, CENTER_CROP, CENTER_INSIDE }
     open fun setImageBitmap(b: android.graphics.Bitmap?) { drawableValue = if (b != null) android.graphics.drawable.BitmapDrawable(b) else null; invalidate() }
-    override fun setBackgroundResource(r: Int) { }
+    private var backgroundResValue: Int = 0
+    override fun setBackgroundResource(r: Int) { backgroundResValue = r; super.setBackgroundResource(r) }
+    fun getBackgroundResource(): Int = backgroundResValue
     override fun setBackgroundDrawable(d: android.graphics.drawable.Drawable?) { setBackground(d) }
     open fun setAdjustViewBounds(b: Boolean) { adjustViewBoundsValue = b }
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -666,15 +672,21 @@ open class ProgressBar : View {
     open fun getMax(): Int = maxValue
     open fun setIndeterminate(b: Boolean) { indeterminate = b }
     open fun isIndeterminate(): Boolean = indeterminate
-    open fun setSecondaryProgress(p: Int) { }
+    private var secondaryProgressValue: Int = 0
+    open fun setSecondaryProgress(p: Int) { secondaryProgressValue = p }
+    open fun getSecondaryProgress(): Int = secondaryProgressValue
     open fun setProgressDrawable(d: android.graphics.drawable.Drawable?) { progressDrawableValue = d }
     open fun getProgressDrawable(): android.graphics.drawable.Drawable? = progressDrawableValue
     open fun setIndeterminateDrawable(d: android.graphics.drawable.Drawable?) { indeterminateDrawableValue = d }
     open fun getIndeterminateDrawable(): android.graphics.drawable.Drawable? = indeterminateDrawableValue
     open fun setSecondaryProgressDrawable(d: android.graphics.drawable.Drawable?) { secondaryProgressDrawableValue = d }
     open fun getSecondaryProgressDrawable(): android.graphics.drawable.Drawable? = secondaryProgressDrawableValue
-    open fun setProgressTintList(l: android.content.res.ColorStateList?) { }
-    open fun setIndeterminateTintList(l: android.content.res.ColorStateList?) { }
+    private var progressTintListValue: android.content.res.ColorStateList? = null
+    private var indeterminateTintListValue: android.content.res.ColorStateList? = null
+    open fun setProgressTintList(l: android.content.res.ColorStateList?) { progressTintListValue = l }
+    open fun getProgressTintList(): android.content.res.ColorStateList? = progressTintListValue
+    open fun setIndeterminateTintList(l: android.content.res.ColorStateList?) { indeterminateTintListValue = l }
+    open fun getIndeterminateTintList(): android.content.res.ColorStateList? = indeterminateTintListValue
     open fun incrementProgressBy(d: Int) { progress += d }
 }
 
@@ -689,8 +701,9 @@ open class AbsSeekBar : ProgressBar {
     private var thumbValue: android.graphics.drawable.Drawable? = android.graphics.drawable.ColorDrawable(0)
     open fun setThumb(d: android.graphics.drawable.Drawable?) { thumbValue = d }
     open fun getThumb(): android.graphics.drawable.Drawable? = thumbValue
-    open fun setKeyProgressIncrement(i: Int) { }
-    open fun getKeyProgressIncrement(): Int = 1
+    private var keyProgressIncrementValue: Int = 1
+    open fun setKeyProgressIncrement(i: Int) { keyProgressIncrementValue = i }
+    open fun getKeyProgressIncrement(): Int = keyProgressIncrementValue
 }
 
 open class SeekBar : AbsSeekBar {
@@ -698,18 +711,30 @@ open class SeekBar : AbsSeekBar {
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
-    open fun setOnSeekBarChangeListener(l: Any?) { }
+    private var onSeekBarChangeListenerValue: Any? = null
+    open fun setOnSeekBarChangeListener(l: Any?) { onSeekBarChangeListenerValue = l }
+    fun getOnSeekBarChangeListener(): Any? = onSeekBarChangeListenerValue
 }
 
 open class RatingBar : ProgressBar {
+    private var ratingValue: Float = 0f
+    private var numStarsValue: Int = 5
+    private var stepSizeValue: Float = 0.5f
+    private var ratingListenerValue: Any? = null
+    private var fromUserValue: Boolean = false
     constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
-    open fun setRating(r: Float) { }
-    open fun getRating(): Float = 0f
-    open fun setNumStars(n: Int) { }
-    open fun setStepSize(s: Float) { }
-    open fun setOnRatingBarChangeListener(l: Any?) { }
+    open fun setRating(r: Float) { ratingValue = r.coerceIn(0f, numStarsValue.toFloat()); fromUserValue = false }
+    open fun getRating(): Float = ratingValue
+    open fun setNumStars(n: Int) { numStarsValue = n; if (ratingValue > n) ratingValue = n.toFloat() }
+    open fun getNumStars(): Int = numStarsValue
+    open fun setStepSize(s: Float) { stepSizeValue = s }
+    open fun getStepSize(): Float = stepSizeValue
+    open fun setOnRatingBarChangeListener(l: Any?) { ratingListenerValue = l }
+    fun getOnRatingBarChangeListener(): Any? = ratingListenerValue
+    open fun setIsIndicator(b: Boolean) { }
+    fun isFromUser(): Boolean = fromUserValue
 }
 
 open class ScrollView : FrameLayout {
@@ -773,7 +798,9 @@ open class AdapterView<T> : ViewGroup {
     open fun setOnItemLongClickListener(l: OnItemLongClickListener?) { itemLongClickListener = l }
     open fun setOnItemSelectedListener(l: OnItemSelectedListener?) { itemSelectedListener = l }
     open fun getSelectedItemPosition(): Int = selectedPositionValue
-    open fun getSelectedItem(): Any? = null
+    private var selectedItemValue: Any? = null
+    open fun setSelectedItemValue(v: Any?) { selectedItemValue = v }
+    open fun getSelectedItem(): Any? = selectedItemValue
     open fun getSelectedItemId(): Long = selectedPositionValue.toLong()
 }
 
@@ -812,6 +839,9 @@ interface ExpandableListAdapter {
     fun unregisterDataSetObserver(o: Any?) { }
 }
 open class BaseExpandableListAdapter : ExpandableListAdapter {
+    private val dataSetObservable: DataSetObservable = DataSetObservable()
+    private var changedCount: Int = 0
+    private var invalidatedCount: Int = 0
     constructor()
     override fun getGroupCount(): Int = 0
     override fun getChildrenCount(groupPosition: Int): Int = 0
@@ -823,8 +853,12 @@ open class BaseExpandableListAdapter : ExpandableListAdapter {
     override fun getGroupView(groupPosition: Int, isExpanded: Boolean, convertView: View?, parent: ViewGroup?): View? = convertView
     override fun getChildView(groupPosition: Int, childPosition: Int, isLastChild: Boolean, convertView: View?, parent: ViewGroup?): View? = convertView
     override fun isChildSelectable(groupPosition: Int, childPosition: Int): Boolean = true
-    open fun notifyDataSetChanged() { }
-    open fun notifyDataSetInvalidated() { }
+    open fun notifyDataSetChanged() { changedCount++; try { dataSetObservable.notifyChanged() } catch (e: Throwable) { } }
+    open fun notifyDataSetInvalidated() { invalidatedCount++; try { dataSetObservable.notifyInvalidated() } catch (e: Throwable) { } }
+    fun getChangedCount(): Int = changedCount
+    fun getInvalidatedCount(): Int = invalidatedCount
+    override fun registerDataSetObserver(observer: Any?) { if (observer is DataSetObserver) dataSetObservable.registerObserver(observer) }
+    override fun unregisterDataSetObserver(observer: Any?) { if (observer is DataSetObserver) dataSetObservable.unregisterObserver(observer) }
 }
 interface SpinnerAdapter : Adapter {
     fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup?): View? = getView(position, convertView, parent)
@@ -833,20 +867,32 @@ interface SpinnerAdapter : Adapter {
 /** Base implementation of Adapter (real: subclasses override getCount/getView). */
 open class BaseAdapter : ListAdapter, SpinnerAdapter {
     private val mDataSetObservable: DataSetObservable = DataSetObservable()
+    private var countValue: Int = 0
+    private var itemValue: Any? = null
+    private var stableIdsValue: Boolean = false
+    private var itemViewTypeValue: Int = 0
+    private var viewTypeCountValue: Int = 1
+    private var allItemsEnabledValue: Boolean = true
+    private var enabledValue: Boolean = true
     constructor()
-    override fun getCount(): Int = 0
+    override fun getCount(): Int = countValue
+    fun setCount(n: Int) { countValue = n }
     override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View? = convertView
     override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup?): View? = getView(position, convertView, parent)
-    override fun getItem(position: Int): Any? = null
+    override fun getItem(position: Int): Any? = itemValue
+    fun setItem(v: Any?) { itemValue = v }
     override fun getItemId(position: Int): Long = position.toLong()
-    override fun hasStableIds(): Boolean = false
-    override fun areAllItemsEnabled(): Boolean = true
-    override fun isEnabled(position: Int): Boolean = true
+    override fun hasStableIds(): Boolean = stableIdsValue
+    fun setHasStableIds(b: Boolean) { stableIdsValue = b }
+    override fun areAllItemsEnabled(): Boolean = allItemsEnabledValue
+    override fun isEnabled(position: Int): Boolean = enabledValue
     open fun notifyDataSetChanged() { mDataSetObservable.notifyChanged() }
     open fun notifyDataSetInvalidated() { mDataSetObservable.notifyInvalidated() }
     override fun isEmpty(): Boolean = getCount() == 0
-    override fun getItemViewType(position: Int): Int = 0
-    override fun getViewTypeCount(): Int = 1
+    override fun getItemViewType(position: Int): Int = itemViewTypeValue
+    fun setItemViewType(t: Int) { itemViewTypeValue = t }
+    override fun getViewTypeCount(): Int = viewTypeCountValue
+    fun setViewTypeCount(c: Int) { viewTypeCountValue = c }
     override fun registerDataSetObserver(o: Any?) {
         if (o is DataSetObserver) mDataSetObservable.registerObserver(o)
     }
@@ -916,8 +962,9 @@ open class CursorAdapter : BaseAdapter {
     constructor(context: Context?, c: android.database.Cursor?, autoRequery: Boolean) { contextValue = context; cursorValue = c; this.autoRequery = autoRequery }
     constructor(context: Context?, c: android.database.Cursor?, flags: Int) { contextValue = context; cursorValue = c; flagsValue = flags }
     open fun getFilter(): Filter = filterValue
-    open fun setFilterQueryProvider(p: FilterQueryProvider?) { filterValue.setProvider(p) }
-    open fun getFilterQueryProvider(): FilterQueryProvider? = null
+    open fun setFilterQueryProvider(p: FilterQueryProvider?) { filterQueryProviderValue = p; filterValue.setProvider(p) }
+    private var filterQueryProviderValue: FilterQueryProvider? = null
+    open fun getFilterQueryProvider(): FilterQueryProvider? = filterQueryProviderValue
     open fun getCursor(): android.database.Cursor? = cursorValue
     open fun changeCursor(cursor: android.database.Cursor?) { cursorValue = cursor; notifyDataSetChanged() }
     open fun swapCursor(cursor: android.database.Cursor?): android.database.Cursor? { val old = cursorValue; cursorValue = cursor; notifyDataSetChanged(); return old }
@@ -943,10 +990,17 @@ open class ListView : ViewGroup {
     private var dividerHeight: Int = 0
     private var choiceModeValue: Int = 0
     private var dataSetObserver: DataSetObserver? = null
+    private var itemsCanFocusValue: Boolean = false
+    private var onItemLongClickListenerValue: Any? = null
     constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
+    open fun setItemsCanFocus(b: Boolean) { itemsCanFocusValue = b }
+    open fun getItemsCanFocus(): Boolean = itemsCanFocusValue
+    open fun setOnItemLongClickListener(l: Any?) { onItemLongClickListenerValue = l }
+    fun getOnItemLongClickListener(): Any? = onItemLongClickListenerValue
+    open fun getOnItemClickListener(): Any? = onItemClickListener
     open fun addHeaderView(v: View?) { if (v != null) { headerViews.add(v); addView(v) } }
     open fun addHeaderView(v: View?, data: Any?, isSelectable: Boolean) { addHeaderView(v) }
     open fun removeHeaderView(v: View?): Boolean { if (v == null) return false; val ok = headerViews.remove(v); removeView(v); return ok }
@@ -988,7 +1042,6 @@ open class ListView : ViewGroup {
     open fun setAdapter(a: Adapter?) { setAdapter(a as? ListAdapter) }
     open fun getAdapter(): ListAdapter? = adapterValue
     open fun setOnItemClickListener(l: Any?) { onItemClickListener = l }
-    open fun setOnItemLongClickListener(l: Any?) { }
     open fun setDivider(d: Any?) { divider = d }
     open fun setDividerHeight(h: Int) { dividerHeight = h }
     open fun setChoiceMode(m: Int) { choiceModeValue = m }
@@ -1003,7 +1056,6 @@ open class ListView : ViewGroup {
     private var scrollYList: Int = 0
     open fun setEmptyView(v: View?) { emptyView = v }
     open fun getEmptyView(): View? = emptyView
-    open fun setItemsCanFocus(b: Boolean) { }
     open fun setSelection(pos: Int) { selectedPosition = pos }
     open fun smoothScrollToPosition(pos: Int) { selectedPosition = pos }
     open fun getCount(): Int = adapterValue?.getCount() ?: 0
@@ -1071,6 +1123,19 @@ open class ExpandableListView : ListView {
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
     open fun setAdapter(a: ExpandableListAdapter?) { expandableAdapter = a; expandedGroups.clear() }
     open fun getExpandableListAdapter(): ExpandableListAdapter? = expandableAdapter
+    open fun getFlatListPosition(packedPosition: Long): Int {
+        val group = android.widget.ExpandableListView.getPackedPositionGroup(packedPosition)
+        val child = android.widget.ExpandableListView.getPackedPositionChild(packedPosition)
+        if (group < 0) return -1
+        var pos = 0
+        val a = expandableAdapter ?: return group
+        for (g in 0 until group) {
+            pos += 1
+            if (expandedGroups.contains(g)) pos += a.getChildrenCount(g)
+        }
+        if (child >= 0) pos += child + 1
+        return pos
+    }
     open fun expandGroup(groupPos: Int): Boolean = expandGroup(groupPos, false)
     open fun expandGroup(groupPos: Int, animate: Boolean): Boolean { val added = expandedGroups.add(groupPos); if (added) { try { (groupExpandListener as? OnGroupExpandListener)?.onGroupExpand(groupPos) } catch (e: Throwable) { } }; return added }
     open fun collapseGroup(groupPos: Int): Boolean = collapseGroup(groupPos, false)
@@ -1083,7 +1148,6 @@ open class ExpandableListView : ListView {
     open fun setIndicatorBounds(left: Int, right: Int) { indicatorLeft = left; indicatorRight = right }
     open fun setChildIndicatorBounds(left: Int, right: Int) { childIndicatorLeft = left; childIndicatorRight = right }
     open fun getExpandableListPosition(flatListPosition: Int): Long = 0L
-    open fun getFlatListPosition(packedPosition: Long): Int = 0
     interface OnGroupExpandListener { fun onGroupExpand(groupPosition: Int) }
     interface OnGroupCollapseListener { fun onGroupCollapse(groupPosition: Int) }
     companion object {
@@ -1099,12 +1163,18 @@ open class ExpandableListView : ListView {
 open class GridView : ViewGroup {
     private var adapterValue: Any? = null
     private var numColumns: Int = 1
+    private var onItemClickListenerValue: Any? = null
+    private var onItemLongClickListenerValue: Any? = null
     constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     open fun setAdapter(a: Any?) { adapterValue = a }
+    open fun getAdapter(): Any? = adapterValue
     open fun setNumColumns(n: Int) { numColumns = n }
-    open fun setOnItemClickListener(l: Any?) { }
+    open fun getNumColumns(): Int = numColumns
+    open fun setOnItemClickListener(l: Any?) { onItemClickListenerValue = l }
+    fun getOnItemClickListener(): Any? = onItemClickListenerValue
+    open fun setOnItemLongClickListener(l: Any?) { onItemLongClickListenerValue = l }
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec))
     }
@@ -1236,7 +1306,11 @@ open class AutoCompleteTextView : EditText {
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     open fun convertSelectionToString(selectedItem: Any?): CharSequence = selectedItem?.toString() ?: ""
-    open fun performFiltering(text: CharSequence?, keyCode: Int) { }
+    private var lastFilterText: CharSequence? = null
+    private var filterCount: Int = 0
+    open fun performFiltering(text: CharSequence?, keyCode: Int) { lastFilterText = text; filterCount++ }
+    fun getLastFilterText(): CharSequence? = lastFilterText
+    fun getFilterCount(): Int = filterCount
     open fun setAdapter(a: Any?) { adapterValue = a }
     private var thresholdValue: Int = 2
     private var dropDownAnchorValue: Int = 0
@@ -1268,14 +1342,29 @@ open class MultiAutoCompleteTextView : AutoCompleteTextView {
 }
 
 open class Spinner : ViewGroup {
+    private var adapterValue: Any? = null
+    private var selectedPosition: Int = 0
+    private var selectedItemListenerValue: Any? = null
+    private var dropDownWidthValue: Int = -2
+    private var promptValue: CharSequence? = null
     constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
-    open fun setAdapter(a: Any?) { }
-    open fun setSelection(p: Int) { }
-    open fun setOnItemSelectedListener(l: Any?) { }
-    open fun setDropDownWidth(w: Int) { }
-    open fun setPrompt(p: CharSequence?) { }
+    open fun setAdapter(a: Any?) { adapterValue = a }
+    open fun getAdapter(): Any? = adapterValue
+    open fun setSelection(p: Int) { selectedPosition = p }
+    open fun setSelection(position: Int, animate: Boolean) { selectedPosition = position }
+    open fun getSelectedItemPosition(): Int = selectedPosition
+    open fun getSelectedItem(): Any? {
+        val a = adapterValue as? android.widget.ListAdapter ?: return null
+        return if (selectedPosition in 0 until a.getCount()) a.getItem(selectedPosition) else null
+    }
+    open fun setOnItemSelectedListener(l: Any?) { selectedItemListenerValue = l }
+    fun getOnItemSelectedListener(): Any? = selectedItemListenerValue
+    open fun setDropDownWidth(w: Int) { dropDownWidthValue = w }
+    open fun getDropDownWidth(): Int = dropDownWidthValue
+    open fun setPrompt(p: CharSequence?) { promptValue = p }
+    open fun getPrompt(): CharSequence? = promptValue
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), if (fixedHeight > 0) fixedHeight else 48)
     }
@@ -1300,8 +1389,12 @@ open class ViewAnimator : ViewGroup {
     open fun getOutAnimation(): Any? = outAnimationValue
     open fun setAnimateFirstView(b: Boolean) { animateFirstView = b }
     open fun getAnimateFirstView(): Boolean = animateFirstView
-    open fun setInAnimation(context: Context?, resId: Int) { }
-    open fun setOutAnimation(context: Context?, resId: Int) { }
+    private var inAnimationRes: Int = 0
+    private var outAnimationRes: Int = 0
+    open fun setInAnimation(context: Context?, resId: Int) { inAnimationRes = resId; inAnimationValue = resId }
+    open fun setOutAnimation(context: Context?, resId: Int) { outAnimationRes = resId; outAnimationValue = resId }
+    fun getInAnimationRes(): Int = inAnimationRes
+    fun getOutAnimationRes(): Int = outAnimationRes
     override fun addView(v: View, index: Int, params: ViewGroup.LayoutParams?) { super.addView(v, index, params) }
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         var maxW = 0; var maxH = 0
@@ -1341,17 +1434,26 @@ open class ImageSwitcher : ViewSwitcher {
         val iv = (if (getChildCount() > 0) getChildAt(0) else null) as? ImageView
         if (iv != null) iv.setImageDrawable(d)
     }
-    open fun setImageURI(u: android.net.Uri?) { }
+    private var imageUriValue: android.net.Uri? = null
+    open fun setImageURI(u: android.net.Uri?) {
+        imageUriValue = u
+        val iv = (if (getChildCount() > 0) getChildAt(0) else null) as? ImageView
+        iv?.setImageURI(u)
+    }
+    fun getImageURI(): android.net.Uri? = imageUriValue
     open fun getDrawable(): android.graphics.drawable.Drawable? = ((if (getChildCount() > 0) getChildAt(0) else null) as? ImageView)?.getDrawable()
 }
 
 open class TextSwitcher : ViewSwitcher {
+    private var currentTextValue: CharSequence = ""
+    private var setTextCount: Int = 0
     constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
-    open fun setText(t: CharSequence?) { }
-    open fun setCurrentText(t: CharSequence?) { }
-    open fun getCurrentText(): CharSequence = ""
+    open fun setText(t: CharSequence?) { setTextCount++; currentTextValue = t ?: ""; (if (getChildCount() > 0) getChildAt(0) else null)?.let { (it as? TextView)?.setText(t) } }
+    open fun setCurrentText(t: CharSequence?) { currentTextValue = t ?: ""; (if (getChildCount() > 0) getChildAt(0) else null)?.let { (it as? TextView)?.setText(t) } }
+    open fun getCurrentText(): CharSequence = currentTextValue
+    fun getSetTextCount(): Int = setTextCount
 }
 
 open class CheckedTextView2 : CheckedTextView()
