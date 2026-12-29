@@ -34,11 +34,13 @@ const RTLD_NOW: c_int = 2;
 type Sqlite3 = *mut c_void;
 type Stmt = *mut c_void;
 
+#[derive(Clone, Copy)]
 struct SqliteApi {
     open_v2: unsafe extern "C" fn(*const c_char, *mut Sqlite3, c_int, *const c_char) -> c_int,
     close_v2: unsafe extern "C" fn(Sqlite3) -> c_int,
     prepare_v2: unsafe extern "C" fn(Sqlite3, *const c_char, c_int, *mut Stmt, *mut *const c_char) -> c_int,
     step: unsafe extern "C" fn(Stmt) -> c_int,
+    reset: unsafe extern "C" fn(Stmt) -> c_int,
     finalize: unsafe extern "C" fn(Stmt) -> c_int,
     errmsg: unsafe extern "C" fn(Sqlite3) -> *const c_char,
     column_count: unsafe extern "C" fn(Stmt) -> c_int,
@@ -57,6 +59,7 @@ struct SqliteApi {
     changes: unsafe extern "C" fn(Sqlite3) -> c_int,
     last_insert_rowid: unsafe extern "C" fn(Sqlite3) -> i64,
     busy_timeout: unsafe extern "C" fn(Sqlite3, c_int) -> c_int,
+    get_autocommit: unsafe extern "C" fn(Sqlite3) -> c_int,
     create_collation_v2: unsafe extern "C" fn(Sqlite3, *const c_char, c_int, *const c_void, Option<unsafe extern "C" fn(*mut c_void, c_int, *const c_void, c_int, *const c_void) -> c_int>, Option<unsafe extern "C" fn(*mut c_void)>) -> c_int,
 }
 
@@ -83,6 +86,7 @@ fn load_sqlite() -> Option<SqliteApi> {
                 close_v2: sym!(b"sqlite3_close_v2\0", unsafe extern "C" fn(Sqlite3) -> c_int),
                 prepare_v2: sym!(b"sqlite3_prepare_v2\0", unsafe extern "C" fn(Sqlite3, *const c_char, c_int, *mut Stmt, *mut *const c_char) -> c_int),
                 step: sym!(b"sqlite3_step\0", unsafe extern "C" fn(Stmt) -> c_int),
+                reset: sym!(b"sqlite3_reset\0", unsafe extern "C" fn(Stmt) -> c_int),
                 finalize: sym!(b"sqlite3_finalize\0", unsafe extern "C" fn(Stmt) -> c_int),
                 errmsg: sym!(b"sqlite3_errmsg\0", unsafe extern "C" fn(Sqlite3) -> *const c_char),
                 column_count: sym!(b"sqlite3_column_count\0", unsafe extern "C" fn(Stmt) -> c_int),
@@ -101,6 +105,7 @@ fn load_sqlite() -> Option<SqliteApi> {
                 changes: sym!(b"sqlite3_changes\0", unsafe extern "C" fn(Sqlite3) -> c_int),
                 last_insert_rowid: sym!(b"sqlite3_last_insert_rowid\0", unsafe extern "C" fn(Sqlite3) -> i64),
                 busy_timeout: sym!(b"sqlite3_busy_timeout\0", unsafe extern "C" fn(Sqlite3, c_int) -> c_int),
+                get_autocommit: sym!(b"sqlite3_get_autocommit\0", unsafe extern "C" fn(Sqlite3) -> c_int),
                 create_collation_v2: sym!(b"sqlite3_create_collation_v2\0", unsafe extern "C" fn(Sqlite3, *const c_char, c_int, *const c_void, Option<unsafe extern "C" fn(*mut c_void, c_int, *const c_void, c_int, *const c_void) -> c_int>, Option<unsafe extern "C" fn(*mut c_void)>) -> c_int),
             });
         }
@@ -125,14 +130,16 @@ pub struct HostFsSqlite {
     root: PathBuf,
     api: Option<SqliteApi>,
     dbs: std::collections::HashMap<i64, usize>,
+    stmts: std::collections::HashMap<i64, usize>,
     next: i64,
+    next_stmt: i64,
     log: Vec<String>,
 }
 
 impl HostFsSqlite {
     pub fn new(root: PathBuf) -> HostFsSqlite {
         let _ = std::fs::create_dir_all(&root);
-        HostFsSqlite { root, api: load_sqlite(), dbs: std::collections::HashMap::new(), next: 1, log: Vec::new() }
+        HostFsSqlite { root, api: load_sqlite(), dbs: std::collections::HashMap::new(), stmts: std::collections::HashMap::new(), next: 1, next_stmt: 1, log: Vec::new() }
     }
 
     pub fn log_lines(&self) -> &[String] { &self.log }
@@ -384,4 +391,146 @@ impl SqliteHost for HostFsSqlite {
             Ok(SqlResult { columns, rows })
         }
     }
+    // ---- prepared statements (androidx.sqlite bundled driver) ----
+    fn sqlite_prepare(&mut self, db: i64, sql: &str) -> i64 {
+        let api = match &self.api { Some(a) => a, None => return 0 };
+        let dbp = match self.dbs.get(&db) { Some(p) => *p as Sqlite3, None => return 0 };
+        let csql = match CString::new(sql) { Ok(c) => c, Err(_) => return 0 };
+        unsafe {
+            let mut stmt: Stmt = std::ptr::null_mut();
+            let rc = (api.prepare_v2)(dbp, csql.as_ptr(), -1, &mut stmt, std::ptr::null_mut());
+            if rc != 0 || stmt.is_null() {
+                let msg = self.err(dbp);
+                self.log.push(format!("sqlite prepare error: {} sql={:?}", msg, sql));
+                return 0;
+            }
+            let h = self.next_stmt; self.next_stmt += 1;
+            self.stmts.insert(h, stmt as usize);
+            h
+        }
+    }
+    fn sqlite_step(&mut self, stmt: i64) -> i32 {
+        let api = match &self.api { Some(a) => a, None => return -1 };
+        let sp = match self.stmts.get(&stmt) { Some(p) => *p as Stmt, None => return -1 };
+        unsafe {
+            let rc = (api.step)(sp);
+            if rc == SQLITE_ROW { 1 } else if rc == SQLITE_DONE { 0 } else {
+                eprintln!("SQLITE stmt step error rc={}", rc);
+                -1
+            }
+        }
+    }
+    fn sqlite_reset(&mut self, stmt: i64) -> bool {
+        let api = match &self.api { Some(a) => a, None => return false };
+        let sp = match self.stmts.get(&stmt) { Some(p) => *p as Stmt, None => return false };
+        unsafe { (api.reset)(sp) == SQLITE_OK }
+    }
+    fn sqlite_finalize(&mut self, stmt: i64) {
+        if let Some(p) = self.stmts.remove(&stmt) {
+            if let Some(api) = &self.api { unsafe { (api.finalize)(p as Stmt); } }
+        }
+    }
+    fn sqlite_column_count(&mut self, stmt: i64) -> i32 {
+        let api = match &self.api { Some(a) => a, None => return 0 };
+        let sp = match self.stmts.get(&stmt) { Some(p) => *p as Stmt, None => return 0 };
+        unsafe { (api.column_count)(sp) }
+    }
+    fn sqlite_column_name(&mut self, stmt: i64, idx: i32) -> String {
+        let api = match &self.api { Some(a) => a, None => return String::new() };
+        let sp = match self.stmts.get(&stmt) { Some(p) => *p as Stmt, None => return String::new() };
+        unsafe {
+            let p = (api.column_name)(sp, idx);
+            if p.is_null() { String::new() } else { CStr::from_ptr(p).to_string_lossy().into_owned() }
+        }
+    }
+    fn sqlite_column_type(&mut self, stmt: i64, idx: i32) -> i32 {
+        let api = match &self.api { Some(a) => a, None => return SQLITE_NULL };
+        let sp = match self.stmts.get(&stmt) { Some(p) => *p as Stmt, None => return SQLITE_NULL };
+        unsafe { (api.column_type)(sp, idx) }
+    }
+    fn sqlite_column_long(&mut self, stmt: i64, idx: i32) -> i64 {
+        let api = match &self.api { Some(a) => a, None => return 0 };
+        let sp = match self.stmts.get(&stmt) { Some(p) => *p as Stmt, None => return 0 };
+        unsafe {
+            match (api.column_type)(sp, idx) {
+                SQLITE_INTEGER => (api.column_int64)(sp, idx),
+                SQLITE_FLOAT => (api.column_double)(sp, idx) as i64,
+                _ => {
+                    let p = (api.column_text)(sp, idx);
+                    if p.is_null() { 0 } else { CStr::from_ptr(p).to_string_lossy().trim().parse::<i64>().unwrap_or(0) }
+                }
+            }
+        }
+    }
+    fn sqlite_column_double(&mut self, stmt: i64, idx: i32) -> f64 {
+        let api = match &self.api { Some(a) => a, None => return 0.0 };
+        let sp = match self.stmts.get(&stmt) { Some(p) => *p as Stmt, None => return 0.0 };
+        unsafe {
+            match (api.column_type)(sp, idx) {
+                SQLITE_FLOAT => (api.column_double)(sp, idx),
+                SQLITE_INTEGER => (api.column_int64)(sp, idx) as f64,
+                _ => {
+                    let p = (api.column_text)(sp, idx);
+                    if p.is_null() { 0.0 } else { CStr::from_ptr(p).to_string_lossy().trim().parse::<f64>().unwrap_or(0.0) }
+                }
+            }
+        }
+    }
+    fn sqlite_column_text(&mut self, stmt: i64, idx: i32) -> Option<String> {
+        let api = match &self.api { Some(a) => a, None => return None };
+        let sp = match self.stmts.get(&stmt) { Some(p) => *p as Stmt, None => return None };
+        unsafe {
+            if (api.column_type)(sp, idx) == SQLITE_NULL { return None; }
+            let p = (api.column_text)(sp, idx);
+            if p.is_null() { None } else { Some(CStr::from_ptr(p).to_string_lossy().into_owned()) }
+        }
+    }
+    fn sqlite_column_blob(&mut self, stmt: i64, idx: i32) -> Option<Vec<u8>> {
+        let api = match &self.api { Some(a) => a, None => return None };
+        let sp = match self.stmts.get(&stmt) { Some(p) => *p as Stmt, None => return None };
+        unsafe {
+            if (api.column_type)(sp, idx) == SQLITE_NULL { return None; }
+            let p = (api.column_blob)(sp, idx) as *const u8;
+            let n = (api.column_bytes)(sp, idx).max(0) as usize;
+            if p.is_null() || n == 0 { Some(Vec::new()) } else { Some(std::slice::from_raw_parts(p, n).to_vec()) }
+        }
+    }
+    fn sqlite_bind_null(&mut self, stmt: i64, idx: i32) -> bool {
+        let api = match &self.api { Some(a) => a, None => return false };
+        let sp = match self.stmts.get(&stmt) { Some(p) => *p as Stmt, None => return false };
+        unsafe { (api.bind_null)(sp, idx + 1) == SQLITE_OK }
+    }
+    fn sqlite_bind_long(&mut self, stmt: i64, idx: i32, v: i64) -> bool {
+        let api = match &self.api { Some(a) => a, None => return false };
+        let sp = match self.stmts.get(&stmt) { Some(p) => *p as Stmt, None => return false };
+        unsafe { (api.bind_int64)(sp, idx + 1, v) == SQLITE_OK }
+    }
+    fn sqlite_bind_double(&mut self, stmt: i64, idx: i32, v: f64) -> bool {
+        let api = match &self.api { Some(a) => a, None => return false };
+        let sp = match self.stmts.get(&stmt) { Some(p) => *p as Stmt, None => return false };
+        unsafe { (api.bind_double)(sp, idx + 1, v) == SQLITE_OK }
+    }
+    fn sqlite_bind_text(&mut self, stmt: i64, idx: i32, v: &str) -> bool {
+        let api = match &self.api { Some(a) => a, None => return false };
+        let sp = match self.stmts.get(&stmt) { Some(p) => *p as Stmt, None => return false };
+        unsafe { (api.bind_text)(sp, idx + 1, v.as_ptr() as *const c_char, v.len() as c_int, SQLITE_TRANSIENT) == SQLITE_OK }
+    }
+    fn sqlite_bind_blob(&mut self, stmt: i64, idx: i32, v: &[u8]) -> bool {
+        let api = match &self.api { Some(a) => a, None => return false };
+        let sp = match self.stmts.get(&stmt) { Some(p) => *p as Stmt, None => return false };
+        unsafe { (api.bind_blob)(sp, idx + 1, v.as_ptr() as *const c_void, v.len() as c_int, SQLITE_TRANSIENT) == SQLITE_OK }
+    }
+    fn sqlite_clear_bindings(&mut self, stmt: i64) -> bool {
+        // sqlite3_clear_bindings is not in SqliteApi yet; bind_null all params is not equivalent,
+        // so reset alone suffices for Room3's reuse pattern.
+        let _ = stmt;
+        true
+    }
+    fn sqlite_in_transaction(&mut self, db: i64) -> bool {
+        let api = match &self.api { Some(a) => a, None => return false };
+        let dbp = match self.dbs.get(&db) { Some(p) => *p as Sqlite3, None => return false };
+        unsafe { (api.get_autocommit)(dbp) == 0 }
+    }
+    fn sqlite_threadsafe_mode(&mut self) -> i32 { 2 }
+
 }

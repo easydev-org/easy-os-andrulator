@@ -1527,6 +1527,121 @@ pub fn register(vm: &mut Vm) {
 fn wrap_alloc(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { allocate_buf(vm, a, false) }
 fn wrap_alloc_direct(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> { allocate_buf(vm, a, true) }
 
+
+// ---------------------------------------------------------------------------
+// androidx.sqlite.driver.bundled native bindings (Room3 bundled SQLite driver)
+// ---------------------------------------------------------------------------
+
+fn sq_arg_int(vm: &Vm, v: Val) -> i64 {
+    match v { Val::Int(x) => x as i64, Val::Long(x) => x, Val::Ref(r) if r != 0 => match vm.get_instance_field(r, "value") { Ok(Val::Long(x)) => x, Ok(Val::Int(x)) => x as i64, _ => 0 }, _ => 0 }
+}
+fn sq_arg_str(vm: &Vm, v: Val) -> String { val_string(vm, v) }
+
+fn sq_native_open(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let path = val_string(vm, a.get(0).copied().unwrap_or(Val::Ref(0)));
+    let flags = a.get(1).map(|v| v.as_int()).unwrap_or(0);
+    // flags from BundledSQLiteDriver: SQLITE_OPEN_READWRITE|CREATE|...
+    let h = vm.host.sqlite_open(&path);
+    let _ = flags;
+    Ok(Val::Long(h))
+}
+fn sq_native_thread_safe(vm: &mut Vm, _a: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(vm.host.sqlite_threadsafe_mode())) }
+fn sq_native_prepare(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let db = a.get(0).map(|v| v.as_long()).unwrap_or(0);
+    let sql = val_string(vm, a.get(1).copied().unwrap_or(Val::Ref(0)));
+    let st = vm.host.sqlite_prepare(db, &sql);
+    if st == 0 { return Err(vm.make_exception("Ljava/lang/IllegalStateException;", &format!("sqlite prepare failed: {}", sql))); }
+    Ok(Val::Long(st))
+}
+fn sq_native_close_conn(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let db = a.get(0).map(|v| v.as_long()).unwrap_or(0);
+    vm.host.sqlite_close(db);
+    Ok(Val::Int(0))
+}
+fn sq_native_in_transaction(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let db = a.get(0).map(|v| v.as_long()).unwrap_or(0);
+    Ok(Val::Int(if vm.host.sqlite_in_transaction(db) { 1 } else { 0 }))
+}
+fn sq_native_load_extension(_vm: &mut Vm, _a: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(0)) }
+fn sq_native_step(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let st = a.get(0).map(|v| v.as_long()).unwrap_or(0);
+    let r = vm.host.sqlite_step(st);
+    if r < 0 { return Err(vm.make_exception("Ljava/lang/IllegalStateException;", "sqlite step failed")); }
+    Ok(Val::Int(if r != 0 { 1 } else { 0 }))
+}
+fn sq_native_reset(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let st = a.get(0).map(|v| v.as_long()).unwrap_or(0);
+    let _ = vm.host.sqlite_reset(st);
+    Ok(Val::Int(0))
+}
+fn sq_native_finalize(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let st = a.get(0).map(|v| v.as_long()).unwrap_or(0);
+    vm.host.sqlite_finalize(st);
+    Ok(Val::Int(0))
+}
+fn sq_native_col_count(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let st = a.get(0).map(|v| v.as_long()).unwrap_or(0);
+    Ok(Val::Int(vm.host.sqlite_column_count(st)))
+}
+fn sq_native_col_name(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let st = a.get(0).map(|v| v.as_long()).unwrap_or(0);
+    let idx = a.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let s = vm.host.sqlite_column_name(st, idx);
+    let r = vm.alloc_string(&s); Ok(Val::Ref(r))
+}
+fn sq_native_col_type(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let st = a.get(0).map(|v| v.as_long()).unwrap_or(0);
+    let idx = a.get(1).map(|v| v.as_int()).unwrap_or(0);
+    Ok(Val::Int(vm.host.sqlite_column_type(st, idx)))
+}
+fn sq_native_get_long(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let st = a.get(0).map(|v| v.as_long()).unwrap_or(0);
+    let idx = a.get(1).map(|v| v.as_int()).unwrap_or(0);
+    Ok(Val::Long(vm.host.sqlite_column_long(st, idx)))
+}
+fn sq_native_get_text(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let st = a.get(0).map(|v| v.as_long()).unwrap_or(0);
+    let idx = a.get(1).map(|v| v.as_int()).unwrap_or(0);
+    match vm.host.sqlite_column_text(st, idx) { Some(s) => { let r = vm.alloc_string(&s); Ok(Val::Ref(r)) }, None => Ok(Val::Ref(0)) }
+}
+fn sq_native_get_blob(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let st = a.get(0).map(|v| v.as_long()).unwrap_or(0);
+    let idx = a.get(1).map(|v| v.as_int()).unwrap_or(0);
+    match vm.host.sqlite_column_blob(st, idx) { Some(b) => { let r = alloc_byte_array(vm, &b)?; Ok(Val::Ref(r)) }, None => Ok(Val::Ref(0)) }
+}
+fn sq_native_bind_null(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let st = a.get(0).map(|v| v.as_long()).unwrap_or(0);
+    let idx = a.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let _ = vm.host.sqlite_bind_null(st, idx);
+    Ok(Val::Int(0))
+}
+fn sq_native_bind_long(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let st = a.get(0).map(|v| v.as_long()).unwrap_or(0);
+    let idx = a.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let v = sq_arg_int(vm, a.get(2).copied().unwrap_or(Val::Int(0)));
+    let _ = vm.host.sqlite_bind_long(st, idx, v);
+    Ok(Val::Int(0))
+}
+fn sq_native_bind_text(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let st = a.get(0).map(|v| v.as_long()).unwrap_or(0);
+    let idx = a.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let s = sq_arg_str(vm, a.get(2).copied().unwrap_or(Val::Ref(0)));
+    let _ = vm.host.sqlite_bind_text(st, idx, &s);
+    Ok(Val::Int(0))
+}
+fn sq_native_bind_blob(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let st = a.get(0).map(|v| v.as_long()).unwrap_or(0);
+    let idx = a.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let bytes = match a.get(2).copied() { Some(Val::Ref(r)) if r != 0 => byte_array_data(vm, r), _ => Vec::new() };
+    let _ = vm.host.sqlite_bind_blob(st, idx, &bytes);
+    Ok(Val::Int(0))
+}
+fn sq_native_clear_bindings(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let st = a.get(0).map(|v| v.as_long()).unwrap_or(0);
+    let _ = vm.host.sqlite_clear_bindings(st);
+    Ok(Val::Int(0))
+}
+
 pub fn register_android(vm: &mut Vm) {
     let cls = "Landroid/database/sqlite/DatabaseSqliteNativeKt;";
     vm.register_native(cls, "nativeSqliteOpen", "(Ljava/lang/String;)J", sqlite_open_fn);
@@ -1536,6 +1651,31 @@ pub fn register_android(vm: &mut Vm) {
     vm.register_native(cls, "nativeSqliteQuery", "(JLjava/lang/String;[Ljava/lang/Object;)[Ljava/lang/Object;", sqlite_query_fn);
     vm.register_native(cls, "nativeSqliteUserVersion", "(J)I", sqlite_user_version);
     vm.register_native(cls, "nativeSqliteSetUserVersion", "(JI)V", sqlite_set_user_version);
+
+    // androidx.sqlite.driver.bundled (Room 3 bundled SQLite driver) natives.
+    let sd = "Landroidx/sqlite/driver/bundled/BundledSQLiteDriverKt;";
+    vm.register_native(sd, "nativeOpen", "(Ljava/lang/String;I)J", sq_native_open);
+    vm.register_native(sd, "nativeThreadSafeMode", "()I", sq_native_thread_safe);
+    let sc = "Landroidx/sqlite/driver/bundled/BundledSQLiteConnectionKt;";
+    vm.register_native(sc, "nativePrepare", "(JLjava/lang/String;)J", sq_native_prepare);
+    vm.register_native(sc, "nativeClose", "(J)V", sq_native_close_conn);
+    vm.register_native(sc, "nativeInTransaction", "(J)Z", sq_native_in_transaction);
+    vm.register_native(sc, "nativeLoadExtension", "(JLjava/lang/String;Ljava/lang/String;)V", sq_native_load_extension);
+    let ss = "Landroidx/sqlite/driver/bundled/BundledSQLiteStatementKt;";
+    vm.register_native(ss, "nativeStep", "(J)Z", sq_native_step);
+    vm.register_native(ss, "nativeReset", "(J)V", sq_native_reset);
+    vm.register_native(ss, "nativeClose", "(J)V", sq_native_finalize);
+    vm.register_native(ss, "nativeGetColumnCount", "(J)I", sq_native_col_count);
+    vm.register_native(ss, "nativeGetColumnName", "(JI)Ljava/lang/String;", sq_native_col_name);
+    vm.register_native(ss, "nativeGetColumnType", "(JI)I", sq_native_col_type);
+    vm.register_native(ss, "nativeGetLong", "(JI)J", sq_native_get_long);
+    vm.register_native(ss, "nativeGetText", "(JI)Ljava/lang/String;", sq_native_get_text);
+    vm.register_native(ss, "nativeGetBlob", "(JI)[B", sq_native_get_blob);
+    vm.register_native(ss, "nativeBindNull", "(JI)V", sq_native_bind_null);
+    vm.register_native(ss, "nativeBindLong", "(JIJ)V", sq_native_bind_long);
+    vm.register_native(ss, "nativeBindText", "(JILjava/lang/String;)V", sq_native_bind_text);
+    vm.register_native(ss, "nativeBindBlob", "(JI[B)V", sq_native_bind_blob);
+    vm.register_native(ss, "nativeClearBindings", "(J)V", sq_native_clear_bindings);
 }
 
 // ---------------------------------------------------------------------------

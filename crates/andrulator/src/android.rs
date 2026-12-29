@@ -452,6 +452,25 @@ impl Host for FramebufferHost {
     fn sqlite_query(&mut self, handle: i64, sql: &str, args: &[SqlArg]) -> Result<SqlResult, String> {
         if let Some(s) = self.sqlite.as_mut() { s.query(handle, sql, args) } else { Err(String::from("sqlite not available on this host")) }
     }
+    fn sqlite_prepare(&mut self, db: i64, sql: &str) -> i64 { if let Some(s) = self.sqlite.as_mut() { s.sqlite_prepare(db, sql) } else { 0 } }
+    fn sqlite_step(&mut self, stmt: i64) -> i32 { if let Some(s) = self.sqlite.as_mut() { s.sqlite_step(stmt) } else { -1 } }
+    fn sqlite_reset(&mut self, stmt: i64) -> bool { if let Some(s) = self.sqlite.as_mut() { s.sqlite_reset(stmt) } else { false } }
+    fn sqlite_finalize(&mut self, stmt: i64) { if let Some(s) = self.sqlite.as_mut() { s.sqlite_finalize(stmt) } }
+    fn sqlite_column_count(&mut self, stmt: i64) -> i32 { if let Some(s) = self.sqlite.as_mut() { s.sqlite_column_count(stmt) } else { 0 } }
+    fn sqlite_column_name(&mut self, stmt: i64, idx: i32) -> String { if let Some(s) = self.sqlite.as_mut() { s.sqlite_column_name(stmt, idx) } else { String::new() } }
+    fn sqlite_column_type(&mut self, stmt: i64, idx: i32) -> i32 { if let Some(s) = self.sqlite.as_mut() { s.sqlite_column_type(stmt, idx) } else { 0 } }
+    fn sqlite_column_long(&mut self, stmt: i64, idx: i32) -> i64 { if let Some(s) = self.sqlite.as_mut() { s.sqlite_column_long(stmt, idx) } else { 0 } }
+    fn sqlite_column_double(&mut self, stmt: i64, idx: i32) -> f64 { if let Some(s) = self.sqlite.as_mut() { s.sqlite_column_double(stmt, idx) } else { 0.0 } }
+    fn sqlite_column_text(&mut self, stmt: i64, idx: i32) -> Option<String> { if let Some(s) = self.sqlite.as_mut() { s.sqlite_column_text(stmt, idx) } else { None } }
+    fn sqlite_column_blob(&mut self, stmt: i64, idx: i32) -> Option<Vec<u8>> { if let Some(s) = self.sqlite.as_mut() { s.sqlite_column_blob(stmt, idx) } else { None } }
+    fn sqlite_bind_null(&mut self, stmt: i64, idx: i32) -> bool { if let Some(s) = self.sqlite.as_mut() { s.sqlite_bind_null(stmt, idx) } else { false } }
+    fn sqlite_bind_long(&mut self, stmt: i64, idx: i32, v: i64) -> bool { if let Some(s) = self.sqlite.as_mut() { s.sqlite_bind_long(stmt, idx, v) } else { false } }
+    fn sqlite_bind_double(&mut self, stmt: i64, idx: i32, v: f64) -> bool { if let Some(s) = self.sqlite.as_mut() { s.sqlite_bind_double(stmt, idx, v) } else { false } }
+    fn sqlite_bind_text(&mut self, stmt: i64, idx: i32, v: &str) -> bool { if let Some(s) = self.sqlite.as_mut() { s.sqlite_bind_text(stmt, idx, v) } else { false } }
+    fn sqlite_bind_blob(&mut self, stmt: i64, idx: i32, v: &[u8]) -> bool { if let Some(s) = self.sqlite.as_mut() { s.sqlite_bind_blob(stmt, idx, v) } else { false } }
+    fn sqlite_clear_bindings(&mut self, stmt: i64) -> bool { if let Some(s) = self.sqlite.as_mut() { s.sqlite_clear_bindings(stmt) } else { false } }
+    fn sqlite_in_transaction(&mut self, db: i64) -> bool { if let Some(s) = self.sqlite.as_mut() { s.sqlite_in_transaction(db) } else { false } }
+    fn sqlite_threadsafe_mode(&mut self) -> i32 { if let Some(s) = self.sqlite.as_mut() { s.sqlite_threadsafe_mode() } else { 2 } }
     fn net_connect(&mut self, host: &str, port: i32, timeout_ms: i32) -> i64 {
         if let Some(n) = self.net.as_mut() { n.connect(host, port, timeout_ms) } else { -1 }
     }

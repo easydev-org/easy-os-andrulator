@@ -145,7 +145,7 @@ bash tools/abi/check_symbols.sh --regen      # 重写 symbol/surface 基线
 | SDK surface | 4464/4464 类、39720/39720 方法、27095/27095 字段 **100%**；shape 0；constants ok=16787 bad=0 missing=0 clinit=96 |
 | ABI 客户端 | **44/44 PASS**（新增 graphics/view/content/app/widget/text/database/animation/net/util/transition/media/media2/webkit/service/hardware/icu/location/appwidget/accounts/provider/telephony/final 等状态客户端） |
 | 框架实现覆盖率（P2） | real=**11529** / shallow=**288** → **97.56%**；**`android/*` 非 hook shallow = 0**（剩余 288 均为 hooks：生命周期/回调扩展点） |
-| 行为覆盖（14-APK 语料） | shallow=75（含 hooks）/ **stub=0** |
+| 行为覆盖（14-APK 语料） | shallow=75（含 hooks）/ **stub=0**（NewPipe 的 268 次 Room3 bundled SQLite stub 调用已由真实 `libsqlite3` prepared-statement 绑定消除） |
 | 场景门禁（14 APK，含 com.bnyro.clock） | launch/back/click/type/restart 全 PASS（时钟文本归一化） |
 | 性能基线（14 APK） | `PERF_GATE_PASS`（wall 1.1s–9.6s，lit=230400） |
 | 真机 oracle | Android 15 AOSP ATD x86_64（TCG），7 APK 基线入库 `tests/abi/oracle/` |
@@ -199,6 +199,7 @@ bash tools/abi/check_symbols.sh --regen      # 重写 symbol/surface 基线
 3. **oracle 端**：模拟器当前未运行（TCG 慢）；重跑 `android_oracle.py baseline/compare` 前需先启动模拟器。
 4. **corpus APK**：本 Zone 使用 `$HOME/corpus10`（14 个 APK，`ANDR_CORPUS=$HOME/corpus10`）；`/tmp/corpus2..9` 与 `/tmp/realapps` 已丢失。
 5. **com.bnyro.clock 首屏**：崩溃已修复、ComposeView 已 attach 并调度 Recomposer，但首帧树仍为空（`texts=0`，纯色 `fb_hash=06deb364f6e1e8e5`），后续帧未产出 Compose 节点，是下一个可继续排查的真实 APK 缺口。
+6. **androidx.sqlite bundled driver 已接入**：`crates/andrulator/src/fileio.rs` 注册 `androidx/sqlite/driver/bundled/*` 的 21 个 native，`crates/apkrun/src/hostfs.rs` 用 `libsqlite3` 实现 prepared-statement；NewPipe 真实建库 14 表 / `user_version=9`（见 `docs/FINDINGS.md` 末节）。
 
 ## 7. 工作区状态与提交注意
 

@@ -231,6 +231,32 @@ pub trait Host {
         let _ = (handle, sql, args);
         Err(String::from("sqlite not available on this host"))
     }
+    // ---- host prepared-statement SQLite (androidx.sqlite bundled driver) ----
+    /// Prepare `sql` on connection `db`; returns a statement handle > 0 or 0.
+    fn sqlite_prepare(&mut self, _db: i64, _sql: &str) -> i64 { 0 }
+    /// Step: 1 = row ready, 0 = done, -1 = error. `Err(msg)` also signals error.
+    fn sqlite_step(&mut self, _stmt: i64) -> i32 { -1 }
+    /// Reset a statement for re-execution (sqlite3_reset). Returns true on ok.
+    fn sqlite_reset(&mut self, _stmt: i64) -> bool { false }
+    /// Finalize/close a prepared statement.
+    fn sqlite_finalize(&mut self, _stmt: i64) {}
+    fn sqlite_column_count(&mut self, _stmt: i64) -> i32 { 0 }
+    fn sqlite_column_name(&mut self, _stmt: i64, _idx: i32) -> String { String::new() }
+    fn sqlite_column_type(&mut self, _stmt: i64, _idx: i32) -> i32 { 0 }
+    fn sqlite_column_long(&mut self, _stmt: i64, _idx: i32) -> i64 { 0 }
+    fn sqlite_column_double(&mut self, _stmt: i64, _idx: i32) -> f64 { 0.0 }
+    fn sqlite_column_text(&mut self, _stmt: i64, _idx: i32) -> Option<String> { None }
+    fn sqlite_column_blob(&mut self, _stmt: i64, _idx: i32) -> Option<Vec<u8>> { None }
+    fn sqlite_bind_null(&mut self, _stmt: i64, _idx: i32) -> bool { false }
+    fn sqlite_bind_long(&mut self, _stmt: i64, _idx: i32, _v: i64) -> bool { false }
+    fn sqlite_bind_double(&mut self, _stmt: i64, _idx: i32, _v: f64) -> bool { false }
+    fn sqlite_bind_text(&mut self, _stmt: i64, _idx: i32, _v: &str) -> bool { false }
+    fn sqlite_bind_blob(&mut self, _stmt: i64, _idx: i32, _v: &[u8]) -> bool { false }
+    fn sqlite_clear_bindings(&mut self, _stmt: i64) -> bool { false }
+    /// Whether the connection is currently inside a transaction.
+    fn sqlite_in_transaction(&mut self, _db: i64) -> bool { false }
+    /// sqlite3_threadsafe() constant (2 = multi-thread).
+    fn sqlite_threadsafe_mode(&mut self) -> i32 { 2 }
     // ---- host networking (java.net.Socket / TLS) ----
     /// Open a TCP connection to host:port (with timeout ms). Returns a handle > 0
     /// or a negative error code (-1 connect failed, -2 timeout, -3 unknown host).
@@ -331,6 +357,26 @@ pub trait SqliteHost {
         let _ = (handle, sql, args);
         Err(String::from("sqlite not available on this host"))
     }
+    // ---- prepared statements (androidx.sqlite bundled driver) ----
+    fn sqlite_prepare(&mut self, _db: i64, _sql: &str) -> i64 { 0 }
+    fn sqlite_step(&mut self, _stmt: i64) -> i32 { -1 }
+    fn sqlite_reset(&mut self, _stmt: i64) -> bool { false }
+    fn sqlite_finalize(&mut self, _stmt: i64) {}
+    fn sqlite_column_count(&mut self, _stmt: i64) -> i32 { 0 }
+    fn sqlite_column_name(&mut self, _stmt: i64, _idx: i32) -> String { String::new() }
+    fn sqlite_column_type(&mut self, _stmt: i64, _idx: i32) -> i32 { 0 }
+    fn sqlite_column_long(&mut self, _stmt: i64, _idx: i32) -> i64 { 0 }
+    fn sqlite_column_double(&mut self, _stmt: i64, _idx: i32) -> f64 { 0.0 }
+    fn sqlite_column_text(&mut self, _stmt: i64, _idx: i32) -> Option<String> { None }
+    fn sqlite_column_blob(&mut self, _stmt: i64, _idx: i32) -> Option<Vec<u8>> { None }
+    fn sqlite_bind_null(&mut self, _stmt: i64, _idx: i32) -> bool { false }
+    fn sqlite_bind_long(&mut self, _stmt: i64, _idx: i32, _v: i64) -> bool { false }
+    fn sqlite_bind_double(&mut self, _stmt: i64, _idx: i32, _v: f64) -> bool { false }
+    fn sqlite_bind_text(&mut self, _stmt: i64, _idx: i32, _v: &str) -> bool { false }
+    fn sqlite_bind_blob(&mut self, _stmt: i64, _idx: i32, _v: &[u8]) -> bool { false }
+    fn sqlite_clear_bindings(&mut self, _stmt: i64) -> bool { false }
+    fn sqlite_in_transaction(&mut self, _db: i64) -> bool { false }
+    fn sqlite_threadsafe_mode(&mut self) -> i32 { 2 }
 }
 
 pub type NativeFn = fn(&mut Vm, &[Val]) -> Result<Val, VmError>;
@@ -418,6 +464,25 @@ impl<'a> Host for ResHost<'a> {
     fn sqlite_query(&mut self, handle: i64, sql: &str, args: &[SqlArg]) -> Result<SqlResult, String> {
         self.inner.sqlite_query(handle, sql, args)
     }
+    fn sqlite_prepare(&mut self, db: i64, sql: &str) -> i64 { self.inner.sqlite_prepare(db, sql) }
+    fn sqlite_step(&mut self, stmt: i64) -> i32 { self.inner.sqlite_step(stmt) }
+    fn sqlite_reset(&mut self, stmt: i64) -> bool { self.inner.sqlite_reset(stmt) }
+    fn sqlite_finalize(&mut self, stmt: i64) { self.inner.sqlite_finalize(stmt) }
+    fn sqlite_column_count(&mut self, stmt: i64) -> i32 { self.inner.sqlite_column_count(stmt) }
+    fn sqlite_column_name(&mut self, stmt: i64, idx: i32) -> String { self.inner.sqlite_column_name(stmt, idx) }
+    fn sqlite_column_type(&mut self, stmt: i64, idx: i32) -> i32 { self.inner.sqlite_column_type(stmt, idx) }
+    fn sqlite_column_long(&mut self, stmt: i64, idx: i32) -> i64 { self.inner.sqlite_column_long(stmt, idx) }
+    fn sqlite_column_double(&mut self, stmt: i64, idx: i32) -> f64 { self.inner.sqlite_column_double(stmt, idx) }
+    fn sqlite_column_text(&mut self, stmt: i64, idx: i32) -> Option<String> { self.inner.sqlite_column_text(stmt, idx) }
+    fn sqlite_column_blob(&mut self, stmt: i64, idx: i32) -> Option<Vec<u8>> { self.inner.sqlite_column_blob(stmt, idx) }
+    fn sqlite_bind_null(&mut self, stmt: i64, idx: i32) -> bool { self.inner.sqlite_bind_null(stmt, idx) }
+    fn sqlite_bind_long(&mut self, stmt: i64, idx: i32, v: i64) -> bool { self.inner.sqlite_bind_long(stmt, idx, v) }
+    fn sqlite_bind_double(&mut self, stmt: i64, idx: i32, v: f64) -> bool { self.inner.sqlite_bind_double(stmt, idx, v) }
+    fn sqlite_bind_text(&mut self, stmt: i64, idx: i32, v: &str) -> bool { self.inner.sqlite_bind_text(stmt, idx, v) }
+    fn sqlite_bind_blob(&mut self, stmt: i64, idx: i32, v: &[u8]) -> bool { self.inner.sqlite_bind_blob(stmt, idx, v) }
+    fn sqlite_clear_bindings(&mut self, stmt: i64) -> bool { self.inner.sqlite_clear_bindings(stmt) }
+    fn sqlite_in_transaction(&mut self, db: i64) -> bool { self.inner.sqlite_in_transaction(db) }
+    fn sqlite_threadsafe_mode(&mut self) -> i32 { self.inner.sqlite_threadsafe_mode() }
     fn net_connect(&mut self, host: &str, port: i32, timeout_ms: i32) -> i64 { self.inner.net_connect(host, port, timeout_ms) }
     fn net_read(&mut self, handle: i64, buf: &mut [u8]) -> i32 { self.inner.net_read(handle, buf) }
     fn net_write(&mut self, handle: i64, data: &[u8]) -> i32 { self.inner.net_write(handle, data) }
