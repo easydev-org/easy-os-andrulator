@@ -1,0 +1,8 @@
+am.accounts=1 type=1
+listener=1,1
+am.byFeatures=0
+am.byFeaturesMissing=0
+am.hasF=false
+am.invalidate=ok
+future.cancel=true isCancelled=true done=true
+END

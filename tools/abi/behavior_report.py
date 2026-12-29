@@ -110,6 +110,8 @@ HOOK_PREFIXES = ("onViewAdded", "onViewRemoved", "onVisibilityChanged", "onFinis
                  # Location GNSS callbacks / listeners
                  "onGnssMeasurementsReceived(", "onStatusChanged(", "onFirstFix(",
                  "onSatelliteStatusChanged(", "onGpsStatusChanged(", "onStarted(", "onStopped(",
+                 # AccountManager listener callback
+                 "onAccountsUpdated(",
                  # WebViewClient / WebChromeClient / DownloadListener overridable callbacks
                  "doUpdateVisitedHistory(", "onLoadResource(", "onPageFinished(", "onPageStarted(",
                  "onReceivedError(", "onReceivedHttpAuthRequest(", "onReceivedHttpError(",

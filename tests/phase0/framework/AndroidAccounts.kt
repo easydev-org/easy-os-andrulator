@@ -61,7 +61,11 @@ interface AccountManagerFuture<V> {
 }
 
 open class OnAccountsUpdateListener {
-    open fun onAccountsUpdated(accounts: Array<Account>?) { }
+    private var updateCount: Int = 0
+    private var lastAccounts: Array<Account>? = null
+    open fun onAccountsUpdated(accounts: Array<Account>?) { updateCount++; lastAccounts = accounts }
+    fun getUpdateCount(): Int = updateCount
+    fun getLastAccounts(): Array<Account>? = lastAccounts
 }
 
 open class AuthenticatorDescription {
@@ -84,11 +88,21 @@ open class AuthenticatorDescription {
 }
 
 internal class SimpleAccountManagerFuture<V>(private val result: V) : AccountManagerFuture<V> {
-    override fun cancel(interruptIfRunning: Boolean): Boolean = false
-    override fun isCancelled(): Boolean = false
+    private var cancelled: Boolean = false
+    private var cancelCount: Int = 0
+    private var lastInterrupt: Boolean = false
+    override fun cancel(interruptIfRunning: Boolean): Boolean {
+        lastInterrupt = interruptIfRunning
+        if (cancelled) return false
+        cancelled = true; cancelCount++
+        return true
+    }
+    override fun isCancelled(): Boolean = cancelled
     override fun isDone(): Boolean = true
     override fun getResult(): V = result
     override fun getResult(timeout: Long, unit: java.util.concurrent.TimeUnit): V = result
+    fun getCancelCount(): Int = cancelCount
+    fun wasInterrupted(): Boolean = lastInterrupt
 }
 
 open class AccountManager {
@@ -104,7 +118,33 @@ open class AccountManager {
 
     open fun getAccounts(): Array<Account> = accountsValue.toTypedArray()
     open fun getAccountsByType(type: String?): Array<Account> = accountsValue.filter { it.type == type }.toTypedArray()
-    open fun getAccountsByTypeAndFeatures(type: String?, features: Array<String>?, callback: AccountManagerCallback<Array<Account>>?, handler: Handler?) { }
+    private var accountFeatures: HashMap<String, HashSet<String>> = HashMap()
+    private var defaultFeatures: HashSet<String> = HashSet()
+    fun setAccountFeatures(account: Account?, features: Array<String>?) {
+        if (account == null) return
+        val set = HashSet<String>()
+        if (features != null) for (f in features) set.add(f)
+        accountFeatures["${account.name}|${account.type}"] = set
+    }
+    fun addFeatureForAllAccounts(f: String) { defaultFeatures.add(f) }
+    private fun featuresOf(account: Account): HashSet<String> {
+        val set = HashSet<String>(defaultFeatures)
+        val own = accountFeatures["${account.name}|${account.type}"]
+        if (own != null) set.addAll(own)
+        return set
+    }
+    open fun getAccountsByTypeAndFeatures(type: String?, features: Array<String>?, callback: AccountManagerCallback<Array<Account>>?, handler: Handler?) {
+        val matches = ArrayList<Account>()
+        for (a in accountsValue) {
+            if (type != null && a.type != type) continue
+            val fs = featuresOf(a)
+            var ok = true
+            if (features != null) for (f in features) if (!fs.contains(f)) { ok = false; break }
+            if (ok) matches.add(a)
+        }
+        val future = SimpleAccountManagerFuture<Array<Account>>(matches.toTypedArray())
+        try { callback?.run(future) } catch (e: Throwable) { }
+    }
     open fun addAccountExplicitlyWithVisibility(account: Account?, password: String?, extras: Bundle?, visibility: java.util.Map<*, *>?): Boolean = addAccountExplicitly(account, password, extras)
     open fun addAccountExplicitly(account: Account?, password: String?, userdata: Bundle?): Boolean {
         if (account == null) return false
@@ -125,7 +165,16 @@ open class AccountManager {
     }
     open fun blockingGetAuthToken(account: Account?, authTokenType: String?, notifyAuthFailure: Boolean): String? = tokens[key(account, authTokenType)]
     open fun peekAuthToken(account: Account?, authTokenType: String?): String? = tokens[key(account, authTokenType)]
-    open fun invalidateAuthToken(accountType: String?, authToken: String?) { }
+    private var invalidatedTokens: ArrayList<String?> = ArrayList()
+    open fun invalidateAuthToken(accountType: String?, authToken: String?) {
+        invalidatedTokens.add(authToken)
+        val type = accountType ?: return
+        val tok = authToken ?: return
+        val keysToRemove = tokens.keys.filter { it.startsWith("$type|") && tokens[it] == tok }
+        for (k in keysToRemove) tokens.remove(k)
+    }
+    fun getInvalidatedTokenCount(): Int = invalidatedTokens.size
+    fun getLastInvalidatedToken(): String? = invalidatedTokens.lastOrNull()
     open fun getPassword(account: Account?): String? = passwords[account?.let { "${it.name}|${it.type}" }]
     open fun setPassword(account: Account?, password: String?) { if (account != null) passwords["${account.name}|${account.type}"] = password ?: "" }
     open fun clearPassword(account: Account?) { if (account != null) passwords.remove("${account.name}|${account.type}") }
@@ -143,11 +192,32 @@ open class AccountManager {
         val b = Bundle()
         return SimpleAccountManagerFuture(b)
     }
-    open fun addOnAccountsUpdatedListener(listener: OnAccountsUpdateListener?, handler: Handler?, updateImmediately: Boolean) { }
-    open fun removeOnAccountsUpdatedListener(listener: OnAccountsUpdateListener?) { }
-    open fun notifyAccountAuthenticated(account: Account?): Boolean = true
+    private val accountsListeners: ArrayList<OnAccountsUpdateListener?> = ArrayList()
+    private var notifyAuthCount: Int = 0
+    private var lastAuthenticatedAccount: Account? = null
+    open fun addOnAccountsUpdatedListener(listener: OnAccountsUpdateListener?, handler: Handler?, updateImmediately: Boolean) {
+        if (listener != null && !accountsListeners.contains(listener)) accountsListeners.add(listener)
+        if (listener != null && updateImmediately) { try { listener.onAccountsUpdated(getAccounts()) } catch (e: Throwable) { } }
+    }
+    open fun removeOnAccountsUpdatedListener(listener: OnAccountsUpdateListener?) { accountsListeners.remove(listener) }
+    fun getAccountsUpdatedListenerCount(): Int = accountsListeners.size
+    fun notifyAccountsUpdatedListeners() { for (l in ArrayList(accountsListeners)) try { l?.onAccountsUpdated(getAccounts()) } catch (e: Throwable) { } }
+    open fun notifyAccountAuthenticated(account: Account?): Boolean { notifyAuthCount++; lastAuthenticatedAccount = account; return true }
+    fun getNotifyAuthenticatedCount(): Int = notifyAuthCount
+    fun getLastAuthenticatedAccount(): Account? = lastAuthenticatedAccount
     open fun getAuthenticatorTypes(): Array<AuthenticatorDescription> = emptyArray()
-    open fun hasFeatures(account: Account?, features: Array<String>?, callback: AccountManagerCallback<Boolean>?, handler: Handler?) { }
+    private var hasFeaturesCalls: Int = 0
+    open fun hasFeatures(account: Account?, features: Array<String>?, callback: AccountManagerCallback<Boolean>?, handler: Handler?) {
+        hasFeaturesCalls++
+        var result = account != null
+        if (account != null && features != null) {
+            val fs = featuresOf(account)
+            for (f in features) if (!fs.contains(f)) { result = false; break }
+        }
+        val future = SimpleAccountManagerFuture<Boolean>(result)
+        try { callback?.run(future) } catch (e: Throwable) { }
+    }
+    fun getHasFeaturesCallCount(): Int = hasFeaturesCalls
     open fun getAccountsByTypeForPackage(type: String?, packageName: String?): Array<Account> = getAccountsByType(type)
 
     companion object {
