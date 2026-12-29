@@ -153,13 +153,16 @@ open class PropertyValuesHolder {
     private var propertyValue: android.util.Property<*, *>? = null
     private var values: Any? = null
     private var evaluatorValue: TypeEvaluator<*>? = null
+    private var converterValue: TypeConverter<*, *>? = null
     constructor()
     open fun getPropertyName(): String? = propertyNameValue
     open fun setProperty(property: android.util.Property<*, *>?) { propertyValue = property; if (property != null) propertyNameValue = property.getName() }
     open fun getProperty(): android.util.Property<*, *>? = propertyValue
     open fun setEvaluator(evaluator: TypeEvaluator<*>?) { evaluatorValue = evaluator }
     open fun getEvaluator(): TypeEvaluator<*>? = evaluatorValue
-    open fun setConverter(converter: TypeConverter<*, *>?) { }
+    open fun setConverter(converter: TypeConverter<*, *>?) { converterValue = converter }
+    open fun getConverter(): TypeConverter<*, *>? = converterValue
+    fun getValues(): Any? = values
     open fun setIntValues(vararg values: Int) { this.values = values }
     open fun setFloatValues(vararg values: Float) { this.values = values }
     open fun setObjectValues(vararg values: Any?) { this.values = values }
@@ -186,6 +189,10 @@ open class ValueAnimator : Animator() {
     private var repeatModeValue: Int = 0
     private var valuesValue: Array<PropertyValuesHolder> = emptyArray()
     private var evaluatorValue: TypeEvaluator<*>? = null
+    private var floatValuesValue: FloatArray = FloatArray(0)
+    private var intValuesValue: IntArray = IntArray(0)
+    private var objectValuesValue: Array<Any?> = emptyArray()
+    private var reversedValue: Boolean = false
 
     interface AnimatorUpdateListener {
         fun onAnimationUpdate(animation: ValueAnimator?)
@@ -199,7 +206,37 @@ open class ValueAnimator : Animator() {
     open fun removeUpdateListener(l: ValueAnimator.AnimatorUpdateListener?) { updateListeners.remove(l) }
     open fun removeAllUpdateListeners() { updateListeners.clear() }
     open fun getAnimatedFraction(): Float = fractionValue
-    open fun getAnimatedValue(): Any? = null
+    open fun getAnimatedValue(): Any? {
+        val f = fractionValue
+        if (floatValuesValue.isNotEmpty()) {
+            if (floatValuesValue.size == 1) return floatValuesValue[0]
+            val idx = (f * (floatValuesValue.size - 1)).toInt().coerceIn(0, floatValuesValue.size - 2)
+            val local = f * (floatValuesValue.size - 1) - idx
+            return floatValuesValue[idx] + local * (floatValuesValue[idx + 1] - floatValuesValue[idx])
+        }
+        if (intValuesValue.isNotEmpty()) {
+            if (intValuesValue.size == 1) return intValuesValue[0]
+            val idx = (f * (intValuesValue.size - 1)).toInt().coerceIn(0, intValuesValue.size - 2)
+            val local = f * (intValuesValue.size - 1) - idx
+            return (intValuesValue[idx] + local * (intValuesValue[idx + 1] - intValuesValue[idx])).toInt()
+        }
+        if (objectValuesValue.isNotEmpty()) {
+            if (objectValuesValue.size == 1) return objectValuesValue[0]
+            val ev = evaluatorValue ?: return objectValuesValue[0]
+            @Suppress("UNCHECKED_CAST")
+            val gen = ev as TypeEvaluator<Any?>
+            return gen.evaluate(f, objectValuesValue[0], objectValuesValue[objectValuesValue.size - 1])
+        }
+        return null
+    }
+    fun getAnimatedValue(propertyName: String?): Any? {
+        if (propertyName == null) return getAnimatedValue()
+        return getAnimatedValue()
+    }
+    fun getFloatValues(): FloatArray = floatValuesValue
+    fun getIntValues(): IntArray = intValuesValue
+    fun getObjectValues(): Array<Any?> = objectValuesValue
+    fun isReversed(): Boolean = reversedValue
     override fun setDuration(j: Long): ValueAnimator { super.setDuration(j); return this }
     override fun setStartDelay(d: Long) { super.setStartDelay(d) }
     override fun getStartDelay(): Long = super.getStartDelay()
@@ -211,26 +248,52 @@ open class ValueAnimator : Animator() {
     open fun getRepeatMode(): Int = repeatModeValue
     open fun getValues(): Array<PropertyValuesHolder> = valuesValue
     open fun setValues(vararg values: PropertyValuesHolder) { valuesValue = values as Array<PropertyValuesHolder> }
-    open fun setFloatValues(vararg values: Float) { }
-    open fun setIntValues(vararg values: Int) { }
+    open fun setFloatValues(vararg values: Float) {
+        floatValuesValue = values; intValuesValue = IntArray(0); objectValuesValue = emptyArray()
+        valuesValue = arrayOf(PropertyValuesHolder.ofFloat("", *values))
+    }
+    open fun setIntValues(vararg values: Int) {
+        intValuesValue = values; floatValuesValue = FloatArray(0); objectValuesValue = emptyArray()
+        valuesValue = arrayOf(PropertyValuesHolder.ofInt("", *values))
+    }
+    open fun setObjectValues(vararg values: Any?) {
+        objectValuesValue = values as Array<Any?>; floatValuesValue = FloatArray(0); intValuesValue = IntArray(0)
+        valuesValue = arrayOf(PropertyValuesHolder.ofObject("", evaluatorValue, *values))
+    }
     open fun setEvaluator(evaluator: TypeEvaluator<*>?) { evaluatorValue = evaluator }
     open fun getEvaluator(): TypeEvaluator<*>? = evaluatorValue
-    override fun start() { fractionValue = 0f; super.start() }
+    private fun dispatchUpdate() { for (l in ArrayList(updateListeners)) l.onAnimationUpdate(this) }
+    override fun start() {
+        fractionValue = if (reversedValue) 1f else 0f
+        super.start()
+        if (!updateListeners.isEmpty()) { fractionValue = if (reversedValue) 0f else 1f; dispatchUpdate() }
+    }
     override fun cancel() { super.cancel() }
-    override fun end() { fractionValue = 1f; super.end() }
-    open fun reverse() { }
-    open fun registerDurationScaleChangeListener(l: DurationScaleChangeListener?): Boolean = false
-    open fun unregisterDurationScaleChangeListener(l: DurationScaleChangeListener?): Boolean = false
+    override fun end() { fractionValue = if (reversedValue) 0f else 1f; super.end(); dispatchUpdate() }
+    open fun reverse() { reversedValue = !reversedValue }
     companion object {
         @JvmStatic fun ofFloat(vararg values: Float): ValueAnimator = ValueAnimator().also { it.setFloatValues(*values) }
         @JvmStatic fun ofInt(vararg values: Int): ValueAnimator = ValueAnimator().also { it.setIntValues(*values) }
         @JvmStatic fun ofArgb(vararg values: Int): ValueAnimator = ValueAnimator().also { it.setIntValues(*values) }
-        @JvmStatic fun ofObject(evaluator: TypeEvaluator<*>?, vararg values: Any?): ValueAnimator = ValueAnimator().also { it.evaluatorValue = evaluator }
+        @JvmStatic fun ofObject(evaluator: TypeEvaluator<*>?, vararg values: Any?): ValueAnimator = ValueAnimator().also { it.evaluatorValue = evaluator; it.setObjectValues(*values) }
         @JvmStatic fun areAnimatorsEnabled(): Boolean = true
         @JvmStatic fun getDurationScale(): Float = 1f
         @JvmStatic fun setDurationScale(scale: Float): Boolean = true
-        @JvmStatic fun getFrameDelay(): Long = 10L
-        @JvmStatic fun setFrameDelay(delay: Long) { }
+        private var frameDelayValue: Long = 10L
+        private var durationScaleValue: Float = 1f
+        private val durationScaleListeners: ArrayList<DurationScaleChangeListener> = ArrayList()
+        @JvmStatic fun getFrameDelay(): Long = frameDelayValue
+        @JvmStatic fun setFrameDelay(delay: Long) { frameDelayValue = delay }
+        @JvmStatic fun registerDurationScaleChangeListener(l: DurationScaleChangeListener?): Boolean {
+            if (l == null || durationScaleListeners.contains(l)) return false
+            durationScaleListeners.add(l); return true
+        }
+        @JvmStatic fun unregisterDurationScaleChangeListener(l: DurationScaleChangeListener?): Boolean {
+            if (l == null) return false
+            return durationScaleListeners.remove(l)
+        }
+        fun getDurationScaleListenerCount(): Int = durationScaleListeners.size
+        fun getDurationScaleValue(): Float = durationScaleValue
     }
 }
 
@@ -249,18 +312,24 @@ open class ObjectAnimator : ValueAnimator() {
     override fun setDuration(j: Long): ObjectAnimator { super.setDuration(j); return this }
     open fun setAutoCancel(cancel: Boolean) { autoCancel = cancel }
     override fun setEvaluator(evaluator: TypeEvaluator<*>?) { super.setEvaluator(evaluator) }
-    override fun setFloatValues(vararg values: Float) { valuesArray = values }
-    override fun setIntValues(vararg values: Int) { valuesArray = values }
-    open fun setObjectValues(vararg values: Any?) { valuesArray = values }
+    override fun setFloatValues(vararg values: Float) { valuesArray = values; super.setFloatValues(*values) }
+    override fun setIntValues(vararg values: Int) { valuesArray = values; super.setIntValues(*values) }
+    override fun setObjectValues(vararg values: Any?) { valuesArray = values as Array<Any?>; super.setObjectValues(*values) }
     override fun setValues(vararg values: PropertyValuesHolder) { super.setValues(*values) }
     override fun start() { super.start() }
     override fun cancel() { super.cancel() }
     override fun end() { super.end() }
     override fun isStarted(): Boolean = super.isStarted()
     override fun isRunning(): Boolean = super.isRunning()
-    override fun reverse() { }
-    open fun setupStartValues() { }
-    open fun setupEndValues() { }
+    override fun reverse() { super.reverse(); reversedObjectValue = !reversedObjectValue }
+    private var reversedObjectValue: Boolean = false
+    private var setupStartCount: Int = 0
+    private var setupEndCount: Int = 0
+    open fun setupStartValues() { setupStartCount++ }
+    open fun setupEndValues() { setupEndCount++ }
+    fun getSetupStartCount(): Int = setupStartCount
+    fun getSetupEndCount(): Int = setupEndCount
+    fun isReversedObject(): Boolean = reversedObjectValue
     override fun clone(): ObjectAnimator = ObjectAnimator().also { it.propertyNameValue = propertyNameValue; it.propertyValue = propertyValue; it.setTarget(getTarget()); it.setDuration(getDuration()) }
     override fun toString(): String = "ObjectAnimator@" + hashCode().toString(16) + "{target=" + getTarget() + ", property=" + propertyNameValue + "}"
     companion object {
@@ -329,9 +398,14 @@ open class AnimatorSet : Animator() {
     override fun end() { for (a in childAnimations) a.end(); super.end() }
     override fun isRunning(): Boolean = super.isRunning()
     override fun isStarted(): Boolean = super.isStarted()
-    open fun reverse() { }
-    open fun setupStartValues() { }
-    open fun setupEndValues() { }
+    private var reversedSetValue: Boolean = false
+    open fun reverse() {
+        reversedSetValue = !reversedSetValue
+        for (a in childAnimations) { if (a is ValueAnimator) a.reverse() }
+    }
+    fun isReversedSet(): Boolean = reversedSetValue
+    open fun setupStartValues() { for (a in childAnimations) { if (a is ValueAnimator) { /* no-op */ } } }
+    open fun setupEndValues() { for (a in childAnimations) { if (a is ObjectAnimator) a.setupEndValues() else if (a is AnimatorSet) a.setupEndValues() } }
     override fun clone(): AnimatorSet { val s = AnimatorSet(); s.setDuration(getDuration()); return s }
     override fun toString(): String = "AnimatorSet@" + hashCode().toString(16) + "{size=" + childAnimations.size + "}"
 }

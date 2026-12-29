@@ -25,10 +25,10 @@
    "shallow": 0
   },
   "android/animation": {
-   "overlay_shallow": 66,
-   "pct": 91.5,
-   "real": 259,
-   "shallow": 24
+   "overlay_shallow": 59,
+   "pct": 98.4,
+   "real": 306,
+   "shallow": 5
   },
   "android/app": {
    "overlay_shallow": 3178,
@@ -297,9 +297,9 @@
  },
  "totals": {
   "overlay_real": 556,
-  "overlay_shallow": 32048,
-  "pct": 95.72,
-  "real": 10758,
-  "shallow": 481
+  "overlay_shallow": 32041,
+  "pct": 95.9,
+  "real": 10805,
+  "shallow": 462
  }
 }

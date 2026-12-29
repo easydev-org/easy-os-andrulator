@@ -1,0 +1,14 @@
+va.values=1 start=0
+va.afterStart=20 updates=1 started=false running=false
+va.afterEnd=20 updates=2
+vi.values=1 value=100
+vi.afterReverse=0
+vo.values=1 value=ab
+va.scale=true,false unreg=true,false
+va.frameDelay=16
+oa.prop=alpha values=1
+set.children=2 same=true
+pvh.name=x
+lt=true,false dur=100 delay=20 anim=true
+adapter=2,2
+END

@@ -84,7 +84,10 @@ HOOK_PREFIXES = ("onViewAdded", "onViewRemoved", "onVisibilityChanged", "onFinis
                  # Database overridable callbacks
                  "deliverSelfNotifications(", "onAllReferencesReleased(",
                  "onConfigure(", "onOpen(", "onUpgrade(", "onDowngrade(",
-                 "onCreate(", "onCorruption(")
+                 "onCreate(", "onCorruption(",
+                 # Animator listener adapter callbacks
+                 "onAnimationCancel(", "onAnimationEnd(", "onAnimationRepeat(",
+                 "onAnimationStart(")
 
 
 def is_hook(key):
