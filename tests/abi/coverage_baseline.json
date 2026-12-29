@@ -278,9 +278,9 @@
   },
   "android/webkit": {
    "overlay_shallow": 246,
-   "pct": 79.5,
-   "real": 198,
-   "shallow": 51
+   "pct": 88.0,
+   "real": 235,
+   "shallow": 32
   },
   "android/widget": {
    "overlay_shallow": 1874,
@@ -298,8 +298,8 @@
  "totals": {
   "overlay_real": 545,
   "overlay_shallow": 31985,
-  "pct": 96.6,
-  "real": 11101,
-  "shallow": 391
+  "pct": 96.77,
+  "real": 11138,
+  "shallow": 372
  }
 }

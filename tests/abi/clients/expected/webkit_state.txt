@@ -1,0 +1,11 @@
+wv=https://example.com/b back=true fwd=false
+wv.back=https://example.com/a back=false fwd=true
+wv.fwd=https://example.com/b back=true fwd=false
+wv.end=https://example.com/a back=false
+wv.clearedHistory back=false
+wv.ops=ok
+wv.destroyed=ok
+cookie=a=1
+client.ok=true
+icon.requested=ok
+END

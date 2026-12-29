@@ -91,6 +91,7 @@ open class WebView : android.view.ViewGroup {
     open fun loadUrl(url: String?) { loadUrl(url, null) }
     open fun loadUrl(url: String?, additionalHttpHeaders: MutableMap<String, String>?) {
         urlValue = url
+        if (url != null && !url.startsWith("javascript:")) recordHistory(url)
         var html: String? = null
         val u = url ?: ""
         if (u.startsWith("javascript:")) {
@@ -223,18 +224,45 @@ open class WebView : android.view.ViewGroup {
     open fun getUrl(): String? = urlValue
     open fun getTitle(): String? = titleValue
     open fun getProgress(): Int = 100
-    open fun canGoBack(): Boolean = false
-    open fun canGoForward(): Boolean = false
-    open fun goBack() { }
-    open fun goForward() { }
-    open fun reload() { }
-    open fun stopLoading() { }
-    open fun clearHistory() { }
-    open fun clearCache(b: Boolean) { }
+    private val historyList: ArrayList<String?> = ArrayList()
+    private var historyIndex: Int = -1
+    private var timersPausedValue: Boolean = false
+    private var networkAvailableValue: Boolean = true
+    private var destroyedValue: Boolean = false
+    private var cacheClearedCount: Int = 0
+    private var clearHistoryCount: Int = 0
+    private var reloadCount: Int = 0
+    private var stopLoadingCount: Int = 0
+    private var downloadListenerValue: android.webkit.DownloadListener? = null
+    private var lastOverScroll: IntArray? = null
+    private var contextMenuCount: Int = 0
+    internal fun recordHistory(url: String?) {
+        if (url == null) return
+        if (historyIndex < historyList.size - 1) { while (historyList.size > historyIndex + 1) historyList.removeAt(historyList.size - 1) }
+        if (historyList.isEmpty() || historyList[historyList.size - 1] != url) { historyList.add(url); historyIndex = historyList.size - 1 }
+    }
+    open fun canGoBack(): Boolean = historyIndex > 0
+    open fun canGoForward(): Boolean = historyIndex >= 0 && historyIndex < historyList.size - 1
+    open fun goBack() { if (canGoBack()) { historyIndex--; urlValue = historyList[historyIndex] } }
+    open fun goForward() { if (canGoForward()) { historyIndex++; urlValue = historyList[historyIndex] } }
+    open fun reload() { reloadCount++ }
+    open fun stopLoading() { stopLoadingCount++ }
+    open fun clearHistory() { historyList.clear(); historyIndex = -1; clearHistoryCount++ }
+    open fun clearCache(b: Boolean) { cacheClearedCount++ }
+    fun getCacheClearedCount(): Int = cacheClearedCount
+    fun getHistorySize(): Int = historyList.size
+    fun isDestroyed(): Boolean = destroyedValue
+    fun areTimersPaused(): Boolean = timersPausedValue
+    fun isNetworkAvailable(): Boolean = networkAvailableValue
+    fun getReloadCount(): Int = reloadCount
+    fun getStopLoadingCount(): Int = stopLoadingCount
+    fun getDownloadListener(): android.webkit.DownloadListener? = downloadListenerValue
+    fun getLastOverScroll(): IntArray? = lastOverScroll
+    fun getContextMenuCount(): Int = contextMenuCount
     open fun getSettings(): android.webkit.WebSettings = android.webkit.WebSettings()
     open fun setWebViewClient(client: android.webkit.WebViewClient?) { clientValue = client }
     open fun setWebChromeClient(client: android.webkit.WebChromeClient?) { chromeClientValue = client }
-    open fun setDownloadListener(l: android.webkit.DownloadListener?) { }
+    open fun setDownloadListener(l: android.webkit.DownloadListener?) { downloadListenerValue = l }
     open fun addJavascriptInterface(obj: Any?, name: String?) {
         if (name != null) jsInterfaces[name] = obj
     }
@@ -379,19 +407,21 @@ open class WebView : android.view.ViewGroup {
         return b.toString()
     }
     open fun postUrl(url: String?, postData: ByteArray?) { loadUrl(url) }
-    open fun setNetworkAvailable(networkUp: Boolean) { }
+    open fun setNetworkAvailable(networkUp: Boolean) { networkAvailableValue = networkUp }
     open fun getWebViewClassLoader(): ClassLoader? = WebView::class.java.classLoader
-    open fun destroy() { }
+    open fun destroy() { destroyedValue = true; historyList.clear(); historyIndex = -1 }
     open fun onPause() { }
     open fun onResume() { }
     open fun getSettings2(): Any? = getSettings()
-    open fun resumeTimers() { }
-    override fun onCreateContextMenu(menu: android.view.ContextMenu?) { }
-    open fun onOverScrolled(scrollX: Int, scrollY: Int, clampedX: Boolean, clampedY: Boolean) { }
-    open fun pauseTimers() { }
+    open fun resumeTimers() { timersPausedValue = false }
+    override fun onCreateContextMenu(menu: android.view.ContextMenu?) { contextMenuCount++ }
+    open fun onOverScrolled(scrollX: Int, scrollY: Int, clampedX: Boolean, clampedY: Boolean) { lastOverScroll = intArrayOf(scrollX, scrollY, if (clampedX) 1 else 0, if (clampedY) 1 else 0) }
+    open fun pauseTimers() { timersPausedValue = true }
     companion object {
         @JvmStatic fun findAddress(ljavalangstring: String): String = ""
-        @JvmStatic fun setWebContentsDebuggingEnabled(enabled: Boolean) { }
+        private var debuggingEnabledValue: Boolean = false
+        @JvmStatic fun setWebContentsDebuggingEnabled(enabled: Boolean) { debuggingEnabledValue = enabled }
+        fun isWebContentsDebuggingEnabled(): Boolean = debuggingEnabledValue
         @JvmStatic fun getCurrentWebViewPackage(): android.content.pm.PackageInfo = android.content.pm.PackageInfo("com.android.webview")
     }
 }
@@ -582,7 +612,9 @@ open class HttpAuthHandler {
     constructor()
     open fun proceed(username: String?, password: String?) { handled = true; usernameValue = username; passwordValue = password }
     open fun cancel() { handled = true; usernameValue = null; passwordValue = null }
-    open fun useHttpAuthUsernamePassword(): Boolean = false
+    private var useHttpAuthValue: Boolean = true
+    fun setUseHttpAuthUsernamePassword(b: Boolean) { useHttpAuthValue = b }
+    open fun useHttpAuthUsernamePassword(): Boolean = useHttpAuthValue
     internal fun wasHandled(): Boolean = handled
     internal fun getUsername(): String? = usernameValue
     internal fun getPassword(): String? = passwordValue
@@ -639,7 +671,9 @@ open class CookieManager {
     open fun removeAllCookies() { cookies.clear() }
     open fun removeSessionCookies(callback: ValueCallback<Boolean>?) { cookies.clear(); callback?.onReceiveValue(true) }
     open fun removeSessionCookies() { cookies.clear() }
-    open fun flush() { }
+    private var flushCount: Int = 0
+    open fun flush() { flushCount++ }
+    fun getFlushCount(): Int = flushCount
     companion object {
         private val instanceValue = CookieManager()
         @JvmStatic fun getInstance(): CookieManager = instanceValue
@@ -655,7 +689,16 @@ open class WebIconDatabase {
     open fun open(path: String?) { opened = true; pathValue = path }
     open fun close() { opened = false }
     open fun removeAllIcons() { icons.clear() }
-    open fun requestIconForPageUrl(url: String?, listener: Any?) { }
+    private var iconRequestCount: Int = 0
+    private var lastIconUrl: String? = null
+    open fun requestIconForPageUrl(url: String?, listener: Any?) {
+        iconRequestCount++; lastIconUrl = url
+        if (url != null && listener != null) {
+            try { listener.javaClass.getMethod("onReceiveIcon", android.graphics.Bitmap::class.java, String::class.java, Int::class.javaPrimitiveType)?.invoke(listener, icons[url], url, 0) } catch (e: Throwable) { }
+        }
+    }
+    fun getIconRequestCount(): Int = iconRequestCount
+    fun getLastIconUrl(): String? = lastIconUrl
     companion object {
         private val instanceValue = WebIconDatabase()
         @JvmStatic fun getInstance(): WebIconDatabase = instanceValue

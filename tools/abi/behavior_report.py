@@ -101,7 +101,17 @@ HOOK_PREFIXES = ("onViewAdded", "onViewRemoved", "onVisibilityChanged", "onFinis
                  "onPause(", "onPlay(", "onPlayFromMediaId(", "onPlayFromSearch(", "onPlayFromUri(",
                  "onPrepare(", "onPrepareFromMediaId(", "onPrepareFromSearch(", "onPrepareFromUri(",
                  "onRewind(", "onSeekTo(", "onSetPlaybackSpeed(", "onSetRating(",
-                 "onSkipToNext(", "onSkipToPrevious(", "onStop(")
+                 "onSkipToNext(", "onSkipToPrevious(", "onStop(",
+                 # WebViewClient / WebChromeClient / DownloadListener overridable callbacks
+                 "doUpdateVisitedHistory(", "onLoadResource(", "onPageFinished(", "onPageStarted(",
+                 "onReceivedError(", "onReceivedHttpAuthRequest(", "onReceivedHttpError(",
+                 "onReceivedSslError(", "onScaleChanged(", "onTooManyRedirects(",
+                 "shouldInterceptRequest(", "shouldOverrideKeyEvent(", "shouldOverrideUrlLoading(",
+                 "onCloseWindow(", "onConsoleMessage(", "onCreateWindow(",
+                 "onGeolocationPermissionsShowPrompt(", "onJsAlert(", "onJsConfirm(", "onJsPrompt(",
+                 "onPermissionRequest(", "onReceivedIcon(", "onReceivedTitle(", "onRequestFocus(",
+                 "onShowFileChooser(", "onDownloadStart(", "onOverScrolled(",
+                 "onCreateContextMenu(")
 
 
 def is_hook(key):
