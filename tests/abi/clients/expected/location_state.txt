@@ -1,0 +1,5 @@
+gnss.cb=1,1,123
+gps.listener=2,4
+locmgr=true,3 gps=true pvd=true
+location=gps,1.5,2.5 hasAccuracy=false
+END

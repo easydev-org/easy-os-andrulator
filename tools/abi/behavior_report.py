@@ -107,6 +107,9 @@ HOOK_PREFIXES = ("onViewAdded", "onViewRemoved", "onVisibilityChanged", "onFinis
                  # FingerprintManager.AuthenticationCallback overridable callbacks
                  "onAuthenticationError(", "onAuthenticationFailed(", "onAuthenticationHelp(",
                  "onAuthenticationSucceeded(",
+                 # Location GNSS callbacks / listeners
+                 "onGnssMeasurementsReceived(", "onStatusChanged(", "onFirstFix(",
+                 "onSatelliteStatusChanged(", "onGpsStatusChanged(", "onStarted(", "onStopped(",
                  # WebViewClient / WebChromeClient / DownloadListener overridable callbacks
                  "doUpdateVisitedHistory(", "onLoadResource(", "onPageFinished(", "onPageStarted(",
                  "onReceivedError(", "onReceivedHttpAuthRequest(", "onReceivedHttpError(",

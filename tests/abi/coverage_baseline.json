@@ -127,10 +127,10 @@
    "shallow": 0
   },
   "android/location": {
-   "overlay_shallow": 424,
-   "pct": 90.3,
-   "real": 112,
-   "shallow": 12
+   "overlay_shallow": 423,
+   "pct": 100.0,
+   "real": 147,
+   "shallow": 0
   },
   "android/media": {
    "overlay_shallow": 3181,
@@ -297,9 +297,9 @@
  },
  "totals": {
   "overlay_real": 538,
-  "overlay_shallow": 31930,
-  "pct": 97.03,
-  "real": 11326,
-  "shallow": 347
+  "overlay_shallow": 31929,
+  "pct": 97.14,
+  "real": 11361,
+  "shallow": 335
  }
 }

@@ -3,12 +3,25 @@ package android.location
 import andru.stub.Stub
 
 open class GnssMeasurementsEvent {
+    private val measurements: ArrayList<Any?> = ArrayList()
+    private var clockValue: Any? = null
     constructor()
+    internal constructor(measurements: List<Any?>, clock: Any?) { this.measurements.addAll(measurements); clockValue = clock }
+    open fun getMeasurements(): MutableCollection<Any?> = measurements
+    open fun getClock(): Any? = clockValue
 
     open class Callback {
+        private var receivedCount: Int = 0
+        private var lastEvent: GnssMeasurementsEvent? = null
+        private var statusValue: Int = 0
+        private var statusChangeCount: Int = 0
         constructor()
-        open fun onGnssMeasurementsReceived(landroidlocationgnssmeasurementsevent: android.location.GnssMeasurementsEvent): Unit { }
-        open fun onStatusChanged(i: Int): Unit { }
+        open fun onGnssMeasurementsReceived(event: GnssMeasurementsEvent) { receivedCount++; lastEvent = event }
+        open fun onStatusChanged(status: Int) { statusValue = status; statusChangeCount++ }
+        fun getReceivedCount(): Int = receivedCount
+        fun getLastEvent(): GnssMeasurementsEvent? = lastEvent
+        fun getStatus(): Int = statusValue
+        fun getStatusChangeCount(): Int = statusChangeCount
     }
 }
 
@@ -18,25 +31,45 @@ open class GnssStatus {
     internal constructor(list: List<GpsSatellite>) { satellites.addAll(list) }
     private fun sat(i: Int): GpsSatellite? = if (i in 0 until satellites.size) satellites[i] else null
     open fun getAzimuthDegrees(i: Int): Float = sat(i)?.getAzimuth() ?: 0f
-    open fun getBasebandCn0DbHz(i: Int): Float = 0f
-    open fun getCarrierFrequencyHz(i: Int): Float = 0f
+    private val basebandCn0: HashMap<Int, Float> = HashMap()
+    private val carrierFrequency: HashMap<Int, Float> = HashMap()
+    fun setBasebandCn0DbHzForTest(i: Int, v: Float) { basebandCn0[i] = v }
+    fun setCarrierFrequencyHzForTest(i: Int, v: Float) { carrierFrequency[i] = v }
+    fun setAllBasebandAvailableForTest(baseband: Boolean) { allBasebandAvailable = baseband }
+    fun setAllCarrierFrequencyAvailableForTest(available: Boolean) { allCarrierAvailable = available }
+    private var allBasebandAvailable: Boolean = false
+    private var allCarrierAvailable: Boolean = false
+    open fun getBasebandCn0DbHz(i: Int): Float = basebandCn0[i] ?: 0f
+    open fun getCarrierFrequencyHz(i: Int): Float = carrierFrequency[i] ?: 0f
     open fun getCn0DbHz(i: Int): Float = sat(i)?.getSnr() ?: 0f
     open fun getConstellationType(i: Int): Int = 1
     open fun getElevationDegrees(i: Int): Float = sat(i)?.getElevation() ?: 0f
     open fun getSatelliteCount(): Int = satellites.size
     open fun getSvid(i: Int): Int = sat(i)?.getPrn() ?: 0
     open fun hasAlmanacData(i: Int): Boolean = sat(i)?.hasAlmanac() ?: false
-    open fun hasBasebandCn0DbHz(i: Int): Boolean = false
-    open fun hasCarrierFrequencyHz(i: Int): Boolean = false
+    open fun hasBasebandCn0DbHz(i: Int): Boolean = allBasebandAvailable || basebandCn0.containsKey(i)
+    open fun hasCarrierFrequencyHz(i: Int): Boolean = allCarrierAvailable || carrierFrequency.containsKey(i)
     open fun hasEphemerisData(i: Int): Boolean = sat(i)?.hasEphemeris() ?: false
     open fun usedInFix(i: Int): Boolean = sat(i)?.usedInFix() ?: false
 
     open class Callback {
+        private var startedCount: Int = 0
+        private var stoppedCount: Int = 0
+        private var firstFixCount: Int = 0
+        private var lastTtff: Int = 0
+        private var satelliteStatusCount: Int = 0
+        private var lastStatus: GnssStatus? = null
         constructor()
-        open fun onStarted() { }
-        open fun onStopped() { }
-        open fun onFirstFix(ttffMillis: Int) { }
-        open fun onSatelliteStatusChanged(status: GnssStatus?) { }
+        open fun onStarted() { startedCount++ }
+        open fun onStopped() { stoppedCount++ }
+        open fun onFirstFix(ttffMillis: Int) { firstFixCount++; lastTtff = ttffMillis }
+        open fun onSatelliteStatusChanged(status: GnssStatus?) { satelliteStatusCount++; lastStatus = status }
+        fun getStartedCount(): Int = startedCount
+        fun getStoppedCount(): Int = stoppedCount
+        fun getFirstFixCount(): Int = firstFixCount
+        fun getLastTtff(): Int = lastTtff
+        fun getSatelliteStatusChangedCount(): Int = satelliteStatusCount
+        fun getLastStatus(): GnssStatus? = lastStatus
     }
 }
 
@@ -62,8 +95,12 @@ open class GpsStatus {
     open fun getTimeToFirstFix(): Int = timeToFirstFix
 
     open class Listener {
+        private var eventCount: Int = 0
+        private var lastEvent: Int = 0
         constructor()
-        open fun onGpsStatusChanged(event: Int) { }
+        open fun onGpsStatusChanged(event: Int) { eventCount++; lastEvent = event }
+        fun getEventCount(): Int = eventCount
+        fun getLastEvent(): Int = lastEvent
     }
 }
 
@@ -156,7 +193,23 @@ open class LocationManager {
     private var locationEnabled: Boolean = true
     constructor()
     open fun addGpsStatusListener(listener: android.location.GpsStatus.Listener): Boolean { gpsStatusListeners.add(listener); return true }
-    open fun getCurrentLocation(provider: String, cancellationSignal: android.os.CancellationSignal?, executor: java.util.concurrent.Executor?, consumer: Any?) { }
+    private var currentLocationCount: Int = 0
+    private var lastCurrentProvider: String? = null
+    private var lastCurrentConsumer: Any? = null
+    private var currentLocationValue: Location? = null
+    fun setCurrentLocationForTest(loc: Location?) { currentLocationValue = loc }
+    open fun getCurrentLocation(provider: String, cancellationSignal: android.os.CancellationSignal?, executor: java.util.concurrent.Executor?, consumer: Any?) {
+        currentLocationCount++; lastCurrentProvider = provider; lastCurrentConsumer = consumer
+        if (consumer != null) {
+            try {
+                val m = consumer.javaClass.getMethod("accept", Any::class.java)
+                m.invoke(consumer, currentLocationValue)
+            } catch (e: Throwable) { }
+        }
+    }
+    fun getCurrentLocationCount(): Int = currentLocationCount
+    fun getLastCurrentProvider(): String? = lastCurrentProvider
+    fun getLastCurrentConsumer(): Any? = lastCurrentConsumer
     open fun getGnssHardwareModelName(): String = "easyos-gnss"
     open fun getGnssYearOfHardware(): Int = 2020
     open fun getGpsStatus(status: android.location.GpsStatus?): android.location.GpsStatus = status ?: GpsStatus()
