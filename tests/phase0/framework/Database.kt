@@ -33,14 +33,25 @@ open class DataSetObservable : Observable() {
 }
 
 open class DataSetObserver {
-    open fun onChanged() { }
-    open fun onInvalidated() { }
+    private var changedCount: Int = 0
+    private var invalidatedCount: Int = 0
+    open fun onChanged() { changedCount++ }
+    open fun onInvalidated() { invalidatedCount++ }
+    fun getChangedCount(): Int = changedCount
+    fun getInvalidatedCount(): Int = invalidatedCount
 }
 
 open class ContentObserver(handler: android.os.Handler?) {
-    open fun onChange(selfChange: Boolean) { }
-    open fun onChange(selfChange: Boolean, uri: android.net.Uri?) { }
+    private var lastSelfChange: Boolean = false
+    private var lastUri: android.net.Uri? = null
+    private var changeCount: Int = 0
+    open fun onChange(selfChange: Boolean) { lastSelfChange = selfChange; changeCount++ }
+    open fun onChange(selfChange: Boolean, uri: android.net.Uri?) { lastSelfChange = selfChange; lastUri = uri; changeCount++ }
     open fun deliverSelfNotifications(): Boolean = false
+    fun getLastSelfChange(): Boolean = lastSelfChange
+    fun getLastUri(): android.net.Uri? = lastUri
+    fun getChangeCount(): Int = changeCount
+    fun dispatchChange(selfChange: Boolean, uri: android.net.Uri?) { onChange(selfChange, uri) }
 }
 
 open class CharArrayBuffer(capacity: Int) {
@@ -49,7 +60,32 @@ open class CharArrayBuffer(capacity: Int) {
 }
 
 open class CursorWindow(private val windowName: String, windowSizeBytes: Long) {
+    private var columnNames: Array<String> = emptyArray()
+    private var dataRows: ArrayList<Array<Any?>> = ArrayList()
+    private var startPosition: Int = 0
+    private var numRows: Int = 0
     fun getName(): String = windowName
+    fun setStartPosition(pos: Int) { startPosition = pos }
+    fun getStartPosition(): Int = startPosition
+    fun setNumColumns(n: Int) { if (columnNames.size > n) columnNames = Array(n) { columnNames[it] } }
+    fun setNumRows(n: Int) { numRows = n }
+    fun getNumRows(): Int = dataRows.size
+    fun getString(row: Int, column: Int): String? = cellAt(row, column)?.toString()
+    fun getLong(row: Int, column: Int): Long = when (val v = cellAt(row, column)) { is Number -> v.toLong(); is String -> v.toLongOrNull() ?: 0L; else -> 0L }
+    fun getDouble(row: Int, column: Int): Double = when (val v = cellAt(row, column)) { is Number -> v.toDouble(); is String -> v.toDoubleOrNull() ?: 0.0; else -> 0.0 }
+    fun isNull(row: Int, column: Int): Boolean = cellAt(row, column) == null
+    fun isString(row: Int, column: Int): Boolean = cellAt(row, column) is String
+    fun isLong(row: Int, column: Int): Boolean = cellAt(row, column) is Long || cellAt(row, column) is Int
+    fun isFloat(row: Int, column: Int): Boolean = cellAt(row, column) is Double || cellAt(row, column) is Float
+    fun getBlob(row: Int, column: Int): ByteArray? = cellAt(row, column) as? ByteArray
+    fun clear() { dataRows.clear(); startPosition = 0; numRows = 0 }
+    fun close() { clear() }
+    private fun cellAt(row: Int, column: Int): Any? {
+        val r = dataRows.getOrNull(row) ?: return null
+        return r.getOrNull(column)
+    }
+    internal fun setColumns(cols: Array<String>) { columnNames = cols }
+    internal fun addRow(row: Array<Any?>) { dataRows.add(row) }
 }
 
 interface DatabaseErrorHandler {
@@ -96,20 +132,44 @@ open class Cursor : java.io.Closeable {
     open fun isLast(): Boolean = positionValue == rows.size - 1 && !rows.isEmpty()
     open fun isBeforeFirst(): Boolean = positionValue < 0
     open fun isAfterLast(): Boolean = positionValue >= rows.size
-    open fun getWantsAllOnMoveCalls(): Boolean = false
+    private var wantsAllOnMoveCallsValue: Boolean = false
+    internal fun setWantsAllOnMoveCallsInternal(b: Boolean) { wantsAllOnMoveCallsValue = b }
+    open fun getWantsAllOnMoveCalls(): Boolean = wantsAllOnMoveCallsValue
     open fun getExtras(): Bundle = extrasValue
     open fun setExtras(extras: Bundle) { extrasValue = extras }
-    open fun setNotificationUri(cr: android.content.ContentResolver?, uri: android.net.Uri?) { }
-    open fun getNotificationUri(): android.net.Uri? = null
-    open fun getNotificationUris(): MutableList<android.net.Uri> = ArrayList()
-    open fun registerContentObserver(observer: ContentObserver) { }
-    open fun unregisterContentObserver(observer: ContentObserver) { }
-    open fun registerDataSetObserver(observer: DataSetObserver) { }
-    open fun unregisterDataSetObserver(observer: DataSetObserver) { }
-    open fun deactivate() { }
+    private var notificationUriValue: android.net.Uri? = null
+    private var notificationUriResolver: android.content.ContentResolver? = null
+    internal val contentObservers: ArrayList<ContentObserver> = ArrayList()
+    internal val dataSetObservers: ArrayList<DataSetObserver> = ArrayList()
+    open fun setNotificationUri(cr: android.content.ContentResolver?, uri: android.net.Uri?) {
+        notificationUriResolver = cr; notificationUriValue = uri
+    }
+    open fun getNotificationUri(): android.net.Uri? = notificationUriValue
+    open fun getNotificationUris(): MutableList<android.net.Uri> = if (notificationUriValue != null) arrayListOf(notificationUriValue!!) else ArrayList()
+    open fun registerContentObserver(observer: ContentObserver) { if (!contentObservers.contains(observer)) contentObservers.add(observer) }
+    open fun unregisterContentObserver(observer: ContentObserver) { contentObservers.remove(observer) }
+    open fun registerDataSetObserver(observer: DataSetObserver) { if (!dataSetObservers.contains(observer)) dataSetObservers.add(observer) }
+    open fun unregisterDataSetObserver(observer: DataSetObserver) { dataSetObservers.remove(observer) }
+    fun getContentObserverCount(): Int = contentObservers.size
+    fun getDataSetObserverCount(): Int = dataSetObservers.size
+    fun notifyContentObservers(selfChange: Boolean) { for (o in ArrayList(contentObservers)) o.dispatchChange(selfChange, notificationUriValue) }
+    fun notifyDataSetObserversChanged() { for (o in ArrayList(dataSetObservers)) o.onChanged() }
+    private var deactivatedValue: Boolean = false
+    open fun deactivate() {
+        deactivatedValue = true
+        for (o in ArrayList(contentObservers)) o.dispatchChange(false, notificationUriValue)
+    }
+    fun isDeactivated(): Boolean = deactivatedValue
     open fun requery(): Boolean = true
     open fun respond(extras: Bundle): Bundle = extras
-    open fun copyStringToBuffer(columnIndex: Int, buffer: CharArrayBuffer) { }
+    open fun copyStringToBuffer(columnIndex: Int, buffer: CharArrayBuffer) {
+        val s = getString(columnIndex)
+        if (s == null) { buffer.sizeCopied = 0; return }
+        val n = minOf(s.length, buffer.data.size)
+        for (i in 0 until n) buffer.data[i] = s[i]
+        if (buffer.data.size > s.length) buffer.data[s.length] = '\u0000'
+        buffer.sizeCopied = s.length
+    }
 
     private fun cell(columnIndex: Int): Any? {
         if (positionValue < 0 || positionValue >= rows.size) return null
@@ -215,11 +275,28 @@ open class CursorWrapper(private val cursor: Cursor?) {
     fun getType(columnIndex: Int): Int = cursor?.getType(columnIndex) ?: 0
     fun isNull(columnIndex: Int): Boolean = cursor?.isNull(columnIndex) ?: true
     fun getExtras(): Bundle = cursor?.getExtras() ?: Bundle()
-    fun getWantsAllOnMoveCalls(): Boolean = false
-    fun getNotificationUri(): android.net.Uri? = null
-    fun getNotificationUris(): MutableList<android.net.Uri> = ArrayList()
-    fun deactivate() { }
-    fun copyStringToBuffer(columnIndex: Int, buffer: CharArrayBuffer) { }
+    fun getWantsAllOnMoveCalls(): Boolean = cursor?.getWantsAllOnMoveCalls() ?: false
+    fun getNotificationUri(): android.net.Uri? = cursor?.getNotificationUri()
+    fun getNotificationUris(): MutableList<android.net.Uri> = cursor?.getNotificationUris() ?: ArrayList()
+    fun deactivate() { cursor?.deactivate() }
+    fun copyStringToBuffer(columnIndex: Int, buffer: CharArrayBuffer) { cursor?.copyStringToBuffer(columnIndex, buffer) }
+    fun moveToFirst(): Boolean = cursor?.moveToFirst() ?: false
+    fun moveToLast(): Boolean = cursor?.moveToLast() ?: false
+    fun moveToNext(): Boolean = cursor?.moveToNext() ?: false
+    fun moveToPrevious(): Boolean = cursor?.moveToPrevious() ?: false
+    fun move(offset: Int): Boolean = cursor?.move(offset) ?: false
+    fun isFirst(): Boolean = cursor?.isFirst() ?: false
+    fun isLast(): Boolean = cursor?.isLast() ?: false
+    fun isBeforeFirst(): Boolean = cursor?.isBeforeFirst() ?: true
+    fun isAfterLast(): Boolean = cursor?.isAfterLast() ?: true
+    fun requery(): Boolean = cursor?.requery() ?: false
+    fun getExtras2(): Bundle = cursor?.getExtras() ?: Bundle()
+    fun getColumnIndex2(name: String): Int = cursor?.getColumnIndex(name) ?: -1
+    fun setNotificationUri2(cr: android.content.ContentResolver?, uri: android.net.Uri?) { cursor?.setNotificationUri(cr, uri) }
+    fun registerContentObserver2(o: ContentObserver) { cursor?.registerContentObserver(o) }
+    fun unregisterContentObserver2(o: ContentObserver) { cursor?.unregisterContentObserver(o) }
+    fun registerDataSetObserver2(o: DataSetObserver) { cursor?.registerDataSetObserver(o) }
+    fun unregisterDataSetObserver2(o: DataSetObserver) { cursor?.unregisterDataSetObserver(o) }
 }
 
 open class AbstractWindowedCursor : Cursor() {

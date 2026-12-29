@@ -1,0 +1,14 @@
+cursor.uri=content://test/items uris=1
+cursor.copy=5 alpha wants=false
+observer.changes=2 self=true
+dataset.changed=1
+wrapper=content://test/items copy=5 wants=false uri2=1
+window=0 start=0 null=true
+db.open=true ro=false
+db.locked=false yield=true y=true
+db.yieldInTx=false inTx=true
+db.yieldAfter=true
+qb=name strict=true,true,true factory=true query=SELECT name, score FROM t WHERE (id > 0) ORDER BY id LIMIT 1
+rawQuery=2 first=a score=1.5 cols=2
+helper=true open=true
+END

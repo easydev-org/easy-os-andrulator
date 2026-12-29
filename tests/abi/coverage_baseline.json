@@ -73,10 +73,10 @@
    "shallow": 0
   },
   "android/database": {
-   "overlay_shallow": 346,
-   "pct": 90.6,
-   "real": 326,
-   "shallow": 34
+   "overlay_shallow": 315,
+   "pct": 99.5,
+   "real": 431,
+   "shallow": 2
   },
   "android/devicelock": {
    "overlay_shallow": 9,
@@ -296,10 +296,10 @@
   }
  },
  "totals": {
-  "overlay_real": 557,
-  "overlay_shallow": 32079,
-  "pct": 95.41,
-  "real": 10653,
-  "shallow": 513
+  "overlay_real": 556,
+  "overlay_shallow": 32048,
+  "pct": 95.72,
+  "real": 10758,
+  "shallow": 481
  }
 }

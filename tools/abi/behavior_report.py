@@ -80,7 +80,11 @@ HOOK_PREFIXES = ("onViewAdded", "onViewRemoved", "onVisibilityChanged", "onFinis
                  "hasStableIds(", "bindView(", "newView(", "onSelectionChanged(",
                  "setIsIndicator(", "onScrollStateChanged(",
                  # Text style / direction heuristic overridable callbacks
-                 "updateDrawState(", "updateMeasureState(", "isRtl(")
+                 "updateDrawState(", "updateMeasureState(", "isRtl(",
+                 # Database overridable callbacks
+                 "deliverSelfNotifications(", "onAllReferencesReleased(",
+                 "onConfigure(", "onOpen(", "onUpgrade(", "onDowngrade(",
+                 "onCreate(", "onCorruption(")
 
 
 def is_hook(key):

@@ -8,9 +8,12 @@ import android.database.SQLException
 
 open class SQLiteClosable {
     private var referenceCount: Int = 1
+    private var releasedCount: Int = 0
     open fun close() { acquireReference(); releaseReference() }
     fun acquireReference() { referenceCount++ }
-    fun releaseReference() { referenceCount--; if (referenceCount == 0) onAllReferencesReleased() }
+    fun releaseReference() { referenceCount--; if (referenceCount <= 0) { referenceCount = 0; releasedCount++; onAllReferencesReleased() } }
+    fun getReferenceCount(): Int = referenceCount
+    fun getReleasedCount(): Int = releasedCount
     protected open fun onAllReferencesReleased() { }
 }
 
@@ -105,16 +108,24 @@ open class SQLiteDatabase : SQLiteClosable() {
         foreignKeysEnabled = enabled
         if (handle != 0L) try { execSQL("PRAGMA foreign_keys = " + (if (enabled) "ON" else "OFF")) } catch (e: Throwable) { }
     }
-    fun setLocale(locale: java.util.Locale?) { }
-    fun setMaxSqlCacheSize(cacheSize: Int) { }
+    var localeValue: java.util.Locale? = null
+    var maxSqlCacheSizeValue: Int = 0
+    fun setLocale(locale: java.util.Locale?) { localeValue = locale }
+    fun getLocale(): java.util.Locale? = localeValue
+    fun setMaxSqlCacheSize(cacheSize: Int) { maxSqlCacheSizeValue = cacheSize }
+    fun getMaxSqlCacheSize(): Int = maxSqlCacheSizeValue
     fun setPageSize(size: Long) { pageSizeValue = size }
     fun getPageSize(): Long = pageSizeValue
     fun setMaximumSize(size: Long): Long { val old = maximumSizeValue; maximumSizeValue = size; return old }
     fun getMaximumSize(): Long = maximumSizeValue
     fun isDatabaseIntegrityOk(): Boolean = true
-    fun isDbLockedByCurrentThread(): Boolean = false
-    fun yieldIfContendedSafely(): Boolean = false
-    fun yieldIfContendedSafely(sleepAfterYieldDelay: Long): Boolean = false
+    private var dbLockedValue: Boolean = false
+    private var yieldCount: Int = 0
+    fun setDbLockedForTest(b: Boolean) { dbLockedValue = b }
+    fun isDbLockedByCurrentThread(): Boolean = dbLockedValue
+    fun yieldIfContendedSafely(): Boolean { if (transactionDepth > 0) return false; yieldCount++; return true }
+    fun yieldIfContendedSafely(sleepAfterYieldDelay: Long): Boolean { if (transactionDepth > 0) return false; yieldCount++; return true }
+    fun getYieldCount(): Int = yieldCount
     fun getAttachedDbs(): List<Pair<String, String>> = emptyList()
 
     override fun close() {
@@ -278,7 +289,9 @@ open class SQLiteProgram : SQLiteClosable() {
     open fun bindString(index: Int, value: String?) { setArg(index, value) }
     open fun bindBlob(index: Int, value: ByteArray?) { setArg(index, value) }
     fun getUniqueId(): Int = handle.toInt()
-    override fun onAllReferencesReleased() { }
+    private var allReleasedCount: Int = 0
+    override fun onAllReferencesReleased() { allReleasedCount++; db = null }
+    fun getAllReferencesReleasedCount(): Int = allReleasedCount
 }
 
 open class SQLiteQuery : SQLiteProgram {
@@ -286,7 +299,22 @@ open class SQLiteQuery : SQLiteProgram {
         initProgram(database, sqlText)
         bindArgs = args
     }
-    fun fillWindow(window: android.database.CursorWindow) { }
+    fun fillWindow(window: android.database.CursorWindow) {
+        val d = db ?: return
+        if (d.handle == 0L) return
+        val res = try { DatabaseSqliteNativeKt.nativeSqliteQuery(d.handle, sql, bindArgs) } catch (e: Throwable) { return }
+        if (res.isEmpty()) return
+        window.clear()
+        @Suppress("UNCHECKED_CAST")
+        val cols = res[0] as? Array<String> ?: emptyArray()
+        window.setColumns(cols)
+        for (i in 1 until res.size) {
+            @Suppress("UNCHECKED_CAST")
+            val r = res[i] as? Array<Any?> ?: continue
+            window.addRow(r)
+        }
+        window.setNumRows(res.size - 1)
+    }
 }
 
 open class SQLiteStatement : SQLiteProgram {
@@ -428,7 +456,9 @@ open class SQLiteCursor : android.database.Cursor {
         }
     }
 
-    fun setFillWindowForwardOnly(f: Boolean) { }
+    private var fillWindowForwardOnlyValue: Boolean = false
+    fun setFillWindowForwardOnly(f: Boolean) { fillWindowForwardOnlyValue = f }
+    fun isFillWindowForwardOnly(): Boolean = fillWindowForwardOnlyValue
 
     private fun ensureLoaded() {
         if (loaded) return
@@ -483,11 +513,21 @@ open class SQLiteOpenHelper {
     fun getDatabaseName(): String? = name
     fun setWriteAheadLoggingEnabled(enabled: Boolean) { walSetting = enabled; db?.enableWriteAheadLogging() }
 
-    open fun onCreate(db: SQLiteDatabase) { }
-    open fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { }
-    open fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { onUpgrade(db, oldVersion, newVersion) }
-    open fun onOpen(db: SQLiteDatabase) { }
-    open fun onConfigure(db: SQLiteDatabase) { }
+    private var configureCount: Int = 0
+    private var openCount: Int = 0
+    private var upgradeCount: Int = 0
+    private var downgradeCount: Int = 0
+    private var createCount: Int = 0
+    open fun onCreate(db: SQLiteDatabase) { createCount++ }
+    open fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { upgradeCount++ }
+    open fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { downgradeCount++; onUpgrade(db, oldVersion, newVersion) }
+    open fun onOpen(db: SQLiteDatabase) { openCount++ }
+    open fun onConfigure(db: SQLiteDatabase) { configureCount++ }
+    fun getConfigureCount(): Int = configureCount
+    fun getOpenCount(): Int = openCount
+    fun getUpgradeCount(): Int = upgradeCount
+    fun getDowngradeCount(): Int = downgradeCount
+    fun getCreateCount(): Int = createCount
 
     private fun getDatabaseLocked(writable: Boolean): SQLiteDatabase {
         var d = db
@@ -556,12 +596,20 @@ open class SQLiteQueryBuilder {
     open fun setProjectionMap(map: Map<String, String>?) {
         projectionMapValue = if (map == null) null else HashMap(map)
     }
+    open fun getProjectionMap(): Map<String, String>? = projectionMapValue
     open fun setDistinct(distinct: Boolean) { distinctValue = distinct }
     open fun setStrict(strict: Boolean) { strictValue = strict }
-    open fun setStrictColumns(columns: Array<String>?) { }
-    open fun setStrictGrammar(grammar: String?) { }
+    open fun isStrict(): Boolean = strictValue
+    private var strictColumnsValue: Boolean = false
+    private var strictGrammarValue: Boolean = false
+    private var cursorFactoryValue: SQLiteDatabase.CursorFactory? = null
+    open fun setStrictColumns(columns: Boolean) { strictColumnsValue = columns }
+    open fun setStrictGrammar(grammar: Boolean) { strictGrammarValue = grammar }
+    fun isStrictColumns(): Boolean = strictColumnsValue
+    fun isStrictGrammar(): Boolean = strictGrammarValue
+    fun getCursorFactory(): SQLiteDatabase.CursorFactory? = cursorFactoryValue
     open fun setProjectionAggregationAllowed(allowed: Boolean) { projectionAggregationValue = allowed }
-    open fun setCursorFactory(factory: SQLiteDatabase.CursorFactory?) { }
+    open fun setCursorFactory(factory: SQLiteDatabase.CursorFactory?) { cursorFactoryValue = factory }
     open fun appendWhere(where: CharSequence?) {
         if (where == null || where.length == 0) return
         if (whereValue == null) whereValue = StringBuilder()
@@ -611,6 +659,14 @@ open class SQLiteQueryBuilder {
         projectionIn: Array<String>?, tables: String?, selection: String?, groupBy: String?,
         having: String?, sortOrder: String?, limit: String?
     ): String = buildQueryString(projectionIn, tables, selection, groupBy, having, sortOrder, limit, distinctValue)
+    open fun buildQuery(
+        projectionIn: Array<String>?, selection: String?, groupBy: String?, having: String?,
+        sortOrder: String?, limit: String?
+    ): String = buildQueryString(projectionIn, tablesValue, selection, groupBy, having, sortOrder, limit, distinctValue)
+    open fun buildQuery(
+        projectionIn: Array<String>?, selection: String?, selectionArgs: Array<String>?, groupBy: String?,
+        having: String?, sortOrder: String?, limit: String?
+    ): String = buildQueryString(projectionIn, tablesValue, selection, groupBy, having, sortOrder, limit, distinctValue)
     open fun buildUnionQuery(subQueries: Array<String>?, sortOrder: String?, limit: String?): String {
         val sb = StringBuilder()
         if (subQueries != null) for (i in subQueries.indices) { if (i > 0) sb.append(" UNION "); sb.append(subQueries[i]) }
