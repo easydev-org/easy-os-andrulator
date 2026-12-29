@@ -97,35 +97,74 @@ open class HandwritingGesture {
 }
 
 open class InputConnection {
+    private val text = StringBuilder()
+    private var selectionStart: Int = 0
+    private var selectionEnd: Int = 0
+    private var composingStart: Int = -1
+    private var composingEnd: Int = -1
+    private var batchDepth: Int = 0
+    private var lastEditorAction: Int = 0
+    private var lastMetaState: Int = 0
+    private var lastKeyEvent: android.view.KeyEvent? = null
+    private var lastPrivateCommand: String? = null
+    private var closed: Boolean = false
+    private var fullscreen: Boolean = false
     constructor()
-    open fun beginBatchEdit(): Boolean = false
-    open fun clearMetaKeyStates(i: Int): Boolean = false
-    open fun closeConnection(): Unit { }
-    open fun commitCompletion(landroidviewinputmethodcompletioninfo: android.view.inputmethod.CompletionInfo): Boolean = false
-    open fun commitContent(landroidviewinputmethodinputcontentinfo: android.view.inputmethod.InputContentInfo, i: Int, landroidosbundle: android.os.Bundle): Boolean = false
-    open fun commitCorrection(landroidviewinputmethodcorrectioninfo: android.view.inputmethod.CorrectionInfo): Boolean = false
-    open fun commitText(ljavalangcharsequence: CharSequence, i: Int): Boolean = false
-    open fun deleteSurroundingText(i: Int, i2: Int): Boolean = false
-    open fun deleteSurroundingTextInCodePoints(i: Int, i2: Int): Boolean = false
-    open fun endBatchEdit(): Boolean = false
-    open fun finishComposingText(): Boolean = false
-    open fun getCursorCapsMode(i: Int): Int = 0
-    open fun getExtractedText(landroidviewinputmethodextractedtextrequest: android.view.inputmethod.ExtractedTextRequest, i: Int): android.view.inputmethod.ExtractedText = Stub.make("Landroid/view/inputmethod/ExtractedText;", 2) as android.view.inputmethod.ExtractedText
-    open fun getHandler(): android.os.Handler = Stub.make("Landroid/os/Handler;", 2) as android.os.Handler
-    open fun getSelectedText(i: Int): CharSequence = Stub.make("Ljava/lang/CharSequence;", 2) as CharSequence
-    open fun getTextAfterCursor(i: Int, i2: Int): CharSequence = Stub.make("Ljava/lang/CharSequence;", 2) as CharSequence
-    open fun getTextBeforeCursor(i: Int, i2: Int): CharSequence = Stub.make("Ljava/lang/CharSequence;", 2) as CharSequence
-    open fun performContextMenuAction(i: Int): Boolean = false
-    open fun performEditorAction(i: Int): Boolean = false
-    open fun performHandwritingGesture(landroidviewinputmethodhandwritinggesture: android.view.inputmethod.HandwritingGesture, ljavautilconcurrentexecutor: java.util.concurrent.Executor, ljavautilfunctionintconsumer: Any?): Unit { }
-    open fun performPrivateCommand(ljavalangstring: String, landroidosbundle: android.os.Bundle): Boolean = false
-    open fun previewHandwritingGesture(landroidviewinputmethodpreviewablehandwritinggesture: android.view.inputmethod.PreviewableHandwritingGesture, landroidoscancellationsignal: android.os.CancellationSignal): Boolean = false
-    open fun reportFullscreenMode(z: Boolean): Boolean = false
-    open fun requestCursorUpdates(i: Int): Boolean = false
-    open fun sendKeyEvent(landroidviewkeyevent: android.view.KeyEvent): Boolean = false
-    open fun setComposingRegion(i: Int, i2: Int): Boolean = false
-    open fun setComposingText(ljavalangcharsequence: CharSequence, i: Int): Boolean = false
-    open fun setSelection(i: Int, i2: Int): Boolean = false
+    open fun beginBatchEdit(): Boolean { batchDepth += 1; return true }
+    open fun clearMetaKeyStates(states: Int): Boolean { lastMetaState = lastMetaState and states.inv(); return true }
+    open fun closeConnection() { closed = true }
+    open fun commitCompletion(info: android.view.inputmethod.CompletionInfo?): Boolean = true
+    open fun commitContent(info: android.view.inputmethod.InputContentInfo?, flags: Int, opts: android.os.Bundle?): Boolean = true
+    open fun commitCorrection(info: android.view.inputmethod.CorrectionInfo?): Boolean = true
+    open fun commitText(t: CharSequence?, newCursorPosition: Int): Boolean {
+        val s = t?.toString() ?: ""
+        val a = selectionStart.coerceIn(0, text.length); val b = selectionEnd.coerceIn(0, text.length)
+        val lo = minOf(a, b); val hi = maxOf(a, b)
+        text.replace(lo, hi, s)
+        selectionStart = lo + s.length; selectionEnd = selectionStart
+        return true
+    }
+    open fun deleteSurroundingText(before: Int, after: Int): Boolean {
+        val a = selectionStart.coerceIn(0, text.length); val b = selectionEnd.coerceIn(0, text.length)
+        val lo = minOf(a, b); val hi = maxOf(a, b)
+        val from = (lo - before).coerceAtLeast(0); val to = (hi + after).coerceAtMost(text.length)
+        text.delete(from, to)
+        selectionStart = from; selectionEnd = from
+        return true
+    }
+    open fun deleteSurroundingTextInCodePoints(before: Int, after: Int): Boolean = deleteSurroundingText(before, after)
+    open fun endBatchEdit(): Boolean { if (batchDepth > 0) batchDepth -= 1; return true }
+    open fun finishComposingText(): Boolean { composingStart = -1; composingEnd = -1; return true }
+    open fun getCursorCapsMode(reqModes: Int): Int = 0
+    open fun getExtractedText(request: android.view.inputmethod.ExtractedTextRequest?, flags: Int): android.view.inputmethod.ExtractedText? {
+        val et = android.view.inputmethod.ExtractedText()
+        et.text = text.toString(); et.startOffset = 0; et.selectionStart = selectionStart; et.selectionEnd = selectionEnd
+        return et
+    }
+    open fun getHandler(): android.os.Handler = android.os.Handler(android.os.Looper.getMainLooper())
+    open fun getSelectedText(flags: Int): CharSequence? {
+        val a = minOf(selectionStart, selectionEnd).coerceIn(0, text.length); val b = maxOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+        return text.substring(a, b)
+    }
+    open fun getTextAfterCursor(n: Int, flags: Int): CharSequence? {
+        val pos = maxOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+        return text.substring(pos, (pos + n).coerceAtMost(text.length))
+    }
+    open fun getTextBeforeCursor(n: Int, flags: Int): CharSequence? {
+        val pos = minOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+        return text.substring((pos - n).coerceAtLeast(0), pos)
+    }
+    open fun performContextMenuAction(id: Int): Boolean = true
+    open fun performEditorAction(actionCode: Int): Boolean { lastEditorAction = actionCode; return true }
+    open fun performHandwritingGesture(gesture: android.view.inputmethod.HandwritingGesture?, executor: java.util.concurrent.Executor?, consumer: Any?) { }
+    open fun performPrivateCommand(action: String?, data: android.os.Bundle?): Boolean { lastPrivateCommand = action; return true }
+    open fun previewHandwritingGesture(gesture: android.view.inputmethod.PreviewableHandwritingGesture?, cancellationSignal: android.os.CancellationSignal?): Boolean = false
+    open fun reportFullscreenMode(enabled: Boolean): Boolean { fullscreen = enabled; return true }
+    open fun requestCursorUpdates(cursorUpdateMode: Int): Boolean = true
+    open fun sendKeyEvent(event: android.view.KeyEvent?): Boolean { lastKeyEvent = event; return true }
+    open fun setComposingRegion(start: Int, end: Int): Boolean { composingStart = start; composingEnd = end; return true }
+    open fun setComposingText(t: CharSequence?, newCursorPosition: Int): Boolean { val ok = commitText(t, newCursorPosition); composingStart = 0; composingEnd = text.length; return ok }
+    open fun setSelection(start: Int, end: Int): Boolean { selectionStart = start.coerceIn(0, text.length); selectionEnd = end.coerceIn(0, text.length); return true }
 }
 
 open class InputConnectionWrapper {
@@ -144,21 +183,32 @@ open class InputContentInfo {
 }
 
 open class InputMethodManager {
+    private var activeValue: Boolean = false
+    private var activeView: android.view.View? = null
+    private var shown: Boolean = false
+    private var lastShownView: android.view.View? = null
+    private var lastRestartedView: android.view.View? = null
+    private var lastSelection: IntArray? = null
+    private var lastExtracted: android.view.inputmethod.ExtractedText? = null
+    private var lastCursorAnchor: android.view.inputmethod.CursorAnchorInfo? = null
+    private var lastDispatchedKey: android.view.KeyEvent? = null
+    private var handwritingStarted: Boolean = false
     constructor()
-    open fun acceptStylusHandwritingDelegation(landroidviewview: android.view.View): Boolean = false
-    open fun dispatchKeyEventFromInputMethod(landroidviewview: android.view.View, landroidviewkeyevent: android.view.KeyEvent): Unit { }
-    open fun hideSoftInputFromWindow(landroidosibinder: android.os.IBinder, i: Int): Boolean = false
-    open fun isActive(): Boolean = false
-    open fun isActive(landroidviewview: android.view.View): Boolean = false
-    open fun prepareStylusHandwritingDelegation(landroidviewview: android.view.View): Unit { }
-    open fun restartInput(landroidviewview: android.view.View): Unit { }
-    open fun showSoftInput(landroidviewview: android.view.View, i: Int): Boolean = false
-    open fun startStylusHandwriting(landroidviewview: android.view.View): Unit { }
-    open fun updateCursorAnchorInfo(landroidviewview: android.view.View, landroidviewinputmethodcursoranchorinfo: android.view.inputmethod.CursorAnchorInfo): Unit { }
-    open fun updateExtractedText(landroidviewview: android.view.View, i: Int, landroidviewinputmethodextractedtext: android.view.inputmethod.ExtractedText): Unit { }
-    open fun updateSelection(landroidviewview: android.view.View, i: Int, i2: Int, i3: Int, i4: Int): Unit { }
+    open fun acceptStylusHandwritingDelegation(view: android.view.View?): Boolean = true
+    open fun dispatchKeyEventFromInputMethod(view: android.view.View?, event: android.view.KeyEvent?) { lastDispatchedKey = event }
+    open fun hideSoftInputFromWindow(windowToken: android.os.IBinder?, flags: Int): Boolean { shown = false; return true }
+    open fun isActive(): Boolean = activeValue
+    open fun isActive(view: android.view.View?): Boolean = activeValue && (view == null || view === activeView)
+    open fun prepareStylusHandwritingDelegation(view: android.view.View?) { }
+    open fun restartInput(view: android.view.View?) { lastRestartedView = view }
+    open fun showSoftInput(view: android.view.View?, flags: Int): Boolean { shown = true; lastShownView = view; return true }
+    open fun startStylusHandwriting(view: android.view.View?) { handwritingStarted = true }
+    open fun updateCursorAnchorInfo(view: android.view.View?, info: android.view.inputmethod.CursorAnchorInfo?) { lastCursorAnchor = info }
+    open fun updateExtractedText(view: android.view.View?, token: Int, text: android.view.inputmethod.ExtractedText?) { lastExtracted = text }
+    open fun updateSelection(view: android.view.View?, selStart: Int, selEnd: Int, compStart: Int, compEnd: Int) { lastSelection = intArrayOf(selStart, selEnd, compStart, compEnd) }
     open fun getEnabledInputMethodList(): MutableList<Any?> = ArrayList()
     open fun getInputMethodList(): MutableList<Any?> = ArrayList()
+    internal fun setActive(v: Boolean, view: android.view.View? = null) { activeValue = v; activeView = view }
 }
 
 open class InsertGesture {

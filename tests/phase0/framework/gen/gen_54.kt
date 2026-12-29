@@ -94,18 +94,38 @@ open class SubMenu {
 }
 
 open class VelocityTracker {
+    private val samples = ArrayList<android.view.MotionEvent>()
+    private var lastXVelocity: Float = 0f
+    private var lastYVelocity: Float = 0f
+    private var lastAxisVelocity: Float = 0f
+    private var computed: Boolean = false
     constructor()
-    open fun addMovement(landroidviewmotionevent: android.view.MotionEvent): Unit { }
-    open fun clear(): Unit { }
-    open fun computeCurrentVelocity(i: Int, f: Float): Unit { }
-    open fun getAxisVelocity(i: Int): Float = 0f
-    open fun getAxisVelocity(i: Int, i2: Int): Float = 0f
-    open fun getXVelocity(i: Int): Float = 0f
-    open fun getYVelocity(i: Int): Float = 0f
-    open fun isAxisSupported(i: Int): Boolean = false
-    open fun recycle(): Unit { }
+    open fun addMovement(ev: android.view.MotionEvent) { samples.add(ev) }
+    open fun clear() { samples.clear(); computed = false; lastXVelocity = 0f; lastYVelocity = 0f }
+    open fun computeCurrentVelocity(units: Int, maxVelocity: Float) {
+        if (samples.size >= 2) {
+            val a = samples[samples.size - 2]; val b = samples[samples.size - 1]
+            val dt = ((b.getEventTime() - a.getEventTime()).toFloat() / 1000f).coerceAtLeast(0.001f)
+            lastXVelocity = (b.getX() - a.getX()) / dt; lastYVelocity = (b.getY() - a.getY()) / dt
+            if (maxVelocity > 0f) {
+                if (lastXVelocity > maxVelocity) lastXVelocity = maxVelocity
+                if (lastXVelocity < -maxVelocity) lastXVelocity = -maxVelocity
+                if (lastYVelocity > maxVelocity) lastYVelocity = maxVelocity
+                if (lastYVelocity < -maxVelocity) lastYVelocity = -maxVelocity
+            }
+            lastAxisVelocity = lastXVelocity
+        } else { lastXVelocity = 0f; lastYVelocity = 0f; lastAxisVelocity = 0f }
+        computed = true
+    }
+    open fun getAxisVelocity(axis: Int): Float = if (axis == android.view.MotionEvent.AXIS_X) lastXVelocity else if (axis == android.view.MotionEvent.AXIS_Y) lastYVelocity else lastAxisVelocity
+    open fun getAxisVelocity(axis: Int, pointerId: Int): Float = getAxisVelocity(axis)
+    open fun getXVelocity(pointerId: Int): Float = lastXVelocity
+    open fun getYVelocity(pointerId: Int): Float = lastYVelocity
+    open fun isAxisSupported(axis: Int): Boolean = axis == android.view.MotionEvent.AXIS_X || axis == android.view.MotionEvent.AXIS_Y
+    open fun recycle() { samples.clear(); computed = false }
     companion object {
-        @JvmStatic fun obtain(): android.view.VelocityTracker = Stub.make("Landroid/view/VelocityTracker;", 3) as android.view.VelocityTracker
+        private val pool = ArrayList<VelocityTracker>()
+        @JvmStatic fun obtain(): android.view.VelocityTracker = VelocityTracker()
     }
 }
 
@@ -151,20 +171,32 @@ open class ViewPropertyAnimator {
 }
 
 open class ViewStructure {
+    private var childCount: Int = 0
+    private var autofillId: Any? = null
+    private var autofillTypeValue: Int = 0
+    private var classNameValue: String? = null
+    private var contentDescriptionValue: CharSequence? = null
+    private var textValue: CharSequence? = null
+    private var dimensions: IntArray? = null
+    private var textStyle: FloatArray? = null
+    private var extrasValue: android.os.Bundle = android.os.Bundle()
+    private var autofillHintsValue: Array<Any?>? = null
+    private var idValue: Int = 0
     constructor()
-    open fun addChildCount(i: Int): Int = 0
-    open fun getAutofillId(): Any? = null
-    open fun getExtras(): android.os.Bundle = Stub.make("Landroid/os/Bundle;", 2) as android.os.Bundle
-    open fun newChild(i: Int): android.view.ViewStructure = Stub.make("Landroid/view/ViewStructure;", 2) as android.view.ViewStructure
-    open fun setAutofillHints(ljavalangstring: Array<Any?>): Unit { }
-    open fun setAutofillId(landroidviewautofillautofillid: Any?, i: Int): Unit { }
-    open fun setAutofillType(i: Int): Unit { }
-    open fun setClassName(ljavalangstring: String): Unit { }
-    open fun setContentDescription(ljavalangcharsequence: CharSequence): Unit { }
-    open fun setDimens(i: Int, i2: Int, i3: Int, i4: Int, i5: Int, i6: Int): Unit { }
-    open fun setId(i: Int, ljavalangstring: String, ljavalangstring2: String, ljavalangstring3: String): Unit { }
-    open fun setText(ljavalangcharsequence: CharSequence): Unit { }
-    open fun setTextStyle(f: Float, i: Int, i2: Int, i3: Int): Unit { }
+    open fun addChildCount(i: Int): Int { childCount += i; return childCount }
+    open fun getChildCount(): Int = childCount
+    open fun getAutofillId(): Any? = autofillId
+    open fun getExtras(): android.os.Bundle = extrasValue
+    open fun newChild(i: Int): android.view.ViewStructure = ViewStructure()
+    open fun setAutofillHints(hints: Array<Any?>) { autofillHintsValue = hints }
+    open fun setAutofillId(id: Any?, virtualId: Int) { autofillId = id }
+    open fun setAutofillType(type: Int) { autofillTypeValue = type }
+    open fun setClassName(name: String) { classNameValue = name }
+    open fun setContentDescription(d: CharSequence?) { contentDescriptionValue = d }
+    open fun setDimens(left: Int, top: Int, scrollX: Int, scrollY: Int, width: Int, height: Int) { dimensions = intArrayOf(left, top, scrollX, scrollY, width, height) }
+    open fun setId(id: Int, packageName: String?, typeName: String?, entryName: String?) { idValue = id }
+    open fun setText(t: CharSequence?) { textValue = t }
+    open fun setTextStyle(size: Float, fgColor: Int, bgColor: Int, style: Int) { textStyle = floatArrayOf(size, fgColor.toFloat(), bgColor.toFloat(), style.toFloat()) }
 }
 
 open class WindowInsets {

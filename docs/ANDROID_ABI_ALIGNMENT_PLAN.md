@@ -401,3 +401,14 @@ ABI surface 完成后，补充“行为可见性”和“交互场景回归”�
   - `android/location` 28.6% → **89.4%**（Location 全部字段/flag、GnssStatus/GpsSatellite/GpsStatus、LocationManager provider/回调/最后位置）
   - 总体框架实现覆盖率 78.62% → **80.83%**（real=8293 shallow=1967）
 - **门禁**：surface 100%（constants ok=16787）、20/20 ABI clients、behavior shallow=190 stub=0、coverage PASS、perf 14-APK PASS、scenario 14-APK PASS、oracle compare PASS。
+
+
+---
+
+## S11 — P2/P6：View/Widget 深度与行为客户端断言（2026-12-29）
+
+- **android/view 72.5% → 88.3%**：AccessibilityNodeInfo/Record/Event 全状态、View 状态属性（accessibility/scroll/drawing/layer/focus/insets 等）、ViewGroup 状态（layout transition/transition group/focus/child 管理等）、Window 状态（flags/softInputMode/background/title 等）、VelocityTracker 速度计算、InputConnection 编辑缓冲、InputMethodManager 状态、ViewStructure 属性。
+- **android/widget 72.0% → 91.1%**：TextView 19 项属性、ImageView 颜色滤镜/tint/矩阵/level、ListView/AbsListView/AdapterView/ExpandableListView 选择与展开状态、AutoCompleteTextView、BaseExpandableListAdapter、Toolbar、Switch、TableLayout、Scroller/OverScroller、PopupWindow、RemoteViews、EdgeEffect。
+- **新增 ABI 行为客户端** `tests/abi/clients/widgets_state.kt`（21st client）：覆盖上述 View/Widget/Window/WebKit/Media/Camera/Location/Accessibility 状态断言，输出 golden `expected/widgets_state.txt`。
+- **总体框架实现覆盖率 80.83% → 85.85%**（real=8861 shallow=1460）；behavior shallow 190 → **152**，stub=0。
+- **门禁**：surface 100%、**21/21 ABI clients**、COVERAGE_GATE_PASS、BEHAVIOR_GATE_PASS、PERF_GATE_PASS、SCENARIO_GATE_PASS。

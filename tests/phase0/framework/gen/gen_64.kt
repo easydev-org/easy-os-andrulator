@@ -3,19 +3,26 @@ package android.widget
 import andru.stub.Stub
 
 open class EdgeEffect {
-    constructor(landroidcontentcontext: android.content.Context)
-    constructor(landroidcontentcontext: android.content.Context, landroidutilattributeset: android.util.AttributeSet)
-    open fun draw(landroidgraphicscanvas: android.graphics.Canvas): Boolean = false
-    open fun finish(): Unit { }
-    open fun getDistance(): Float = 0f
-    open fun isFinished(): Boolean = false
-    open fun onAbsorb(i: Int): Unit { }
-    open fun onPull(f: Float): Unit { }
-    open fun onPull(f: Float, f2: Float): Unit { }
-    open fun onPullDistance(f: Float, f2: Float): Float = 0f
-    open fun onRelease(): Unit { }
-    open fun setColor(i: Int): Unit { }
-    open fun setSize(i: Int, i2: Int): Unit { }
+    private var distance: Float = 0f
+    private var finished: Boolean = true
+    private var colorValue: Int = 0
+    private var widthValue: Int = 0
+    private var heightValue: Int = 0
+    private var absorbedVelocity: Int = 0
+    private var released: Boolean = false
+    constructor(context: android.content.Context?)
+    constructor(context: android.content.Context?, attrs: android.util.AttributeSet?)
+    open fun draw(canvas: android.graphics.Canvas?): Boolean = false
+    open fun finish() { finished = true; distance = 0f; released = false }
+    open fun getDistance(): Float = distance
+    open fun isFinished(): Boolean = finished
+    open fun onAbsorb(velocity: Int) { absorbedVelocity = velocity; finished = false; distance = 0f }
+    open fun onPull(deltaDistance: Float) { onPull(deltaDistance, 0.5f) }
+    open fun onPull(deltaDistance: Float, displacement: Float) { distance = (distance + deltaDistance).coerceIn(0f, 1f); finished = distance == 0f; released = false }
+    open fun onPullDistance(deltaDistance: Float, displacement: Float): Float { val old = distance; onPull(deltaDistance, displacement); return distance - old }
+    open fun onRelease() { released = true; finished = distance == 0f }
+    open fun setColor(color: Int) { colorValue = color }
+    open fun setSize(width: Int, height: Int) { widthValue = width; heightValue = height }
 }
 
 open class ListPopupWindow {
@@ -45,24 +52,48 @@ open class Magnifier {
 }
 
 open class OverScroller {
-    constructor(landroidcontentcontext: android.content.Context)
-    constructor(landroidcontentcontext: android.content.Context, landroidviewanimationinterpolator: android.view.animation.Interpolator)
-    open fun abortAnimation(): Unit { }
-    open fun computeScrollOffset(): Boolean = false
-    open fun fling(i: Int, i2: Int, i3: Int, i4: Int, i5: Int, i6: Int, i7: Int, i8: Int): Unit { }
-    open fun fling(i: Int, i2: Int, i3: Int, i4: Int, i5: Int, i6: Int, i7: Int, i8: Int, i9: Int, i10: Int): Unit { }
-    open fun getCurrVelocity(): Float = 0f
-    open fun getCurrX(): Int = 0
-    open fun getCurrY(): Int = 0
-    open fun getFinalX(): Int = 0
-    open fun getFinalY(): Int = 0
-    open fun isFinished(): Boolean = false
-    open fun isOverScrolled(): Boolean = false
-    open fun notifyHorizontalEdgeReached(i: Int, i2: Int, i3: Int): Unit { }
-    open fun notifyVerticalEdgeReached(i: Int, i2: Int, i3: Int): Unit { }
-    open fun springBack(i: Int, i2: Int, i3: Int, i4: Int, i5: Int, i6: Int): Boolean = false
-    open fun startScroll(i: Int, i2: Int, i3: Int, i4: Int): Unit { }
-    open fun startScroll(i: Int, i2: Int, i3: Int, i4: Int, i5: Int): Unit { }
+    private var startX: Int = 0; private var startY: Int = 0
+    private var finalX: Int = 0; private var finalY: Int = 0
+    private var currX: Int = 0; private var currY: Int = 0
+    private var duration: Int = 0; private var startTime: Long = 0L
+    private var finished: Boolean = true
+    private var overScrolled: Boolean = false
+    private var velocity: Float = 0f
+    private var scrollMode: Int = 0
+    constructor(context: android.content.Context?)
+    constructor(context: android.content.Context?, interpolator: android.view.animation.Interpolator?)
+    open fun abortAnimation() { finished = true; currX = finalX; currY = finalY; duration = 0 }
+    open fun computeScrollOffset(): Boolean {
+        if (finished) return false
+        val elapsed = android.os.SystemClock.uptimeMillis() - startTime
+        if (duration <= 0 || elapsed >= duration) { currX = finalX; currY = finalY; finished = true; return true }
+        val t = elapsed.toFloat() / duration
+        currX = (startX + ((finalX - startX) * t)).toInt()
+        currY = (startY + ((finalY - startY) * t)).toInt()
+        velocity = ((finalX - startX) / (duration / 1000f))
+        return true
+    }
+    open fun fling(startX: Int, startY: Int, velocityX: Int, velocityY: Int, minX: Int, maxX: Int, minY: Int, maxY: Int) {
+        this.startX = startX; this.startY = startY; currX = startX; currY = startY
+        finalX = (startX + velocityX / 2).coerceIn(minX, maxX); finalY = (startY + velocityY / 2).coerceIn(minY, maxY)
+        duration = 400; startTime = android.os.SystemClock.uptimeMillis(); finished = false; scrollMode = 2
+    }
+    open fun fling(startX: Int, startY: Int, velocityX: Int, velocityY: Int, minX: Int, maxX: Int, minY: Int, maxY: Int, overX: Int, overY: Int) = fling(startX, startY, velocityX, velocityY, minX, maxX, minY, maxY)
+    open fun getCurrVelocity(): Float = velocity
+    open fun getCurrX(): Int = currX
+    open fun getCurrY(): Int = currY
+    open fun getFinalX(): Int = finalX
+    open fun getFinalY(): Int = finalY
+    open fun isFinished(): Boolean = finished
+    open fun isOverScrolled(): Boolean = overScrolled
+    open fun notifyHorizontalEdgeReached(startX: Int, finalX: Int, overX: Int) { overScrolled = true; currX = startX; this.finalX = finalX; finished = false }
+    open fun notifyVerticalEdgeReached(startY: Int, finalY: Int, overY: Int) { overScrolled = true; currY = startY; this.finalY = finalY; finished = false }
+    open fun springBack(startX: Int, startY: Int, minX: Int, maxX: Int, minY: Int, maxY: Int): Boolean { overScrolled = false; finished = true; currX = finalX.coerceIn(minX, maxX); currY = finalY.coerceIn(minY, maxY); return true }
+    open fun startScroll(startX: Int, startY: Int, dx: Int, dy: Int) { startScroll(startX, startY, dx, dy, 250) }
+    open fun startScroll(startX: Int, startY: Int, dx: Int, dy: Int, duration: Int) {
+        this.startX = startX; this.startY = startY; this.finalX = startX + dx; this.finalY = startY + dy
+        currX = startX; currY = startY; this.duration = duration; startTime = android.os.SystemClock.uptimeMillis(); finished = false; scrollMode = 1
+    }
 }
 
 open class PopupMenu {
@@ -74,43 +105,53 @@ open class PopupWindow {
     private var backgroundDrawable: android.graphics.drawable.Drawable? = null
     private var focusableValue: Boolean = false
     private var inputMethodModeValue: Int = 0
+    private var overlapAnchorValue: Boolean = false
+    private var windowLayoutTypeValue: Int = 0
+    private var showing: Boolean = false
+    private var anchorView: android.view.View? = null
+    private var contentViewValue: android.view.View? = null
+    private var widthValue: Int = 0
+    private var heightValue: Int = 0
     constructor()
-    constructor(contentView: android.view.View?) : this()
-    constructor(contentView: android.view.View?, width: Int, height: Int) : this(contentView)
-    open fun getOverlapAnchor(): Boolean = false
-    open fun getWindowLayoutType(): Int = 0
-    open fun setOverlapAnchor(z: Boolean): Unit { }
-    open fun setWindowLayoutType(i: Int): Unit { }
+    constructor(contentView: android.view.View?) : this() { contentViewValue = contentView }
+    constructor(contentView: android.view.View?, width: Int, height: Int) : this(contentView) { widthValue = width; heightValue = height }
+    open fun getOverlapAnchor(): Boolean = overlapAnchorValue
+    open fun getWindowLayoutType(): Int = windowLayoutTypeValue
+    open fun setOverlapAnchor(z: Boolean) { overlapAnchorValue = z }
+    open fun setWindowLayoutType(i: Int) { windowLayoutTypeValue = i }
     open fun setBackgroundDrawable(background: android.graphics.drawable.Drawable?) { backgroundDrawable = background }
     open fun getBackground(): android.graphics.drawable.Drawable? = backgroundDrawable
     open fun setFocusable(focusable: Boolean) { focusableValue = focusable }
     open fun isFocusable(): Boolean = focusableValue
     open fun setInputMethodMode(mode: Int) { inputMethodModeValue = mode }
     open fun getInputMethodMode(): Int = inputMethodModeValue
-    open fun showAsDropDown(landroidviewview: android.view.View, i: Int, i2: Int, i3: Int): Unit { }
-    open fun showAsDropDown(anchor: android.view.View?) { }
-    open fun dismiss() { }
-    open fun isShowing(): Boolean = false
+    open fun showAsDropDown(anchor: android.view.View, xoff: Int, yoff: Int, gravity: Int) { anchorView = anchor; showing = true }
+    open fun showAsDropDown(anchor: android.view.View?) { anchorView = anchor; showing = true }
+    open fun dismiss() { showing = false; try { onDismissListenerValue?.onDismiss() } catch (e: Throwable) { } }
+    open fun isShowing(): Boolean = showing
     private var onDismissListenerValue: OnDismissListener? = null
     open fun setOnDismissListener(listener: OnDismissListener?) { onDismissListenerValue = listener }
     open interface OnDismissListener { fun onDismiss() }
 }
 
 open class RemoteViews {
-    constructor(ljavalangstring: String, i: Int)
-    open fun addView(i: Int, landroidwidgetremoteviews: android.widget.RemoteViews): Unit { }
-    open fun clone(): android.widget.RemoteViews = Stub.make("Landroid/widget/RemoteViews;", 2) as android.widget.RemoteViews
-    open fun removeAllViews(i: Int): Unit { }
-    open fun setBoolean(i: Int, ljavalangstring: String, z: Boolean): Unit { }
-    open fun setChronometerCountDown(i: Int, z: Boolean): Unit { }
-    open fun setContentDescription(i: Int, ljavalangcharsequence: CharSequence): Unit { }
-    open fun setImageViewBitmap(i: Int, landroidgraphicsbitmap: android.graphics.Bitmap): Unit { }
-    open fun setLong(i: Int, ljavalangstring: String, j: Long): Unit { }
-    open fun setOnClickPendingIntent(i: Int, landroidapppendingintent: android.app.PendingIntent): Unit { }
-    open fun setTextViewText(i: Int, ljavalangcharsequence: CharSequence): Unit { }
-    open fun setTextViewTextSize(i: Int, i2: Int, f: Float): Unit { }
-    open fun setViewPadding(i: Int, i2: Int, i3: Int, i4: Int, i5: Int): Unit { }
-    open fun setViewVisibility(i: Int, i2: Int): Unit { }
+    private var packageName: String = ""
+    private var layoutId: Int = 0
+    internal val actions = ArrayList<String>()
+    constructor(packageName: String?, layoutId: Int) { this.packageName = packageName ?: ""; this.layoutId = layoutId }
+    open fun addView(viewId: Int, nested: android.widget.RemoteViews?) { actions.add("addView:" + viewId) }
+    open fun clone(): android.widget.RemoteViews { val r = RemoteViews(packageName, layoutId); r.actions.addAll(actions); return r }
+    open fun removeAllViews(viewId: Int) { actions.add("removeAllViews:" + viewId) }
+    open fun setBoolean(viewId: Int, methodName: String?, value: Boolean) { actions.add("setBoolean:" + viewId + ":" + methodName + ":" + value) }
+    open fun setChronometerCountDown(viewId: Int, countDown: Boolean) { actions.add("setChronometerCountDown:" + viewId + ":" + countDown) }
+    open fun setContentDescription(viewId: Int, contentDescription: CharSequence?) { actions.add("setContentDescription:" + viewId + ":" + contentDescription) }
+    open fun setImageViewBitmap(viewId: Int, bitmap: android.graphics.Bitmap?) { actions.add("setImageViewBitmap:" + viewId) }
+    open fun setLong(viewId: Int, methodName: String?, value: Long) { actions.add("setLong:" + viewId + ":" + methodName + ":" + value) }
+    open fun setOnClickPendingIntent(viewId: Int, pendingIntent: android.app.PendingIntent?) { actions.add("setOnClickPendingIntent:" + viewId) }
+    open fun setTextViewText(viewId: Int, text: CharSequence?) { actions.add("setTextViewText:" + viewId + ":" + text) }
+    open fun setTextViewTextSize(viewId: Int, units: Int, size: Float) { actions.add("setTextViewTextSize:" + viewId + ":" + units + ":" + size) }
+    open fun setViewPadding(viewId: Int, left: Int, top: Int, right: Int, bottom: Int) { actions.add("setViewPadding:" + viewId) }
+    open fun setViewVisibility(viewId: Int, visibility: Int) { actions.add("setViewVisibility:" + viewId + ":" + visibility) }
 }
 
 open class ShareActionProvider {

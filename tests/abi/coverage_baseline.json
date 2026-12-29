@@ -99,7 +99,7 @@
   "android/graphics": {
    "overlay_shallow": 1438,
    "pct": 90.2,
-   "real": 1146,
+   "real": 1148,
    "shallow": 125
   },
   "android/hardware": {
@@ -127,9 +127,9 @@
    "shallow": 0
   },
   "android/location": {
-   "overlay_shallow": 425,
-   "pct": 89.4,
-   "real": 110,
+   "overlay_shallow": 424,
+   "pct": 89.5,
+   "real": 111,
    "shallow": 13
   },
   "android/media": {
@@ -271,10 +271,10 @@
    "shallow": 59
   },
   "android/view": {
-   "overlay_shallow": 2520,
-   "pct": 72.5,
-   "real": 1609,
-   "shallow": 609
+   "overlay_shallow": 2516,
+   "pct": 88.3,
+   "real": 1990,
+   "shallow": 263
   },
   "android/webkit": {
    "overlay_shallow": 247,
@@ -283,10 +283,10 @@
    "shallow": 58
   },
   "android/widget": {
-   "overlay_shallow": 1897,
-   "pct": 72.0,
-   "real": 615,
-   "shallow": 239
+   "overlay_shallow": 1886,
+   "pct": 91.1,
+   "real": 799,
+   "shallow": 78
   },
   "android/window": {
    "overlay_shallow": 27,
@@ -297,9 +297,9 @@
  },
  "totals": {
   "overlay_real": 558,
-  "overlay_shallow": 32262,
-  "pct": 80.83,
-  "real": 8293,
-  "shallow": 1967
+  "overlay_shallow": 32246,
+  "pct": 85.85,
+  "real": 8861,
+  "shallow": 1460
  }
 }

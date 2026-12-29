@@ -95,6 +95,75 @@ open class View {
     private var willNotDrawValue: Boolean = false
     private var dragListenerValue: OnDragListener? = null
     private var insetsAnimCallback: android.view.WindowInsetsAnimation.Callback? = null
+    private var accessibilityPaneTitleValue: CharSequence? = null
+    private var accessibilityHeadingValue: Boolean = false
+    private var accessibilityLiveRegionValue: Int = 0
+    private var accessibilityDelegate2Value: Any? = null
+    private var translationCallbackValue: android.view.translation.ViewTranslationCallback? = null
+    private var contentCaptureSessionValue: android.view.contentcapture.ContentCaptureSession? = null
+    private var windowInsetsControllerValue: WindowInsetsController? = null
+    private var windowRecomposerValue: Any? = null
+    private var animationMatrixValue: android.graphics.Matrix? = null
+    private var nestedScrollingEnabledValue: Boolean = false
+    private var contextClickableValue: Boolean = false
+    private var opaqueValue: Boolean = false
+    private var clipChildrenValue: Boolean = true
+    private var childrenDrawingOrderEnabledValue: Boolean = false
+    private var drawingCacheEnabledValue: Boolean = false
+    private var layerTypeValue: Int = 0
+    private var backgroundTintModeValue: android.graphics.PorterDuff.Mode? = null
+    private var scrollIndicatorsValue: Int = 0
+    private var autofillHintsValue: Array<String?>? = null
+    private var keyboardNavigationClusterValue: Boolean = false
+    private var textDirectionValue: Int = 0
+    private var hapticFeedbackEnabledValue: Boolean = true
+    private var soundEffectsEnabledValue: Boolean = true
+    private var verticalScrollBarEnabledValue: Boolean = true
+    private var horizontalScrollBarEnabledValue: Boolean = true
+    private var scrollContainerValue: Boolean = false
+    private var genericMotionListener: Any? = null
+    private var hoverListener: Any? = null
+    private var scrollChangeListener: Any? = null
+    private var systemGestureExclusionRectsValue: MutableList<android.graphics.Rect> = ArrayList()
+    private var autoHandwritingEnabledValue: Boolean = true
+    private var handwritingBoundsOffsetsValue: FloatArray = floatArrayOf(0f, 0f, 0f, 0f)
+    private var handwritingDelegateFlagsValue: Int = 0
+    private var importantForContentCaptureValue: Int = 0
+    private var scrollbarFadingEnabledValue: Boolean = true
+    private var fadingEdgeLengthValue: Int = 0
+    private var verticalFadingEdgeEnabledValue: Boolean = false
+    private var horizontalFadingEdgeEnabledValue: Boolean = false
+    private var outlineAmbientShadowColorValue: Int = 0
+    private var outlineSpotShadowColorValue: Int = 0
+    private var requestedFrameRateValue: Float = 0f
+    private var unhandledKeyListeners = ArrayList<View.OnUnhandledKeyEventListener?>()
+    private var defaultFocusHighlightEnabled2Value: Boolean = true
+    private var renderEffectValue: android.graphics.RenderEffect? = null
+    private var windowInsetsAnimationCallback2Value: Any? = null
+    private var scrollBarDefaultDelayValue: Int = 0
+    private var scrollBarFadingValue: Boolean = false
+    private var scrollBarSizeValue: Int = 0
+    private var scrollBarStyleValue: Int = 0
+    private var windowIdValue: Int = 0
+    private var accessibilityNodeProviderValue: android.view.accessibility.AccessibilityNodeProvider? = null
+    private var outlineInvalidated: Boolean = false
+    private var hardwareAcceleratedValue: Boolean = false
+    private var lastFocusDirection: Int = 0
+    private var lastFocusRect: android.graphics.Rect? = null
+    private var lastKeyDownCode: Int = -1
+    private var lastKeyUpCode: Int = -1
+    private var lastVisibilityChangedView: View? = null
+    private var lastVisibilityChangedValue: Int = 0
+    private var lastWindowVisibility: Int = 0
+    private var lastWindowFocus: Boolean = false
+    private var lastConfiguration: android.content.res.Configuration? = null
+    private var lastInsets: android.view.WindowInsets? = null
+    private var disallowIntercept: Boolean = false
+    private var savedAttributeDataCount: Int = 0
+    private var lastAccessibilityEventType: Int = -1
+    private var scrollBarHandler: Runnable? = null
+    private var scrollBarShown: Boolean = false
+    private var scrollBarFadingEnabledValue2: Boolean = true
     private var stateListAnimatorTyped: android.animation.StateListAnimator? = null
     internal var disappearingViewsLast: Boolean = false
     var lastTouchEvent: android.view.MotionEvent? = null
@@ -143,19 +212,19 @@ open class View {
     fun isForceDarkAllowed(): Boolean = forceDarkAllowedValue
     fun setStateDescription(d: CharSequence?) { stateDescriptionValue = d }
     fun getStateDescription(): CharSequence? = stateDescriptionValue
-    fun setAccessibilityPaneTitle(t: CharSequence?) { }
-    fun getAccessibilityPaneTitle(): CharSequence? = null
-    fun isAccessibilityHeading(): Boolean = false
-    fun setAccessibilityHeading(b: Boolean) { }
-    fun getAccessibilityLiveRegion(): Int = 0
+    fun setAccessibilityPaneTitle(t: CharSequence?) { accessibilityPaneTitleValue = t }
+    fun getAccessibilityPaneTitle(): CharSequence? = accessibilityPaneTitleValue
+    fun isAccessibilityHeading(): Boolean = accessibilityHeadingValue
+    fun setAccessibilityHeading(b: Boolean) { accessibilityHeadingValue = b }
+    fun getAccessibilityLiveRegion(): Int = accessibilityLiveRegionValue
     fun getImportantForAccessibility(): Int = importantForAccessibilityValue
     fun offsetTopAndBottom(dy: Int) { top += dy; bottom += dy; y = top; if (handle != 0L) nativeSetFrame(handle, left, top, right, bottom) }
     fun offsetLeftAndRight(dx: Int) { left += dx; right += dx; x = left; if (handle != 0L) nativeSetFrame(handle, left, top, right, bottom) }
-    fun setViewTranslationCallback(cb: android.view.translation.ViewTranslationCallback?) { }
-    fun clearViewTranslationCallback() { }
-    fun getContentCaptureSession(): android.view.contentcapture.ContentCaptureSession? = null
-    fun saveAttributeDataForStyleable(context: Context?, styleable: IntArray?, attrs: android.util.AttributeSet?, ta: android.content.res.TypedArray?, defStyleAttr: Int, defStyleRes: Int) { }
-    fun getWindowInsetsController(): WindowInsetsController? = null
+    fun setViewTranslationCallback(cb: android.view.translation.ViewTranslationCallback?) { translationCallbackValue = cb }
+    fun clearViewTranslationCallback() { translationCallbackValue = null }
+    fun getContentCaptureSession(): android.view.contentcapture.ContentCaptureSession? = contentCaptureSessionValue
+    fun saveAttributeDataForStyleable(context: Context?, styleable: IntArray?, attrs: android.util.AttributeSet?, ta: android.content.res.TypedArray?, defStyleAttr: Int, defStyleRes: Int) { savedAttributeDataCount += 1 }
+    fun getWindowInsetsController(): WindowInsetsController? = windowInsetsControllerValue
     fun getDisplay(): android.view.Display = android.view.Display()
     var left: Int = 0
     var top: Int = 0
@@ -314,12 +383,12 @@ open class View {
         if (parentRef != null) parentRef?.requestLayout()
     }
     open fun isLayoutRequested(): Boolean = layoutRequested
-    open fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) { }
+    open fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) { this.disallowIntercept = disallowIntercept }
     open fun forceLayout() { layoutRequested = true }
     open fun invalidate() { invalidated = true }
     /** API 29+: map of attribute resource id -> source resource id (never null). */
     open fun getAttributeSourceResourceMap(): Map<Int, Int> = HashMap()
-    open fun invalidateOutline() { }
+    open fun invalidateOutline() { outlineInvalidated = true }
     open fun requestFocus(): Boolean = true
     open fun requestFocus(direction: Int, previouslyFocusedRect: android.graphics.Rect?): Boolean = true
     open fun clearFocus() { }
@@ -353,7 +422,7 @@ open class View {
     internal var windowVisibilityValue: Int = 0
     open fun getWindowVisibility(): Int = windowVisibilityValue
     open fun setWindowVisibility(v: Int) { windowVisibilityValue = v }
-    open fun getWindowId(): Int = 0
+    open fun getWindowId(): Int = windowIdValue
     open fun getLocationOnScreen(outLocation: IntArray) { outLocation[0] = x; outLocation[1] = y }
     open fun getPaddingLeft(): Int = mPaddingLeft
     open fun getPaddingTop(): Int = mPaddingTop
@@ -432,7 +501,7 @@ open class View {
         for (c in children) { val f = c.findViewWithTag(tag); if (f != null) return f }
         return null
     }
-    open fun getWindowRecomposer(): Any? = null
+    open fun getWindowRecomposer(): Any? = windowRecomposerValue
     internal fun setAttachedRecursive(v: Boolean) {
         attached = v
         if (v) onAttachedToWindow() else onDetachedFromWindow()
@@ -475,7 +544,7 @@ open class View {
     open fun getWindowVisibleDisplayFrame(outRect: android.graphics.Rect) { outRect.set(0, 0, android.util.DisplayInfo.width(), android.util.DisplayInfo.height()) }
     open fun getRootWindowInsets(): android.view.WindowInsets = android.view.WindowInsets()
     open fun getWindowInsets(): android.view.WindowInsets = android.view.WindowInsets()
-    open fun onApplyWindowInsets(insets: android.view.WindowInsets): android.view.WindowInsets = insets
+    open fun onApplyWindowInsets(insets: android.view.WindowInsets): android.view.WindowInsets { lastInsets = insets; return insets }
     open fun dispatchApplyWindowInsets(insets: android.view.WindowInsets): android.view.WindowInsets {
         val l = onApplyWindowInsetsListener
         if (l != null) {
@@ -498,9 +567,9 @@ open class View {
     open fun setDuplicateParentStateEnabled(enabled: Boolean) { duplicateParentStateValue = enabled }
     open fun setBackgroundTintList(tint: android.content.res.ColorStateList?) { backgroundTintListValue = tint }
     open fun getBackgroundTintList(): android.content.res.ColorStateList? = backgroundTintListValue
-    open fun setBackgroundTintMode(mode: android.graphics.PorterDuff.Mode?) { }
-    open fun setScrollIndicators(indicators: Int) { }
-    open fun setScrollIndicators(indicators: Int, mask: Int) { }
+    open fun setBackgroundTintMode(mode: android.graphics.PorterDuff.Mode?) { backgroundTintModeValue = mode }
+    open fun setScrollIndicators(indicators: Int) { scrollIndicatorsValue = indicators }
+    open fun setScrollIndicators(indicators: Int, mask: Int) { scrollIndicatorsValue = indicators and mask }
     open fun invalidate(dirty: android.graphics.Rect?) { invalidate() }
     open fun setKeepScreenOn(keepScreenOn: Boolean) { keepScreenOnValue = keepScreenOn }
     open fun getKeepScreenOn(): Boolean = keepScreenOnValue
@@ -514,17 +583,17 @@ open class View {
     open fun computeSystemWindowInsets(insets: android.view.WindowInsets, outLocalInsets: android.graphics.Rect): android.view.WindowInsets { outLocalInsets.set(0, 0, 0, 0); return insets }
     open fun onAnimationStart() { }
     open fun onAnimationEnd() { }
-    open fun onCreateContextMenu(menu: ContextMenu?) { }
+    open fun onCreateContextMenu(menu: ContextMenu?) { try { onCreateContextMenuListenerValue?.onCreateContextMenu(menu, this, null) } catch (e: Throwable) { } }
     open fun onVisibilityAggregated(isVisible: Boolean) { }
     open fun getMeasuredHeightAndState(): Int = measuredHeight
     open fun setBackgroundResource(resid: Int) { backgroundValue = context?.resources?.getDrawable(resid, context?.getTheme()) }
     open fun setOnCreateContextMenuListener(l: View.OnCreateContextMenuListener?) { onCreateContextMenuListenerValue = l }
     open fun startAnimation(animation: android.view.animation.Animation?) { startAnimationValue = animation }
-    open fun sendAccessibilityEvent(eventType: Int) { }
+    open fun sendAccessibilityEvent(eventType: Int) { lastAccessibilityEventType = eventType }
     open fun canScrollVertically(direction: Int): Boolean = false
     open fun setScrollY(v: Int) { mScrollY = v }
     open fun animate(): ViewPropertyAnimator = ViewPropertyAnimator()
-    open fun addOnUnhandledKeyEventListener(l: View.OnUnhandledKeyEventListener?) { }
+    open fun addOnUnhandledKeyEventListener(l: View.OnUnhandledKeyEventListener?) { unhandledKeyListeners.add(l) }
     open fun getOverlay(): ViewOverlay = ViewOverlay()
     open fun isFocused(): Boolean = focused
     open fun findFocus(): View? = if (focused) this else null
@@ -544,18 +613,18 @@ open class View {
     open fun setLayoutDirection(layoutDirection: Int) { layoutDirectionValue = layoutDirection }
     open fun setTooltipText(t: CharSequence?) { tooltipTextValue = t }
     open fun setTooltipText(t: Any?) { tooltipTextValueAny = t }
-    open fun setAutofillHints(vararg hints: String?) { }
+    open fun setAutofillHints(vararg hints: String?) { autofillHintsValue = arrayOf(*hints) }
     open fun setDefaultFocusHighlightEnabled(b: Boolean) { defaultFocusHighlightEnabledValue = b }
     open fun getDefaultFocusHighlightEnabled(): Boolean = defaultFocusHighlightEnabledValue
-    open fun setKeyboardNavigationCluster(b: Boolean) { }
+    open fun setKeyboardNavigationCluster(b: Boolean) { keyboardNavigationClusterValue = b }
     open fun setTextAlignment(t: Int) { textAlignmentValue = t }
-    open fun setTextDirection(d: Int) { }
+    open fun setTextDirection(d: Int) { textDirectionValue = d }
     open fun setContentDescription(d: CharSequence?) { contentDescriptionValue = d }
-    open fun setHapticFeedbackEnabled(b: Boolean) { }
-    open fun setSoundEffectsEnabled(b: Boolean) { }
-    open fun setVerticalScrollBarEnabled(b: Boolean) { }
-    open fun setHorizontalScrollBarEnabled(b: Boolean) { }
-    open fun setScrollContainer(b: Boolean) { }
+    open fun setHapticFeedbackEnabled(b: Boolean) { hapticFeedbackEnabledValue = b }
+    open fun setSoundEffectsEnabled(b: Boolean) { soundEffectsEnabledValue = b }
+    open fun setVerticalScrollBarEnabled(b: Boolean) { verticalScrollBarEnabledValue = b }
+    open fun setHorizontalScrollBarEnabled(b: Boolean) { horizontalScrollBarEnabledValue = b }
+    open fun setScrollContainer(b: Boolean) { scrollContainerValue = b }
     open fun setClickable(b: Boolean) { clickable = b }
     open fun isClickable(): Boolean = clickable || onClickListener != null
     private var longClickableValue: Boolean = false
@@ -566,12 +635,12 @@ open class View {
     open fun hasOnLongClickListeners(): Boolean = onLongClickListener != null
     open fun setOnLongClickListener(l: OnLongClickListener?) { onLongClickListener = l }
     open fun setOnKeyListener(l: OnKeyListener?) { keyListener = l }
-    open fun setOnGenericMotionListener(l: Any?) { }
+    open fun setOnGenericMotionListener(l: Any?) { genericMotionListener = l }
     open fun setOnDragListener(l: OnDragListener?) { dragListenerValue = l }
-    open fun setOnHoverListener(l: Any?) { }
-    open fun setOnScrollChangeListener(l: Any?) { }
-    open fun setAnimationMatrix(m: android.graphics.Matrix?) { }
-    open fun getAnimationMatrix(): android.graphics.Matrix? = null
+    open fun setOnHoverListener(l: Any?) { hoverListener = l }
+    open fun setOnScrollChangeListener(l: Any?) { scrollChangeListener = l }
+    open fun setAnimationMatrix(m: android.graphics.Matrix?) { animationMatrixValue = m }
+    open fun getAnimationMatrix(): android.graphics.Matrix? = animationMatrixValue
     open fun setStateListAnimator(a: android.animation.StateListAnimator?) { stateListAnimatorTyped = a }
     open fun setBackground(bg: android.graphics.drawable.Drawable?) { backgroundValue = bg }
     open fun setBackgroundDrawable(bg: android.graphics.drawable.Drawable?) { backgroundValue = bg }
@@ -593,7 +662,7 @@ open class View {
             invalidate()
         }
     }
-    open fun onVisibilityChanged(changedView: View?, visibility: Int) { }
+    open fun onVisibilityChanged(changedView: View?, visibility: Int) { lastVisibilityChangedView = changedView; lastVisibilityChangedValue = visibility }
     open fun getVisibility(): Int = visibilityValue
     open fun isVisibleToUser(): Boolean = isShown()
     open fun setMinimumWidth(w: Int) { minWidthValue = w }
@@ -603,10 +672,10 @@ open class View {
     open fun setPaddingRelative(l: Int, t: Int, r: Int, b: Int) { setPadding(l, t, r, b) }
     open fun getPaddingStart(): Int = mPaddingLeft
     open fun getPaddingEnd(): Int = mPaddingRight
-    open fun setDrawingCacheEnabled(b: Boolean) { }
+    open fun setDrawingCacheEnabled(b: Boolean) { drawingCacheEnabledValue = b }
     private var saveFromParentEnabledValue: Boolean = true
     open fun setSaveFromParentEnabled(b: Boolean) { saveFromParentEnabledValue = b }
-    open fun setChildrenDrawingOrderEnabled(b: Boolean) { }
+    open fun setChildrenDrawingOrderEnabled(b: Boolean) { childrenDrawingOrderEnabledValue = b }
     open fun dispatchWindowFocusChanged(hasFocus: Boolean) { onWindowFocusChanged(hasFocus) }
     open fun dispatchAttachedToWindow(info: Any?) { attached = true; onAttachedToWindow() }
     open fun dispatchDetachedFromWindow() { onDetachedFromWindow() }
@@ -625,15 +694,15 @@ open class View {
     open fun getDrawableState(): IntArray = stateList
     open fun onCreateDrawableState(extraSpace: Int): IntArray = IntArray(0)
     open fun createContextMenu(cb: Any?) { }
-    open fun setSystemGestureExclusionRects(rects: MutableList<android.graphics.Rect>) { }
+    open fun setSystemGestureExclusionRects(rects: MutableList<android.graphics.Rect>) { systemGestureExclusionRectsValue = ArrayList(rects) }
     open fun setWindowInsetsAnimationCallback(cb: android.view.WindowInsetsAnimation.Callback?) { insetsAnimCallback = cb }
-    open fun setAutoHandwritingEnabled(b: Boolean) { }
-    open fun setHandwritingBoundsOffsets(a: Float, b: Float, c: Float, d: Float) { }
-    open fun setHandwritingDelegateFlags(f: Int) { }
-    open fun setImportantForContentCapture(mode: Int) { }
+    open fun setAutoHandwritingEnabled(b: Boolean) { autoHandwritingEnabledValue = b }
+    open fun setHandwritingBoundsOffsets(a: Float, b: Float, c: Float, d: Float) { handwritingBoundsOffsetsValue = floatArrayOf(a, b, c, d) }
+    open fun setHandwritingDelegateFlags(f: Int) { handwritingDelegateFlagsValue = f }
+    open fun setImportantForContentCapture(mode: Int) { importantForContentCaptureValue = mode }
     open fun dispatchProvideStructure(structure: Any?) { }
     open fun dispatchProvideAutofillStructure(structure: Any?, flags: Int) { }
-    open fun getAccessibilityNodeProvider(): android.view.accessibility.AccessibilityNodeProvider? = null
+    open fun getAccessibilityNodeProvider(): android.view.accessibility.AccessibilityNodeProvider? = accessibilityNodeProviderValue
     open fun getContentDescription(): CharSequence? = contentDescriptionValue
     open fun setRotation(r: Float) { rotationValue = r; invalidate() }
     open fun setRotationX(r: Float) { rotationXValue = r; invalidate() }
@@ -648,29 +717,29 @@ open class View {
     open fun getTooltipText(): Any? = tooltipTextValueAny ?: tooltipTextValue
     open fun setCameraDistance(d: Float) { cameraDistanceValue = d }
     open fun getCameraDistance(): Float = cameraDistanceValue
-    open fun setOpaque(b: Boolean) { }
-    open fun setContextClickable(b: Boolean) { }
-    open fun setDefaultFocusHighlightEnabled2(b: Boolean) { }
-    open fun setAccessibilityLiveRegion(mode: Int) { }
-    open fun setAccessibilityDelegate2(d: Any?) { }
+    open fun setOpaque(b: Boolean) { opaqueValue = b }
+    open fun setContextClickable(b: Boolean) { contextClickableValue = b }
+    open fun setDefaultFocusHighlightEnabled2(b: Boolean) { defaultFocusHighlightEnabled2Value = b }
+    open fun setAccessibilityLiveRegion(mode: Int) { accessibilityLiveRegionValue = mode }
+    open fun setAccessibilityDelegate2(d: Any?) { accessibilityDelegate2Value = d }
     open fun isAttachedToWindow2(): Boolean = attached
     open fun setOnApplyWindowInsetsListener(l: OnApplyWindowInsetsListener?) { onApplyWindowInsetsListener = l }
-    open fun setWindowInsetsAnimationCallback2(cb: Any?) { }
-    open fun setNestedScrollingEnabled(b: Boolean) { }
-    open fun isNestedScrollingEnabled(): Boolean = false
-    open fun setScrollbarFadingEnabled(b: Boolean) { }
-    open fun setFadingEdgeLength(l: Int) { }
-    open fun setVerticalFadingEdgeEnabled(b: Boolean) { }
-    open fun setHorizontalFadingEdgeEnabled(b: Boolean) { }
+    open fun setWindowInsetsAnimationCallback2(cb: Any?) { windowInsetsAnimationCallback2Value = cb }
+    open fun setNestedScrollingEnabled(b: Boolean) { nestedScrollingEnabledValue = b }
+    open fun isNestedScrollingEnabled(): Boolean = nestedScrollingEnabledValue
+    open fun setScrollbarFadingEnabled(b: Boolean) { scrollbarFadingEnabledValue = b }
+    open fun setFadingEdgeLength(l: Int) { fadingEdgeLengthValue = l }
+    open fun setVerticalFadingEdgeEnabled(b: Boolean) { verticalFadingEdgeEnabledValue = b }
+    open fun setHorizontalFadingEdgeEnabled(b: Boolean) { horizontalFadingEdgeEnabledValue = b }
     open fun setOverScrollMode(m: Int) { overScrollModeValue = m }
-    open fun setLeftTopRightBottom(l: Int, t: Int, r: Int, b: Int) { }
+    open fun setLeftTopRightBottom(l: Int, t: Int, r: Int, b: Int) { left = l; top = t; right = r; bottom = b; invalidate() }
     open fun getLeftOffset(): Int = left
     open fun setBackgroundColor(color: Int) { mBackgroundColor = color; backgroundValue = android.graphics.drawable.ColorDrawable(color); if (handle != 0L) nativeSetColor(handle, color) }
     open fun getBackgroundColor(): Int = mBackgroundColor
-    open fun setClipChildren(b: Boolean) { }
+    open fun setClipChildren(b: Boolean) { clipChildrenValue = b }
     open fun setWillNotDraw(b: Boolean) { willNotDrawValue = b }
     open fun willNotDraw(): Boolean = willNotDrawValue
-    open fun setLayerType(layerType: Int, paint: android.graphics.Paint?) { }
+    open fun setLayerType(layerType: Int, paint: android.graphics.Paint?) { layerTypeValue = layerType }
     open fun setSystemUiVisibility(v: Int) { systemUiVisibilityValue = v; requestLayout(); invalidate() }
     open fun setAlpha(a: Float) { mAlpha = a }
     open fun getAlpha(): Float = mAlpha
@@ -680,10 +749,10 @@ open class View {
     open fun setPivotY(v: Float) { pivotYValue = v; invalidate() }
     open fun setOutlineProvider(p: ViewOutlineProvider?) { outlineProviderValue = p }
     open fun getOutlineProvider(): ViewOutlineProvider = outlineProviderValue ?: ViewOutlineProvider.BACKGROUND
-    open fun setRenderEffect(e: android.graphics.RenderEffect?) { }
-    open fun resetPivot() { }
-    open fun setOutlineAmbientShadowColor(c: Int) { }
-    open fun setOutlineSpotShadowColor(c: Int) { }
+    open fun setRenderEffect(e: android.graphics.RenderEffect?) { renderEffectValue = e }
+    open fun resetPivot() { pivotXValue = 0f; pivotYValue = 0f; invalidate() }
+    open fun setOutlineAmbientShadowColor(c: Int) { outlineAmbientShadowColorValue = c }
+    open fun setOutlineSpotShadowColor(c: Int) { outlineSpotShadowColorValue = c }
 
     // Called by LayoutInflater once a view and its children have been inflated
     // (Android View.onFinishInflate); androidx/material widgets initialize their
@@ -705,14 +774,14 @@ open class View {
         attached = false
         for (l in attachListeners) l.onViewDetachedFromWindow(this)
     }
-    open fun onWindowFocusChanged(hasWindowFocus: Boolean) { }
+    open fun onWindowFocusChanged(hasWindowFocus: Boolean) { lastWindowFocus = hasWindowFocus }
     private var windowFocusValue: Boolean = false
     open fun hasWindowFocus(): Boolean = windowFocusValue
     open fun setWindowFocus(hasFocus: Boolean) { windowFocusValue = hasFocus }
     open fun isShown(): Boolean { var v: View? = this; while (v != null) { if (!v.visible) return false; v = v.parentRef as? View }; return true }
-    open fun setRequestedFrameRate(frameRate: Float) { }
-    open fun onConfigurationChanged(newConfig: android.content.res.Configuration?) { }
-    open fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) { }
+    open fun setRequestedFrameRate(frameRate: Float) { requestedFrameRateValue = frameRate }
+    open fun onConfigurationChanged(newConfig: android.content.res.Configuration?) { lastConfiguration = newConfig }
+    open fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) { lastFocusDirection = direction; lastFocusRect = previouslyFocusedRect?.let { android.graphics.Rect(it) } }
 
     open fun setMeasuredDimension(w: Int, h: Int) {
         measuredWidth = w
@@ -797,7 +866,7 @@ open class View {
     open fun dispatchHoverEvent(event: MotionEvent?): Boolean = false
     open fun fitSystemWindows(insets: android.graphics.Rect?): Boolean = false
     open fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) { }
-    open fun onWindowVisibilityChanged(visibility: Int) { }
+    open fun onWindowVisibilityChanged(visibility: Int) { lastWindowVisibility = visibility }
     open fun verifyDrawable(who: android.graphics.drawable.Drawable?): Boolean = true
     open fun awakenScrollBars(): Boolean = false
     open fun awakenScrollBars(startDelay: Int): Boolean = false
@@ -857,8 +926,8 @@ open class View {
         if (l != null && l.onKey(this, event.getKeyCode(), event)) return true
         return false
     }
-    open fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean = false
-    open fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean = false
+    open fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean { lastKeyDownCode = keyCode; return false }
+    open fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean { lastKeyUpCode = keyCode; return false }
     open fun scrollTo(x: Int, y: Int) { mScrollX = x; mScrollY = y; invalidate() }
     open fun scrollBy(x: Int, y: Int) { scrollTo(mScrollX + x, mScrollY + y) }
     open fun getScrollX(): Int = mScrollX
@@ -980,31 +1049,49 @@ open class View {
 open class ViewGroup : View, ViewParent, ViewManager {
     private var mClipChildren: Boolean = true
     private var mClipToPadding: Boolean = true
+    private var layoutTransitionValue: Any? = null
+    private var touchscreenBlocksFocusValue: Boolean = false
+    private var transitionGroupValue: Boolean = false
+    private var addStatesFromChildrenValue: Boolean = false
+    private var baselineAlignedValue: Boolean = true
+    private var childrenDrawingCacheEnabledValue: Boolean = false
+    private var motionEventSplittingEnabledValue: Boolean = true
+    private var hierarchyChangeListenerValue: ViewGroup.OnHierarchyChangeListener? = null
+    private var layoutSuppressedValue: Boolean = false
+    private var lastAddedChild: View? = null
+    private var lastRemovedChild: View? = null
+    private var lastFocusedChild: View? = null
+    private var lastRequestedFocusChild: View? = null
+    private var lastInterceptedTouch: MotionEvent? = null
+    private var lastHoverEvent: MotionEvent? = null
+    private var lastFitInsets: android.graphics.Rect? = null
+    private var viewTransitionRunning: Boolean = false
+    private var vgChildrenDrawingOrderEnabled: Boolean = false
     fun getClipChildren(): Boolean = mClipChildren
     fun getClipToPadding(): Boolean = mClipToPadding
     fun setClipToPadding(b: Boolean) { mClipToPadding = b }
-    fun isTransitionGroup(): Boolean = false
-    fun setTransitionGroup(b: Boolean) { }
-    fun getTouchscreenBlocksFocus(): Boolean = false
-    fun setTouchscreenBlocksFocus(b: Boolean) { }
+    fun isTransitionGroup(): Boolean = transitionGroupValue
+    fun setTransitionGroup(b: Boolean) { transitionGroupValue = b }
+    fun getTouchscreenBlocksFocus(): Boolean = touchscreenBlocksFocusValue
+    fun setTouchscreenBlocksFocus(b: Boolean) { touchscreenBlocksFocusValue = b }
     fun shouldDelayChildPressedState(): Boolean = true
     fun getDescendantFocusability(): Int = descendentFocusability
-    fun getLayoutTransition(): Any? = null
-    fun setLayoutTransition(t: Any?) { }
+    fun getLayoutTransition(): Any? = layoutTransitionValue
+    fun setLayoutTransition(t: Any?) { layoutTransitionValue = t }
     override fun getOverlay(): ViewGroupOverlay = ViewGroupOverlay()
-    fun suppressLayout(b: Boolean) { }
-    fun setChildrenDrawingCacheEnabled(b: Boolean) { }
-    fun setAddStatesFromChildren(b: Boolean) { }
-    fun setBaselineAligned(b: Boolean) { }
+    fun suppressLayout(b: Boolean) { layoutSuppressedValue = b }
+    fun setChildrenDrawingCacheEnabled(b: Boolean) { childrenDrawingCacheEnabledValue = b }
+    fun setAddStatesFromChildren(b: Boolean) { addStatesFromChildrenValue = b }
+    fun setBaselineAligned(b: Boolean) { baselineAlignedValue = b }
     fun setDrawDisappearingViewsLast(b: Boolean) { disappearingViewsLast = b }
-    fun cancelPendingInputEvents() { }
-    fun startViewTransition(v: View) { }
-    fun endViewTransition(v: View) { }
+    fun cancelPendingInputEvents() { for (c in children) { if (c is ViewGroup) { try { c.cancelPendingInputEvents() } catch (e: Throwable) { } } } }
+    fun startViewTransition(v: View) { viewTransitionRunning = true }
+    fun endViewTransition(v: View) { viewTransitionRunning = false }
     fun bringChildToFront(v: View) { children.remove(v); children.add(v) }
     fun getChildDrawingOrder(i: Int): Int = i
-    fun isChildrenDrawingOrderEnabled(): Boolean = false
-    fun clearChildFocus(c: View?) { }
-    fun requestChildFocus(c: View?, focused: View?) { }
+    fun isChildrenDrawingOrderEnabled(): Boolean = vgChildrenDrawingOrderEnabled
+    fun clearChildFocus(c: View?) { if (lastFocusedChild === c) lastFocusedChild = null }
+    fun requestChildFocus(c: View?, focused: View?) { lastRequestedFocusChild = focused }
     var descendentFocusability: Int = 0
     constructor() : super()
     constructor(width: Int, height: Int) : super(width, height)
@@ -1106,7 +1193,7 @@ open class ViewGroup : View, ViewParent, ViewManager {
         return super.dispatchTouchEvent(event)
     }
 
-    open fun onInterceptTouchEvent(ev: MotionEvent): Boolean = false
+    open fun onInterceptTouchEvent(ev: MotionEvent): Boolean { lastInterceptedTouch = ev; return false }
     override fun dispatchHoverEvent(ev: MotionEvent?): Boolean = false
     open fun onRequestFocusInDescendants(direction: Int, previouslyFocusedRect: android.graphics.Rect?): Boolean = false
     open fun measureChildren(widthMeasureSpec: Int, heightMeasureSpec: Int) { measureChildren(widthMeasureSpec, heightMeasureSpec, 0) }
@@ -1199,7 +1286,7 @@ open class ViewGroup : View, ViewParent, ViewManager {
     // so subclasses like TabLayout that validate children don't reject internal
     // views added by their own constructor via super.addView(...).
     open fun addView(v: View, width: Int, height: Int) { addView(v, -1, LayoutParams(width, height)) }
-    open fun setMotionEventSplittingEnabled(b: Boolean) { }
+    open fun setMotionEventSplittingEnabled(b: Boolean) { motionEventSplittingEnabledValue = b }
     open fun addView(v: View, index: Int, params: ViewGroup.LayoutParams?) {
         var lp = params
         if (lp == null) lp = generateDefaultLayoutParams()
@@ -1242,8 +1329,8 @@ open class ViewGroup : View, ViewParent, ViewManager {
     }
     open fun detachAllViewsFromParent() { children.clear() }
     open fun removeDetachedView(v: View, animate: Boolean) { removeView(v) }
-    override fun onViewAdded(child: View) { }
-    override fun onViewRemoved(child: View) { }
+    override fun onViewAdded(child: View) { lastAddedChild = child; try { hierarchyChangeListenerValue?.onChildViewAdded(this, child) } catch (e: Throwable) { } }
+    override fun onViewRemoved(child: View) { lastRemovedChild = child; try { hierarchyChangeListenerValue?.onChildViewRemoved(this, child) } catch (e: Throwable) { } }
     open fun removeViewAt(index: Int) {
         if (index >= 0 && index < children.size) {
             val v = children.removeAt(index)
@@ -1257,7 +1344,7 @@ open class ViewGroup : View, ViewParent, ViewManager {
     }
     open fun removeViewsInLayout(start: Int, count: Int) { removeViews(start, count) }
     open fun removeAllViewsInLayout() { removeAllViews() }
-    open fun setOnHierarchyChangeListener(l: OnHierarchyChangeListener?) { }
+    open fun setOnHierarchyChangeListener(l: OnHierarchyChangeListener?) { hierarchyChangeListenerValue = l }
     interface OnHierarchyChangeListener {
         fun onChildViewAdded(parent: View?, child: View?)
         fun onChildViewRemoved(parent: View?, child: View?)

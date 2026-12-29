@@ -1,0 +1,42 @@
+view.nested=true
+view.ltrb=1,2,11,22
+view.a11y=true,pane,1
+view.matrix=true
+edit.sel=2,5
+edit.sel2=11,11
+cb.tint=true,true
+ctv.check=true
+chrono.listener=true
+tv.paint=16
+lv.count=3 sel=1 canDown=true
+elv.pack=2,5,1
+elv.expanded=true
+ac.thresh=3 adapter=true bg=true
+table.stretch=true collapse=true stretchAll=false
+switch.show=true
+toolbar=T|S nav=true
+scroller=true final=100,50 finished=true
+overscroller.fling=false final=50
+popup=true overlap=true type=2
+popup2=false
+rv.cloned=true
+edge.dist=true finished=false
+edge.finished=true
+window.flags=0
+window.flags2=0
+mime=application/json|png|false
+cookie=a=1; b=2
+cookie2=null
+mp.playing=true pos=1500 loop=true
+sp.load=1 stream>0=true
+md.size=2 k=v n=7
+rating=true,4.5,5
+cam.q=80 zoom=3 focus=continuous-picture
+loc=12.5,-34.25 acc=true prov=gps
+node=hello|desc|true|true|1,2,3,4
+event=4|Cls|false
+v2.a11y=2 delegate=true
+vg.flags=true,true
+vg.child=1
+tv2.text=hello len=5
+END

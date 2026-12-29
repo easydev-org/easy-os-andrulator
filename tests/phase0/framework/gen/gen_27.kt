@@ -82,6 +82,7 @@ open class Location {
     private var verticalAccuracy = 0f; private var hasVerticalAccuracyFlag = false
     private var mock = false
     constructor()
+    constructor(provider: String?) { this.provider = provider ?: "" }
     open fun getAccuracy(): Float = accuracy
     open fun getAltitude(): Double = altitude
     open fun getBearing(): Float = bearing

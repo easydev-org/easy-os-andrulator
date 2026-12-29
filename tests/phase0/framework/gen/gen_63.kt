@@ -16,7 +16,6 @@ open class MimeTypeMap {
     open fun getExtensionFromMimeType(mime: String?): String? = mimeToExt[(mime ?: "").lowercase()]
     open fun hasMimeType(mime: String?): Boolean = mimeToExt.containsKey((mime ?: "").lowercase())
     companion object {
-        private val instanceValue = MimeTypeMap()
         private val DEFAULT_TYPES = listOf(
             "txt" to "text/plain", "html" to "text/html", "htm" to "text/html", "css" to "text/css",
             "js" to "application/javascript", "json" to "application/json", "xml" to "application/xml",
@@ -28,6 +27,7 @@ open class MimeTypeMap {
             "apk" to "application/vnd.android.package-archive", "epub" to "application/epub+zip",
             "ttf" to "font/ttf", "otf" to "font/otf", "woff" to "font/woff", "woff2" to "font/woff2"
         )
+        private val instanceValue = MimeTypeMap()
         @JvmStatic fun getSingleton(): android.webkit.MimeTypeMap = instanceValue
     }
 }

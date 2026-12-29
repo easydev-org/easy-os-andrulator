@@ -64,8 +64,11 @@ open class NinePatch {
     constructor()
 }
 
-open class PorterDuffColorFilter {
-    constructor(i: Int, landroidgraphicsporterduffmode: android.graphics.PorterDuff.Mode)
+open class PorterDuffColorFilter(color: Int, mode: android.graphics.PorterDuff.Mode?) : android.graphics.ColorFilter() {
+    private var colorValue: Int = color
+    private var modeValue: android.graphics.PorterDuff.Mode? = mode
+    fun getColor(): Int = colorValue
+    fun getMode(): android.graphics.PorterDuff.Mode? = modeValue
 }
 
 open class RecordingCanvas : android.graphics.Canvas {

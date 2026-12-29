@@ -86,6 +86,24 @@ open class TextView : View {
     private var lineCountValue: Int = -1
     private var imeOptionsValue: Int = 0
     private var editorActionListener: android.widget.TextView.OnEditorActionListener? = null
+    private var paintFlagsValue: Int = 0
+    private var emsValue: Int = -1
+    private var maxEmsValue: Int = -1
+    private var minEmsValue: Int = -1
+    private var maxWidthValue: Int = Int.MAX_VALUE
+    private var maxHeightValue: Int = Int.MAX_VALUE
+    private var lineSpacingAdd: Float = 0f
+    private var lineSpacingMult: Float = 1f
+    private var movementMethodValue: Any? = null
+    private var linksClickableValue: Boolean = true
+    private var fontFeatureSettingsValue: String? = null
+    private var textScaleXValue: Float = 1f
+    private var horizontallyScrollingValue: Boolean = false
+    private var shadowLayerValues: FloatArray = floatArrayOf(0f, 0f, 0f, 0f)
+    private var compoundIntrinsicBounds: IntArray = intArrayOf(0, 0, 0, 0)
+    private var lastSelectionStart: Int = 0
+    private var lastSelectionEnd: Int = 0
+    private var lastTextChanged: String? = null
 
     interface OnEditorActionListener {
         fun onEditorAction(v: TextView?, actionId: Int, event: android.view.KeyEvent?): Boolean
@@ -192,14 +210,14 @@ open class TextView : View {
     open fun setCompoundDrawablePadding(pad: Int) { compoundDrawablePadding = pad }
     open fun getCompoundDrawablePadding(): Int = compoundDrawablePadding
     open fun setCompoundDrawablesRelativeWithIntrinsicBounds(l: android.graphics.drawable.Drawable?, t: android.graphics.drawable.Drawable?, r: android.graphics.drawable.Drawable?, b: android.graphics.drawable.Drawable?) { setCompoundDrawablesRelative(l, t, r, b) }
-    open fun setCompoundDrawablesRelativeWithIntrinsicBounds(l: Int, t: Int, r: Int, b: Int) { }
-    open fun setCompoundDrawablesWithIntrinsicBounds(l: android.graphics.drawable.Drawable?, t: android.graphics.drawable.Drawable?, r: android.graphics.drawable.Drawable?, b: android.graphics.drawable.Drawable?) { }
-    open fun setCompoundDrawablesWithIntrinsicBounds(l: Int, t: Int, r: Int, b: Int) { }
+    open fun setCompoundDrawablesRelativeWithIntrinsicBounds(l: Int, t: Int, r: Int, b: Int) { compoundIntrinsicBounds = intArrayOf(l, t, r, b) }
+    open fun setCompoundDrawablesWithIntrinsicBounds(l: android.graphics.drawable.Drawable?, t: android.graphics.drawable.Drawable?, r: android.graphics.drawable.Drawable?, b: android.graphics.drawable.Drawable?) { setCompoundDrawablesRelative(l, t, r, b) }
+    open fun setCompoundDrawablesWithIntrinsicBounds(l: Int, t: Int, r: Int, b: Int) { compoundIntrinsicBounds = intArrayOf(l, t, r, b) }
     open fun setTypeface(tf: Any?) { typefaceValue = tf as? android.graphics.Typeface; invalidate() }
     open fun setTypeface(tf: Any?, style: Int) { typefaceValue = tf as? android.graphics.Typeface; invalidate() }
     open fun getTypeface(): android.graphics.Typeface? = typefaceValue
     open fun getLineCount(): Int { if (lineCountValue < 0) lineCountValue = textValue.toString().count { it == '\n' } + 1; return lineCountValue }
-    open fun getPaintFlags(): Int = 0
+    open fun getPaintFlags(): Int = paintFlagsValue
     private var layoutValue: android.text.Layout? = null
     open fun getLayout(): android.text.Layout? {
         if (layoutValue == null) {
@@ -215,9 +233,9 @@ open class TextView : View {
     private var ellipsizeValue: Any? = null
     open fun setTextAppearance(style: Int) { textAppearanceRes = style; try { val ctx = context; if (ctx != null) setTextAppearance(ctx, style) } catch (e: Throwable) { } }
     open fun getTextAppearanceRes(): Int = textAppearanceRes
-    open fun setLineSpacing(add: Float, mult: Float) { }
-    open fun setMovementMethod(m: Any?) { }
-    open fun setLinksClickable(b: Boolean) { }
+    open fun setLineSpacing(add: Float, mult: Float) { lineSpacingAdd = add; lineSpacingMult = mult }
+    open fun setMovementMethod(m: Any?) { movementMethodValue = m }
+    open fun setLinksClickable(b: Boolean) { linksClickableValue = b }
     private var allCapsValue: Boolean = false
     open fun setAllCaps(b: Boolean) { allCapsValue = b; invalidate() }
     open fun isAllCaps(): Boolean = allCapsValue
@@ -273,19 +291,19 @@ open class TextView : View {
     open fun getCompoundPaddingRight(): Int = getPaddingRight()
     open fun getCompoundPaddingTop(): Int = getPaddingTop()
     open fun getCompoundPaddingBottom(): Int = getPaddingBottom()
-    open fun setFontFeatureSettings(s: String?) { }
-    open fun setTextScaleX(s: Float) { }
+    open fun setFontFeatureSettings(s: String?) { fontFeatureSettingsValue = s }
+    open fun setTextScaleX(s: Float) { textScaleXValue = s }
     private var includeFontPaddingValue: Boolean = true
     open fun setIncludeFontPadding(b: Boolean) { includeFontPaddingValue = b; invalidate() }
     open fun getIncludeFontPadding(): Boolean = includeFontPaddingValue
-    open fun setEms(n: Int) { }
-    open fun setMaxEms(n: Int) { }
-    open fun setMinEms(n: Int) { }
-    open fun setMaxWidth(n: Int) { }
-    open fun setMaxHeight(n: Int) { }
-    open fun setHorizontallyScrolling(b: Boolean) { }
-    open fun setShadowLayer(a: Float, b: Float, c: Float, d: Int) { }
-    open fun setPaintFlags(f: Int) { }
+    open fun setEms(n: Int) { emsValue = n }
+    open fun setMaxEms(n: Int) { maxEmsValue = n }
+    open fun setMinEms(n: Int) { minEmsValue = n }
+    open fun setMaxWidth(n: Int) { maxWidthValue = n }
+    open fun setMaxHeight(n: Int) { maxHeightValue = n }
+    open fun setHorizontallyScrolling(b: Boolean) { horizontallyScrollingValue = b }
+    open fun setShadowLayer(a: Float, b: Float, c: Float, d: Int) { shadowLayerValues = floatArrayOf(a, b, c, d.toFloat()) }
+    open fun setPaintFlags(f: Int) { paintFlagsValue = f }
     open fun append(t: CharSequence?) { textValue = textValue.toString() + (t ?: "") }
     open fun setTextAppearance(context: Context?, resId: Int) { textAppearanceRes = resId }
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -374,6 +392,7 @@ open class DigitalClock : TextView {
 
 /** android.widget.Chronometer: TextView showing elapsed time. */
 open class Chronometer : TextView {
+    private var chronometerTickListener: Any? = null
     constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
@@ -384,7 +403,8 @@ open class Chronometer : TextView {
     open fun getBase(): Long = base
     open fun start() { started = true }
     open fun stop() { started = false }
-    open fun setOnChronometerTickListener(l: Any?) { }
+    open fun setOnChronometerTickListener(l: Any?) { chronometerTickListener = l }
+    open fun getOnChronometerTickListener(): Any? = chronometerTickListener
     interface OnChronometerTickListener { fun onChronometerTick(chronometer: Chronometer?) }
 }
 
@@ -430,10 +450,12 @@ open class EditText : TextView {
         e?.append(t)
         setTextValue(e?.toString() ?: "")
     }
-    open fun setSelection(i: Int) { }
-    open fun setSelection(a: Int, b: Int) { }
-    open fun getSelectionStart(): Int = 0
-    open fun getSelectionEnd(): Int = 0
+    private var selStart: Int = 0
+    private var selEnd: Int = 0
+    open fun setSelection(i: Int) { val n = getText().length; selStart = i.coerceIn(0, n); selEnd = selStart }
+    open fun setSelection(a: Int, b: Int) { val n = getText().length; selStart = a.coerceIn(0, n); selEnd = b.coerceIn(0, n) }
+    open fun getSelectionStart(): Int = selStart
+    open fun getSelectionEnd(): Int = selEnd
 }
 
 open class CompoundButton : Button {
@@ -445,9 +467,13 @@ open class CompoundButton : Button {
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
     override fun setChecked(c: Boolean) { checked = c; super.setChecked(c) }
     override fun isChecked(): Boolean = checked
+    private var buttonTintListValue: android.content.res.ColorStateList? = null
+    private var buttonTintModeValue: Any? = null
     open fun setOnCheckedChangeListener(l: Any?) { onCheckedChangeListener = l }
-    open fun setButtonTintList(l: android.content.res.ColorStateList?) { }
-    open fun setButtonTintMode(m: Any?) { }
+    open fun setButtonTintList(l: android.content.res.ColorStateList?) { buttonTintListValue = l; invalidate() }
+    open fun getButtonTintList(): android.content.res.ColorStateList? = buttonTintListValue
+    open fun setButtonTintMode(m: Any?) { buttonTintModeValue = m; invalidate() }
+    open fun getButtonTintMode(): Any? = buttonTintModeValue
     open fun toggle() { setChecked(!checked) }
 }
 
@@ -507,34 +533,42 @@ open class ToggleButton : CompoundButton {
 }
 
 open class Switch : CompoundButton {
+    private var showTextValue: Boolean = false
+    private var thumbTintListValue: android.content.res.ColorStateList? = null
+    private var trackTintListValue: android.content.res.ColorStateList? = null
+    private var thumbTintModeValue: android.graphics.PorterDuff.Mode? = null
+    private var trackTintModeValue: android.graphics.PorterDuff.Mode? = null
+    private var thumbResourceValue: Int = 0
+    private var trackResourceValue: Int = 0
     constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
-    open fun setShowText(b: Boolean) { }
-    open fun setThumbTintList(tint: android.content.res.ColorStateList?) { }
-    open fun setTrackTintList(tint: android.content.res.ColorStateList?) { }
-    open fun setThumbTintMode(mode: android.graphics.PorterDuff.Mode?) { }
-    open fun setTrackTintMode(mode: android.graphics.PorterDuff.Mode?) { }
-    open fun setThumbResource(id: Int) { }
-    open fun setTrackResource(id: Int) { }
+    open fun setShowText(b: Boolean) { showTextValue = b }
+    open fun getShowText(): Boolean = showTextValue
+    open fun setThumbTintList(tint: android.content.res.ColorStateList?) { thumbTintListValue = tint }
+    open fun setTrackTintList(tint: android.content.res.ColorStateList?) { trackTintListValue = tint }
+    open fun setThumbTintMode(mode: android.graphics.PorterDuff.Mode?) { thumbTintModeValue = mode }
+    open fun setTrackTintMode(mode: android.graphics.PorterDuff.Mode?) { trackTintModeValue = mode }
+    open fun setThumbResource(id: Int) { thumbResourceValue = id }
+    open fun setTrackResource(id: Int) { trackResourceValue = id }
 }
 
 open class CheckedTextView : TextView {
+    private var checkMarkDrawableValue: android.graphics.drawable.Drawable? = null
     constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
-    open fun setCheckMarkDrawable(d: Any?) { }
-    open fun setCheckMarkDrawable(id: Int) { }
+    open fun setCheckMarkDrawable(d: android.graphics.drawable.Drawable?) { checkMarkDrawableValue = d; invalidate() }
+    open fun setCheckMarkDrawable(id: Int) { checkMarkDrawableValue = context?.resources?.getDrawable(id, context?.getTheme()); invalidate() }
+    open fun getCheckMarkDrawable(): android.graphics.drawable.Drawable? = checkMarkDrawableValue
     open fun toggle() { setChecked(!isChecked()) }
 }
 
 open class ImageView : View {
     private var explicitBaseline: Int = -1
     fun setBaseline(baseline: Int) { explicitBaseline = baseline }
-    fun setBaselineAlignBottom(aligned: Boolean) { }
-    fun getBaselineAlignBottom(): Boolean = false
     private var drawableValue: android.graphics.drawable.Drawable? = null
     private var scaleTypeValue: ScaleType = ScaleType.FIT_CENTER
     private var adjustViewBoundsValue: Boolean = false
@@ -544,14 +578,33 @@ open class ImageView : View {
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
     open fun setFrame(l: Int, t: Int, r: Int, b: Int): Boolean { val changed = left != l || top != t || right != r || bottom != b; left = l; top = t; right = r; bottom = b; return changed }
     private var imageTintListValue: android.content.res.ColorStateList? = null
-    open fun clearColorFilter() { }
+    private var imageTintModeValue: android.graphics.PorterDuff.Mode? = null
+    private var colorFilterValue: android.graphics.ColorFilter? = null
+    private var baselineAlignBottomValue: Boolean = false
+    private var imageLevelValue: Int = 0
+    private var imageMatrixValue: android.graphics.Matrix? = null
+    private var maxWidthValue: Int = 0
+    private var maxHeightValue: Int = 0
+    open fun clearColorFilter() { colorFilterValue = null }
     open fun setImageTintList(tint: android.content.res.ColorStateList?) { imageTintListValue = tint; invalidate() }
     open fun getImageTintList(): android.content.res.ColorStateList? = imageTintListValue
+    open fun setImageTintMode(mode: android.graphics.PorterDuff.Mode?) { imageTintModeValue = mode }
+    open fun getImageTintMode(): android.graphics.PorterDuff.Mode? = imageTintModeValue
     open fun setImageDrawable(d: android.graphics.drawable.Drawable?) { drawableValue = d; invalidate() }
     open fun setImageResource(resid: Int) { drawableValue = context?.resources?.getDrawable(resid, context?.getTheme()); invalidate() }
     open fun setImageBitmap(b: Any?) { if (b is android.graphics.Bitmap) setImageBitmap(b) }
     open fun setImageURI(uri: Any?) { }
     open fun setImageIcon(i: Any?) { }
+    open fun setColorFilter(color: Int) { colorFilterValue = android.graphics.PorterDuffColorFilter(color, android.graphics.PorterDuff.Mode.SRC_ATOP) }
+    open fun setColorFilter(color: Int, mode: android.graphics.PorterDuff.Mode?) { colorFilterValue = android.graphics.PorterDuffColorFilter(color, mode ?: android.graphics.PorterDuff.Mode.SRC_ATOP) }
+    open fun setColorFilter(cf: android.graphics.ColorFilter?) { colorFilterValue = cf }
+    open fun setBaselineAlignBottom(aligned: Boolean) { baselineAlignBottomValue = aligned }
+    open fun getBaselineAlignBottom(): Boolean = baselineAlignBottomValue
+    open fun setImageLevel(level: Int) { imageLevelValue = level }
+    open fun setImageMatrix(matrix: android.graphics.Matrix?) { imageMatrixValue = matrix }
+    open fun getImageMatrix(): android.graphics.Matrix? = imageMatrixValue
+    open fun setMaxWidth(w: Int) { maxWidthValue = w }
+    open fun setMaxHeight(h: Int) { maxHeightValue = h }
     open fun getDrawable(): android.graphics.drawable.Drawable? = drawableValue
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -578,20 +631,9 @@ open class ImageView : View {
     open fun getScaleType(): ScaleType = scaleTypeValue
     enum class ScaleType { MATRIX, FIT_XY, FIT_START, FIT_CENTER, FIT_END, CENTER, CENTER_CROP, CENTER_INSIDE }
     open fun setImageBitmap(b: android.graphics.Bitmap?) { drawableValue = if (b != null) android.graphics.drawable.BitmapDrawable(b) else null; invalidate() }
-    open fun setImageMatrix(m: android.graphics.Matrix?) { }
-    open fun getImageMatrix(): android.graphics.Matrix = android.graphics.Matrix()
-    open fun setColorFilter(c: android.graphics.ColorFilter?) { }
     override fun setBackgroundResource(r: Int) { }
     override fun setBackgroundDrawable(d: android.graphics.drawable.Drawable?) { setBackground(d) }
-    open fun setImageLevel(l: Int) { }
-    open fun setImageTintMode(m: android.graphics.PorterDuff.Mode?) { }
-    open fun getImageTintMode(): android.graphics.PorterDuff.Mode? = null
     open fun setAdjustViewBounds(b: Boolean) { adjustViewBoundsValue = b }
-    open fun setColorFilter(c: Int) { }
-    open fun setColorFilter(c: Int, mode: android.graphics.PorterDuff.Mode?) { }
-    open fun setImageTintMode(m: Any?) { }
-    open fun setMaxHeight(h: Int) { }
-    open fun setMaxWidth(w: Int) { }
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val wMode = MeasureSpec.getMode(widthMeasureSpec); val wSize = MeasureSpec.getSize(widthMeasureSpec)
         val hMode = MeasureSpec.getMode(heightMeasureSpec); val hSize = MeasureSpec.getSize(heightMeasureSpec)
@@ -723,12 +765,16 @@ open class AdapterView<T> : ViewGroup {
         fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long)
         fun onNothingSelected(parent: AdapterView<*>?)
     }
-    open fun setOnItemClickListener(l: OnItemClickListener?) { }
-    open fun setOnItemLongClickListener(l: OnItemLongClickListener?) { }
-    open fun setOnItemSelectedListener(l: OnItemSelectedListener?) { }
-    open fun getSelectedItemPosition(): Int = 0
+    private var itemClickListener: OnItemClickListener? = null
+    private var itemLongClickListener: OnItemLongClickListener? = null
+    private var itemSelectedListener: OnItemSelectedListener? = null
+    private var selectedPositionValue: Int = -1
+    open fun setOnItemClickListener(l: OnItemClickListener?) { itemClickListener = l }
+    open fun setOnItemLongClickListener(l: OnItemLongClickListener?) { itemLongClickListener = l }
+    open fun setOnItemSelectedListener(l: OnItemSelectedListener?) { itemSelectedListener = l }
+    open fun getSelectedItemPosition(): Int = selectedPositionValue
     open fun getSelectedItem(): Any? = null
-    open fun getSelectedItemId(): Long = 0
+    open fun getSelectedItemId(): Long = selectedPositionValue.toLong()
 }
 
 interface Adapter {
@@ -946,21 +992,31 @@ open class ListView : ViewGroup {
     open fun setDivider(d: Any?) { divider = d }
     open fun setDividerHeight(h: Int) { dividerHeight = h }
     open fun setChoiceMode(m: Int) { choiceModeValue = m }
-    open fun setEmptyView(v: View?) { }
+    private var selectedPosition: Int = -1
+    private var emptyView: View? = null
+    private var stackFromBottom: Boolean = false
+    private var fastScrollEnabled: Boolean = false
+    private var textFilterEnabled: Boolean = false
+    private var transcriptMode: Int = 0
+    private var cacheColorHint: Int = 0
+    private var selector: Any? = null
+    private var scrollYList: Int = 0
+    open fun setEmptyView(v: View?) { emptyView = v }
+    open fun getEmptyView(): View? = emptyView
     open fun setItemsCanFocus(b: Boolean) { }
-    open fun setSelection(pos: Int) { }
-    open fun smoothScrollToPosition(pos: Int) { }
-    open fun getCount(): Int = 0
-    open fun getFirstVisiblePosition(): Int = 0
-    open fun getLastVisiblePosition(): Int = 0
-    open fun canScrollList(d: Int): Boolean = false
-    open fun scrollListBy(d: Int) { }
-    open fun setStackFromBottom(b: Boolean) { }
-    open fun setFastScrollEnabled(b: Boolean) { }
-    open fun setTextFilterEnabled(b: Boolean) { }
-    open fun setTranscriptMode(m: Int) { }
-    open fun setCacheColorHint(c: Int) { }
-    open fun setSelector(s: Any?) { }
+    open fun setSelection(pos: Int) { selectedPosition = pos }
+    open fun smoothScrollToPosition(pos: Int) { selectedPosition = pos }
+    open fun getCount(): Int = adapterValue?.getCount() ?: 0
+    open fun getFirstVisiblePosition(): Int = if (selectedPosition > 0) selectedPosition else 0
+    open fun getLastVisiblePosition(): Int = maxOf(getCount() - 1, getFirstVisiblePosition())
+    open fun canScrollList(d: Int): Boolean { val n = getCount(); return if (d > 0) getFirstVisiblePosition() < n - 1 else getFirstVisiblePosition() > 0 }
+    open fun scrollListBy(d: Int) { scrollYList += d }
+    open fun setStackFromBottom(b: Boolean) { stackFromBottom = b }
+    open fun setFastScrollEnabled(b: Boolean) { fastScrollEnabled = b }
+    open fun setTextFilterEnabled(b: Boolean) { textFilterEnabled = b }
+    open fun setTranscriptMode(m: Int) { transcriptMode = m }
+    open fun setCacheColorHint(c: Int) { cacheColorHint = c }
+    open fun setSelector(s: Any?) { selector = s }
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
@@ -969,16 +1025,25 @@ open class ListView : ViewGroup {
 }
 
 open class TableLayout : android.widget.LinearLayout {
+    private val stretchableColumns = java.util.HashSet<Int>()
+    private val shrinkableColumns = java.util.HashSet<Int>()
+    private val collapsedColumns = java.util.HashSet<Int>()
+    private var stretchAllColumnsValue: Boolean = false
+    private var shrinkAllColumnsValue: Boolean = false
+    private var stripEnabledValue: Boolean = false
     constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
-    open fun setColumnStretchable(column: Int, stretchable: Boolean) { }
-    open fun setColumnShrinkable(column: Int, shrinkable: Boolean) { }
-    open fun setColumnCollapsed(column: Int, collapsed: Boolean) { }
-    open fun setStretchAllColumns(stretchAll: Boolean) { }
-    open fun setShrinkAllColumns(shrinkAll: Boolean) { }
-    open fun setStripEnabled(stripEnabled: Boolean) { }
+    open fun setColumnStretchable(column: Int, stretchable: Boolean) { if (stretchable) stretchableColumns.add(column) else stretchableColumns.remove(column) }
+    open fun setColumnShrinkable(column: Int, shrinkable: Boolean) { if (shrinkable) shrinkableColumns.add(column) else shrinkableColumns.remove(column) }
+    open fun setColumnCollapsed(column: Int, collapsed: Boolean) { if (collapsed) collapsedColumns.add(column) else collapsedColumns.remove(column) }
+    open fun setStretchAllColumns(stretchAll: Boolean) { stretchAllColumnsValue = stretchAll }
+    open fun setShrinkAllColumns(shrinkAll: Boolean) { shrinkAllColumnsValue = shrinkAll }
+    open fun setStripEnabled(stripEnabled: Boolean) { stripEnabledValue = stripEnabled }
+    open fun isColumnStretchable(column: Int): Boolean = stretchAllColumnsValue || stretchableColumns.contains(column)
+    open fun isColumnShrinkable(column: Int): Boolean = shrinkAllColumnsValue || shrinkableColumns.contains(column)
+    open fun isColumnCollapsed(column: Int): Boolean = collapsedColumns.contains(column)
 }
 
 open class TableRow : android.widget.LinearLayout {
@@ -993,30 +1058,42 @@ open class TableRow : android.widget.LinearLayout {
 
 open class ExpandableListView : ListView {
     private var expandableAdapter: ExpandableListAdapter? = null
+    private val expandedGroups = java.util.HashSet<Int>()
+    private var groupExpandListener: Any? = null
+    private var groupCollapseListener: Any? = null
+    private var childClickListener: Any? = null
+    private var groupClickListener: Any? = null
+    private var indicatorLeft: Int = 0; private var indicatorRight: Int = 0
+    private var childIndicatorLeft: Int = 0; private var childIndicatorRight: Int = 0
     constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
-    open fun setAdapter(a: ExpandableListAdapter?) { expandableAdapter = a }
+    open fun setAdapter(a: ExpandableListAdapter?) { expandableAdapter = a; expandedGroups.clear() }
     open fun getExpandableListAdapter(): ExpandableListAdapter? = expandableAdapter
-    open fun expandGroup(groupPos: Int): Boolean = true
-    open fun expandGroup(groupPos: Int, animate: Boolean): Boolean = true
-    open fun collapseGroup(groupPos: Int): Boolean = true
-    open fun collapseGroup(groupPos: Int, animate: Boolean): Boolean = true
-    open fun isGroupExpanded(groupPosition: Int): Boolean = false
-    open fun setOnGroupExpandListener(l: Any?) { }
-    open fun setOnGroupCollapseListener(l: Any?) { }
-    open fun setOnChildClickListener(l: Any?) { }
-    open fun setOnGroupClickListener(l: Any?) { }
-    open fun setIndicatorBounds(left: Int, right: Int) { }
-    open fun setChildIndicatorBounds(left: Int, right: Int) { }
+    open fun expandGroup(groupPos: Int): Boolean = expandGroup(groupPos, false)
+    open fun expandGroup(groupPos: Int, animate: Boolean): Boolean { val added = expandedGroups.add(groupPos); if (added) { try { (groupExpandListener as? OnGroupExpandListener)?.onGroupExpand(groupPos) } catch (e: Throwable) { } }; return added }
+    open fun collapseGroup(groupPos: Int): Boolean = collapseGroup(groupPos, false)
+    open fun collapseGroup(groupPos: Int, animate: Boolean): Boolean { val removed = expandedGroups.remove(groupPos); if (removed) { try { (groupCollapseListener as? OnGroupCollapseListener)?.onGroupCollapse(groupPos) } catch (e: Throwable) { } }; return removed }
+    open fun isGroupExpanded(groupPosition: Int): Boolean = expandedGroups.contains(groupPosition)
+    open fun setOnGroupExpandListener(l: Any?) { groupExpandListener = l }
+    open fun setOnGroupCollapseListener(l: Any?) { groupCollapseListener = l }
+    open fun setOnChildClickListener(l: Any?) { childClickListener = l }
+    open fun setOnGroupClickListener(l: Any?) { groupClickListener = l }
+    open fun setIndicatorBounds(left: Int, right: Int) { indicatorLeft = left; indicatorRight = right }
+    open fun setChildIndicatorBounds(left: Int, right: Int) { childIndicatorLeft = left; childIndicatorRight = right }
     open fun getExpandableListPosition(flatListPosition: Int): Long = 0L
     open fun getFlatListPosition(packedPosition: Long): Int = 0
-    open fun getPackedPositionForGroup(groupPosition: Int): Long = 0L
-    open fun getPackedPositionForChild(groupPosition: Int, childPosition: Int): Long = 0L
-    open fun getPackedPositionType(packedPosition: Long): Int = 0
-    open fun getPackedPositionGroup(packedPosition: Long): Int = 0
-    open fun getPackedPositionChild(packedPosition: Long): Int = 0
+    interface OnGroupExpandListener { fun onGroupExpand(groupPosition: Int) }
+    interface OnGroupCollapseListener { fun onGroupCollapse(groupPosition: Int) }
+    companion object {
+        @JvmStatic fun getPackedPositionForGroup(groupPosition: Int): Long = packExpandable(groupPosition, 0, 0)
+        @JvmStatic fun getPackedPositionForChild(groupPosition: Int, childPosition: Int): Long = packExpandable(groupPosition, 1, childPosition)
+        @JvmStatic fun getPackedPositionType(packedPosition: Long): Int = ((packedPosition shr 32) and 0xFF).toInt()
+        @JvmStatic fun getPackedPositionGroup(packedPosition: Long): Int = (packedPosition and 0xFFFFFFFFL).toInt()
+        @JvmStatic fun getPackedPositionChild(packedPosition: Long): Int = ((packedPosition shr 40) and 0xFFFFFF).toInt()
+        private fun packExpandable(group: Int, type: Int, child: Int): Long = ((type.toLong() and 0xFF) shl 32) or ((child.toLong() and 0xFFFFFF) shl 40) or (group.toLong() and 0xFFFFFFFFL)
+    }
 }
 
 open class GridView : ViewGroup {
@@ -1107,24 +1184,35 @@ open class RelativeLayout : ViewGroup {
 open class Toolbar : ViewGroup {
     private var titleValue: CharSequence = ""
     private var subtitleValue: CharSequence = ""
+    private var navigationIconValue: android.graphics.drawable.Drawable? = null
+    private var navigationOnClickListener: Any? = null
+    private var menuItemClickListener: Any? = null
+    private var logoValue: android.graphics.drawable.Drawable? = null
+    private var titleTextColorValue: Int = 0
+    private var subtitleTextColorValue: Int = 0
+    private var contentInsetStartWithNavigationValue: Int = 0
+    private var inflatedMenuId: Int = 0
+    private var menuValue: Any? = null
     constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
     open fun setTitle(t: CharSequence?) { titleValue = t ?: "" }
-    open fun setTitle(id: Int) { }
+    open fun setTitle(id: Int) { titleValue = context?.resources?.getText(id) ?: "" }
     open fun getTitle(): CharSequence = titleValue
     open fun setSubtitle(t: CharSequence?) { subtitleValue = t ?: "" }
-    open fun setNavigationIcon(i: Any?) { }
-    open fun setNavigationIcon(id: Int) { }
-    open fun setNavigationOnClickListener(l: Any?) { }
-    open fun setOnMenuItemClickListener(l: Any?) { }
-    open fun setLogo(id: Int) { }
-    open fun setTitleTextColor(c: Int) { }
-    open fun setSubtitleTextColor(c: Int) { }
-    open fun setContentInsetStartWithNavigation(i: Int) { }
-    open fun inflateMenu(id: Int) { }
-    open fun getMenu(): Any? = null
+    open fun getSubtitle(): CharSequence = subtitleValue
+    open fun setNavigationIcon(i: android.graphics.drawable.Drawable?) { navigationIconValue = i }
+    open fun setNavigationIcon(id: Int) { navigationIconValue = context?.resources?.getDrawable(id, context?.getTheme()) }
+    open fun getNavigationIcon(): android.graphics.drawable.Drawable? = navigationIconValue
+    open fun setNavigationOnClickListener(l: Any?) { navigationOnClickListener = l }
+    open fun setOnMenuItemClickListener(l: Any?) { menuItemClickListener = l }
+    open fun setLogo(id: Int) { logoValue = context?.resources?.getDrawable(id, context?.getTheme()) }
+    open fun setTitleTextColor(c: Int) { titleTextColorValue = c }
+    open fun setSubtitleTextColor(c: Int) { subtitleTextColorValue = c }
+    open fun setContentInsetStartWithNavigation(i: Int) { contentInsetStartWithNavigationValue = i }
+    open fun inflateMenu(id: Int) { inflatedMenuId = id }
+    open fun getMenu(): Any? = menuValue
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), if (fixedHeight > 0) fixedHeight else 48)
     }
@@ -1149,24 +1237,28 @@ open class AutoCompleteTextView : EditText {
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     open fun convertSelectionToString(selectedItem: Any?): CharSequence = selectedItem?.toString() ?: ""
     open fun performFiltering(text: CharSequence?, keyCode: Int) { }
-    open fun setAdapter(a: Any?) { }
+    open fun setAdapter(a: Any?) { adapterValue = a }
     private var thresholdValue: Int = 2
     private var dropDownAnchorValue: Int = 0
     open fun setThreshold(t: Int) { thresholdValue = t }
     open fun getThreshold(): Int = thresholdValue
     open fun getDropDownAnchor(): Int = dropDownAnchorValue
     open fun setDropDownAnchor(id: Int) { dropDownAnchorValue = id }
-    open fun setOnItemSelectedListener(l: Any?) { }
+    private var onItemSelectedListener: Any? = null
+    open fun setOnItemSelectedListener(l: Any?) { onItemSelectedListener = l }
     private var adapterValue: Any? = null
     open fun setAdapter2(a: Any?) { adapterValue = a }
     open fun getAdapter(): android.widget.ListAdapter? = adapterValue as? android.widget.ListAdapter
-    open fun getDropDownBackground(): android.graphics.drawable.Drawable? = null
-    open fun setOnDismissListener(l: OnDismissListener?) { }
+    private var dropDownBackground: android.graphics.drawable.Drawable? = null
+    open fun getDropDownBackground(): android.graphics.drawable.Drawable? = dropDownBackground
+    private var dismissListener: OnDismissListener? = null
+    open fun setOnDismissListener(l: OnDismissListener?) { dismissListener = l }
     open fun setText(text: CharSequence?, notify: Boolean) { setText(text) }
     interface OnDismissListener { fun onDismiss() }
-    open fun setDropDownBackgroundResource(id: Int) { }
-    open fun setDropDownBackgroundDrawable(d: android.graphics.drawable.Drawable?) { }
-    open fun setOnItemClickListener(l: Any?) { }
+    open fun setDropDownBackgroundResource(id: Int) { dropDownBackground = context?.resources?.getDrawable(id, context?.getTheme()) }
+    open fun setDropDownBackgroundDrawable(d: android.graphics.drawable.Drawable?) { dropDownBackground = d }
+    private var itemClickListener: Any? = null
+    open fun setOnItemClickListener(l: Any?) { itemClickListener = l }
 }
 
 open class MultiAutoCompleteTextView : AutoCompleteTextView {
@@ -1302,14 +1394,24 @@ open class AbsListView : ViewGroup {
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)
     constructor(context: Context?, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
-    open fun setOnScrollListener(l: OnScrollListener?) { }
-    open fun invalidateViews() { }
-    open fun layoutChildren() { }
-    open fun setDrawSelectorOnTop(onTop: Boolean) { }
-    open fun setSelectionFromTop(position: Int, y: Int) { }
-    open fun setSelection(position: Int) { }
-    open fun setFastScrollEnabled(enabled: Boolean) { }
-    open fun setSmoothScrollbarEnabled(enabled: Boolean) { }
+    private var scrollListener: OnScrollListener? = null
+    private var drawSelectorOnTop: Boolean = false
+    private var selectedPosition: Int = -1
+    private var selectionTop: Int = 0
+    private var fastScrollEnabled: Boolean = false
+    private var smoothScrollbarEnabled: Boolean = true
+    private var layoutGeneration: Int = 0
+    open fun setOnScrollListener(l: OnScrollListener?) { scrollListener = l }
+    open fun getOnScrollListener(): OnScrollListener? = scrollListener
+    open fun invalidateViews() { requestLayout(); invalidate() }
+    open fun layoutChildren() { layoutGeneration += 1; requestLayout() }
+    open fun setDrawSelectorOnTop(onTop: Boolean) { drawSelectorOnTop = onTop }
+    open fun isDrawSelectorOnTop(): Boolean = drawSelectorOnTop
+    open fun setSelectionFromTop(position: Int, y: Int) { selectedPosition = position; selectionTop = y }
+    open fun setSelection(position: Int) { selectedPosition = position }
+    open fun getSelectedItemPosition(): Int = selectedPosition
+    open fun setFastScrollEnabled(enabled: Boolean) { fastScrollEnabled = enabled }
+    open fun setSmoothScrollbarEnabled(enabled: Boolean) { smoothScrollbarEnabled = enabled }
     interface OnScrollListener {
         fun onScrollStateChanged(view: AbsListView?, scrollState: Int) { }
         fun onScroll(view: AbsListView?, firstVisibleItem: Int, visibleItemCount: Int, totalItemCount: Int) { }
@@ -1321,16 +1423,32 @@ open class AbsListView : ViewGroup {
     }
 }
 open class Scroller {
+    private var startXValue: Int = 0; private var startYValue: Int = 0
+    private var finalXValue: Int = 0; private var finalYValue: Int = 0
+    private var currXValue: Int = 0; private var currYValue: Int = 0
+    private var durationValue: Int = 0; private var startTimeValue: Long = 0L
+    private var finishedValue: Boolean = true
     constructor()
     constructor(context: Context?)
-    open fun startScroll(startX: Int, startY: Int, dx: Int, dy: Int) { }
-    open fun startScroll(startX: Int, startY: Int, dx: Int, dy: Int, duration: Int) { }
-    open fun computeScrollOffset(): Boolean = false
-    open fun forceFinished(finished: Boolean) { }
-    open fun isFinished(): Boolean = true
-    open fun getCurrX(): Int = 0
-    open fun getCurrY(): Int = 0
-    open fun getFinalX(): Int = 0
-    open fun getFinalY(): Int = 0
-    open fun abortAnimation() { }
+    open fun startScroll(startX: Int, startY: Int, dx: Int, dy: Int) { startScroll(startX, startY, dx, dy, 250) }
+    open fun startScroll(startX: Int, startY: Int, dx: Int, dy: Int, duration: Int) {
+        startXValue = startX; startYValue = startY; finalXValue = startX + dx; finalYValue = startY + dy
+        currXValue = startX; currYValue = startY; durationValue = duration; startTimeValue = android.os.SystemClock.uptimeMillis(); finishedValue = false
+    }
+    open fun computeScrollOffset(): Boolean {
+        if (finishedValue) return false
+        val elapsed = android.os.SystemClock.uptimeMillis() - startTimeValue
+        if (durationValue <= 0 || elapsed >= durationValue) { currXValue = finalXValue; currYValue = finalYValue; finishedValue = true; return true }
+        val t = elapsed.toFloat() / durationValue
+        currXValue = (startXValue + ((finalXValue - startXValue) * t)).toInt()
+        currYValue = (startYValue + ((finalYValue - startYValue) * t)).toInt()
+        return true
+    }
+    open fun forceFinished(finished: Boolean) { finishedValue = finished }
+    open fun isFinished(): Boolean = finishedValue
+    open fun getCurrX(): Int = currXValue
+    open fun getCurrY(): Int = currYValue
+    open fun getFinalX(): Int = finalXValue
+    open fun getFinalY(): Int = finalYValue
+    open fun abortAnimation() { finishedValue = true; currXValue = finalXValue; currYValue = finalYValue }
 }
