@@ -29,6 +29,12 @@
   "rc": 0,
   "wall_ms": 13349
  },
+ "com.termux.api.apk": {
+  "fb_hash": "f963021f96214f8f",
+  "lit_pixels": 230400,
+  "rc": 0,
+  "wall_ms": 1434
+ },
  "com.termux.tasker.apk": {
   "fb_hash": "9c3817b419f4cfdd",
   "lit_pixels": 230400,
@@ -48,10 +54,10 @@
   "wall_ms": 1569
  },
  "me.zhanghai.android.files.apk": {
-  "fb_hash": "6638d1fa59c87a23",
+  "fb_hash": "3b9c2ff94a22af1e",
   "lit_pixels": 230400,
   "rc": 0,
-  "wall_ms": 2646
+  "wall_ms": 2682
  },
  "org.fdroid.fdroid.apk": {
   "fb_hash": "f6bccb3ca00a57c3",
@@ -59,11 +65,23 @@
   "rc": 0,
   "wall_ms": 5464
  },
+ "org.fossify.calendar.apk": {
+  "fb_hash": "89ffe5857925cff7",
+  "lit_pixels": 230400,
+  "rc": 0,
+  "wall_ms": 3288
+ },
  "org.fossify.clock.apk": {
   "fb_hash": "81ba2d02c165dd50",
   "lit_pixels": 230400,
   "rc": 0,
   "wall_ms": 2958
+ },
+ "org.fossify.notes.apk": {
+  "fb_hash": "e8a032f5ab307325",
+  "lit_pixels": 230400,
+  "rc": 0,
+  "wall_ms": 2568
  },
  "org.schabi.newpipe.apk": {
   "fb_hash": "aa96b9429b2394de",

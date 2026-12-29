@@ -98,6 +98,15 @@
       "texts": "8:2131362504:alice"
     }
   },
+  "com.termux.api.apk": {
+    "back": {
+      "backs": "12",
+      "frames": 30
+    },
+    "launch": {
+      "frames": 25
+    }
+  },
   "com.termux.tasker.apk": {
     "back": {
       "backs": "12",
@@ -173,6 +182,15 @@
       "texts": "8:2131296412:/sdcard"
     }
   },
+  "org.fossify.calendar.apk": {
+    "back": {
+      "backs": "12",
+      "frames": 30
+    },
+    "launch": {
+      "frames": 25
+    }
+  },
   "org.fossify.clock.apk": {
     "back": {
       "backs": "12",
@@ -184,6 +202,15 @@
     "restart": {
       "frames": 25,
       "restart": true
+    }
+  },
+  "org.fossify.notes.apk": {
+    "back": {
+      "backs": "12",
+      "frames": 30
+    },
+    "launch": {
+      "frames": 25
     }
   },
   "org.schabi.newpipe.apk": {

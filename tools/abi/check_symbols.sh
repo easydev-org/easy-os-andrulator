@@ -56,8 +56,8 @@ if [ "${1:-}" = "--all" ]; then
   if [ -f tests/abi/perf_baseline.json ]; then
     python3 tools/abi/perf_baseline.py check "$CORPUS"/*.apk
   fi
-  bash tools/abi/check_symbols.sh --scenario "$CORPUS/com.fsck.k9.apk" "$CORPUS/com.ichi2.anki.apk" "$CORPUS/org.wikipedia.apk" "$CORPUS/org.schabi.newpipe.apk" "$CORPUS/com.kunzisoft.keepass.libre.apk" "$CORPUS/de.danoeh.antennapod.apk" "$CORPUS/me.zhanghai.android.files.apk" "$CORPUS/org.videolan.vlc.apk" "$CORPUS/com.termux.tasker.apk" "$CORPUS/io.github.domi04151309.home.apk" "$CORPUS/org.fdroid.fdroid.apk" "$CORPUS/org.fossify.clock.apk"
-  bash tools/abi/check_symbols.sh --stability "$CORPUS/com.nextcloud.client.apk" "$CORPUS/de.danoeh.antennapod.apk" "$CORPUS/org.fossify.clock.apk" "$CORPUS/com.fsck.k9.apk" "$CORPUS/org.schabi.newpipe.apk"
+  bash tools/abi/check_symbols.sh --scenario "$CORPUS/com.fsck.k9.apk" "$CORPUS/com.ichi2.anki.apk" "$CORPUS/org.wikipedia.apk" "$CORPUS/org.schabi.newpipe.apk" "$CORPUS/com.kunzisoft.keepass.libre.apk" "$CORPUS/de.danoeh.antennapod.apk" "$CORPUS/me.zhanghai.android.files.apk" "$CORPUS/org.videolan.vlc.apk" "$CORPUS/com.termux.tasker.apk" "$CORPUS/io.github.domi04151309.home.apk" "$CORPUS/org.fdroid.fdroid.apk" "$CORPUS/org.fossify.clock.apk" "$CORPUS/org.fossify.notes.apk" "$CORPUS/org.fossify.calendar.apk" "$CORPUS/com.termux.api.apk"
+  bash tools/abi/check_symbols.sh --stability "$CORPUS/com.nextcloud.client.apk" "$CORPUS/de.danoeh.antennapod.apk" "$CORPUS/org.fossify.clock.apk" "$CORPUS/org.fossify.calendar.apk" "$CORPUS/org.fossify.notes.apk" "$CORPUS/com.termux.api.apk" "$CORPUS/com.fsck.k9.apk" "$CORPUS/org.schabi.newpipe.apk"
   exit $?
 fi
 if [ "${1:-}" = "--regen" ]; then

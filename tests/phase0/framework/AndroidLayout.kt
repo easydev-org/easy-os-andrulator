@@ -739,6 +739,24 @@ open class LayoutInflater(val context: Context?) {
                 view.setBackground(d ?: android.graphics.drawable.RippleDrawable())
             }
         }
+        // ImageView android:src (drawable or color reference) must be installed
+        // on inflation: app code (Fossify Calendar onResume) reads
+        // imageView.getDrawable() and dereferences it.
+        if (view is android.widget.ImageView && ar.has(XmlAttrs.SRC)) {
+            val src = ar.str(XmlAttrs.SRC)
+            val rawSrc = node.attrs[XmlAttrs.SRC]
+            val c = ar.parseColorString(src)
+            if (c != null) {
+                view.setImageDrawable(android.graphics.drawable.ColorDrawable(c))
+            } else {
+                val id = if (rawSrc != null && rawSrc.startsWith("@")) rawSrc.substring(1).toIntOrNull() ?: 0
+                    else if (src.startsWith("@") || src.startsWith("?")) src.substring(1).toIntOrNull() ?: 0
+                    else src.toIntOrNull() ?: 0
+                val r = try { ctx?.resources } catch (e: Throwable) { null }
+                val d = if (id != 0 && r != null) try { r.getDrawable(id, try { ctx?.getTheme() } catch (e: Throwable) { null }) } catch (e: Throwable) { null } else null
+                view.setImageDrawable(d ?: android.graphics.drawable.ColorDrawable(0))
+            }
+        }
         if (ar.has(XmlAttrs.PADDING)) { val p = ar.dimen(XmlAttrs.PADDING, 0f).toInt(); view.setPadding(p, p, p, p) }
         if (ar.has(XmlAttrs.PADDING_LEFT)) view.setPadding(ar.dimen(XmlAttrs.PADDING_LEFT, 0f).toInt(), view.getPaddingTop(), view.getPaddingRight(), view.getPaddingBottom())
         if (ar.has(XmlAttrs.PADDING_TOP)) view.setPadding(view.getPaddingLeft(), ar.dimen(XmlAttrs.PADDING_TOP, 0f).toInt(), view.getPaddingRight(), view.getPaddingBottom())
