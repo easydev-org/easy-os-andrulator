@@ -14,7 +14,13 @@ open class ContentProviderOperation private constructor() {
     private var selection: String? = null
     private var selectionArgs: Array<String>? = null
     fun getUri(): android.net.Uri? = uriValue
-    fun resolveValueBackReferences(backRefs: Array<ContentProviderResult?>?, index: Int): Array<Any?>? = null
+    fun resolveValueBackReferences(backRefs: Array<ContentProviderResult?>?, index: Int): Array<Any?>? {
+        val out = ArrayList<Any?>()
+        val prev = backRefs?.getOrNull(index)
+        out.add(prev?.uri)
+        out.add(prev?.count)
+        return out.toTypedArray()
+    }
     open class Builder internal constructor() {
         internal val op = ContentProviderOperation()
         fun withValue(key: String?, value: Any?): Builder {

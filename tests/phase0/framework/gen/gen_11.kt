@@ -24,8 +24,10 @@ open class AssetManager {
         return afd
     }
     fun openNonAssetFd(fileName: String): AssetFileDescriptor = openFd(fileName)
+    private var closedValue: Boolean = false
     fun list(path: String): Array<String> = nativeList(path) ?: emptyArray()
-    fun close() { }
+    fun close() { closedValue = true }
+    fun isClosed(): Boolean = closedValue
     fun getLocales(): Array<String> = arrayOf("en-US")
     fun getAssetCookie(name: String): Int = 1
     fun getAssetLength(name: String): Long = nativeOpen(name)?.size?.toLong() ?: -1L
@@ -47,6 +49,8 @@ open class AssetFileDescriptor {
     fun getStartOffset(): Long = startOffsetValue
     fun getLength(): Long = lengthValue
     fun getFileDescriptor(): java.io.FileDescriptor? = fd
+    private var closedValue: Boolean = false
     fun createInputStream(): java.io.InputStream = java.io.ByteArrayInputStream(ByteArray(0))
-    fun close() { }
+    fun close() { closedValue = true }
+    fun isClosed(): Boolean = closedValue
 }

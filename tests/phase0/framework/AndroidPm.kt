@@ -16,6 +16,15 @@ class PackageManager(private val context: Context?) {
         const val COMPONENT_ENABLED_STATE_DEFAULT = 0
         const val COMPONENT_ENABLED_STATE_ENABLED = 1
         const val COMPONENT_ENABLED_STATE_DISABLED = 2
+        const val COMPONENT_ENABLED_STATE_DISABLED_USER = 3
+        const val COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED = 4
+        const val SIGNATURE_MATCH = 0
+        const val SIGNATURE_NEITHER_SIGNED = 1
+        const val SIGNATURE_FIRST_NOT_SIGNED = -1
+        const val SIGNATURE_SECOND_NOT_SIGNED = -2
+        const val SIGNATURE_NO_MATCH = -3
+        const val SIGNATURE_UNKNOWN_PACKAGE = -4
+        const val DONT_KILL_APP = 1
         const val FEATURE_BLUETOOTH = "android.hardware.bluetooth"
         const val FEATURE_CAMERA = "android.hardware.camera"
         const val FEATURE_WIFI = "android.hardware.wifi"
@@ -220,7 +229,9 @@ class PackageManager(private val context: Context?) {
         i.addCategory(Intent.CATEGORY_LAUNCHER)
         return i
     }
-    fun getLaunchIntentSenderForPackage(packageName: String): Any? = null
+    private val enabledSettings: HashMap<String, Int> = HashMap()
+    private val enabledSettingFlags: HashMap<String, Int> = HashMap()
+    fun getLaunchIntentSenderForPackage(packageName: String): Any? = getLaunchIntentForPackage(packageName)?.let { android.content.IntentSender() }
     fun getInstalledPackages(flags: Int): MutableList<PackageInfo> {
         val out = ArrayList<PackageInfo>()
         for (r in registry()) {
@@ -313,8 +324,12 @@ class PackageManager(private val context: Context?) {
     fun getProviderInfo(component: android.content.ComponentName, flags: ComponentInfoFlags): ProviderInfo = getProviderInfo(component, flags.toIntFlags())
     fun getResourcesForApplication(app: ApplicationInfo): android.content.res.Resources = context?.resources ?: android.content.res.Resources()
     fun getResourcesForApplication(packageName: String): android.content.res.Resources = context?.resources ?: android.content.res.Resources()
-    fun isInstantApp(): Boolean = false
-    fun isInstantApp(packageName: String?): Boolean = false
+    private var instantAppValue: Boolean = false
+    private val instantApps: HashSet<String> = HashSet()
+    fun setInstantApp(b: Boolean) { instantAppValue = b }
+    fun setInstantAppPackage(packageName: String?, instant: Boolean) { if (packageName != null) { if (instant) instantApps.add(packageName) else instantApps.remove(packageName) } }
+    fun isInstantApp(): Boolean = instantAppValue
+    fun isInstantApp(packageName: String?): Boolean = if (packageName == null) instantAppValue else instantApps.contains(packageName)
     fun queryBroadcastReceivers(intent: Intent, flags: Int): MutableList<ResolveInfo> = ArrayList()
     fun queryBroadcastReceivers(intent: Intent, flags: ResolveInfoFlags): MutableList<ResolveInfo> = ArrayList()
     fun getPackageInfo(packageName: String, flags: PackageInfoFlags): PackageInfo? = getPackageInfo(packageName, flags.toIntFlags())
@@ -335,7 +350,13 @@ class PackageManager(private val context: Context?) {
     external fun nativeCheckPermission(pkg: String, perm: String): Int
     fun checkPermission(perm: String, packageName: String): Int = nativeCheckPermission(packageName, perm)
     fun checkPermission(perm: String, packageName: String, userId: Int): Int = checkPermission(perm, packageName)
-    fun checkSignatures(pkg1: String, pkg2: String): Int = 0
+    private val signatureGroups: HashMap<String, String> = HashMap()
+    fun setSignatureGroup(pkg: String, group: String) { signatureGroups[pkg] = group }
+    fun checkSignatures(pkg1: String, pkg2: String): Int {
+        val g1 = signatureGroups[pkg1] ?: pkg1
+        val g2 = signatureGroups[pkg2] ?: pkg2
+        return if (g1 == g2) SIGNATURE_MATCH else SIGNATURE_NO_MATCH
+    }
     fun hasSystemFeature(feature: String): Boolean {
         // Phone/tablet profile: only touchscreen capability is reported (VLC
         // and other players use it to pick the phone UI instead of TV/leanback).
@@ -349,11 +370,18 @@ class PackageManager(private val context: Context?) {
             feature == "android.hardware.faketouch.multitouch.distinct"
     }
     fun hasSystemFeature(feature: String, version: Int): Boolean = hasSystemFeature(feature)
-    fun getSystemFeatureLevel(feature: String): Int = 0
-    fun isPermissionRevokedByPolicy(perm: String, packageName: String): Boolean = false
-    fun getPermissionInfo(perm: String, flags: Int): PermissionInfo? = null
-    fun getApplicationEnabledSetting(packageName: String): Int = COMPONENT_ENABLED_STATE_DEFAULT
-    fun setApplicationEnabledSetting(packageName: String, newState: Int, flags: Int) { }
+    private val featureLevels: HashMap<String, Int> = HashMap()
+    fun setSystemFeatureLevel(feature: String, level: Int) { featureLevels[feature] = level }
+    fun getSystemFeatureLevel(feature: String): Int = featureLevels[feature] ?: 0
+    private val revokedPermissions: HashSet<String> = HashSet()
+    fun setPermissionRevokedByPolicy(perm: String, packageName: String, revoked: Boolean) { val k = packageName + "/" + perm; if (revoked) revokedPermissions.add(k) else revokedPermissions.remove(k) }
+    fun isPermissionRevokedByPolicy(perm: String, packageName: String): Boolean = revokedPermissions.contains(packageName + "/" + perm)
+    private val permissionInfos: HashMap<String, PermissionInfo> = HashMap()
+    fun registerPermissionInfo(perm: String, info: PermissionInfo) { permissionInfos[perm] = info }
+    fun getPermissionInfo(perm: String, flags: Int): PermissionInfo? = permissionInfos[perm]
+    fun getApplicationEnabledSetting(packageName: String): Int = enabledSettings[packageName] ?: COMPONENT_ENABLED_STATE_DEFAULT
+    fun setApplicationEnabledSetting(packageName: String, newState: Int, flags: Int) { enabledSettings[packageName] = newState; enabledSettingFlags[packageName] = flags }
+    fun getApplicationEnabledSettingFlags(packageName: String): Int = enabledSettingFlags[packageName] ?: 0
     private val componentStates: HashMap<String, Int> = HashMap()
     fun getComponentEnabledSetting(component: android.content.ComponentName?): Int = componentStates.get(component?.flattenToString() ?: "") ?: COMPONENT_ENABLED_STATE_DEFAULT
     fun setComponentEnabledSetting(component: android.content.ComponentName?, newState: Int, flags: Int) { componentStates.put(component?.flattenToString() ?: "", newState) }
@@ -379,7 +407,9 @@ class PackageManager(private val context: Context?) {
     fun getInstallSourceInfo(packageName: String): android.content.pm.InstallSourceInfo = android.content.pm.InstallSourceInfo(packageName)
     fun getPackageInstaller(): android.content.pm.PackageInstaller = android.content.pm.PackageInstaller()
     fun getSystemAvailableFeatures2(): Array<Any?> = emptyArray()
-    fun getApplicationIcon(packageName: String): android.graphics.drawable.Drawable? = null
+    private val appIcons: HashMap<String, android.graphics.drawable.Drawable> = HashMap()
+    fun registerApplicationIcon(packageName: String, icon: android.graphics.drawable.Drawable) { appIcons[packageName] = icon }
+    fun getApplicationIcon(packageName: String): android.graphics.drawable.Drawable? = appIcons[packageName] ?: android.graphics.drawable.ColorDrawable(0)
 }
 
 open class ApplicationInfo(packageName: String?, private val label: CharSequence?) {
@@ -398,9 +428,10 @@ open class ApplicationInfo(packageName: String?, private val label: CharSequence
     var className: String? = packageName
     var dataDir: String = ""
     var processName: String? = packageName
+    var logo: Int = 0
     fun loadLabel(pm: PackageManager): CharSequence = label ?: (packageName ?: "")
-    fun loadIcon(pm: PackageManager): Any? = null
-    fun loadLogo(pm: PackageManager): Any? = null
+    fun loadIcon(pm: PackageManager): Any? = pm.getApplicationIcon(packageName ?: "")
+    fun loadLogo(pm: PackageManager): Any? = pm.getApplicationIcon(packageName ?: "")
 }
 
 open class PackageItemInfo {
@@ -475,45 +506,90 @@ open class InstallSourceInfo(private val packageNameValue: String?) {
 }
 
 open class PackageInstaller {
+    private var nextSessionId: Int = 1
+    private val sessions: HashMap<Int, Any?> = HashMap()
+    private val callbacks: ArrayList<SessionCallback?> = ArrayList()
+    private val abandoned: ArrayList<Int> = ArrayList()
+    private val uninstalled: ArrayList<String?> = ArrayList()
     constructor()
-    open fun getMySessions(): MutableList<Any?> = ArrayList()
-    open fun getAllSessions(): MutableList<Any?> = ArrayList()
-    open fun createSession(params: Any?): Int = 0
-    open fun openSession(id: Int): Any? = null
-    open fun abandonSession(id: Int) { }
-    open fun uninstall(packageName: String?, statusReceiver: Any?) { }
-    open fun registerSessionCallback(callback: SessionCallback?) { }
-    open fun registerSessionCallback(callback: SessionCallback?, handler: android.os.Handler?) { }
-    open fun unregisterSessionCallback(callback: SessionCallback?) { }
+    open fun getMySessions(): MutableList<Any?> = ArrayList(sessions.values)
+    open fun getAllSessions(): MutableList<Any?> = ArrayList(sessions.values)
+    open fun createSession(params: Any?): Int {
+        val id = nextSessionId++
+        sessions[id] = params
+        for (cb in callbacks) { try { cb?.onCreated(id) } catch (e: Throwable) { } }
+        return id
+    }
+    open fun openSession(id: Int): Any? = sessions[id]
+    open fun abandonSession(id: Int) { sessions.remove(id); abandoned.add(id) }
+    open fun uninstall(packageName: String?, statusReceiver: Any?) { uninstalled.add(packageName) }
+    open fun registerSessionCallback(callback: SessionCallback?) { if (callback != null && !callbacks.contains(callback)) callbacks.add(callback) }
+    open fun registerSessionCallback(callback: SessionCallback?, handler: android.os.Handler?) { registerSessionCallback(callback) }
+    open fun unregisterSessionCallback(callback: SessionCallback?) { callbacks.remove(callback) }
+    fun getSessionCount(): Int = sessions.size
+    fun getAbandonedSessions(): ArrayList<Int> = abandoned
+    fun getUninstalledPackages(): ArrayList<String?> = uninstalled
+    fun getCallbackCount(): Int = callbacks.size
+    fun notifySessionActive(id: Int, active: Boolean) { for (cb in callbacks) { try { cb?.onActiveChanged(id, active) } catch (e: Throwable) { } } }
     open class SessionParams {
         @JvmField var installFlags: Int = 0
         @JvmField var installLocation: Int = 0
         @JvmField var sizeBytes: Long = -1L
+        @JvmField var installReason: Int = 0
+        @JvmField var installScenario: Int = 0
+        @JvmField var appIcon: android.graphics.Bitmap? = null
+        @JvmField var appLabel: CharSequence? = null
+        @JvmField var appPackageName: String? = null
+        @JvmField var installerPackageName: String? = null
+        @JvmField var originatingUid: Int = -1
+        @JvmField var originatingUri: android.net.Uri? = null
+        @JvmField var referrerUri: android.net.Uri? = null
+        @JvmField var requireUserAction: Int = 0
+        @JvmField var multiPackage: Boolean = false
+        @JvmField var dontKillApp: Boolean = false
+        @JvmField var autoRevokePermissionsMode: Boolean = true
+        @JvmField var applicationEnabledSettingPersistent: Boolean = false
+        @JvmField var requestUpdateOwnership: Boolean = false
+        @JvmField var packageSource: Int = 0
+        @JvmField var unarchiveId: Int = -1
+        @JvmField var whitelistedRestrictedPermissions: MutableSet<String>? = null
+        @JvmField var permissionStates: HashMap<String, Int> = HashMap()
+        @JvmField var mode: Int = 0
         constructor()
-        constructor(mode: Int)
+        constructor(mode: Int) { this.mode = mode }
         fun setInstallLocation(installLocation: Int) { this.installLocation = installLocation }
-        fun setInstallReason(installReason: Int) { }
-        fun setInstallScenario(installScenario: Int) { }
+        fun setInstallReason(installReason: Int) { this.installReason = installReason }
+        fun setInstallScenario(installScenario: Int) { this.installScenario = installScenario }
         fun setSize(sizeBytes: Long) { this.sizeBytes = sizeBytes }
-        fun setAppIcon(icon: android.graphics.Bitmap?) { }
-        fun setAppLabel(appLabel: CharSequence?) { }
-        fun setAppPackageName(appPackageName: String?) { }
-        fun setInstallerPackageName(installerPackageName: String?) { }
-        fun setOriginatingUid(originatingUid: Int) { }
-        fun setOriginatingUri(originatingUri: android.net.Uri?) { }
-        fun setReferrerUri(referrerUri: android.net.Uri?) { }
-        fun setPermissionState(permissionName: String?, state: Int): SessionParams = this
-        fun setRequireUserAction(requireUserAction: Int) { }
-        fun setMultiPackage() { }
-        fun setDontKillApp(dontKillApp: Boolean) { }
-        fun setAutoRevokePermissionsMode(mode: Boolean) { }
-        fun setApplicationEnabledSettingPersistent() { }
-        fun setRequestUpdateOwnership(requestUpdateOwnership: Boolean) { }
-        fun setPackageSource(packageSource: Int) { }
-        fun setUnarchiveId(unarchiveId: Int) { }
-        fun setWhitelistedRestrictedPermissions(permissions: MutableSet<String>?) { }
+        fun setAppIcon(icon: android.graphics.Bitmap?) { appIcon = icon }
+        fun setAppLabel(appLabel: CharSequence?) { this.appLabel = appLabel }
+        fun setAppPackageName(appPackageName: String?) { this.appPackageName = appPackageName }
+        fun setInstallerPackageName(installerPackageName: String?) { this.installerPackageName = installerPackageName }
+        fun setOriginatingUid(originatingUid: Int) { this.originatingUid = originatingUid }
+        fun setOriginatingUri(originatingUri: android.net.Uri?) { this.originatingUri = originatingUri }
+        fun setReferrerUri(referrerUri: android.net.Uri?) { this.referrerUri = referrerUri }
+        fun setPermissionState(permissionName: String?, state: Int): SessionParams { if (permissionName != null) permissionStates[permissionName] = state; return this }
+        fun setRequireUserAction(requireUserAction: Int) { this.requireUserAction = requireUserAction }
+        fun setMultiPackage() { multiPackage = true }
+        fun setDontKillApp(dontKillApp: Boolean) { this.dontKillApp = dontKillApp }
+        fun setAutoRevokePermissionsMode(mode: Boolean) { autoRevokePermissionsMode = mode }
+        fun setApplicationEnabledSettingPersistent() { applicationEnabledSettingPersistent = true }
+        fun setRequestUpdateOwnership(requestUpdateOwnership: Boolean) { this.requestUpdateOwnership = requestUpdateOwnership }
+        fun setPackageSource(packageSource: Int) { this.packageSource = packageSource }
+        fun setUnarchiveId(unarchiveId: Int) { this.unarchiveId = unarchiveId }
+        fun setWhitelistedRestrictedPermissions(permissions: MutableSet<String>?) { whitelistedRestrictedPermissions = permissions }
         fun describeContents(): Int = 0
-        fun writeToParcel(dest: android.os.Parcel?, flags: Int) { }
+        fun writeToParcel(dest: android.os.Parcel?, flags: Int) {
+            if (dest == null) return
+            dest.writeInt(mode); dest.writeInt(installFlags); dest.writeInt(installLocation)
+            dest.writeLong(sizeBytes); dest.writeInt(installReason); dest.writeInt(installScenario)
+            dest.writeValue(appLabel?.toString()); dest.writeString(appPackageName)
+            dest.writeString(installerPackageName); dest.writeInt(originatingUid)
+            dest.writeValue(originatingUri?.toString()); dest.writeValue(referrerUri?.toString())
+            dest.writeInt(requireUserAction); dest.writeInt(if (multiPackage) 1 else 0)
+            dest.writeInt(if (dontKillApp) 1 else 0); dest.writeInt(if (autoRevokePermissionsMode) 1 else 0)
+            dest.writeInt(packageSource); dest.writeInt(unarchiveId)
+        }
         companion object {
             const val MODE_FULL_INSTALL = 1
             const val MODE_INHERIT_EXISTING = 2

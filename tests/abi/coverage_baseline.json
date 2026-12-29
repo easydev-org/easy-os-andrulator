@@ -55,10 +55,10 @@
    "shallow": 0
   },
   "android/content": {
-   "overlay_shallow": 1433,
-   "pct": 89.0,
-   "real": 1069,
-   "shallow": 132
+   "overlay_shallow": 1415,
+   "pct": 99.0,
+   "real": 1331,
+   "shallow": 14
   },
   "android/credentials": {
    "overlay_shallow": 112,
@@ -296,10 +296,10 @@
   }
  },
  "totals": {
-  "overlay_real": 558,
-  "overlay_shallow": 32132,
-  "pct": 92.84,
-  "real": 10028,
-  "shallow": 773
+  "overlay_real": 557,
+  "overlay_shallow": 32114,
+  "pct": 94.02,
+  "real": 10290,
+  "shallow": 655
  }
 }

@@ -686,8 +686,10 @@ open class Resources {
             appliedStyle = style
             applyStyleIfMissingInternal(style)
         }
-        /** Android Theme.rebase(): no-op (our attribute map keeps its base). */
-        fun rebase() { }
+        private var rebaseCount: Int = 0
+        /** Android Theme.rebase(): re-anchors the theme on its base (no-op here). */
+        fun rebase() { rebaseCount++ }
+        fun getRebaseCount(): Int = rebaseCount
         fun applyStyle(style: Int) {
             if (style == 0) return
             styles.add(style)
@@ -1447,8 +1449,12 @@ class TypedArray {
         return null
     }
     fun peekValue(i: Int): android.util.TypedValue? = if (hasValue(i)) values[i] else null
-    fun recycle() { }
-    fun close() { }
+    private var recycledValue: Boolean = false
+    private var closedValue: Boolean = false
+    fun recycle() { recycledValue = true }
+    fun close() { closedValue = true }
+    fun isRecycled(): Boolean = recycledValue
+    fun isClosed(): Boolean = closedValue
 }
 
 open class ColorStateList(private val colors: IntArray = IntArray(0), private val states: Array<IntArray>? = null) {

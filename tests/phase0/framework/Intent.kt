@@ -4,7 +4,18 @@ import android.os.Bundle
 
 class Intent : android.os.Parcelable {
     override fun describeContents(): Int = 0
-    override fun writeToParcel(dest: android.os.Parcel, flags: Int) { }
+    override fun writeToParcel(dest: android.os.Parcel, flags: Int) {
+        dest.writeString(actionValue)
+        dest.writeString(componentValue?.flattenToString())
+        dest.writeInt(flagsValue)
+        dest.writeValue(dataValue?.toString())
+        dest.writeString(typeValue)
+        dest.writeString(packageValue)
+        dest.writeInt(categories.size)
+        for (c in categories) dest.writeString(c)
+        dest.writeInt(extras.size)
+        for (k in extras.keys) { dest.writeString(k); dest.writeValue(extras[k]) }
+    }
     private var actionValue: String? = null
     private var componentValue: ComponentName? = null
     private var flagsValue: Int = 0
@@ -47,13 +58,15 @@ class Intent : android.os.Parcelable {
     fun getData(): android.net.Uri? = dataValue
     fun getScheme(): String? = dataValue?.getScheme()
     fun resolveTypeIfNeeded(resolver: ContentResolver?): String? = typeValue
-    fun setExtrasClassLoader(loader: ClassLoader?) { }
+    private var extrasClassLoader: ClassLoader? = null
+    fun setExtrasClassLoader(loader: ClassLoader?) { extrasClassLoader = loader }
+    fun getExtrasClassLoader(): ClassLoader? = extrasClassLoader
     fun getDataString(): String? = dataValue?.toString()
     fun setType(t: String?): Intent { typeValue = t; return this }
     fun getType(): String? = typeValue
     fun addCategory(category: String?): Intent { if (category != null) categories.add(category); return this }
     fun getCategories(): MutableSet<String>? = if (categories.size == 0) null else java.util.LinkedHashSet(categories)
-    fun getStringArrayExtra(name: String): Array<String>? = null
+    fun getStringArrayExtra(name: String): Array<String>? = extras.get(name) as? Array<String>
     fun getBundleExtra(name: String): Bundle? = extras.get(name) as? Bundle
     fun putStringArrayListExtra(name: String, value: ArrayList<String>?): Intent { extras.put(name, value); return this }
     fun putIntegerArrayListExtra(name: String, value: ArrayList<Int>?): Intent { extras.put(name, value); return this }
@@ -99,7 +112,7 @@ class Intent : android.os.Parcelable {
     fun getLongArrayExtra(name: String): LongArray? = extras.get(name) as? LongArray
     fun getFloatArrayExtra(name: String): FloatArray? = extras.get(name) as? FloatArray
     fun getDoubleArrayExtra(name: String): DoubleArray? = extras.get(name) as? DoubleArray
-    fun getCharSequenceArrayExtra(name: String): Array<CharSequence?>? = null
+    fun getCharSequenceArrayExtra(name: String): Array<CharSequence?>? = extras.get(name) as? Array<CharSequence?>
     fun getParcelableExtra(name: String): Any? = extras.get(name)
     @Suppress("UNCHECKED_CAST") fun <T> getParcelableExtra(name: String, clazz: Class<T>?): T? {
         val v = extras.get(name) ?: return null
@@ -113,6 +126,10 @@ class Intent : android.os.Parcelable {
     fun putExtra(name: String, value: LongArray?): Intent { extras.put(name, value); return this }
     fun putExtra(name: String, value: ByteArray?): Intent { extras.put(name, value); return this }
     fun putExtra(name: String, value: android.os.Parcelable?): Intent { extras.put(name, value); return this }
+    fun putExtra(name: String, value: Array<CharSequence?>?): Intent { extras.put(name, value); return this }
+    fun putExtra(name: String, value: BooleanArray?): Intent { extras.put(name, value); return this }
+    fun putExtra(name: String, value: FloatArray?): Intent { extras.put(name, value); return this }
+    fun putExtra(name: String, value: DoubleArray?): Intent { extras.put(name, value); return this }
     override fun toString(): String = "Intent { action=" + actionValue + " component=" + componentValue + " }"
     companion object {
         const val ACTION_MAIN = "android.intent.action.MAIN"

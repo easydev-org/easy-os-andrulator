@@ -55,7 +55,7 @@ open class XmlResourceParserImpl : XmlResourceParser {
 
     override fun getEventType(): Int = cur().type
     override fun getName(): String? = cur().name.ifEmpty { null }
-    override fun getNamespace(): String? = null
+    override fun getNamespace(): String? = "http://schemas.android.com/apk/res/android"
     override fun getDepth(): Int = cur().depth
     override fun getLineNumber(): Int = 1
     override fun next(): Int {
@@ -112,7 +112,7 @@ open class XmlResourceParserImpl : XmlResourceParser {
         }
         return id.toString()
     }
-    override fun getAttributeNamespace(index: Int): String? = null
+    override fun getAttributeNamespace(index: Int): String? = "http://schemas.android.com/apk/res/android"
     override fun getAttributeValue(index: Int): String? {
         val list = attrList()
         if (index < 0 || index >= list.size) return null
@@ -158,8 +158,12 @@ open class XmlResourceParserImpl : XmlResourceParser {
     }
     override fun getAttributeListValue(namespace: String?, attribute: String?, options: Array<String>?, defaultValue: Int): Int = defaultValue
     override fun getAttributeListValue(index: Int, options: Array<String>?, defaultValue: Int): Int = defaultValue
-    override fun getIdAttribute(): String? = null
-    override fun getIdAttributeResourceValue(defaultValue: Int): Int = defaultValue
+    override fun getIdAttribute(): String? = currentNode()?.named?.get("id")
+    override fun getIdAttributeResourceValue(defaultValue: Int): Int {
+        val v = getIdAttribute() ?: return defaultValue
+        val n = if (v.startsWith("@")) v.substring(1) else v
+        return n.toIntOrNull() ?: defaultValue
+    }
     override fun getStyleAttribute(): Int {
         val v = getAttributeValue("", "style") ?: return 0
         return parseInt(v) ?: 0
@@ -174,6 +178,8 @@ open class XmlResourceParserImpl : XmlResourceParser {
         return AttrValue.of(v)
     }
     fun findByResourceId(res: Resources, resId: Int) {
-        // internal helper used by Resources.getXml
+        // Re-open the document at the given XML resource id (used by
+        // Resources.getXml + AppCompat/menu inflation helpers).
+        open(res, resId)
     }
 }

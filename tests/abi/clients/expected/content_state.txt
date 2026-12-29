@@ -1,0 +1,27 @@
+clip.count=2 text=hello uri=content://x/y
+desc=label n=1 plain=true html=false
+clipboard.empty=true has=false
+clipboard.set=true has=true label=label
+clipboard.cleared=true has=false
+params=true desc=0
+session=true created=1
+shortcut=id1,app.hello,One,First,2 dyn=false en=true
+sm.add=true n=2 max=5 iconMax=96x96 rate=false pin=true
+sm.disabled=false reason=1
+sm.enabled=true
+sm.afterRemove=1
+sm.afterClear=0
+sm.pin=true pinned=1
+pm.enabled=2 default=0
+pm.instant=false,false
+pm.sig=-3
+pm.revoked=false
+pm.perm=true
+intent.arr=a,b carr=x,y n=7
+intent.missing=true
+provider.calling=app.hello create=true type=null insert=null delete=0 update=0
+cn=com.example/com.example.MainActivity short=com.example/.MainActivity eq=true
+signing=false signers=1
+permInfo=0,0
+resolver.call=true
+END

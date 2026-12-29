@@ -24,44 +24,102 @@ open class BroadcastReceiver {
 }
 
 open class ClipData {
-    constructor(landroidcontentclipdescription: android.content.ClipDescription, landroidcontentclipdataitem: android.content.ClipData.Item)
-    constructor(ljavalangcharsequence: CharSequence, ljavalangstring: Array<Any?>, landroidcontentclipdataitem: android.content.ClipData.Item)
-    open fun addItem(landroidcontentclipdataitem: android.content.ClipData.Item): Unit { }
-    open fun getDescription(): android.content.ClipDescription = Stub.make("Landroid/content/ClipDescription;", 2) as android.content.ClipDescription
-    open fun getItemAt(i: Int): android.content.ClipData.Item = Stub.make("Landroid/content/ClipData\$Item;", 2) as android.content.ClipData.Item
-    open fun getItemCount(): Int = 0
+    private var descriptionValue: android.content.ClipDescription = ClipDescription("", arrayOf())
+    private val items: ArrayList<Item> = ArrayList()
+    constructor(description: android.content.ClipDescription, item: Item) { descriptionValue = description; items.add(item) }
+    constructor(label: CharSequence, mimeTypes: Array<String>, item: Item) { descriptionValue = ClipDescription(label, mimeTypes); items.add(item) }
+    open fun addItem(item: Item) { items.add(item) }
+    open fun getDescription(): android.content.ClipDescription = descriptionValue
+    open fun getItemAt(i: Int): Item? = if (i in items.indices) items[i] else null
+    open fun getItemCount(): Int = items.size
     companion object {
-        @JvmStatic fun newPlainText(ljavalangcharsequence: CharSequence, ljavalangcharsequence2: CharSequence): android.content.ClipData = Stub.make("Landroid/content/ClipData;", 3) as android.content.ClipData
+        @JvmStatic fun newPlainText(label: CharSequence?, text: CharSequence?): android.content.ClipData {
+            val item = Item(text, null, null)
+            return ClipData(ClipDescription(label ?: "", arrayOf("text/plain")), item)
+        }
+        @JvmStatic fun newUri(resolver: android.content.ContentResolver?, label: CharSequence?, uri: android.net.Uri?): android.content.ClipData =
+            ClipData(ClipDescription(label ?: "", arrayOf("text/uri-list")), Item(uri))
+        @JvmStatic fun newIntent(label: CharSequence?, intent: android.content.Intent?): android.content.ClipData =
+            ClipData(ClipDescription(label ?: "", arrayOf("text/plain")), Item(null, intent, null))
+        @JvmStatic fun newHtmlText(label: CharSequence?, text: CharSequence?, htmlText: String?): android.content.ClipData =
+            ClipData(ClipDescription(label ?: "", arrayOf("text/html")), Item(text, htmlText, null, null))
+        @JvmStatic fun newRawUri(label: CharSequence?, uri: android.net.Uri?): android.content.ClipData =
+            ClipData(ClipDescription(label ?: "", arrayOf("text/uri-list")), Item(uri))
     }
 
     open class Item {
-        constructor(landroidneturi: android.net.Uri)
-        constructor(ljavalangcharsequence: CharSequence, landroidcontentintent: android.content.Intent, landroidneturi: android.net.Uri)
-        constructor(ljavalangcharsequence: CharSequence, ljavalangstring: String, landroidcontentintent: android.content.Intent, landroidneturi: android.net.Uri)
-        open fun coerceToStyledText(landroidcontentcontext: android.content.Context): CharSequence = Stub.make("Ljava/lang/CharSequence;", 2) as CharSequence
-        open fun coerceToText(landroidcontentcontext: android.content.Context): CharSequence = Stub.make("Ljava/lang/CharSequence;", 2) as CharSequence
-        open fun getHtmlText(): String = ""
-        open fun getIntent(): android.content.Intent = Stub.make("Landroid/content/Intent;", 2) as android.content.Intent
-        open fun getText(): CharSequence = Stub.make("Ljava/lang/CharSequence;", 2) as CharSequence
-        open fun getTextLinks(): android.view.textclassifier.TextLinks = Stub.make("Landroid/view/textclassifier/TextLinks;", 2) as android.view.textclassifier.TextLinks
-        open fun getUri(): android.net.Uri = Stub.make("Landroid/net/Uri;", 2) as android.net.Uri
+        private var textValue: CharSequence? = null
+        private var htmlTextValue: String? = null
+        private var intentValue: android.content.Intent? = null
+        private var uriValue: android.net.Uri? = null
+        private var textLinksValue: android.view.textclassifier.TextLinks? = null
+        constructor(uri: android.net.Uri?) { uriValue = uri }
+        constructor(text: CharSequence?, intent: android.content.Intent?, uri: android.net.Uri?) { textValue = text; intentValue = intent; uriValue = uri }
+        constructor(text: CharSequence?, htmlText: String?, intent: android.content.Intent?, uri: android.net.Uri?) { textValue = text; htmlTextValue = htmlText; intentValue = intent; uriValue = uri }
+        open fun coerceToStyledText(context: android.content.Context?): CharSequence? = textValue
+        open fun coerceToText(context: android.content.Context?): CharSequence? = textValue ?: uriValue?.toString()
+        open fun getHtmlText(): String? = htmlTextValue
+        open fun getIntent(): android.content.Intent? = intentValue
+        open fun getText(): CharSequence? = textValue
+        open fun getTextLinks(): android.view.textclassifier.TextLinks? = textLinksValue
+        open fun getUri(): android.net.Uri? = uriValue
     }
 }
 
 open class ClipDescription {
-    constructor(landroidcontentclipdescription: android.content.ClipDescription)
-    open fun getLabel(): CharSequence = Stub.make("Ljava/lang/CharSequence;", 2) as CharSequence
-    open fun getMimeType(i: Int): String = ""
-    open fun getMimeTypeCount(): Int = 0
-    open fun hasMimeType(ljavalangstring: String): Boolean = false
+    private var labelValue: CharSequence = ""
+    private var mimeTypes: ArrayList<String> = ArrayList()
+    private var extrasValue: android.os.PersistableBundle = android.os.PersistableBundle()
+    constructor(label: CharSequence?, mimeTypes: Array<String>?) {
+        labelValue = label ?: ""
+        if (mimeTypes != null) for (m in mimeTypes) this.mimeTypes.add(m)
+    }
+    constructor(other: ClipDescription) {
+        labelValue = other.labelValue; mimeTypes.addAll(other.mimeTypes); extrasValue = other.extrasValue
+    }
+    open fun getLabel(): CharSequence = labelValue
+    open fun getMimeType(i: Int): String? = if (i in mimeTypes.indices) mimeTypes[i] else null
+    open fun getMimeTypeCount(): Int = mimeTypes.size
+    open fun hasMimeType(mimeType: String?): Boolean {
+        val want = mimeType ?: return false
+        for (m in mimeTypes) {
+            if (m == want) return true
+            val slash = m.indexOf('/')
+            if (slash > 0 && m.substring(0, slash) + "/*" == want) return true
+            if (m == "*/*") return true
+        }
+        return false
+    }
+    open fun getExtras(): android.os.PersistableBundle = extrasValue
+    companion object {
+        @JvmField val MIMETYPE_TEXT_PLAIN = "text/plain"
+        @JvmField val MIMETYPE_TEXT_HTML = "text/html"
+        @JvmField val MIMETYPE_TEXT_URILIST = "text/uri-list"
+        @JvmField val MIMETYPE_TEXT_INTENT = "text/intent"
+        @JvmField val MIMETYPE_URI_LIST = "text/uri-list"
+        @JvmStatic fun compareMimeTypes(concreteType: String?, declMimeType: String?): Boolean {
+            if (concreteType == null || declMimeType == null) return false
+            if (concreteType == declMimeType) return true
+            val slash = concreteType.indexOf('/')
+            if (slash > 0 && concreteType.substring(0, slash) + "/*" == declMimeType) return true
+            return declMimeType == "*/*"
+        }
+    }
 }
 
 open class ClipboardManager {
+    private var primaryClip: android.content.ClipData? = null
+    private var listener: Any? = null
+    private var clipChangedCount: Int = 0
     constructor()
-    open fun clearPrimaryClip(): Unit { }
-    open fun getPrimaryClip(): android.content.ClipData = Stub.make("Landroid/content/ClipData;", 2) as android.content.ClipData
-    open fun getPrimaryClipDescription(): android.content.ClipDescription = Stub.make("Landroid/content/ClipDescription;", 2) as android.content.ClipDescription
-    open fun setPrimaryClip(landroidcontentclipdata: android.content.ClipData): Unit { }
+    open fun clearPrimaryClip() { primaryClip = null; clipChangedCount++ }
+    open fun getPrimaryClip(): android.content.ClipData? = primaryClip
+    open fun getPrimaryClipDescription(): android.content.ClipDescription? = primaryClip?.getDescription()
+    open fun setPrimaryClip(clip: android.content.ClipData?) { primaryClip = clip; clipChangedCount++ }
+    open fun hasPrimaryClip(): Boolean = primaryClip != null
+    open fun addPrimaryClipChangedListener(l: Any?) { listener = l }
+    open fun removePrimaryClipChangedListener(l: Any?) { if (listener === l) listener = null }
+    fun getClipChangedCount(): Int = clipChangedCount
 }
 
 open class ComponentName {
@@ -77,23 +135,23 @@ open class ComponentName {
     open fun flattenToString(): String = pkg + "/" + cls
     open fun flattenToShortString(): String = pkg + "/" + getShortClassName()
     open fun toShortString(): String = "ComponentInfo{" + pkg + "/" + cls + "}"
-    override fun toString(): String = "ComponentInfo{" + pkg + "/" + cls + "}"
+    open fun clone(): ComponentName = ComponentName(pkg, cls)
     override fun equals(other: Any?): Boolean = other is ComponentName && other.pkg == pkg && other.cls == cls
     override fun hashCode(): Int = pkg.hashCode() * 31 + cls.hashCode()
+    override fun toString(): String = "ComponentInfo{" + pkg + "/" + cls + "}"
     companion object {
-        @JvmStatic fun unflattenFromString(s: String?): android.content.ComponentName? {
-            if (s == null) return null
-            val i = s.indexOf('/')
-            if (i <= 0) return null
-            val pkg = s.substring(0, i)
-            var cls = s.substring(i + 1)
+        @JvmStatic fun createRelative(packageName: String?, cls: String?): ComponentName? = if (packageName == null || cls == null) null else ComponentName(packageName, if (cls.startsWith(".")) packageName + cls else cls)
+        @JvmStatic fun unflattenFromString(str: String?): ComponentName? {
+            if (str == null) return null
+            val slash = str.indexOf('/')
+            if (slash < 0) return null
+            val pkg = str.substring(0, slash)
+            var cls = str.substring(slash + 1)
             if (cls.startsWith(".")) cls = pkg + cls
             return ComponentName(pkg, cls)
         }
-        @JvmStatic fun createRelative(pkg: String?, cls: String?): android.content.ComponentName? {
-            if (pkg == null || cls == null) return null
-            return ComponentName(pkg, if (cls.startsWith(".")) pkg + cls else cls)
-        }
+        @JvmStatic fun writeToParcel(obj: ComponentName?, dest: android.os.Parcel?) { if (dest != null) { dest.writeString(obj?.pkg ?: ""); dest.writeString(obj?.cls ?: "") } }
+        @JvmStatic fun readFromParcel(inParcel: android.os.Parcel?): ComponentName? = if (inParcel == null) null else ComponentName(inParcel.readString(), inParcel.readString())
     }
 }
 
@@ -128,9 +186,12 @@ open class ContentProvider {
         @JvmStatic internal fun clearRegistry() { registry.clear(); authorityList.clear() }
     }
     open fun getContext(): android.content.Context? = contextValue
-    open fun getCallingPackage(): String? = null
-    open fun onCreate(): Boolean = false
-    open fun shutdown() { }
+    internal var callingPackageValue: String? = null
+    internal var shutdownCalled: Boolean = false
+    internal var createdValue: Boolean = false
+    open fun getCallingPackage(): String? = callingPackageValue ?: contextValue?.packageName
+    open fun onCreate(): Boolean { createdValue = true; return true }
+    open fun shutdown() { shutdownCalled = true }
     open fun query(uri: android.net.Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): android.database.Cursor? = null
     open fun getType(uri: android.net.Uri): String? = null
     open fun insert(uri: android.net.Uri, values: android.content.ContentValues?): android.net.Uri? = null
@@ -139,10 +200,14 @@ open class ContentProvider {
 }
 
 open class ContentProviderClient {
+    private var released: Boolean = false
+    private var closeCount: Int = 0
     constructor()
-    open fun close(): Unit { }
+    open fun close() { released = true; closeCount++ }
     open fun query(landroidneturi: android.net.Uri, ljavalangstring: Array<Any?>, ljavalangstring2: String, ljavalangstring3: Array<Any?>, ljavalangstring4: String, landroidoscancellationsignal: android.os.CancellationSignal): android.database.Cursor = Stub.make("Landroid/database/Cursor;", 2) as android.database.Cursor
-    open fun release(): Boolean = false
+    open fun release(): Boolean { if (released) return false; released = true; return true }
+    fun isReleased(): Boolean = released
+    fun getCloseCount(): Int = closeCount
 }
 
 open class ContentUris {
@@ -237,15 +302,40 @@ open class IntentFilter {
 }
 
 open class IntentSender {
+    private var lastContext: android.content.Context? = null
+    private var lastCode: Int = 0
+    private var lastIntent: android.content.Intent? = null
+    private var lastOnFinished: OnFinished? = null
+    private var lastHandler: android.os.Handler? = null
+    private var sendCount: Int = 0
     constructor()
-    open fun sendIntent(landroidcontentcontext: android.content.Context, i: Int, landroidcontentintent: android.content.Intent, landroidcontentintentsenderonfinished: android.content.IntentSender.OnFinished, landroidoshandler: android.os.Handler): Unit { }
+    open fun sendIntent(context: android.content.Context?, code: Int, intent: android.content.Intent?, onFinished: OnFinished?, handler: android.os.Handler?) {
+        lastContext = context; lastCode = code; lastIntent = intent; lastOnFinished = onFinished; lastHandler = handler
+        sendCount++
+        try { onFinished?.onSendFinished(this, intent, 0, null, null) } catch (e: Throwable) { }
+    }
+    fun getLastCode(): Int = lastCode
+    fun getLastIntent(): android.content.Intent? = lastIntent
+    fun getLastOnFinished(): OnFinished? = lastOnFinished
+    fun getLastHandler(): android.os.Handler? = lastHandler
+    fun getSendCount(): Int = sendCount
 
     open class OnFinished {
+        private var finishedCount: Int = 0
+        private var lastCode: Int = -1
+        private var lastIntent: android.content.Intent? = null
         constructor()
+        open fun onSendFinished(sender: android.content.IntentSender?, intent: android.content.Intent?, resultCode: Int, resultData: String?, resultExtras: android.os.Bundle?) {
+            finishedCount++; lastCode = resultCode; lastIntent = intent
+        }
+        fun getFinishedCount(): Int = finishedCount
+        fun getLastCode(): Int = lastCode
+        fun getLastIntent(): android.content.Intent? = lastIntent
     }
 
-    open class SendIntentException {
-        constructor()
+    open class SendIntentException : Exception {
+        constructor() : super()
+        constructor(msg: String?) : super(msg)
     }
 }
 
@@ -255,17 +345,31 @@ open class LocusId {
 }
 
 open class RestrictionsManager {
+    private var restrictions: android.os.Bundle = android.os.Bundle()
     constructor()
-    open fun getApplicationRestrictions(): android.os.Bundle = android.os.Bundle()
-    open fun hasRestrictions(): Boolean = false
+    constructor(b: android.os.Bundle?) { if (b != null) restrictions = b }
+    open fun getApplicationRestrictions(): android.os.Bundle = restrictions
+    open fun hasRestrictions(): Boolean = restrictions.size() > 0
 }
 
 open class ServiceConnection {
+    private var connectedCount: Int = 0
+    private var disconnectedCount: Int = 0
+    private var bindingDiedCount: Int = 0
+    private var nullBindingCount: Int = 0
+    private var lastConnectedName: android.content.ComponentName? = null
+    private var lastConnectedBinder: android.os.IBinder? = null
     constructor()
-    open fun onServiceConnected(name: android.content.ComponentName?, binder: android.os.IBinder?) { }
-    open fun onServiceDisconnected(name: android.content.ComponentName?) { }
-    open fun onBindingDied(name: android.content.ComponentName?) { }
-    open fun onNullBinding(name: android.content.ComponentName?) { }
+    open fun onServiceConnected(name: android.content.ComponentName?, binder: android.os.IBinder?) { connectedCount++; lastConnectedName = name; lastConnectedBinder = binder }
+    open fun onServiceDisconnected(name: android.content.ComponentName?) { disconnectedCount++ }
+    open fun onBindingDied(name: android.content.ComponentName?) { bindingDiedCount++ }
+    open fun onNullBinding(name: android.content.ComponentName?) { nullBindingCount++ }
+    fun getConnectedCount(): Int = connectedCount
+    fun getDisconnectedCount(): Int = disconnectedCount
+    fun getBindingDiedCount(): Int = bindingDiedCount
+    fun getNullBindingCount(): Int = nullBindingCount
+    fun getLastConnectedName(): android.content.ComponentName? = lastConnectedName
+    fun getLastConnectedBinder(): android.os.IBinder? = lastConnectedBinder
 }
 
 open class UriMatcher(var rootCode: Int = -1) {

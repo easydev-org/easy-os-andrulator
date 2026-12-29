@@ -99,6 +99,9 @@ open class Context {
             simple.endsWith("AudioManager") -> "audio"
             simple.endsWith("TelephonyManager") -> "telephony"
             simple.endsWith("ClipboardManager") -> CLIPBOARD_SERVICE
+            simple.endsWith("ShortcutManager") -> "shortcut"
+            simple.endsWith("PackageManager") -> "package"
+            simple.endsWith("AppOpsManager") -> "appops"
             simple.endsWith("DownloadManager") -> "download"
             simple.endsWith("DevicePolicyManager") -> "device_policy"
             simple.endsWith("UiModeManager") -> "uimode"
@@ -154,6 +157,10 @@ open class Context {
         KEYGUARD_SERVICE -> ensureService("Landroid/app/KeyguardManager;")
         "locale" -> ensureService("Landroid/app/LocaleManager;")
         "restrictions" -> ensureService("Landroid/content/RestrictionsManager;")
+        "package" -> getPackageManager()
+        "shortcut" -> ensureService("Landroid/content/pm/ShortcutManager;")
+        "appops" -> ensureService("Landroid/app/AppOpsManager;")
+        "launcher_apps" -> ensureService("Landroid/content/pm/LauncherApps;")
         "permission_controller" -> ensureService("Landroid/permission/PermissionControllerManager;")
         "telephony" -> ensureService("Landroid/telephony/TelephonyManager;")
         "vibrator" -> ensureService("Landroid/os/Vibrator;")
@@ -231,8 +238,9 @@ open class Context {
         if (pm == null) { pm = android.content.pm.PackageManager(this); packageManagerValue = pm }
         return pm
     }
-    open fun startActivity(intent: Intent) { }
-    open fun startActivity(intent: Intent, options: Bundle?) { startActivity(intent) }
+    internal var startedActivities: ArrayList<Intent> = ArrayList()
+    open fun startActivity(intent: Intent) { startedActivities.add(intent) }
+    open fun startActivity(intent: Intent, options: Bundle?) { startedActivities.add(intent) }
     internal val sentBroadcasts = ArrayList<Intent>()
     fun sendBroadcast(intent: Intent) { sentBroadcasts.add(intent) }
     fun sendBroadcast(intent: Intent, receiverPermission: String?) { sentBroadcasts.add(intent) }
@@ -542,8 +550,12 @@ open class ContextWrapper(base: Context?) : Context(base) {
 open class ContentResolver {
     private val observers = ArrayList<android.database.ContentObserver>()
     fun getPersistedUriPermissions(): MutableList<Any?> = ArrayList<Any?>()
-    fun notifyChange(uri: android.net.Uri?, observer: android.database.ContentObserver?) { }
-    fun notifyChange(uri: android.net.Uri?, observer: android.database.ContentObserver?, syncToNetwork: Boolean) { }
+    private var notifyChangeCount: Int = 0
+    private var lastNotifiedUri: android.net.Uri? = null
+    fun notifyChange(uri: android.net.Uri?, observer: android.database.ContentObserver?) { notifyChangeCount++; lastNotifiedUri = uri }
+    fun notifyChange(uri: android.net.Uri?, observer: android.database.ContentObserver?, syncToNetwork: Boolean) { notifyChangeCount++; lastNotifiedUri = uri }
+    fun getNotifyChangeCount(): Int = notifyChangeCount
+    fun getLastNotifiedUri(): android.net.Uri? = lastNotifiedUri
     fun applyBatch(authority: String?, operations: ArrayList<android.content.ContentProviderOperation>?): Array<android.content.ContentProviderResult> {
         val ops = operations ?: return emptyArray()
         val out = Array<android.content.ContentProviderResult>(ops.size) { android.content.ContentProviderResult() }
@@ -588,8 +600,16 @@ open class ContentResolver {
         val p = android.content.ContentProvider.lookup(uri) ?: return 0
         return try { p.delete(uri!!, where, selectionArgs) } catch (e: Throwable) { 0 }
     }
-    fun call(uri: android.net.Uri?, method: String?, arg: String?, extras: android.os.Bundle?): android.os.Bundle? = null
-    fun call(authority: String?, method: String?, arg: String?, extras: android.os.Bundle?): android.os.Bundle? = null
+    private var lastCallMethod: String? = null
+    private var lastCallArg: String? = null
+    private var lastCallExtras: android.os.Bundle? = null
+    private var callCount: Int = 0
+    fun call(uri: android.net.Uri?, method: String?, arg: String?, extras: android.os.Bundle?): android.os.Bundle? { lastCallMethod = method; lastCallArg = arg; lastCallExtras = extras; callCount++; return null }
+    fun call(authority: String?, method: String?, arg: String?, extras: android.os.Bundle?): android.os.Bundle? { lastCallMethod = method; lastCallArg = arg; lastCallExtras = extras; callCount++; return null }
+    fun getLastCallMethod(): String? = lastCallMethod
+    fun getLastCallArg(): String? = lastCallArg
+    fun getLastCallExtras(): android.os.Bundle? = lastCallExtras
+    fun getCallCount(): Int = callCount
 }
 
 

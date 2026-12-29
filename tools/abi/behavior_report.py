@@ -64,7 +64,12 @@ HOOK_PREFIXES = ("onViewAdded", "onViewRemoved", "onVisibilityChanged", "onFinis
                  "onGetContentRect(", "onDestroyActionMode(",
                  # Kotlin interface DefaultImpls forwarders for the callbacks above
                  "DefaultImpls;.", "lockCanvas(", "lockHardwareCanvas(", "unlockCanvasAndPost(",
-                 "isCreating(", "removeCallback(")
+                 "isCreating(", "removeCallback(",
+                 # ContentProvider overridable CRUD defaults (base returns null/0)
+                 "delete(", "getType(", "insert(", "query(", "update(",
+                 # ComponentCallbacks / PackageInstaller.SessionCallback hooks
+                 "onLowMemory(", "onTrimMemory(", "onActiveChanged(", "onBadgingChanged(",
+                 "onCreated(", "onProgressChanged(")
 
 
 def is_hook(key):
