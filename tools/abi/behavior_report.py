@@ -95,7 +95,13 @@ HOOK_PREFIXES = ("onViewAdded", "onViewRemoved", "onVisibilityChanged", "onFinis
                  "create(", "entryRemoved(", "sizeOf(",
                  # Transition listener callbacks
                  "onTransitionStart(", "onTransitionEnd(", "onTransitionCancel(",
-                 "onTransitionPause(", "onTransitionResume(")
+                 "onTransitionPause(", "onTransitionResume(",
+                 # MediaSession.Callback overridable callbacks
+                 "onCommand(", "onCustomAction(", "onFastForward(", "onMediaButtonEvent(",
+                 "onPause(", "onPlay(", "onPlayFromMediaId(", "onPlayFromSearch(", "onPlayFromUri(",
+                 "onPrepare(", "onPrepareFromMediaId(", "onPrepareFromSearch(", "onPrepareFromUri(",
+                 "onRewind(", "onSeekTo(", "onSetPlaybackSpeed(", "onSetRating(",
+                 "onSkipToNext(", "onSkipToPrevious(", "onStop(")
 
 
 def is_hook(key):

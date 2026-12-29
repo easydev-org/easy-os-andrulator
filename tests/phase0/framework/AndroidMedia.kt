@@ -45,11 +45,20 @@ open class RingtoneManager(private val context: Context?) {
         }
         @JvmStatic fun getRingtone(context: Context?, ringtoneUri: Uri?): Ringtone = Ringtone(ringtoneUri)
         @JvmStatic fun getActualDefaultRingtoneUri(context: Context?, type: Int): Uri? = defaultUriFor(type)
-        @JvmStatic fun setActualDefaultRingtoneUri(context: Context?, type: Int, ringtoneUri: Uri?) { }
-        @JvmStatic fun isDefault(ringtoneUri: Uri?): Boolean = false
+        private val defaultUris: HashMap<Int, Uri?> = HashMap()
+        private val hapticUris: HashSet<String> = HashSet()
+        @JvmStatic fun setActualDefaultRingtoneUri(context: Context?, type: Int, ringtoneUri: Uri?) { defaultUris[type] = ringtoneUri }
+        @JvmStatic fun isDefault(ringtoneUri: Uri?): Boolean {
+            if (ringtoneUri == null) return false
+            val s = ringtoneUri.toString()
+            if (s.startsWith("content://settings/system/")) return true
+            for (v in defaultUris.values) if (v?.toString() == s) return true
+            return false
+        }
         @JvmStatic fun getDefaultType(ringtoneUri: Uri?): Int = TYPE_RINGTONE
-        @JvmStatic fun hasHapticChannels(ringtoneUri: Uri?): Boolean = false
-        @JvmStatic fun getValidRingtoneUri(context: Context?): Uri? = null
+        @JvmStatic fun hasHapticChannels(ringtoneUri: Uri?): Boolean = ringtoneUri != null && hapticUris.contains(ringtoneUri.toString())
+        fun setHapticChannelsForTest(uri: Uri?, has: Boolean) { if (uri != null) { if (has) hapticUris.add(uri.toString()) else hapticUris.remove(uri.toString()) } }
+        @JvmStatic fun getValidRingtoneUri(context: Context?): Uri? = defaultUriFor(TYPE_RINGTONE)
     }
 }
 

@@ -11,7 +11,20 @@ open class MediaMetadata {
     fun keySet(): MutableSet<String> = values.keys
     fun size(): Int = values.size
     fun describeContents(): Int = 0
-    fun writeToParcel(dest: android.os.Parcel?, flags: Int) { }
+    fun writeToParcel(dest: android.os.Parcel?, flags: Int) {
+        if (dest == null) return
+        dest.writeInt(values.size)
+        for ((k, v) in values) {
+            dest.writeString(k)
+            when (v) {
+                is CharSequence -> dest.writeString(v.toString())
+                is Long -> dest.writeLong(v)
+                is Int -> dest.writeInt(v)
+                is android.graphics.Bitmap -> dest.writeValue(v)
+                else -> dest.writeValue(v)
+            }
+        }
+    }
     open class Builder {
         private val md = MediaMetadata()
         constructor()
@@ -51,7 +64,16 @@ open class Rating {
     fun isThumbUp(): Boolean = style == RATING_THUMB_UP_DOWN && thumbUp
     fun getPercentRating(): Int = percent
     fun describeContents(): Int = 0
-    fun writeToParcel(dest: android.os.Parcel?, flags: Int) { }
+    fun writeToParcel(dest: android.os.Parcel?, flags: Int) {
+        if (dest == null) return
+        dest.writeInt(style)
+        when (style) {
+            RATING_HEART -> dest.writeInt(if (heart) 1 else 0)
+            RATING_THUMB_UP_DOWN -> dest.writeInt(if (thumbUp) 1 else 0)
+            RATING_PERCENTAGE -> dest.writeInt(percent)
+            else -> dest.writeFloat(starRating)
+        }
+    }
     companion object {
         @JvmStatic fun newHeartRating(hasHeart: Boolean): Rating = Rating(RATING_HEART).also { it.heart = hasHeart }
         @JvmStatic fun newThumbRating(thumbUp: Boolean): Rating = Rating(RATING_THUMB_UP_DOWN).also { it.thumbUp = thumbUp }

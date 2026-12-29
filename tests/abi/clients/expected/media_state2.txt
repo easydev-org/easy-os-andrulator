@@ -1,0 +1,9 @@
+session.state=true
+controls=1,1,500
+controller.state=true token=true
+token.eq=true
+parcel.size=206
+ring.isDefault=true,false
+ring.isDefault2=true
+ring.haptic=false valid=true
+END
