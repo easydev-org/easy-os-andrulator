@@ -205,30 +205,41 @@ open class WindowInsets {
     protected var sysRight: Int = 0
     protected var sysBottom: Int = 0
     protected var consumedFlag: Boolean = false
+    protected var displayCutoutValue: android.view.DisplayCutout? = null
+    protected var stableLeft: Int = 0
+    protected var stableTop: Int = 0
+    protected var stableRight: Int = 0
+    protected var stableBottom: Int = 0
+    protected var roundValue: Boolean = false
+    protected var visibleTypes: Int = 0
     constructor() { }
     constructor(landroidviewwindowinsets: android.view.WindowInsets) {
         sysLeft = landroidviewwindowinsets.sysLeft; sysTop = landroidviewwindowinsets.sysTop
         sysRight = landroidviewwindowinsets.sysRight; sysBottom = landroidviewwindowinsets.sysBottom
         consumedFlag = landroidviewwindowinsets.consumedFlag
+        displayCutoutValue = landroidviewwindowinsets.displayCutoutValue
+        stableLeft = landroidviewwindowinsets.stableLeft; stableTop = landroidviewwindowinsets.stableTop
+        stableRight = landroidviewwindowinsets.stableRight; stableBottom = landroidviewwindowinsets.stableBottom
+        roundValue = landroidviewwindowinsets.roundValue; visibleTypes = landroidviewwindowinsets.visibleTypes
     }
     open fun consumeDisplayCutout(): android.view.WindowInsets { consumedFlag = true; return this }
     open fun consumeStableInsets(): android.view.WindowInsets { consumedFlag = true; return this }
     open fun consumeSystemWindowInsets(): android.view.WindowInsets { consumedFlag = true; return this }
-    open fun getDisplayCutout(): android.view.DisplayCutout? = null
+    open fun getDisplayCutout(): android.view.DisplayCutout? = displayCutoutValue
     open fun getInsets(i: Int): android.graphics.Insets = android.graphics.Insets.of(sysLeft, sysTop, sysRight, sysBottom)
     open fun getInsetsIgnoringVisibility(i: Int): android.graphics.Insets = getInsets(i)
     open fun getMandatorySystemGestureInsets(): android.graphics.Insets = android.graphics.Insets.NONE
-    open fun getStableInsetBottom(): Int = 0
-    open fun getStableInsetLeft(): Int = 0
-    open fun getStableInsetRight(): Int = 0
-    open fun getStableInsetTop(): Int = 0
+    open fun getStableInsetBottom(): Int = stableBottom
+    open fun getStableInsetLeft(): Int = stableLeft
+    open fun getStableInsetRight(): Int = stableRight
+    open fun getStableInsetTop(): Int = stableTop
     open fun getSystemGestureInsets(): android.graphics.Insets = android.graphics.Insets.NONE
     open fun getSystemWindowInsetBottom(): Int = sysBottom
     open fun getSystemWindowInsetLeft(): Int = sysLeft
     open fun getSystemWindowInsetRight(): Int = sysRight
     open fun getSystemWindowInsetTop(): Int = sysTop
     open fun getSystemWindowInsets(): android.graphics.Rect = android.graphics.Rect(sysLeft, sysTop, sysRight, sysBottom)
-    open fun getStableInsets(): android.graphics.Rect = android.graphics.Rect(0, 0, 0, 0)
+    open fun getStableInsets(): android.graphics.Rect = android.graphics.Rect(stableLeft, stableTop, stableRight, stableBottom)
     open fun getTappableElementInsets(): android.graphics.Insets = android.graphics.Insets.NONE
     open fun getBoundingRects(i: Int): MutableList<android.graphics.Rect> = java.util.ArrayList<android.graphics.Rect>()
     open fun getBoundingRectsIgnoringVisibility(i: Int): MutableList<android.graphics.Rect> = java.util.ArrayList<android.graphics.Rect>()
@@ -238,8 +249,8 @@ open class WindowInsets {
         return c
     }
     open fun isConsumed(): Boolean = consumedFlag
-    open fun isRound(): Boolean = false
-    open fun isVisible(i: Int): Boolean = false
+    open fun isRound(): Boolean = roundValue
+    open fun isVisible(type: Int): Boolean = (visibleTypes and type) != 0
     open fun replaceSystemWindowInsets(i: Int, i2: Int, i3: Int, i4: Int): android.view.WindowInsets {
         val c = WindowInsets(this)
         c.sysLeft = i; c.sysTop = i2; c.sysRight = i3; c.sysBottom = i4
@@ -261,15 +272,15 @@ open class WindowInsets {
         constructor()
         constructor(landroidviewwindowinsets: android.view.WindowInsets) { w.sysLeft = landroidviewwindowinsets.sysLeft; w.sysTop = landroidviewwindowinsets.sysTop; w.sysRight = landroidviewwindowinsets.sysRight; w.sysBottom = landroidviewwindowinsets.sysBottom }
         open fun build(): android.view.WindowInsets = w
-        open fun setDisplayCutout(landroidviewdisplaycutout: android.view.DisplayCutout?): android.view.WindowInsets.Builder = this
-        open fun setInsets(i: Int, landroidgraphicsinsets: android.graphics.Insets): android.view.WindowInsets.Builder = this
-        open fun setInsetsIgnoringVisibility(i: Int, landroidgraphicsinsets: android.graphics.Insets): android.view.WindowInsets.Builder = this
-        open fun setMandatorySystemGestureInsets(landroidgraphicsinsets: android.graphics.Insets): android.view.WindowInsets.Builder = this
-        open fun setStableInsets(landroidgraphicsinsets: android.graphics.Insets): android.view.WindowInsets.Builder = this
-        open fun setSystemGestureInsets(landroidgraphicsinsets: android.graphics.Insets): android.view.WindowInsets.Builder = this
-        open fun setSystemWindowInsets(landroidgraphicsinsets: android.graphics.Insets): android.view.WindowInsets.Builder = this
-        open fun setTappableElementInsets(landroidgraphicsinsets: android.graphics.Insets): android.view.WindowInsets.Builder = this
-        open fun setVisible(i: Int, z: Boolean): android.view.WindowInsets.Builder = this
+        open fun setDisplayCutout(landroidviewdisplaycutout: android.view.DisplayCutout?): android.view.WindowInsets.Builder { w.displayCutoutValue = landroidviewdisplaycutout; return this }
+        open fun setInsets(type: Int, insets: android.graphics.Insets): android.view.WindowInsets.Builder { if (type == 1) { w.sysLeft = insets.left; w.sysTop = insets.top; w.sysRight = insets.right; w.sysBottom = insets.bottom }; return this }
+        open fun setInsetsIgnoringVisibility(type: Int, insets: android.graphics.Insets): android.view.WindowInsets.Builder = setInsets(type, insets)
+        open fun setMandatorySystemGestureInsets(insets: android.graphics.Insets): android.view.WindowInsets.Builder = this
+        open fun setStableInsets(insets: android.graphics.Insets): android.view.WindowInsets.Builder { w.stableLeft = insets.left; w.stableTop = insets.top; w.stableRight = insets.right; w.stableBottom = insets.bottom; return this }
+        open fun setSystemGestureInsets(insets: android.graphics.Insets): android.view.WindowInsets.Builder = this
+        open fun setSystemWindowInsets(insets: android.graphics.Insets): android.view.WindowInsets.Builder { w.sysLeft = insets.left; w.sysTop = insets.top; w.sysRight = insets.right; w.sysBottom = insets.bottom; return this }
+        open fun setTappableElementInsets(insets: android.graphics.Insets): android.view.WindowInsets.Builder = this
+        open fun setVisible(type: Int, visible: Boolean): android.view.WindowInsets.Builder { if (visible) w.visibleTypes = w.visibleTypes or type else w.visibleTypes = w.visibleTypes and type.inv(); return this }
     }
 
     open class Type {
@@ -314,18 +325,27 @@ open class WindowInsetsAnimationControlListener {
 }
 
 open class WindowInsetsAnimationController {
+    private var currentInsets: android.graphics.Insets = android.graphics.Insets.NONE
+    private var hiddenInsets: android.graphics.Insets = android.graphics.Insets.NONE
+    private var shownInsets: android.graphics.Insets = android.graphics.Insets.NONE
+    private var currentAlpha: Float = 0f
+    private var currentFraction: Float = 0f
+    private var typesValue: Int = 0
+    private var finishedValue: Boolean = false
+    private var cancelledValue: Boolean = false
+    private var readyValue: Boolean = true
     constructor()
-    open fun finish(z: Boolean): Unit { }
-    open fun getCurrentAlpha(): Float = 0f
-    open fun getCurrentFraction(): Float = 0f
-    open fun getCurrentInsets(): android.graphics.Insets = Stub.make("Landroid/graphics/Insets;", 2) as android.graphics.Insets
-    open fun getHiddenStateInsets(): android.graphics.Insets = Stub.make("Landroid/graphics/Insets;", 2) as android.graphics.Insets
-    open fun getShownStateInsets(): android.graphics.Insets = Stub.make("Landroid/graphics/Insets;", 2) as android.graphics.Insets
-    open fun getTypes(): Int = 0
-    open fun isCancelled(): Boolean = false
-    open fun isFinished(): Boolean = false
-    open fun isReady(): Boolean = false
-    open fun setInsetsAndAlpha(landroidgraphicsinsets: android.graphics.Insets, f: Float, f2: Float): Unit { }
+    open fun finish(z: Boolean) { finishedValue = true; if (!z) cancelledValue = true }
+    open fun getCurrentAlpha(): Float = currentAlpha
+    open fun getCurrentFraction(): Float = currentFraction
+    open fun getCurrentInsets(): android.graphics.Insets = currentInsets
+    open fun getHiddenStateInsets(): android.graphics.Insets = hiddenInsets
+    open fun getShownStateInsets(): android.graphics.Insets = shownInsets
+    open fun getTypes(): Int = typesValue
+    open fun isCancelled(): Boolean = cancelledValue
+    open fun isFinished(): Boolean = finishedValue
+    open fun isReady(): Boolean = readyValue
+    open fun setInsetsAndAlpha(insets: android.graphics.Insets, alpha: Float, fraction: Float) { currentInsets = insets; currentAlpha = alpha; currentFraction = fraction }
 }
 
 open class WindowInsetsController {

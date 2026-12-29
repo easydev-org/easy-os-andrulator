@@ -171,5 +171,25 @@ fun main() {
     val tv2 = android.widget.TextView(ctx)
     tv2.setText("hello")
     println("tv2.text=" + tv2.getText() + " len=" + tv2.length())
+    // WindowInsets + accessibility window/manager
+    val wi = android.view.WindowInsets.Builder()
+        .setSystemWindowInsets(android.graphics.Insets.of(1, 2, 3, 4))
+        .setStableInsets(android.graphics.Insets.of(5, 6, 7, 8))
+        .setVisible(android.view.WindowInsets.Type.statusBars(), true)
+        .build()
+    println("insets=" + wi.getSystemWindowInsetLeft() + "," + wi.getSystemWindowInsetTop() + "," + wi.getStableInsetLeft() + "," + wi.getStableInsetBottom() + " visible=" + wi.isVisible(1) + " round=" + wi.isRound())
+    val item = android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder()
+        .setRowIndex(2).setRowSpan(1).setColumnIndex(3).setColumnSpan(2).setHeading(true).setSelected(true).setRowTitle("r").build()
+    println("item=" + item.getRowIndex() + "," + item.getRowSpan() + "," + item.getColumnIndex() + "," + item.getColumnSpan() + "," + item.isHeading() + "," + item.isSelected() + "," + item.getRowTitle())
+    val app = android.app.Application()
+    val am = app.getSystemService("accessibility") as android.view.accessibility.AccessibilityManager
+    var stateChanged = false
+    am.addAccessibilityStateChangeListener(object : android.view.accessibility.AccessibilityManager.AccessibilityStateChangeListener {
+        override fun onAccessibilityStateChanged(enabled: Boolean) { stateChanged = true }
+    })
+    println("am.enabled=" + am.isEnabled() + " changed=" + stateChanged + " timeout=" + am.getRecommendedTimeoutMillis(500, 0))
+    val win = android.view.accessibility.AccessibilityWindowInfo.obtain()
+    val node2 = android.view.accessibility.AccessibilityNodeInfo.obtain()
+    println("win=" + win.getChildCount() + " active=" + win.isActive())
     println("END")
 }

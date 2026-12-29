@@ -38,27 +38,36 @@ open class AccessibilityEvent : android.view.accessibility.AccessibilityRecord {
 }
 
 open class AccessibilityManager {
-    constructor()
-    open fun addAccessibilityStateChangeListener(landroidviewaccessibilityaccessibilitymanageraccessibilitystatechangelistener: android.view.accessibility.AccessibilityManager.AccessibilityStateChangeListener): Boolean = false
-    open fun addTouchExplorationStateChangeListener(landroidviewaccessibilityaccessibilitymanagertouchexplorationstatechangelistener: android.view.accessibility.AccessibilityManager.TouchExplorationStateChangeListener): Boolean = false
-    open fun getEnabledAccessibilityServiceList(i: Int): MutableList<Any?> = Stub.make("Ljava/util/List;", 2) as MutableList<Any?>
-    open fun getInstalledAccessibilityServiceList(): MutableList<Any?> = Stub.make("Ljava/util/List;", 2) as MutableList<Any?>
-    open fun getRecommendedTimeoutMillis(i: Int, i2: Int): Int = 0
     private var enabledValue: Boolean = false
+    private var touchExplorationValue: Boolean = false
+    private var requestFromToolValue: Boolean = false
+    private val stateListeners = java.util.ArrayList<AccessibilityStateChangeListener>()
+    private val touchListeners = java.util.ArrayList<TouchExplorationStateChangeListener>()
+    private val sentEvents = java.util.ArrayList<android.view.accessibility.AccessibilityEvent>()
+    constructor()
+    open fun addAccessibilityStateChangeListener(listener: AccessibilityStateChangeListener?): Boolean { if (listener == null || stateListeners.contains(listener)) return false; stateListeners.add(listener); return true }
+    open fun addTouchExplorationStateChangeListener(listener: TouchExplorationStateChangeListener?): Boolean { if (listener == null || touchListeners.contains(listener)) return false; touchListeners.add(listener); return true }
+    open fun getEnabledAccessibilityServiceList(i: Int): MutableList<Any?> = ArrayList()
+    open fun getInstalledAccessibilityServiceList(): MutableList<Any?> = ArrayList()
+    open fun getRecommendedTimeoutMillis(originalTimeout: Int, uiContentFlags: Int): Int = originalTimeout
     open fun isEnabled(): Boolean = enabledValue
-    open fun setEnabled(enabled: Boolean) { enabledValue = enabled }
-    open fun isRequestFromAccessibilityTool(): Boolean = false
-    open fun isTouchExplorationEnabled(): Boolean = false
-    open fun removeAccessibilityStateChangeListener(landroidviewaccessibilityaccessibilitymanageraccessibilitystatechangelistener: android.view.accessibility.AccessibilityManager.AccessibilityStateChangeListener): Boolean = false
-    open fun removeTouchExplorationStateChangeListener(landroidviewaccessibilityaccessibilitymanagertouchexplorationstatechangelistener: android.view.accessibility.AccessibilityManager.TouchExplorationStateChangeListener): Boolean = false
-    open fun sendAccessibilityEvent(landroidviewaccessibilityaccessibilityevent: android.view.accessibility.AccessibilityEvent): Unit { }
+    open fun setEnabled(enabled: Boolean) { enabledValue = enabled; for (l in stateListeners) { try { l.onAccessibilityStateChanged(enabled) } catch (e: Throwable) { } } }
+    open fun isRequestFromAccessibilityTool(): Boolean = requestFromToolValue
+    open fun setRequestFromAccessibilityTool(v: Boolean) { requestFromToolValue = v }
+    open fun isTouchExplorationEnabled(): Boolean = touchExplorationValue
+    open fun setTouchExplorationEnabled(v: Boolean) { touchExplorationValue = v; for (l in touchListeners) { try { l.onTouchExplorationStateChanged(v) } catch (e: Throwable) { } } }
+    open fun removeAccessibilityStateChangeListener(listener: AccessibilityStateChangeListener?): Boolean = stateListeners.remove(listener)
+    open fun removeTouchExplorationStateChangeListener(listener: TouchExplorationStateChangeListener?): Boolean = touchListeners.remove(listener)
+    open fun sendAccessibilityEvent(event: android.view.accessibility.AccessibilityEvent?) { if (event != null && enabledValue) sentEvents.add(event) }
 
     open class AccessibilityStateChangeListener {
         constructor()
+        open fun onAccessibilityStateChanged(enabled: Boolean) { }
     }
 
     open class TouchExplorationStateChangeListener {
         constructor()
+        open fun onTouchExplorationStateChanged(enabled: Boolean) { }
     }
 }
 
@@ -344,31 +353,50 @@ open class AccessibilityNodeInfo {
     }
 
     open class CollectionItemInfo {
+        private var columnIndexValue: Int = 0
+        private var columnSpanValue: Int = 0
+        private var columnTitleValue: String = ""
+        private var rowIndexValue: Int = 0
+        private var rowSpanValue: Int = 0
+        private var rowTitleValue: String = ""
+        private var headingValue: Boolean = false
+        private var selectedValue: Boolean = false
         constructor()
-        open fun getColumnIndex(): Int = 0
-        open fun getColumnSpan(): Int = 0
-        open fun getColumnTitle(): String = ""
-        open fun getRowIndex(): Int = 0
-        open fun getRowSpan(): Int = 0
-        open fun getRowTitle(): String = ""
-        open fun isHeading(): Boolean = false
-        open fun isSelected(): Boolean = false
+        internal constructor(rowIndex: Int, rowSpan: Int, columnIndex: Int, columnSpan: Int, heading: Boolean, selected: Boolean) {
+            rowIndexValue = rowIndex; rowSpanValue = rowSpan; columnIndexValue = columnIndex; columnSpanValue = columnSpan
+            headingValue = heading; selectedValue = selected
+        }
+        open fun getColumnIndex(): Int = columnIndexValue
+        open fun getColumnSpan(): Int = columnSpanValue
+        open fun getColumnTitle(): String = columnTitleValue
+        open fun getRowIndex(): Int = rowIndexValue
+        open fun getRowSpan(): Int = rowSpanValue
+        open fun getRowTitle(): String = rowTitleValue
+        open fun isHeading(): Boolean = headingValue
+        open fun isSelected(): Boolean = selectedValue
         companion object {
-            @JvmStatic fun obtain(i: Int, i2: Int, i3: Int, i4: Int, z: Boolean): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$CollectionItemInfo;", 3) as android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo
-            @JvmStatic fun obtain(i: Int, i2: Int, i3: Int, i4: Int, z: Boolean, z2: Boolean): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$CollectionItemInfo;", 3) as android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo
+            @JvmStatic fun obtain(rowIndex: Int, rowSpan: Int, columnIndex: Int, columnSpan: Int, heading: Boolean): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo = CollectionItemInfo(rowIndex, rowSpan, columnIndex, columnSpan, heading, false)
+            @JvmStatic fun obtain(rowIndex: Int, rowSpan: Int, columnIndex: Int, columnSpan: Int, heading: Boolean, selected: Boolean): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo = CollectionItemInfo(rowIndex, rowSpan, columnIndex, columnSpan, heading, selected)
         }
 
         open class Builder {
+            private var rowIndex = 0; private var rowSpan = 0; private var columnIndex = 0; private var columnSpan = 0
+            private var heading = false; private var selected = false
+            private var rowTitle = ""; private var columnTitle = ""
             constructor()
-            open fun build(): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$CollectionItemInfo;", 2) as android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo
-            open fun setColumnIndex(i: Int): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$CollectionItemInfo\$Builder;", 2) as android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder
-            open fun setColumnSpan(i: Int): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$CollectionItemInfo\$Builder;", 2) as android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder
-            open fun setColumnTitle(ljavalangstring: String): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$CollectionItemInfo\$Builder;", 2) as android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder
-            open fun setHeading(z: Boolean): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$CollectionItemInfo\$Builder;", 2) as android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder
-            open fun setRowIndex(i: Int): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$CollectionItemInfo\$Builder;", 2) as android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder
-            open fun setRowSpan(i: Int): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$CollectionItemInfo\$Builder;", 2) as android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder
-            open fun setRowTitle(ljavalangstring: String): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$CollectionItemInfo\$Builder;", 2) as android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder
-            open fun setSelected(z: Boolean): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo\$CollectionItemInfo\$Builder;", 2) as android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder
+            open fun build(): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo {
+                val c = CollectionItemInfo(rowIndex, rowSpan, columnIndex, columnSpan, heading, selected)
+                c.rowTitleValue = rowTitle; c.columnTitleValue = columnTitle
+                return c
+            }
+            open fun setColumnIndex(i: Int): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder { columnIndex = i; return this }
+            open fun setColumnSpan(i: Int): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder { columnSpan = i; return this }
+            open fun setColumnTitle(s: String): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder { columnTitle = s; return this }
+            open fun setHeading(z: Boolean): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder { heading = z; return this }
+            open fun setRowIndex(i: Int): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder { rowIndex = i; return this }
+            open fun setRowSpan(i: Int): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder { rowSpan = i; return this }
+            open fun setRowTitle(s: String): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder { rowTitle = s; return this }
+            open fun setSelected(z: Boolean): android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo.Builder { selected = z; return this }
         }
     }
 
@@ -490,29 +518,44 @@ open class AccessibilityRecord {
 }
 
 open class AccessibilityWindowInfo {
+    private var bounds = android.graphics.Rect()
+    private var children = java.util.ArrayList<AccessibilityWindowInfo>()
+    private var displayIdValue: Int = 0
+    private var idValue: Int = 0
+    private var layerValue: Int = 0
+    private var titleValue: CharSequence? = null
+    private var transitionTimeMillisValue: Long = 0L
+    private var typeValue: Int = 0
+    private var accessibilityFocusedValue: Boolean = false
+    private var activeValue: Boolean = false
+    private var focusedValue: Boolean = false
+    private var pictureInPictureValue: Boolean = false
+    private var anchorNode: android.view.accessibility.AccessibilityNodeInfo? = null
+    private var rootNode: android.view.accessibility.AccessibilityNodeInfo? = null
+    private var parentWindow: AccessibilityWindowInfo? = null
     constructor()
-    open fun getAnchor(): android.view.accessibility.AccessibilityNodeInfo = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo;", 2) as android.view.accessibility.AccessibilityNodeInfo
-    open fun getBoundsInScreen(landroidgraphicsrect: android.graphics.Rect): Unit { }
-    open fun getChild(i: Int): android.view.accessibility.AccessibilityWindowInfo = Stub.make("Landroid/view/accessibility/AccessibilityWindowInfo;", 2) as android.view.accessibility.AccessibilityWindowInfo
-    open fun getChildCount(): Int = 0
-    open fun getDisplayId(): Int = 0
-    open fun getId(): Int = 0
-    open fun getLayer(): Int = 0
-    open fun getLocales(): android.os.LocaleList = Stub.make("Landroid/os/LocaleList;", 2) as android.os.LocaleList
-    open fun getParent(): android.view.accessibility.AccessibilityWindowInfo = Stub.make("Landroid/view/accessibility/AccessibilityWindowInfo;", 2) as android.view.accessibility.AccessibilityWindowInfo
-    open fun getRegionInScreen(landroidgraphicsregion: android.graphics.Region): Unit { }
-    open fun getRoot(): android.view.accessibility.AccessibilityNodeInfo = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo;", 2) as android.view.accessibility.AccessibilityNodeInfo
-    open fun getRoot(i: Int): android.view.accessibility.AccessibilityNodeInfo = Stub.make("Landroid/view/accessibility/AccessibilityNodeInfo;", 2) as android.view.accessibility.AccessibilityNodeInfo
-    open fun getTitle(): CharSequence = Stub.make("Ljava/lang/CharSequence;", 2) as CharSequence
-    open fun getTransitionTimeMillis(): Long = 0L
-    open fun getType(): Int = 0
-    open fun isAccessibilityFocused(): Boolean = false
-    open fun isActive(): Boolean = false
-    open fun isFocused(): Boolean = false
-    open fun isInPictureInPictureMode(): Boolean = false
+    open fun getAnchor(): android.view.accessibility.AccessibilityNodeInfo? = anchorNode
+    open fun getBoundsInScreen(outBounds: android.graphics.Rect) { outBounds.set(bounds) }
+    open fun getChild(index: Int): AccessibilityWindowInfo? = if (index in 0 until children.size) children[index] else null
+    open fun getChildCount(): Int = children.size
+    open fun getDisplayId(): Int = displayIdValue
+    open fun getId(): Int = idValue
+    open fun getLayer(): Int = layerValue
+    open fun getLocales(): android.os.LocaleList = android.os.LocaleList.getDefault()
+    open fun getParent(): AccessibilityWindowInfo? = parentWindow
+    open fun getRegionInScreen(outRegion: android.graphics.Region) { outRegion.set(bounds) }
+    open fun getRoot(): android.view.accessibility.AccessibilityNodeInfo? = rootNode
+    open fun getRoot(virtualDescendantId: Int): android.view.accessibility.AccessibilityNodeInfo? = rootNode
+    open fun getTitle(): CharSequence? = titleValue
+    open fun getTransitionTimeMillis(): Long = transitionTimeMillisValue
+    open fun getType(): Int = typeValue
+    open fun isAccessibilityFocused(): Boolean = accessibilityFocusedValue
+    open fun isActive(): Boolean = activeValue
+    open fun isFocused(): Boolean = focusedValue
+    open fun isInPictureInPictureMode(): Boolean = pictureInPictureValue
     companion object {
-        @JvmStatic fun obtain(): android.view.accessibility.AccessibilityWindowInfo = Stub.make("Landroid/view/accessibility/AccessibilityWindowInfo;", 3) as android.view.accessibility.AccessibilityWindowInfo
-        @JvmStatic fun obtain(landroidviewaccessibilityaccessibilitywindowinfo: android.view.accessibility.AccessibilityWindowInfo): android.view.accessibility.AccessibilityWindowInfo = Stub.make("Landroid/view/accessibility/AccessibilityWindowInfo;", 3) as android.view.accessibility.AccessibilityWindowInfo
+        @JvmStatic fun obtain(): android.view.accessibility.AccessibilityWindowInfo = AccessibilityWindowInfo()
+        @JvmStatic fun obtain(other: android.view.accessibility.AccessibilityWindowInfo?): android.view.accessibility.AccessibilityWindowInfo = AccessibilityWindowInfo()
     }
 }
 

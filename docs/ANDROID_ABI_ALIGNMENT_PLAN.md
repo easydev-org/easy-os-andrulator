@@ -412,3 +412,11 @@ ABI surface 完成后，补充“行为可见性”和“交互场景回归”�
 - **新增 ABI 行为客户端** `tests/abi/clients/widgets_state.kt`（21st client）：覆盖上述 View/Widget/Window/WebKit/Media/Camera/Location/Accessibility 状态断言，输出 golden `expected/widgets_state.txt`。
 - **总体框架实现覆盖率 80.83% → 85.85%**（real=8861 shallow=1460）；behavior shallow 190 → **152**，stub=0。
 - **门禁**：surface 100%、**21/21 ABI clients**、COVERAGE_GATE_PASS、BEHAVIOR_GATE_PASS、PERF_GATE_PASS、SCENARIO_GATE_PASS。
+
+
+## S12 — P2/P6 收尾：accessibility/insets 与客户端断言（2026-12-29）
+
+- **android/view 88.3% → 90.1%**：AccessibilityManager 监听/事件/超时、AccessibilityNodeInfo.CollectionItemInfo 全字段与 Builder、AccessibilityWindowInfo 状态、WindowInsets 稳定边/可见性/Builder、WindowInsetsAnimationController 状态。
+- **新增客户端断言**：`widgets_state` 增加 WindowInsets/CollectionItemInfo/AccessibilityManager/AccessibilityWindowInfo 输出（golden 更新）。
+- **总体框架实现覆盖率 85.85% → 86.26%**（real=8921 shallow=1421）；behavior shallow 152 → **151**，stub=0。
+- **门禁**：surface 100%、21/21 ABI clients、COVERAGE_GATE_PASS、BEHAVIOR_GATE_PASS、PERF_GATE_PASS、SCENARIO_GATE_PASS。

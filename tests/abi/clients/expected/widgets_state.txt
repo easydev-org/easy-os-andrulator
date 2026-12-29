@@ -39,4 +39,8 @@ v2.a11y=2 delegate=true
 vg.flags=true,true
 vg.child=1
 tv2.text=hello len=5
+insets=1,2,5,8 visible=true round=false
+item=2,1,3,2,true,true,r
+am.enabled=false changed=false timeout=500
+win=0 active=false
 END
