@@ -204,8 +204,9 @@
 **门禁总入口**：`bash tests/modern_android/run_all.sh`（已接入 `check_symbols.sh --all`）。2026-12-30 状态：
 A0/A1/A2/A3+A9 已过专用探针（`A0_ELF_PASS`/`A0_REAL_SO_PASS`/`A1_BIONIC_PASS`/`A2_JNI_PASS`/`A3_STORAGE_PASS`），
 A4（phase16_layout/phase15_autostub）、A7（phase10_text）、A8（phase17_net）复用既有 host 门禁 PASS；
-A5/A6/A10/A11/A12 待建专用探针（框架类已存在：PackageManager/Intent、BitmapFactory/Canvas、MediaPlayer、
-没有 Flutter/RN APK 在语料中）。
+A5/A6/A10 专用探针 `tests/modern_android/framework/run.sh` → `A5_A6_A10_PASS`（PackageManager/Intent resolve、
+BitmapFactory 4x2 PNG 解码像素/bounds、Canvas、MediaPlayer 状态机、14/14 getSystemService）。
+剩余待建：A6 EGL/GLES GPU 路径、A10 音频/视频解码后端、A11 Flutter/RN（语料中无 Flutter/RN APK）、A12 签名/split APK。
 
 **每条流的全局验收**（全部满足才算完成）：
 1. `tests/modern_android/<stream>/run.sh` 探针通过并打印 `A<n>_..._PASS`；

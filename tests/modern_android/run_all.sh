@@ -14,7 +14,7 @@ cd "$ROOT"
 fail=0
 run() { # name script
   local name="$1" script="$2" out
-  out="$(timeout 300 bash "$script" 2>&1 | grep -E '[A-Z][0-9]_[A-Z_]+_PASS|PHASE[0-9]+_HOST_PASS' | tail -1)"
+  out="$(timeout 300 bash "$script" 2>&1 | grep -E '[A-Z][0-9](_[A-Z0-9]+)*_PASS|PHASE[0-9]+_HOST_PASS' | tail -1)"
   if [ -n "$out" ]; then echo "A-stream $name  $out"; else echo "A-stream $name  FAIL"; fail=1; fi
 }
 run "A0 ELF64 loader"        "$HERE/elf/run.sh"
@@ -24,6 +24,7 @@ run "A3/A9 storage persist"  "$HERE/storage/run.sh"
 run "A4 UI/lifecycle"        "tests/phase16_layout/run_host.sh"
 run "A4 layout-inflate"      "tests/phase15_autostub/run_host.sh"
 run "A7 text (TrueType)"     "tests/phase10_text/run_host.sh"
+run "A5/A6/A10 framework"    "$HERE/framework/run.sh"
 run "A8 net/TLS"             "tests/phase17_net/run_host.sh"
-echo "--- pending streams (framework exists, no dedicated gate yet): A5 PM/Intent deep, A6 graphics/EGL, A10 media, A11 Flutter/RN, A12 signing/split"
+echo "--- pending streams (framework exists, no dedicated gate yet): A6 EGL/GLES GPU path, A10 audio/video decode, A11 Flutter/RN (no APK in corpus), A12 signing/split APK"
 if [ "$fail" -eq 0 ]; then echo "MODERN_ANDROID_STREAMS_PASS"; else echo "MODERN_ANDROID_STREAMS_FAIL"; exit 1; fi

@@ -265,9 +265,11 @@ class PackageManager(private val context: Context?) {
     fun resolveActivity(intent: Intent, flags: Int): ResolveInfo? {
         val c = intent.getComponent()?.flattenToString()
         if (c != null) {
-            val pkg = intent.getPackage()
+            // ComponentName.flattenToString() is "pkg/pkg.Cls" (or "pkg/.Cls"); accept both forms.
+            val pkg = intent.getPackage() ?: c.substringBefore('/')
             if (pkg != null) {
-                val cls = if (c.startsWith(pkg + ".") || c.contains('.')) c else pkg + "." + c
+                val rawCls = c.substringAfter('/')
+                val cls = if (rawCls.startsWith(".")) pkg + rawCls else if (c.startsWith(pkg + "/")) rawCls else if (c.startsWith(pkg + ".")) c else pkg + "." + c
                 val r = recordFor(pkg)
                 if (r != null && r.activities.contains(cls)) return ResolveInfo(ActivityInfo(cls, pkg), null)
                 return null

@@ -2101,3 +2101,16 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
   - `apkrun` installs a `debug_hook` so VM/JNI diagnostics reach stderr before an abort.
 - Result: Nextcloud boots with `libconscrypt_jni.so` really loaded (367 natives registered via
   RegisterNatives) and **`MOCK_LOGIN_PASS`** again (`fb_hash=d755a06580df6d4c`, `file_texts=2`, `propfinds=3`).
+
+
+## A5/A6/A10 framework probe (2026-12-30)
+
+- New `tests/modern_android/framework/` probe APK (Kotlin, `app.fwprobe`): PackageManager/Intent
+  (`getPackageInfo`, `getApplicationInfo`, `getLaunchIntentForPackage`, `resolveActivity`,
+  `queryIntentActivities`, `getActivities`), BitmapFactory (`decodeByteArray` of an inline 4x2 PNG
+  with stored-deflate zlib, pixel checks `ffff0000`/`ff00ff00`, `inJustDecodeBounds` 4x2),
+  `Bitmap.createBitmap` + Canvas draw, MediaPlayer state machine (prepared callback, start/pause/stop,
+  seekTo, looping) and 14/14 `getSystemService` names → **`A5_A6_A10_PASS`**.
+- Fixed `PackageManager.resolveActivity` to parse `ComponentName.flattenToString()` in both
+  `pkg/pkg.Cls` and `pkg/.Cls` forms (previously returned null for its own `getLaunchIntentForPackage`).
+- Wired into `tests/modern_android/run_all.sh` (also in `check_symbols.sh --all`).
