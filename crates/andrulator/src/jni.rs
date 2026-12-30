@@ -1156,8 +1156,23 @@ unsafe fn call_variadic_vm(vm: &mut Vm, recv: Ref, key: &str, regs: &[u64; 6]) -
     let sig = jni_sig_of(key);
     let av = vals_from_regs(&sig, regs);
     let cls = vm.class_of(recv).map(String::from).unwrap_or_default();
-    if key.starts_with("handlePlatformMessage(") {
-        if let Some(Val::Ref(r)) = av.get(0) { let ch = vm.str_of(*r).map(String::from).unwrap_or_default(); vm.debug_log(&format!("[jni] PLATFORM CHANNEL {:?}", ch)); }
+    if key.starts_with("handlePlatformMessage(") || key.starts_with("handlePlatformMessageResponse(") {
+        let mut ch = String::new();
+        let mut head: Vec<u8> = Vec::new();
+        for (i, a) in av.iter().enumerate() {
+            match a {
+                Val::Ref(r) if i == 0 && key.starts_with("handlePlatformMessage(") => { ch = vm.str_of(*r).map(String::from).unwrap_or_default(); }
+                Val::Ref(r) if *r != 0 => {
+                    if let Ok(Val::Ref(arr)) = vm.get_instance_field(*r, "hb") {
+                        if let Ok(o) = vm.obj(arr) { if let crate::vm::ObjData::Array(v) = &o.data { head = v.iter().take(48).map(|x| (x.as_int() & 0xff) as u8).collect(); } }
+                    }
+                }
+                Val::Int(v) => head.extend_from_slice(&v.to_le_bytes()),
+                Val::Long(v) => head.extend_from_slice(&v.to_le_bytes()),
+                _ => {}
+            }
+        }
+        vm.debug_log(&format!("[jni] DART->JAVA {} ch={:?} bytes={:02x?}", key, ch, &head[..head.len().min(40)]));
     }
     match vm.invoke_virtual(recv, key, &av) {
         Ok(v) => v,
