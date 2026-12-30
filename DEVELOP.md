@@ -9,7 +9,7 @@
 
 ## Host gates
 
-    bash tests/modern_android/run_all.sh                  # 28 stream gates
+    bash tests/modern_android/run_all.sh                  # 27 stream gates
     python3 tools/abi/scenario_scan.py check "$ANDR_CORPUS"/*.apk
     python3 tools/abi/behavior_report.py check "$ANDR_CORPUS"
     python3 tools/abi/coverage_trend.py check

@@ -177,7 +177,7 @@ resource and resolves manifest theme attributes on host and QEMU/KVM easyos
 
 ### Modern Android streams (A0–A12 gates)
 
-`tests/modern_android/run_all.sh` runs 28 stream gates on the host: real GPU
+`tests/modern_android/run_all.sh` runs 27 stream gates on the host: real GPU
 EGL/GLES (`ANDR_GL_REAL=1`, `andrebionic::gles_real`, NVIDIA A800 headless
 surfaceless EGL + GLES 3.2), Vulkan (headless probe + APK symbol table via
 `andrebionic::vulkan_min`), the GLES software rasteriser with a 10-probe GLSL

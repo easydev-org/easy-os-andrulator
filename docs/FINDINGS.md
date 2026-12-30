@@ -2612,7 +2612,7 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
   (prints `gpu_readback WxH at (x,y) lit=N`).
 - `ANDR_GL_READBACK_TEST=1` self-test (gles_real clear 0.2,0.4,0.6,1 -> read 64x64 -> host pixels)
   prints `gpu_readback 64x64 at (0,0) lit=4096 px0=(51,102,153) ... GL_READBACK_TEST pass`;
-  gate tests/modern_android/gles_real/run_readback.sh -> A6_GLES_READBACK_PASS (run_all 26 items).
+  gate tests/modern_android/gles_real/run_readback.sh -> A6_GLES_READBACK_PASS (run_all 27 items).
 
 
 ## A6 P2: Vulkan symbols for real APKs (2026-12-30)
