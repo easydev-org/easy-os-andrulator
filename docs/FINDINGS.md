@@ -2183,3 +2183,13 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
   splitN.dex) and runs the merged image.  Prints `split: base=... split=... entries=N`.
 - `tests/modern_android/split/run.sh` → **`A12_SPLIT_PASS`**: storage probe base APK + synthetic config split
   (manifest/resources + extra res/asset) runs and renders from the merged image.
+
+
+## A10 media backend: AudioTrack PCM sink + AudioRecord silent source (2026-12-30)
+
+- New Kotlin framework classes `tests/phase0/framework/AudioTrack.kt` (software PCM sink: Builder,
+  getMinBufferSize, play/pause/stop/release, write(ShortArray/ByteArray), getPlaybackHeadPosition,
+  getPlayState/getState, probe helpers) and `AudioRecord.kt` (silent PCM source: start/stop/read).
+- `tests/modern_android/a10_media/run.sh` → **`A10_MEDIA_BACKEND_PASS`**: AudioTrack minBuf=3528, two
+  4410-short writes, head=4410, state INITIALIZED, pause/stop/release; AudioRecord 2×160 silent reads;
+  MediaPlayer state machine.  Real device audio output/FFmpeg decode remain follow-up.

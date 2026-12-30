@@ -31,5 +31,6 @@ run "A12 APK v2 signature"   "$HERE/signing/run.sh"
 run "A6 EGL/GLES layer"      "$HERE/gles/run.sh"
 run "A3 multi-app/services"  "$HERE/a3_services/run.sh"
 run "A12 split APK"          "$HERE/split/run.sh"
-echo "--- pending streams (framework exists, no dedicated gate yet): A10 audio/video decode backend, A3-2 real OS-process Binder, Flutter/Dart-VM render"
+run "A10 audio/video sink"   "$HERE/a10_media/run.sh"
+echo "--- follow-ups (not separate streams): real OS-process Binder, Flutter/Dart-VM render, FFmpeg media decode"
 if [ "$fail" -eq 0 ]; then echo "MODERN_ANDROID_STREAMS_PASS"; else echo "MODERN_ANDROID_STREAMS_FAIL"; exit 1; fi
