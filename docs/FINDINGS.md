@@ -2204,3 +2204,17 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
 - `tests/modern_android/signing/run.sh` now also signs with `jarsigner -sigalg SHA256withRSA`:
   `v1: APKSIG scheme=v1 entries=4 manifest_ok=true entries_ok=true`; tampering `classes.dex` gives
   `entries_ok=false` → `A12_SIGNING_PASS`.
+
+
+## A11 progress: Flutter engine reaches Dart VM bootstrap (nativeInit/nativeAttach, libapp.so dlopen) (2026-12-30)
+
+- `andrelf::load_bytes` init_array now reads relocated memory (prev file bytes double-added base for RELATIVE addends).
+- `bionic`: real `pthread_self` (glibc pthread_self for Flutter/Dart glibc calls), `pthread_setname_np` no-op.
+- `apkrun/src/nativelib.rs`: process-level Android `dlopen`/`dlsym`/`dlclose`/`dlerror` over the APK in-memory
+  libs (registered over andrebionic's host dlopen).  Flutter now does `dlopen("libapp.so")` and
+  `dlsym("_kDartVmSnapshotData"/"_kDartVmSnapshotInstructions"/"_kDartIsolateSnapshotData"/"Instructions")`
+  successfully (handles 1..4), i.e. the engine goes `nativeUpdateRefreshRate` → `nativePrefetchDefaultFontManager`
+  → `nativeInit` → `nativeAttach` → Dart VM data setup.
+- Current stop: Dart VM data validation aborts inside libflutter (`0x569037` path), because the AOT VM
+  snapshot header handling is not yet compatible; full Flutter first frame/render remains follow-up.
+- All other streams re-verified: `MODERN_ANDROID_STREAMS_PASS` (15 items).

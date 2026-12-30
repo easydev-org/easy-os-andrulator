@@ -3,6 +3,59 @@
 
 use andrulator::vm::NativeLibHost;
 
+/// Process-global registry of loaded native library handles, so Android's `dlopen`/`dlsym`
+/// (used by Flutter to resolve `_kDartVmSnapshotData` from libapp.so etc.) can look up symbols
+/// in libraries loaded through System.loadLibrary.
+static DL_LIBS: std::sync::OnceLock<std::sync::Mutex<Vec<(String, andrelf::Resolver)>>> = std::sync::OnceLock::new();
+fn dl_libs() -> &'static std::sync::Mutex<Vec<(String, andrelf::Resolver)>> { DL_LIBS.get_or_init(|| std::sync::Mutex::new(Vec::new())) }
+
+/// `dlopen(name, flags)` used by JNI `.so` code: load from the APK's in-memory libs into a
+/// dedicated resolver and return a handle (the slot index + 1) to the global registry.
+#[no_mangle] pub extern "C" fn apkrun_dlopen(name: *const i8, _flags: i32) -> *mut u8 {
+    let n = if name.is_null() { String::new() } else { unsafe { std::ffi::CStr::from_ptr(name) }.to_string_lossy().into_owned() };
+    if std::env::var("ANDR_DL_TRACE").is_ok() { eprintln!("[apkrun-dl] dlopen({:?})", n); }
+    let mut r = andrelf::Resolver::new();
+    andrebionic::register(&mut r);
+    // seed memory libs from the most recent HostNativeLib's resolver memory (static snapshot)
+    if let Ok(g) = MEMORY_LIBS.get_or_init(|| std::sync::Mutex::new(Vec::new())).lock() { for (k, v) in g.iter() { r.memory_libs.insert(k.clone(), v.clone()); } }
+    let base = n.rsplit('/').next().unwrap_or(&n).to_string();
+    let mut cands = vec![n.clone(), base.clone()];
+    if !base.starts_with("lib") { cands.push(format!("lib{}.so", base)); }
+    for c in cands {
+        if let Some(bytes) = r.memory_libs.get(&c).cloned() {
+            if andrelf::load_bytes(&mut r, &c, &bytes).is_ok() {
+                let mut g = dl_libs().lock().unwrap();
+                g.push((c, r));
+                if std::env::var("ANDR_DL_TRACE").is_ok() { eprintln!("[apkrun-dl] dlopen -> handle {}", g.len()); }
+                return (g.len()) as *mut u8;
+            }
+        }
+    }
+    std::ptr::null_mut()
+}
+#[no_mangle] pub extern "C" fn apkrun_dlsym(handle: *mut u8, name: *const i8) -> *mut u8 {
+    let idx = handle as usize;
+    let n = if name.is_null() { String::new() } else { unsafe { std::ffi::CStr::from_ptr(name) }.to_string_lossy().into_owned() };
+    if std::env::var("ANDR_DL_TRACE").is_ok() { eprintln!("[apkrun-dl] dlsym({:#x}, {:?})", idx, n); }
+    let g = dl_libs().lock().unwrap();
+    if idx == 0 {
+        // RTLD_DEFAULT / RTLD_NEXT: search all
+        for (_, r) in g.iter() { if let Some(a) = andrelf::dlsym(r, &n) { return a as *mut u8; } }
+        return std::ptr::null_mut();
+    }
+    if idx <= g.len() { if let Some(a) = andrelf::dlsym(&g[idx - 1].1, &n) { return a as *mut u8; } }
+    std::ptr::null_mut()
+}
+#[no_mangle] pub extern "C" fn apkrun_dlclose(_h: *mut u8) -> i32 { 0 }
+#[no_mangle] pub extern "C" fn apkrun_dlerror() -> *const i8 { std::ptr::null() }
+
+/// Snapshot of the APK's in-memory libs shared with apkrun_dlopen.
+static MEMORY_LIBS: std::sync::OnceLock<std::sync::Mutex<Vec<(String, Vec<u8>)>>> = std::sync::OnceLock::new();
+pub fn set_memory_libs(libs: Vec<(String, Vec<u8>)>) {
+    let g = MEMORY_LIBS.get_or_init(|| std::sync::Mutex::new(Vec::new()));
+    *g.lock().unwrap() = libs;
+}
+
 pub struct HostNativeLib {
     resolver: andrelf::Resolver,
     /// already loaded sonames (e.g. "libssl.so")
@@ -14,6 +67,11 @@ impl HostNativeLib {
     pub fn new(libs: Vec<(String, Vec<u8>)>) -> Self {
         let mut r = andrelf::Resolver::new();
         andrebionic::register(&mut r);
+        r.add_host("dlopen", apkrun_dlopen as usize);
+        r.add_host("dlsym", apkrun_dlsym as usize);
+        r.add_host("dlclose", apkrun_dlclose as usize);
+        r.add_host("dlerror", apkrun_dlerror as usize);
+        set_memory_libs(libs.clone());
         for (name, bytes) in libs {
             r.memory_libs.insert(name, bytes);
         }

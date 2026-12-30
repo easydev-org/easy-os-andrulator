@@ -208,7 +208,10 @@ A5/A6/A10 专用探针 `tests/modern_android/framework/run.sh` → `A5_A6_A10_PA
 BitmapFactory 4x2 PNG 解码像素/bounds、Canvas、MediaPlayer 状态机、14/14 getSystemService）。
 A11 Flutter/RN：新增 `tests/modern_android/a11/run.sh`（真实 Flutter 应用 LocalSend v1.19.1 android-x64，按需下载）→ **`A11_FLUTTER_LOAD_PASS`**：
 `libflutter.so`（485 个 import：EGL/GLES 126 + libandroid/looper/asset/window + bionic 扩展 + libc++）在 `andrelf` 下 `ANDRELF_LOADED unresolved=[]`，
-apkrun 的 `System.loadLibrary("flutter")` 真实加载并进入 `FlutterJNI` 的 `RegisterNatives`（37 natives）；完整 Dart VM/Impeller 渲染列为后续。
+apkrun 的 `System.loadLibrary("flutter")` 真实加载并进入 `FlutterJNI` 的 `RegisterNatives`（37 natives）；并已推进到 Flutter 引擎
+`nativeInit`/`nativeAttach`（Dart VM 初始化）：`apkrun` 实现进程级 `dlopen/dlsym/dlclose/dlerror`（从 APK 内存库加载），Flutter 成功
+`dlopen("libapp.so")` 并 `dlsym("_kDartVmSnapshotData"/Instructions/..."`。当前 `dart_vm_data` 仍校验 VM snapshot 失败并 abort
+（AOT snapshot 数据布局/校验细节未完成）；**完整 Dart VM/Impeller 首帧渲染仍为后续**。
 A12 签名校验：`tests/modern_android/signing/run.sh`（`apksigner` v2/v3 + `jarsigner` v1）→ **`A12_SIGNING_PASS`**：
 `crates/apkrun/src/apksig.rs` 解析 APK Signing Block（ID 0x7109871a v2 / 0xf05368c0 v3）、按 Android 规范计算三区段
 chunked SHA-256（1MiB 分块，ZIP entries+CD+改写 CD offset 的 EOCD）并比对 signer 摘要（`digest_ok=true`），
