@@ -2283,3 +2283,15 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
   (17 APKs) were generated with them; enabling HarfBuzz by default changes fb_hash/text splits
   (e.g. K-9 Mail title wrap) and requires regenerating the scenario baseline (left as a follow-up).
   Wired as a 17th item in run_all.sh.
+
+
+## A7 HarfBuzz enabled by default + scenario baseline regenerated (2026-12-30)
+
+- `apkrun` now installs `host.shape_hook = harfbuzz::shape_measure` by default (`ANDR_NO_HARFBUZZ=1`
+  falls back to the built-in TrueType metrics).  Runs are deterministic with the HarfBuzz metrics
+  (two consecutive runs of e.g. com.bnyro.clock gave the same fb_hash) — now 3+ times stable via the
+  scenario gate.
+- `tests/abi/scenario_baseline.json.gz` regenerated with `scenario_scan.py baseline` for all 17 APKs
+  (HarfBuzz metrics change text layout/hashes, e.g. K-9 Mail title now wraps as 'K-9').  `check` →
+  `SCENARIO_GATE_PASS`.
+- `tests/modern_android/text_hb/run.sh` (A7_HARFBUZZ_PASS) now runs the default apkrun path.

@@ -783,10 +783,8 @@ fn main() {
     host.sleep_hook = Some(apkrun_sleep);
     host.debug_hook = Some(apkrun_debug);
     // A7: HarfBuzz shaping (FreeType hb_ft_font over DejaVuSans) for real glyph advances/kerning.
-    // Opt-in with `ANDR_HARFBUZZ=1`: it now passes the Phase 10 text baseline (see tests/modern_android/text_hb),
-    // but the recorded scenario baselines were produced with the built-in metrics, so the default
-    // stays on the built-in path to keep the scenario gate stable.
-    if std::env::var("ANDR_HARFBUZZ").is_ok() && harfbuzz::init(andrulator::font::DEFAULT_TTF) {
+    // Default ON; `ANDR_NO_HARFBUZZ=1` falls back to the built-in TrueType metrics.
+    if std::env::var("ANDR_NO_HARFBUZZ").is_err() && harfbuzz::init(andrulator::font::DEFAULT_TTF) {
         host.shape_hook = Some(harfbuzz::shape_measure);
     }
     if mediadecode::init() { host.media_decode_hook = Some(mediadecode::decode_audio); }

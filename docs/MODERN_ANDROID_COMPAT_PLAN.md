@@ -135,6 +135,7 @@
   测量对齐（HarfBuzz/ICU 可选薄 FFI）。**已实现** `crates/apkrun/src/harfbuzz.rs`（dlopen 宿主 `libharfbuzz.so.0` +
 `libfreetype.so.6`，`hb_ft_font` over 内嵌 DejaVuSans，`hb_shape` 取 glyph x_advance/kerning；`ANDR_HARFBUZZ=1` 启用），
 `tests/modern_android/text_hb/run.sh` → **`A7_HARFBUZZ_PASS`**（`Hi=16.484 Hello=40.578 i=4.453`、`breakText n=5`，与 phase10 判据一致）。
+**默认开启**（`ANDR_NO_HARFBUZZ=1` 回退内置 TrueType 度量）；17 APK 的 `tests/abi/scenario_baseline.json.gz` 已用 HarfBuzz 度量重录，`SCENARIO_GATE_PASS`。
 - 验收：10 个无 `.so` 的开源 APK 主界面 + 核心交互（滚动/点击/输入/返回栈）与 Android 15 真机
   golden 比对（文本/节点树/截图 sha 经 oracle 归一化）→ `A4_UI_PASS`。
 
