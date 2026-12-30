@@ -2023,3 +2023,20 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
 - Added a deeper interaction scenario `org.fossify.calendar.apk/click_day` (tap a calendar day at frame 12, verify the resulting screen snapshot/fb_hash/texts against the baseline); scenario baseline now covers 17 APKs + Nextcloud 4 scenarios + Fossify Calendar click_day.
 - **Known limitation recorded**: `android.accounts.AccountManager` is process-local (in-memory) in the overlay, so a Nextcloud account saved during the mock login flow does not survive a process restart; the restart path returns to `FirstRunActivity`/login. Full login persistence would need an on-disk AccountManager backing store (account name/type + password/userdata), tracked for future work.
 - **Mock login + file list verified** (`MOCK_LOGIN_PASS`, `fb_hash=d755a06580df6d4c`): after login the FileDisplayActivity lists `welcome.txt`, `photo.png`, `3 files`, `/` etc.; `propfinds=3`, `api_requests=8`. Offline `type_login` scenario stays deterministic (`fb_hash=b3f01229fd7df325`).
+
+
+## A0 start: Android ELF64 loader (crates/andrelf) loads real APK .so (2026-12-30)
+
+- New pure-Rust `crates/andrelf`: ELF64 x86_64 `ET_DYN` parser (program headers, dynamic section
+  DT_NEEDED/SONAME/RUNPATH/INIT/INIT_ARRAY/RELA/REL/JMPREL/GNU_HASH/HASH), `mmap` segment mapping
+  (reserve RW, copy, then mprotect per PT_LOAD), dynamic relocations (RELATIVE/GLOB_DAT/JUMP_SLOT/64/
+  IRELATIVE), host symbol table + dependency recursion, `DT_INIT`/`DT_INIT_ARRAY` execution.
+- `tests/modern_android/elf/run.sh` → **A0_ELF_PASS**: constructor `.init_array` entries run in order
+  (`HELLO_SO_INIT2`/`HELLO_SO_CTOR`), `hello_add(20,22)=43`, host-resolved `puts` works, unresolved=[].
+- Real APK check: extracted Nextcloud x86_64 `.so` and loaded them with the same loader:
+  `libandroidx.graphics.path.so` (1 export), `libpl_droidsonroids_gif.so` (45 exports),
+  `libssl.so` (603 exports) — all `ANDRELF_LOADED ... unresolved=[]`; `libssl.so`'s `DT_NEEDED libcrypto.so`
+  was resolved recursively from the same directory.
+- Remaining for A0/A1/A2: Android APS2 packed relocations, TLS runtime (`__tls_get_addr` per-thread),
+  JNI_OnLoad/JNIEnv table, Rust bionic `libc` export set, `System.loadLibrary` wired into the VM, and the
+  easyos ring-3 backend replacing host mmap with VSpace/Frame mappings.

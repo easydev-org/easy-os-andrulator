@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/andrulator", "crates/apk", "crates/apktest", "crates/apkrun", "crates/hosttest"]
+members = ["crates/andrulator", "crates/apk", "crates/apktest", "crates/apkrun", "crates/hosttest", "crates/andrelf"]
 
 [profile.release]
 opt-level = 2

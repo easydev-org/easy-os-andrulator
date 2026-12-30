@@ -1,0 +1,6 @@
+[package]
+name = "andrelf"
+version = "0.1.0"
+edition = "2021"
+description = "Android ELF64 shared-object loader (mmap, DT_NEEDED, relocations, init arrays, dlopen)"
+license = "Apache-2.0"

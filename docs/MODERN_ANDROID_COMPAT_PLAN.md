@@ -30,7 +30,7 @@
 
 ## 1. 执行底座（最高优先级：没有它就没有“标准应用”）
 
-### A0 — 真实地址空间 + Android ELF64 loader（P0）
+### A0 — 真实地址空间 + Android ELF64 loader（P0） — **P0 起点：`crates/andrelf` 已落地（2026-12-30）**
 
 **Goal**：APK 里的 `lib/<abi>/*.so` 真正被 mmap 进同一进程地址空间并执行；`dlopen`/`dlsym` 可用。
 
@@ -47,6 +47,14 @@
 - 验收探针 `tests/modern_android/elf/`：NDK 编译的小 `libhello.so`（构造函数 + `JNI_OnLoad` +
   `Java_pkg_Cls_nativeAdd` 静态 JNI 导出 + 一个 `dlopen` 插件）；APK 调 `System.loadLibrary("hello")`
   后 nativeAdd 返回正确值；构造器日志出现；`dlopen/dlsym` 往返成功 → `A0_ELF_PASS`。
+- **进展（2026-12-30）**：`crates/andrelf` 已实现纯 Rust ELF64 解析 + `PT_LOAD` mmap 映射 +
+  `DT_NEEDED` 递归加载（同目录搜索）+ `RELA/REL/JMPREL`（RELATIVE/GLOB_DAT/JUMP_SLOT/64/IRELATIVE）
+  + `DT_INIT`/`DT_INIT_ARRAY` 执行 + `DT_SONAME`/`DT_RUNPATH` 解析；host 探针 `tests/modern_android/elf/run.sh`
+  输出 **`A0_ELF_PASS`**（构造器 `HELLO_SO_INIT2`/`HELLO_SO_CTOR`、`hello_add(20,22)=43`、host `puts` 解析、
+  unresolved=[]），并能直接加载真实 APK 的 x86_64 `.so`（Nextcloud `libandroidx.graphics.path.so` /
+  `libpl_droidsonroids_gif.so` / `libssl.so` → 603 exports，`ANDRELF_LOADED unresolved=[]`）。
+  待办：Android packed REL/RELA（APS2）完整解码、TLS 运行时（`__tls_get_addr` 每线程块）、
+  `JNI_OnLoad` 调用、easyos ring-3 后端（VSpace/Frame 代替 mmap）。
 
 ### A1 — bionic ABI 最小集（P0）
 
