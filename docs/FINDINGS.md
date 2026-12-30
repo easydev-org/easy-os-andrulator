@@ -2642,3 +2642,24 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
   `getOnewayCount()`; a proxy whose remote process is missing fires `binderDied()` exactly once
   (`remoteDied=1`) and `isBinderAlive()` becomes false.
 - `binder/run.sh` asserts `p4 oneway=1 nestedDepth=2 nestedOk=true remoteDied=1 deadOk=true ok=true`.
+
+
+## A11 P0 investigation update: abort is a libflutter CHECK in the refcounted wrapper (2026-12-30)
+
+- Disassembly of libflutter 0x568fd0 (caller of the abort path): reads vtable [rdi], then
+  checks `0x504524([vtable+0x10], [vtable+0x70])` (a validity probe that returns false when the
+  pointer is null and the flags bit 1 is clear); if that returns false AND the object refcount
+  at [rdi+8] > 0 it takes the CHECK branch at 0x56901b → 0x504425 (logging init) →
+  0x50445a (LogMessage ctor with the static formatter object at base+0xc17eb0, vtable base+0xbb3890)
+  → 0x569032 `call abort@plt` → andrebionic::bionic_abort prints `[andrebionic] abort() called`.
+- gdb at abort: backtrace `0x569037 → 0x961df5 → 0x961e16 → 0x962bb5 → 0x960c43 → 0x4d7c60`
+  (RefCounted::Release paths); the static formatter object at base+0xc17eb0 holds vtable
+  base+0xbb3890 and inline log/date format strings ("%m/%d/%y" etc.); the message buffer on the
+  stack is already empty when abort is reached, so the failed CHECK's condition text is not
+  recoverable post-mortem from the stripped binary.
+- Timeline in the run with ANDR_GL_REAL=1: libflutter.so loads unresolved=[] → FlutterJNI
+  RegisterNatives → nativeInit → nativeAttach → apkrun_dlopen("libapp.so") ×4 + dlsym of
+  _kDartVmSnapshotData / _kDartVmSnapshotInstructions / _kDartIsolateSnapshotData /
+  _kDartIsolateSnapshotInstructions (all non-null) → CHECK abort. No EGL/GLES call was made by
+  the engine before the abort (gles_real init is resolver-side only), so the first-frame blocker
+  is engine-internal (refcount/isolate creation), independent of the GL backend or JNI bridge.
