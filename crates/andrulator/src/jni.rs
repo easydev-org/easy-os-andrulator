@@ -104,6 +104,12 @@ pub const JNI_NEWDIRECTBYTEBUFFER: usize = 229; // NewDirectByteBuffer
 pub const JNI_GETDIRECTBUFFERADDRESS: usize = 230; // GetDirectBufferAddress
 pub const JNI_GETDIRECTBUFFERCAPACITY: usize = 231; // GetDirectBufferCapacity
 pub const JNI_GETOBJECTREFTYPE: usize = 232; // GetObjectRefType
+pub const JNI_SETSTATICINTFIELD: usize = 159;
+pub const JNI_SETSTATICLONGFIELD: usize = 160;
+pub const JNI_GETSTATICINTFIELD: usize = 150;
+pub const JNI_GETSTATICLONGFIELD: usize = 151;
+pub const JNI_SETFLOATFIELD: usize = 106;
+pub const JNI_SETDOUBLEFIELD: usize = 112;
 
 /// Version reported by GetVersion (JNI 1.6).
 pub const JNI_VERSION_1_6: i32 = 0x0001_0006;
@@ -173,13 +179,9 @@ pub struct JavaVmHandle {
     pub env: *const JniNativeInterface,
 }
 
-fn slot(n: usize) -> usize {
-    // Placeholder for entries we do not implement yet: return 0 without crashing the caller.
-    let _ = n;
-    jni_unimplemented as usize
-}
-
 unsafe extern "C" fn jni_unimplemented() -> i32 { 0 }
+/// Report a JNI table slot that has no implementation yet (debug log + return 0).
+fn unimpl_report(slot: usize) { with_vm(|vm| vm.debug_log(&format!("[jni] UNIMPLEMENTED slot {} called", slot))); }
 
 // The VM object ABI: jobject -> jlong conversions.
 #[inline] fn to_ref(obj: *mut u8) -> Ref { obj as usize as u32 }
@@ -200,13 +202,493 @@ pub fn java_vm() -> *mut JavaVmHandle { unsafe { VM_HANDLE_PTR } }
 
 static mut ENV_INITED: bool = false;
 
+macro_rules! unimpl_stubs {
+    ($($n:expr => $f:ident),* $(,)?) => {
+        $(unsafe extern "C" fn $f() -> i32 { unimpl_report($n); 0 })*
+    };
+}
+macro_rules! fill_unimpl {
+    ($t:expr; $($n:expr => $f:ident),* $(,)?) => { $( $t[$n] = $f as usize; )* };
+}
+
+unimpl_stubs!(
+    0 => unimpl_0,
+    1 => unimpl_1,
+    2 => unimpl_2,
+    3 => unimpl_3,
+    4 => unimpl_4,
+    5 => unimpl_5,
+    6 => unimpl_6,
+    7 => unimpl_7,
+    8 => unimpl_8,
+    9 => unimpl_9,
+    10 => unimpl_10,
+    11 => unimpl_11,
+    12 => unimpl_12,
+    13 => unimpl_13,
+    14 => unimpl_14,
+    15 => unimpl_15,
+    16 => unimpl_16,
+    17 => unimpl_17,
+    18 => unimpl_18,
+    19 => unimpl_19,
+    20 => unimpl_20,
+    21 => unimpl_21,
+    22 => unimpl_22,
+    23 => unimpl_23,
+    24 => unimpl_24,
+    25 => unimpl_25,
+    26 => unimpl_26,
+    27 => unimpl_27,
+    28 => unimpl_28,
+    29 => unimpl_29,
+    30 => unimpl_30,
+    31 => unimpl_31,
+    32 => unimpl_32,
+    33 => unimpl_33,
+    34 => unimpl_34,
+    35 => unimpl_35,
+    36 => unimpl_36,
+    37 => unimpl_37,
+    38 => unimpl_38,
+    39 => unimpl_39,
+    40 => unimpl_40,
+    41 => unimpl_41,
+    42 => unimpl_42,
+    43 => unimpl_43,
+    44 => unimpl_44,
+    45 => unimpl_45,
+    46 => unimpl_46,
+    47 => unimpl_47,
+    48 => unimpl_48,
+    49 => unimpl_49,
+    50 => unimpl_50,
+    51 => unimpl_51,
+    52 => unimpl_52,
+    53 => unimpl_53,
+    54 => unimpl_54,
+    55 => unimpl_55,
+    56 => unimpl_56,
+    57 => unimpl_57,
+    58 => unimpl_58,
+    59 => unimpl_59,
+    60 => unimpl_60,
+    61 => unimpl_61,
+    62 => unimpl_62,
+    63 => unimpl_63,
+    64 => unimpl_64,
+    65 => unimpl_65,
+    66 => unimpl_66,
+    67 => unimpl_67,
+    68 => unimpl_68,
+    69 => unimpl_69,
+    70 => unimpl_70,
+    71 => unimpl_71,
+    72 => unimpl_72,
+    73 => unimpl_73,
+    74 => unimpl_74,
+    75 => unimpl_75,
+    76 => unimpl_76,
+    77 => unimpl_77,
+    78 => unimpl_78,
+    79 => unimpl_79,
+    80 => unimpl_80,
+    81 => unimpl_81,
+    82 => unimpl_82,
+    83 => unimpl_83,
+    84 => unimpl_84,
+    85 => unimpl_85,
+    86 => unimpl_86,
+    87 => unimpl_87,
+    88 => unimpl_88,
+    89 => unimpl_89,
+    90 => unimpl_90,
+    91 => unimpl_91,
+    92 => unimpl_92,
+    93 => unimpl_93,
+    94 => unimpl_94,
+    95 => unimpl_95,
+    96 => unimpl_96,
+    97 => unimpl_97,
+    98 => unimpl_98,
+    99 => unimpl_99,
+    100 => unimpl_100,
+    101 => unimpl_101,
+    102 => unimpl_102,
+    103 => unimpl_103,
+    104 => unimpl_104,
+    105 => unimpl_105,
+    106 => unimpl_106,
+    107 => unimpl_107,
+    108 => unimpl_108,
+    109 => unimpl_109,
+    110 => unimpl_110,
+    111 => unimpl_111,
+    112 => unimpl_112,
+    113 => unimpl_113,
+    114 => unimpl_114,
+    115 => unimpl_115,
+    116 => unimpl_116,
+    117 => unimpl_117,
+    118 => unimpl_118,
+    119 => unimpl_119,
+    120 => unimpl_120,
+    121 => unimpl_121,
+    122 => unimpl_122,
+    123 => unimpl_123,
+    124 => unimpl_124,
+    125 => unimpl_125,
+    126 => unimpl_126,
+    127 => unimpl_127,
+    128 => unimpl_128,
+    129 => unimpl_129,
+    130 => unimpl_130,
+    131 => unimpl_131,
+    132 => unimpl_132,
+    133 => unimpl_133,
+    134 => unimpl_134,
+    135 => unimpl_135,
+    136 => unimpl_136,
+    137 => unimpl_137,
+    138 => unimpl_138,
+    139 => unimpl_139,
+    140 => unimpl_140,
+    141 => unimpl_141,
+    142 => unimpl_142,
+    143 => unimpl_143,
+    144 => unimpl_144,
+    145 => unimpl_145,
+    146 => unimpl_146,
+    147 => unimpl_147,
+    148 => unimpl_148,
+    149 => unimpl_149,
+    150 => unimpl_150,
+    151 => unimpl_151,
+    152 => unimpl_152,
+    153 => unimpl_153,
+    154 => unimpl_154,
+    155 => unimpl_155,
+    156 => unimpl_156,
+    157 => unimpl_157,
+    158 => unimpl_158,
+    159 => unimpl_159,
+    160 => unimpl_160,
+    161 => unimpl_161,
+    162 => unimpl_162,
+    163 => unimpl_163,
+    164 => unimpl_164,
+    165 => unimpl_165,
+    166 => unimpl_166,
+    167 => unimpl_167,
+    168 => unimpl_168,
+    169 => unimpl_169,
+    170 => unimpl_170,
+    171 => unimpl_171,
+    172 => unimpl_172,
+    173 => unimpl_173,
+    174 => unimpl_174,
+    175 => unimpl_175,
+    176 => unimpl_176,
+    177 => unimpl_177,
+    178 => unimpl_178,
+    179 => unimpl_179,
+    180 => unimpl_180,
+    181 => unimpl_181,
+    182 => unimpl_182,
+    183 => unimpl_183,
+    184 => unimpl_184,
+    185 => unimpl_185,
+    186 => unimpl_186,
+    187 => unimpl_187,
+    188 => unimpl_188,
+    189 => unimpl_189,
+    190 => unimpl_190,
+    191 => unimpl_191,
+    192 => unimpl_192,
+    193 => unimpl_193,
+    194 => unimpl_194,
+    195 => unimpl_195,
+    196 => unimpl_196,
+    197 => unimpl_197,
+    198 => unimpl_198,
+    199 => unimpl_199,
+    200 => unimpl_200,
+    201 => unimpl_201,
+    202 => unimpl_202,
+    203 => unimpl_203,
+    204 => unimpl_204,
+    205 => unimpl_205,
+    206 => unimpl_206,
+    207 => unimpl_207,
+    208 => unimpl_208,
+    209 => unimpl_209,
+    210 => unimpl_210,
+    211 => unimpl_211,
+    212 => unimpl_212,
+    213 => unimpl_213,
+    214 => unimpl_214,
+    215 => unimpl_215,
+    216 => unimpl_216,
+    217 => unimpl_217,
+    218 => unimpl_218,
+    219 => unimpl_219,
+    220 => unimpl_220,
+    221 => unimpl_221,
+    222 => unimpl_222,
+    223 => unimpl_223,
+    224 => unimpl_224,
+    225 => unimpl_225,
+    226 => unimpl_226,
+    227 => unimpl_227,
+    228 => unimpl_228,
+    229 => unimpl_229,
+    230 => unimpl_230,
+    231 => unimpl_231,
+    232 => unimpl_232,
+    233 => unimpl_233
+);
 /// init the env tables once.  Returns (JNIEnv*, JavaVM*).
 pub fn init_env() -> (*mut *const JniNativeInterface, *mut JavaVmHandle) {
     unsafe {
         if ENV_INITED { return (jni_env_cell(), VM_HANDLE_PTR); }
         ENV_INITED = true;
         let mut t = [0usize; 234];
-        for i in 0..234 { t[i] = slot(i); }
+fill_unimpl!(t;
+    0 => unimpl_0,
+    1 => unimpl_1,
+    2 => unimpl_2,
+    3 => unimpl_3,
+    4 => unimpl_4,
+    5 => unimpl_5,
+    6 => unimpl_6,
+    7 => unimpl_7,
+    8 => unimpl_8,
+    9 => unimpl_9,
+    10 => unimpl_10,
+    11 => unimpl_11,
+    12 => unimpl_12,
+    13 => unimpl_13,
+    14 => unimpl_14,
+    15 => unimpl_15,
+    16 => unimpl_16,
+    17 => unimpl_17,
+    18 => unimpl_18,
+    19 => unimpl_19,
+    20 => unimpl_20,
+    21 => unimpl_21,
+    22 => unimpl_22,
+    23 => unimpl_23,
+    24 => unimpl_24,
+    25 => unimpl_25,
+    26 => unimpl_26,
+    27 => unimpl_27,
+    28 => unimpl_28,
+    29 => unimpl_29,
+    30 => unimpl_30,
+    31 => unimpl_31,
+    32 => unimpl_32,
+    33 => unimpl_33,
+    34 => unimpl_34,
+    35 => unimpl_35,
+    36 => unimpl_36,
+    37 => unimpl_37,
+    38 => unimpl_38,
+    39 => unimpl_39,
+    40 => unimpl_40,
+    41 => unimpl_41,
+    42 => unimpl_42,
+    43 => unimpl_43,
+    44 => unimpl_44,
+    45 => unimpl_45,
+    46 => unimpl_46,
+    47 => unimpl_47,
+    48 => unimpl_48,
+    49 => unimpl_49,
+    50 => unimpl_50,
+    51 => unimpl_51,
+    52 => unimpl_52,
+    53 => unimpl_53,
+    54 => unimpl_54,
+    55 => unimpl_55,
+    56 => unimpl_56,
+    57 => unimpl_57,
+    58 => unimpl_58,
+    59 => unimpl_59,
+    60 => unimpl_60,
+    61 => unimpl_61,
+    62 => unimpl_62,
+    63 => unimpl_63,
+    64 => unimpl_64,
+    65 => unimpl_65,
+    66 => unimpl_66,
+    67 => unimpl_67,
+    68 => unimpl_68,
+    69 => unimpl_69,
+    70 => unimpl_70,
+    71 => unimpl_71,
+    72 => unimpl_72,
+    73 => unimpl_73,
+    74 => unimpl_74,
+    75 => unimpl_75,
+    76 => unimpl_76,
+    77 => unimpl_77,
+    78 => unimpl_78,
+    79 => unimpl_79,
+    80 => unimpl_80,
+    81 => unimpl_81,
+    82 => unimpl_82,
+    83 => unimpl_83,
+    84 => unimpl_84,
+    85 => unimpl_85,
+    86 => unimpl_86,
+    87 => unimpl_87,
+    88 => unimpl_88,
+    89 => unimpl_89,
+    90 => unimpl_90,
+    91 => unimpl_91,
+    92 => unimpl_92,
+    93 => unimpl_93,
+    94 => unimpl_94,
+    95 => unimpl_95,
+    96 => unimpl_96,
+    97 => unimpl_97,
+    98 => unimpl_98,
+    99 => unimpl_99,
+    100 => unimpl_100,
+    101 => unimpl_101,
+    102 => unimpl_102,
+    103 => unimpl_103,
+    104 => unimpl_104,
+    105 => unimpl_105,
+    106 => unimpl_106,
+    107 => unimpl_107,
+    108 => unimpl_108,
+    109 => unimpl_109,
+    110 => unimpl_110,
+    111 => unimpl_111,
+    112 => unimpl_112,
+    113 => unimpl_113,
+    114 => unimpl_114,
+    115 => unimpl_115,
+    116 => unimpl_116,
+    117 => unimpl_117,
+    118 => unimpl_118,
+    119 => unimpl_119,
+    120 => unimpl_120,
+    121 => unimpl_121,
+    122 => unimpl_122,
+    123 => unimpl_123,
+    124 => unimpl_124,
+    125 => unimpl_125,
+    126 => unimpl_126,
+    127 => unimpl_127,
+    128 => unimpl_128,
+    129 => unimpl_129,
+    130 => unimpl_130,
+    131 => unimpl_131,
+    132 => unimpl_132,
+    133 => unimpl_133,
+    134 => unimpl_134,
+    135 => unimpl_135,
+    136 => unimpl_136,
+    137 => unimpl_137,
+    138 => unimpl_138,
+    139 => unimpl_139,
+    140 => unimpl_140,
+    141 => unimpl_141,
+    142 => unimpl_142,
+    143 => unimpl_143,
+    144 => unimpl_144,
+    145 => unimpl_145,
+    146 => unimpl_146,
+    147 => unimpl_147,
+    148 => unimpl_148,
+    149 => unimpl_149,
+    150 => unimpl_150,
+    151 => unimpl_151,
+    152 => unimpl_152,
+    153 => unimpl_153,
+    154 => unimpl_154,
+    155 => unimpl_155,
+    156 => unimpl_156,
+    157 => unimpl_157,
+    158 => unimpl_158,
+    159 => unimpl_159,
+    160 => unimpl_160,
+    161 => unimpl_161,
+    162 => unimpl_162,
+    163 => unimpl_163,
+    164 => unimpl_164,
+    165 => unimpl_165,
+    166 => unimpl_166,
+    167 => unimpl_167,
+    168 => unimpl_168,
+    169 => unimpl_169,
+    170 => unimpl_170,
+    171 => unimpl_171,
+    172 => unimpl_172,
+    173 => unimpl_173,
+    174 => unimpl_174,
+    175 => unimpl_175,
+    176 => unimpl_176,
+    177 => unimpl_177,
+    178 => unimpl_178,
+    179 => unimpl_179,
+    180 => unimpl_180,
+    181 => unimpl_181,
+    182 => unimpl_182,
+    183 => unimpl_183,
+    184 => unimpl_184,
+    185 => unimpl_185,
+    186 => unimpl_186,
+    187 => unimpl_187,
+    188 => unimpl_188,
+    189 => unimpl_189,
+    190 => unimpl_190,
+    191 => unimpl_191,
+    192 => unimpl_192,
+    193 => unimpl_193,
+    194 => unimpl_194,
+    195 => unimpl_195,
+    196 => unimpl_196,
+    197 => unimpl_197,
+    198 => unimpl_198,
+    199 => unimpl_199,
+    200 => unimpl_200,
+    201 => unimpl_201,
+    202 => unimpl_202,
+    203 => unimpl_203,
+    204 => unimpl_204,
+    205 => unimpl_205,
+    206 => unimpl_206,
+    207 => unimpl_207,
+    208 => unimpl_208,
+    209 => unimpl_209,
+    210 => unimpl_210,
+    211 => unimpl_211,
+    212 => unimpl_212,
+    213 => unimpl_213,
+    214 => unimpl_214,
+    215 => unimpl_215,
+    216 => unimpl_216,
+    217 => unimpl_217,
+    218 => unimpl_218,
+    219 => unimpl_219,
+    220 => unimpl_220,
+    221 => unimpl_221,
+    222 => unimpl_222,
+    223 => unimpl_223,
+    224 => unimpl_224,
+    225 => unimpl_225,
+    226 => unimpl_226,
+    227 => unimpl_227,
+    228 => unimpl_228,
+    229 => unimpl_229,
+    230 => unimpl_230,
+    231 => unimpl_231,
+    232 => unimpl_232,
+    233 => unimpl_233
+);
         macro_rules! set { ($idx:expr, $f:expr) => { t[$idx] = ($f as *const () as usize); } }
         set!(JNI_GETVERSION, jni_get_version);
         set!(JNI_FINDCLASS, jni_find_class);
@@ -242,8 +724,22 @@ pub fn init_env() -> (*mut *const JniNativeInterface, *mut JavaVmHandle) {
         set!(JNI_GETFIELDID, jni_get_field_id);
         set!(JNI_GETINTFIELD, jni_get_int_field);
         set!(JNI_SETINTFIELD, jni_set_int_field);
+        set!(JNI_GETLONGFIELD, jni_get_long_field);
+        set!(JNI_SETLONGFIELD, jni_set_long_field);
+        set!(JNI_GETBOOLEANFIELD, jni_get_boolean_field);
+        set!(97, jni_set_boolean_field);
+        set!(JNI_GETFLOATFIELD, jni_get_float_field);
+        set!(106, jni_set_float_field);
+        set!(JNI_GETDOUBLEFIELD, jni_get_double_field);
+        set!(112, jni_set_double_field);
         set!(JNI_GETOBJECTFIELD, jni_get_object_field);
         set!(JNI_SETOBJECTFIELD, jni_set_object_field);
+        set!(JNI_GETSTATICOBJECTFIELD, jni_get_static_object_field);
+        set!(JNI_SETSTATICOBJECTFIELD, jni_set_static_object_field);
+        set!(JNI_GETSTATICINTFIELD, jni_get_static_int_field);
+        set!(JNI_SETSTATICINTFIELD, jni_set_static_int_field);
+        set!(JNI_GETSTATICLONGFIELD, jni_get_static_long_field);
+        set!(JNI_SETSTATICLONGFIELD, jni_set_static_long_field);
         set!(JNI_GETSTATICMETHODID, jni_get_static_method_id);
         set!(JNI_CALLSTATICINTMETHOD, jni_call_static_int_method);
         set!(JNI_CALLSTATICVOIDMETHOD, jni_call_static_void_method);
@@ -264,14 +760,63 @@ pub fn init_env() -> (*mut *const JniNativeInterface, *mut JavaVmHandle) {
         set!(JNI_SETINTARRAYREGION, jni_set_int_array_region);
         set!(JNI_GETBYTEARRAYREGION, jni_get_byte_array_region);
         set!(JNI_SETBYTEARRAYREGION, jni_set_byte_array_region);
+        set!(JNI_NEWOBJECTARRAY, jni_new_object_array);
+        set!(JNI_GETOBJECTARRAYELEMENT, jni_get_object_array_element);
+        set!(JNI_SETOBJECTARRAYELEMENT, jni_set_object_array_element);
+        set!(175, jni_new_boolean_array);
+        set!(177, jni_new_char_array);
+        set!(178, jni_new_short_array);
+        set!(180, jni_new_long_array);
+        set!(181, jni_new_float_array);
+        set!(182, jni_new_double_array);
+        set!(183, jni_get_boolean_array_elements);
+        set!(185, jni_get_char_array_elements);
+        set!(186, jni_get_short_array_elements);
+        set!(187, jni_get_int_array_elements);
+        set!(188, jni_get_long_array_elements);
+        set!(189, jni_get_float_array_elements);
+        set!(190, jni_get_double_array_elements);
+        set!(191, jni_release_boolean_array_elements);
+        set!(193, jni_release_char_array_elements);
+        set!(194, jni_release_short_array_elements);
+        set!(195, jni_release_int_array_elements);
+        set!(196, jni_release_long_array_elements);
+        set!(197, jni_release_float_array_elements);
+        set!(198, jni_release_double_array_elements);
+        set!(199, jni_get_boolean_array_region);
+        set!(201, jni_get_char_array_region);
+        set!(202, jni_get_short_array_region);
+        set!(203, jni_get_int_array_region);
+        set!(204, jni_get_long_array_region);
+        set!(205, jni_get_float_array_region);
+        set!(206, jni_get_double_array_region);
+        set!(207, jni_set_boolean_array_region);
+        set!(208, jni_set_byte_array_region);
+        set!(209, jni_set_char_array_region);
+        set!(210, jni_set_short_array_region);
+        set!(211, jni_set_int_array_region);
+        set!(212, jni_set_long_array_region);
+        set!(213, jni_set_float_array_region);
+        set!(214, jni_set_double_array_region);
+        set!(220, jni_get_string_region);
+        set!(221, jni_get_string_utf_region);
+        set!(222, jni_get_byte_array_elements_critical);
+        set!(223, jni_release_byte_array_elements_critical);
+        set!(224, jni_get_string_critical);
+        set!(225, jni_release_string_critical);
+        set!(229, jni_new_direct_byte_buffer);
+        set!(230, jni_get_direct_buffer_address);
+        set!(231, jni_get_direct_buffer_capacity);
         set!(JNI_REGISTERNATIVES, jni_register_natives);
         set!(JNI_UNREGISTERNATIVES, jni_unregister_natives);
         set!(JNI_MONITORENTER, jni_monitor_enter);
         set!(JNI_MONITOREXIT, jni_monitor_exit);
         set!(JNI_GETJAVAVM, jni_get_java_vm);
-        // JNIInvokeInterface_: reserved0..3, DestroyJavaVM, AttachCurrentThread, DetachCurrentThread, GetEnv
-        let v: [usize; 8] = [jni_unimpl_vm as usize, jni_unimpl_vm as usize, jni_unimpl_vm as usize, jni_unimpl_vm as usize,
-            jni_destroy_java_vm as usize, jni_attach_current_thread as usize, jni_detach_current_thread as usize, jni_get_env as usize];
+        // JNIInvokeInterface_ (jni.h): reserved0..2, DestroyJavaVM(3), AttachCurrentThread(4),
+        // DetachCurrentThread(5), GetEnv(6), AttachCurrentThreadAsDaemon(7).
+        let v: [usize; 8] = [jni_unimpl_vm as usize, jni_unimpl_vm as usize, jni_unimpl_vm as usize,
+            jni_destroy_java_vm as usize, jni_attach_current_thread as usize, jni_detach_current_thread as usize,
+            jni_get_env as usize, jni_attach_current_thread as usize];
         let env_table: &'static JniNativeInterface = alloc::boxed::Box::leak(alloc::boxed::Box::new(JniNativeInterface { slots: t }));
         let vm_table: &'static JniInvokeInterface = alloc::boxed::Box::leak(alloc::boxed::Box::new(JniInvokeInterface { slots: v }));
         let handle: &'static mut JavaVmHandle = alloc::boxed::Box::leak(alloc::boxed::Box::new(JavaVmHandle {
@@ -306,13 +851,27 @@ unsafe extern "C" fn jni_get_env(vm: *mut JavaVmHandle, penv: *mut *mut JniNativ
 
 unsafe extern "C" fn jni_get_version(_env: *mut *const JniNativeInterface) -> i32 { JNI_VERSION_1_6 }
 
+fn jni_trace(msg: &str) { with_vm(|vm| vm.debug_log(msg)); }
+static mut LAST_CLASS_DESC: *const u8 = core::ptr::null();
 unsafe extern "C" fn jni_find_class(_env: *mut *const JniNativeInterface, name: *const i8) -> *mut u8 {
     let n = if name.is_null() { String::new() } else { CStr::from_ptr(name).to_string_lossy().into_owned() };
     let desc = if n.starts_with('[') { n.clone() } else { format!("L{};", n.replace('.', "/")) };
-    with_vm(|vm| {
-        let _ = vm.ensure_class(&desc);
-        match vm.alloc_class_obj(&desc) { Ok(r) => to_obj(r), Err(_) => core::ptr::null_mut() }
-    }).unwrap_or(core::ptr::null_mut())
+    LAST_CLASS_DESC = intern_key(&desc) as *const u8;
+    let r = with_vm(|vm| {
+        vm.debug_log(&format!("[jni] FindClass {}", n));
+        let loaded = vm.ensure_class(&desc).is_ok();
+        if !loaded && !vm.classes.contains_key(&desc) {
+            vm.debug_log(&format!("[jni] FindClass FAILED: {}", n));
+            let ex = match vm.make_exception("Ljava/lang/ClassNotFoundException;", &n) { VmError::Throw(e) => e, _ => 0 };
+            set_pending_exc(ex);
+            return core::ptr::null_mut();
+        }
+        match vm.alloc_class_obj(&desc) {
+            Ok(r) => { vm.debug_log(&format!("[jni] FindClass OK {} -> {:#x}", n, r)); to_obj(r) }
+            Err(_) => { vm.debug_log(&format!("[jni] FindClass ALLOC FAIL {}", n)); core::ptr::null_mut() }
+        }
+    }).unwrap_or(core::ptr::null_mut());
+    r
 }
 
 unsafe extern "C" fn jni_get_superclass(_env: *mut *const JniNativeInterface, sub: *mut u8) -> *mut u8 {
@@ -407,6 +966,7 @@ unsafe fn new_object_impl(clazz: *mut u8, mid: *mut u8, args: *const u64) -> *mu
     }).unwrap_or(core::ptr::null_mut())
 }
 unsafe extern "C" fn jni_new_object(_env: *mut *const JniNativeInterface, clazz: *mut u8, mid: *mut u8, args: *const u64) -> *mut u8 {
+    jni_trace("jni_new_object");
     new_object_impl(clazz, mid, args)
 }
 unsafe extern "C" fn jni_new_object_v(_env: *mut *const JniNativeInterface, clazz: *mut u8, mid: *mut u8, _args: *mut u8) -> *mut u8 {
@@ -417,6 +977,7 @@ unsafe extern "C" fn jni_new_object_a(_env: *mut *const JniNativeInterface, claz
 }
 
 unsafe extern "C" fn jni_get_object_class(_env: *mut *const JniNativeInterface, obj: *mut u8) -> *mut u8 {
+    jni_trace("jni_get_object_class");
     let r = to_ref(obj);
     with_vm(|vm| {
         let desc = vm.class_of(r).map(String::from).unwrap_or_default();
@@ -463,6 +1024,7 @@ fn vm_key_from_jni(vm: &mut Vm, desc: &str, name: &str, sig: &str) -> Option<Str
 }
 
 unsafe extern "C" fn jni_get_method_id(_env: *mut *const JniNativeInterface, clazz: *mut u8, name: *const i8, sig: *const i8) -> *mut u8 {
+    jni_trace("jni_get_method_id");
     let n = if name.is_null() { String::new() } else { CStr::from_ptr(name).to_string_lossy().into_owned() };
     let s = if sig.is_null() { String::new() } else { CStr::from_ptr(sig).to_string_lossy().into_owned() };
     let c = to_ref(clazz);
@@ -592,6 +1154,10 @@ unsafe extern "C" fn jni_call_void_method_a(_env: *mut *const JniNativeInterface
 
 unsafe extern "C" fn jni_get_field_id(_env: *mut *const JniNativeInterface, clazz: *mut u8, name: *const i8, _sig: *const i8) -> *mut u8 {
     let n = if name.is_null() { String::new() } else { CStr::from_ptr(name).to_string_lossy().into_owned() };
+    let sg = if _sig.is_null() { String::new() } else { CStr::from_ptr(_sig).to_string_lossy().into_owned() };
+    let c = to_ref(clazz);
+    let cdesc = with_vm(|vm| vm.class_obj_desc(c)).flatten().unwrap_or_default();
+    jni_trace(&format!("[jni] GetFieldID {}.{} {} -> intern", cdesc, n, sg));
     intern_key(&n) as *mut u8
 }
 unsafe extern "C" fn jni_get_int_field(_env: *mut *const JniNativeInterface, obj: *mut u8, fid: *mut u8) -> i32 {
@@ -615,15 +1181,92 @@ unsafe extern "C" fn jni_set_object_field(_env: *mut *const JniNativeInterface, 
     with_vm(|vm| { let _ = vm.set_instance_field(r, &name, Val::Ref(to_ref(v))); });
 }
 
+unsafe extern "C" fn jni_get_long_field(_env: *mut *const JniNativeInterface, obj: *mut u8, fid: *mut u8) -> i64 {
+    let r = to_ref(obj);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| match vm.get_instance_field(r, &name) { Ok(v) => v.as_long(), Err(_) => 0 }).unwrap_or(0)
+}
+unsafe extern "C" fn jni_set_long_field(_env: *mut *const JniNativeInterface, obj: *mut u8, fid: *mut u8, v: i64) {
+    let r = to_ref(obj);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| { let _ = vm.set_instance_field(r, &name, Val::Long(v)); });
+}
+unsafe extern "C" fn jni_get_boolean_field(_env: *mut *const JniNativeInterface, obj: *mut u8, fid: *mut u8) -> u8 {
+    let r = to_ref(obj);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| match vm.get_instance_field(r, &name) { Ok(v) => v.as_int() as u8, Err(_) => 0 }).unwrap_or(0)
+}
+unsafe extern "C" fn jni_set_boolean_field(_env: *mut *const JniNativeInterface, obj: *mut u8, fid: *mut u8, v: u8) {
+    let r = to_ref(obj);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| { let _ = vm.set_instance_field(r, &name, Val::Int(if v != 0 { 1 } else { 0 })); });
+}
+unsafe extern "C" fn jni_get_float_field(_env: *mut *const JniNativeInterface, obj: *mut u8, fid: *mut u8) -> f32 {
+    let r = to_ref(obj);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| match vm.get_instance_field(r, &name) { Ok(v) => v.as_float(), Err(_) => 0.0 }).unwrap_or(0.0)
+}
+unsafe extern "C" fn jni_set_float_field(_env: *mut *const JniNativeInterface, obj: *mut u8, fid: *mut u8, v: f32) {
+    let r = to_ref(obj);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| { let _ = vm.set_instance_field(r, &name, Val::Float(v)); });
+}
+unsafe extern "C" fn jni_get_double_field(_env: *mut *const JniNativeInterface, obj: *mut u8, fid: *mut u8) -> f64 {
+    let r = to_ref(obj);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| match vm.get_instance_field(r, &name) { Ok(v) => v.as_double(), Err(_) => 0.0 }).unwrap_or(0.0)
+}
+unsafe extern "C" fn jni_set_double_field(_env: *mut *const JniNativeInterface, obj: *mut u8, fid: *mut u8, v: f64) {
+    let r = to_ref(obj);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| { let _ = vm.set_instance_field(r, &name, Val::Double(v)); });
+}
+unsafe extern "C" fn jni_get_static_object_field(_env: *mut *const JniNativeInterface, clazz: *mut u8, fid: *mut u8) -> *mut u8 {
+    let c = to_ref(clazz);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| {
+        let desc = vm.class_obj_desc(c).unwrap_or_default();
+        match vm.get_static_field(&desc, &name) { Ok(v) => to_obj(v.as_ref()), Err(_) => core::ptr::null_mut() }
+    }).unwrap_or(core::ptr::null_mut())
+}
+unsafe extern "C" fn jni_set_static_object_field(_env: *mut *const JniNativeInterface, clazz: *mut u8, fid: *mut u8, v: *mut u8) {
+    let c = to_ref(clazz);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| { let desc = vm.class_obj_desc(c).unwrap_or_default(); let _ = vm.set_static_field(&desc, &name, Val::Ref(to_ref(v))); });
+}
+unsafe extern "C" fn jni_get_static_int_field(_env: *mut *const JniNativeInterface, clazz: *mut u8, fid: *mut u8) -> i32 {
+    let c = to_ref(clazz);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| { let desc = vm.class_obj_desc(c).unwrap_or_default(); match vm.get_static_field(&desc, &name) { Ok(v) => v.as_int(), Err(_) => 0 } }).unwrap_or(0)
+}
+unsafe extern "C" fn jni_set_static_int_field(_env: *mut *const JniNativeInterface, clazz: *mut u8, fid: *mut u8, v: i32) {
+    let c = to_ref(clazz);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| { let desc = vm.class_obj_desc(c).unwrap_or_default(); let _ = vm.set_static_field(&desc, &name, Val::Int(v)); });
+}
+unsafe extern "C" fn jni_get_static_long_field(_env: *mut *const JniNativeInterface, clazz: *mut u8, fid: *mut u8) -> i64 {
+    let c = to_ref(clazz);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| { let desc = vm.class_obj_desc(c).unwrap_or_default(); match vm.get_static_field(&desc, &name) { Ok(v) => v.as_long(), Err(_) => 0 } }).unwrap_or(0)
+}
+unsafe extern "C" fn jni_set_static_long_field(_env: *mut *const JniNativeInterface, clazz: *mut u8, fid: *mut u8, v: i64) {
+    let c = to_ref(clazz);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| { let desc = vm.class_obj_desc(c).unwrap_or_default(); let _ = vm.set_static_field(&desc, &name, Val::Long(v)); });
+}
+
 unsafe extern "C" fn jni_get_static_method_id(_env: *mut *const JniNativeInterface, clazz: *mut u8, name: *const i8, sig: *const i8) -> *mut u8 {
+    jni_trace("jni_get_static_method_id");
     jni_get_method_id(_env, clazz, name, sig)
 }
 unsafe extern "C" fn jni_get_static_field_id(_env: *mut *const JniNativeInterface, _clazz: *mut u8, name: *const i8, _sig: *const i8) -> *mut u8 {
+    jni_trace("jni_get_static_field_id");
     let n = if name.is_null() { String::new() } else { CStr::from_ptr(name).to_string_lossy().into_owned() };
     intern_key(&n) as *mut u8
 }
 
 unsafe extern "C" fn jni_new_string_utf(_env: *mut *const JniNativeInterface, s: *const i8) -> *mut u8 {
+    jni_trace("jni_new_string_utf");
     let txt = if s.is_null() { String::new() } else { CStr::from_ptr(s).to_string_lossy().into_owned() };
     with_vm(|vm| to_obj(vm.alloc_string(&txt))).unwrap_or(core::ptr::null_mut())
 }
@@ -725,14 +1368,35 @@ struct JniNativeMethod { name: *const i8, signature: *const i8, fn_ptr: *const u
 
 unsafe extern "C" fn jni_register_natives(_env: *mut *const JniNativeInterface, clazz: *mut u8, methods: *const JniNativeMethod, count: i32) -> i32 {
     let c = to_ref(clazz);
-    let desc = with_vm(|vm| vm.class_obj_desc(c)).flatten().unwrap_or_default();
+    let mut desc = with_vm(|vm| vm.class_obj_desc(c)).flatten().unwrap_or_default();
+    if desc.is_empty() {
+        if !LAST_CLASS_DESC.is_null() { desc = CStr::from_ptr(LAST_CLASS_DESC as *const i8).to_string_lossy().into_owned(); }
+    }
+    jni_trace(&format!("[jni] RegisterNatives desc='{}' count={} methods_null={}", desc, count, methods.is_null()));
     if desc.is_empty() || methods.is_null() || count <= 0 { return -1; }
-    unsafe { let reg = REGISTERED.get_or_insert_with(BTreeMap::new); }
-    for i in 0..count as usize {
-        let m = &*methods.add(i);
-        let name = if m.name.is_null() { String::new() } else { CStr::from_ptr(m.name).to_string_lossy().into_owned() };
-        let sig = if m.signature.is_null() { String::new() } else { CStr::from_ptr(m.signature).to_string_lossy().into_owned() };
-        unsafe { REGISTERED.as_mut().unwrap().insert((desc.clone(), name, sig), m.fn_ptr as usize); }
+    let mut missing: Vec<String> = Vec::new();
+    unsafe {
+        let reg = REGISTERED.get_or_insert_with(BTreeMap::new);
+        for i in 0..count as usize {
+            let m = &*methods.add(i);
+            let name = if m.name.is_null() { String::new() } else { CStr::from_ptr(m.name).to_string_lossy().into_owned() };
+            let sig = if m.signature.is_null() { String::new() } else { CStr::from_ptr(m.signature).to_string_lossy().into_owned() };
+            reg.insert((desc.clone(), name.clone(), sig.clone()), m.fn_ptr as usize);
+            let exists = with_vm(|vm| {
+                let key = format!("{}{}", name, sig);
+                if vm.classes.get(&desc).map(|cl| cl.methods.contains_key(&key)).unwrap_or(false) { return true; }
+                let mut cur = vm.superclass_of(&desc);
+                while let Some(s) = cur {
+                    if vm.classes.get(&s).map(|cl| cl.methods.contains_key(&key)).unwrap_or(false) { return true; }
+                    cur = vm.superclass_of(&s);
+                }
+                false
+            }).unwrap_or(false);
+            if !exists { missing.push(format!("{}{}", name, sig)); }
+        }
+    }
+    if !missing.is_empty() {
+        jni_trace(&format!("[jni] RegisterNatives MISSING-in-Java count={} first={:?}", missing.len(), &missing[..missing.len().min(8)]));
     }
     0
 }
@@ -894,3 +1558,122 @@ pub fn load_library(vm: &mut Vm, name: &str) -> bool {
     }
     loaded
 }
+
+// ---------------------------------------------------------------------------
+// Array / string-region JNI functions (slots 172-214, 220-225, 229-231)
+// ---------------------------------------------------------------------------
+
+unsafe extern "C" fn jni_new_object_array(_env: *mut *const JniNativeInterface, len: i32, clazz: *mut u8, init: *mut u8) -> *mut u8 {
+    let n = len.max(0) as usize;
+    let c = to_ref(clazz);
+    let cdesc = with_vm(|vm| vm.class_obj_desc(c)).flatten().unwrap_or_else(|| String::from("Ljava/lang/Object;"));
+    let arr_desc = format!("[{}", cdesc);
+    let _ = init;
+    with_vm(|vm| {
+        match vm.alloc_array(&arr_desc, n, Val::Ref(0)) { Ok(r) => to_obj(r), Err(_) => core::ptr::null_mut() }
+    }).unwrap_or(core::ptr::null_mut())
+}
+unsafe extern "C" fn jni_get_object_array_element(_env: *mut *const JniNativeInterface, arr: *mut u8, idx: i32) -> *mut u8 {
+    let r = to_ref(arr);
+    with_vm(|vm| {
+        if let Ok(o) = vm.obj(r) { if let ObjData::Array(a) = &o.data {
+            if idx >= 0 && (idx as usize) < a.len() { return to_obj(a[idx as usize].as_ref()); }
+        }}
+        core::ptr::null_mut()
+    }).unwrap_or(core::ptr::null_mut())
+}
+unsafe extern "C" fn jni_set_object_array_element(_env: *mut *const JniNativeInterface, arr: *mut u8, idx: i32, v: *mut u8) {
+    let r = to_ref(arr);
+    with_vm(|vm| {
+        if let Ok(o) = vm.obj_mut(r) { if let ObjData::Array(a) = &mut o.data {
+            if idx >= 0 && (idx as usize) < a.len() { a[idx as usize] = Val::Ref(to_ref(v)); }
+        }}
+    });
+}
+
+macro_rules! typed_array {
+    ($new:ident, $getelems:ident, $release:ident, $getreg:ident, $setreg:ident, $t:ty, $val:expr, $toval:expr, $desc:expr) => {
+        unsafe extern "C" fn $new(_env: *mut *const JniNativeInterface, len: i32) -> *mut u8 {
+            with_vm(|vm| vm.alloc_array($desc, len.max(0) as usize, Val::Int(0)).map(to_obj).unwrap_or(core::ptr::null_mut())).unwrap_or(core::ptr::null_mut())
+        }
+        unsafe extern "C" fn $getelems(_env: *mut *const JniNativeInterface, arr: *mut u8, is_copy: *mut u8) -> *mut $t {
+            let r = to_ref(arr);
+            let vals: Vec<$t> = with_vm(|vm| match vm.obj(r) { Ok(o) => match &o.data { ObjData::Array(a) => a.iter().map(|v| $toval(v)).collect(), _ => Vec::new() }, Err(_) => Vec::new() }).unwrap_or_default();
+            let mut boxed = vals.into_boxed_slice();
+            let p = boxed.as_mut_ptr();
+            core::mem::forget(boxed);
+            if !is_copy.is_null() { *is_copy = 1; }
+            p
+        }
+        unsafe extern "C" fn $release(_env: *mut *const JniNativeInterface, _arr: *mut u8, _elems: *mut $t, _mode: i32) { }
+        unsafe extern "C" fn $getreg(_env: *mut *const JniNativeInterface, arr: *mut u8, start: i32, len: i32, buf: *mut $t) {
+            let r = to_ref(arr);
+            with_vm(|vm| {
+                if let Ok(o) = vm.obj(r) { if let ObjData::Array(a) = &o.data {
+                    for i in 0..len.max(0) as usize {
+                        let idx = start.max(0) as usize + i;
+                        if idx < a.len() && !buf.is_null() { *buf.add(i) = $toval(&a[idx]); }
+                    }
+                }}
+            });
+        }
+        unsafe extern "C" fn $setreg(_env: *mut *const JniNativeInterface, arr: *mut u8, start: i32, len: i32, buf: *const $t) {
+            let r = to_ref(arr);
+            with_vm(|vm| {
+                if let Ok(o) = vm.obj_mut(r) { if let ObjData::Array(a) = &mut o.data {
+                    for i in 0..len.max(0) as usize {
+                        let idx = start.max(0) as usize + i;
+                        if idx < a.len() && !buf.is_null() { a[idx] = ($val)(*buf.add(i)); }
+                    }
+                }}
+            });
+        }
+    };
+}
+typed_array!(jni_new_boolean_array, jni_get_boolean_array_elements, jni_release_boolean_array_elements, jni_get_boolean_array_region, jni_set_boolean_array_region, u8, |v: u8| Val::Int(v as i32), |v: &Val| v.as_int() as u8, "[Z");
+typed_array!(jni_new_char_array, jni_get_char_array_elements, jni_release_char_array_elements, jni_get_char_array_region, jni_set_char_array_region, u16, |v: u16| Val::Int(v as i32), |v: &Val| v.as_int() as u16, "[C");
+typed_array!(jni_new_short_array, jni_get_short_array_elements, jni_release_short_array_elements, jni_get_short_array_region, jni_set_short_array_region, i16, |v: i16| Val::Int(v as i32), |v: &Val| v.as_int() as i16, "[S");
+typed_array!(jni_new_long_array, jni_get_long_array_elements, jni_release_long_array_elements, jni_get_long_array_region, jni_set_long_array_region, i64, |v: i64| Val::Long(v), |v: &Val| v.as_long(), "[J");
+typed_array!(jni_new_float_array, jni_get_float_array_elements, jni_release_float_array_elements, jni_get_float_array_region, jni_set_float_array_region, f32, |v: f32| Val::Float(v), |v: &Val| v.as_float(), "[F");
+typed_array!(jni_new_double_array, jni_get_double_array_elements, jni_release_double_array_elements, jni_get_double_array_region, jni_set_double_array_region, f64, |v: f64| Val::Double(v), |v: &Val| v.as_double(), "[D");
+unsafe extern "C" fn jni_get_int_array_elements(_env: *mut *const JniNativeInterface, arr: *mut u8, is_copy: *mut u8) -> *mut i32 {
+    let r = to_ref(arr);
+    let vals: Vec<i32> = with_vm(|vm| match vm.obj(r) { Ok(o) => match &o.data { ObjData::Array(a) => a.iter().map(|v| v.as_int()).collect(), _ => Vec::new() }, Err(_) => Vec::new() }).unwrap_or_default();
+    let mut boxed = vals.into_boxed_slice();
+    let p = boxed.as_mut_ptr();
+    core::mem::forget(boxed);
+    if !is_copy.is_null() { *is_copy = 1; }
+    p
+}
+unsafe extern "C" fn jni_release_int_array_elements(_env: *mut *const JniNativeInterface, _arr: *mut u8, _elems: *mut i32, _mode: i32) { }
+
+unsafe extern "C" fn jni_new_int_array_generic(_env: *mut *const JniNativeInterface, len: i32) -> *mut u8 { jni_new_int_array(_env, len) }
+unsafe extern "C" fn jni_get_string_region(_env: *mut *const JniNativeInterface, str_: *mut u8, start: i32, len: i32, buf: *mut u16) {
+    let r = to_ref(str_);
+    let s: String = with_vm(|vm| vm.str_of(r).map(String::from).unwrap_or_default()).unwrap_or_default();
+    let chars: Vec<u16> = s.encode_utf16().collect();
+    for i in 0..len.max(0) as usize {
+        let idx = start.max(0) as usize + i;
+        if idx < chars.len() && !buf.is_null() { unsafe { *buf.add(i) = chars[idx]; } }
+    }
+}
+unsafe extern "C" fn jni_get_string_utf_region(_env: *mut *const JniNativeInterface, str_: *mut u8, start: i32, len: i32, buf: *mut i8) {
+    let r = to_ref(str_);
+    let s: String = with_vm(|vm| vm.str_of(r).map(String::from).unwrap_or_default()).unwrap_or_default();
+    let bytes = s.as_bytes();
+    for i in 0..len.max(0) as usize {
+        let idx = start.max(0) as usize + i;
+        if idx < bytes.len() && !buf.is_null() { unsafe { *buf.add(i) = bytes[idx] as i8; } }
+    }
+}
+unsafe extern "C" fn jni_get_byte_array_elements_critical(_env: *mut *const JniNativeInterface, arr: *mut u8, is_copy: *mut u8) -> *mut u8 {
+    jni_get_byte_array_elements(_env, arr, is_copy)
+}
+unsafe extern "C" fn jni_release_byte_array_elements_critical(_env: *mut *const JniNativeInterface, _arr: *mut u8, _elems: *mut u8, _mode: i32) { }
+unsafe extern "C" fn jni_get_string_critical(_env: *mut *const JniNativeInterface, s: *mut u8, is_copy: *mut u8) -> *const i8 {
+    jni_get_string_utf_chars(_env, s, is_copy)
+}
+unsafe extern "C" fn jni_release_string_critical(_env: *mut *const JniNativeInterface, _s: *mut u8, _chars: *const i8) { }
+unsafe extern "C" fn jni_new_direct_byte_buffer(_env: *mut *const JniNativeInterface, _addr: *mut u8, _cap: i64) -> *mut u8 { core::ptr::null_mut() }
+unsafe extern "C" fn jni_get_direct_buffer_address(_env: *mut *const JniNativeInterface, _buf: *mut u8) -> *mut u8 { core::ptr::null_mut() }
+unsafe extern "C" fn jni_get_direct_buffer_capacity(_env: *mut *const JniNativeInterface, _buf: *mut u8) -> i64 { -1 }

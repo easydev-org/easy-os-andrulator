@@ -86,6 +86,8 @@ pub struct FramebufferHost {
     pub net: Option<Box<dyn crate::vm::NetHost>>,
     /// JNI native library provider (System.loadLibrary).  Default: none.
     pub native_lib: Option<Box<dyn crate::vm::NativeLibHost>>,
+    /// Optional host debug logger (stderr) for diagnostics.
+    pub debug_hook: Option<fn(&str)>,
 }
 
 impl FramebufferHost {
@@ -121,6 +123,7 @@ impl FramebufferHost {
             sqlite: None,
             net: None,
             native_lib: None,
+            debug_hook: None,
         }
     }
     /// Create a framebuffer host with a custom display geometry.
@@ -504,6 +507,7 @@ impl Host for FramebufferHost {
     fn native_lookup_symbol(&mut self, name: &str) -> Option<usize> {
         if let Some(n) = self.native_lib.as_mut() { n.lookup(name) } else { None }
     }
+    fn debug_log(&mut self, msg: &str) { if let Some(h) = self.debug_hook { h(msg); } }
 }
 
 /// 5x7 bitmap font for printable ASCII (rows top to bottom, bit 4 = leftmost).

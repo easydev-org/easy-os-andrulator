@@ -313,7 +313,7 @@ open class Context {
     fun getExternalMediaDirs(): Array<java.io.File?> = arrayOf(getExternalFilesDir(null))
     open fun getCodeCacheDir(): java.io.File = java.io.File(getCacheDirPath())
     open fun getNoBackupFilesDir(): java.io.File = java.io.File(getFilesDirPath())
-    fun getSharedPreferences(name: String, mode: Int): SharedPreferences = SharedPreferences.forName(packageName, name)
+    open fun getSharedPreferences(name: String, mode: Int): SharedPreferences = SharedPreferences.forName(packageName, name)
 
     // ---- services ---------------------------------------------------------
     // Android services live in the app process, not on a single Context

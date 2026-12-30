@@ -32,7 +32,13 @@ impl NativeLibHost for HostNativeLib {
             if self.loaded_names.iter().any(|n| n == c) { return true; }
             if let Some(bytes) = self.resolver.memory_libs.get(c).cloned() {
                 match andrelf::load_bytes(&mut self.resolver, c, &bytes) {
-                    Ok(_) => { self.loaded_names.push(c.clone()); return true; }
+                    Ok(idx) => {
+                        if std::env::var("ANDR_NATIVE_TRACE").is_ok() {
+                            let img = &self.resolver.loaded[idx];
+                            eprintln!("[nativelib] loaded {} base={:#x} unresolved={:?}", c, img.base, img.unresolved);
+                        }
+                        self.loaded_names.push(c.clone()); return true;
+                    }
                     Err(e) => { eprintln!("[nativelib] load {} failed: {}", c, e); }
                 }
             }

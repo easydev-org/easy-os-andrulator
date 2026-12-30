@@ -283,6 +283,8 @@ pub trait Host {
     fn native_load_library(&mut self, _name: &str) -> bool { false }
     /// Resolve a JNI symbol (JNI_OnLoad, Java_pkg_Cls_method, ...) in loaded native libraries.
     fn native_lookup_symbol(&mut self, _name: &str) -> Option<usize> { None }
+    /// Debug output (stderr) for diagnostics that must be visible even if the process aborts.
+    fn debug_log(&mut self, _msg: &str) {}
 }
 
 /// Host-side native shared-object provider for `System.loadLibrary` (JNI `.so` files).
@@ -508,6 +510,7 @@ impl<'a> Host for ResHost<'a> {
     fn jar_verify(&mut self, sig_der: &[u8], sf_data: &[u8]) -> Option<Vec<Vec<u8>>> { self.inner.jar_verify(sig_der, sf_data) }
     fn native_load_library(&mut self, name: &str) -> bool { self.inner.native_load_library(name) }
     fn native_lookup_symbol(&mut self, name: &str) -> Option<usize> { self.inner.native_lookup_symbol(name) }
+    fn debug_log(&mut self, msg: &str) { self.inner.debug_log(msg) }
 }
 
 /// Sentinel returned by `find_method` for native-fallback methods (see `Vm::native_methods`).
@@ -3554,6 +3557,8 @@ impl<'h> Vm<'h> {
         }
         Ok(false)
     }
+
+    pub fn debug_log(&mut self, msg: &str) { self.host.debug_log(msg); }
 
     pub fn exc_message(&self, r: Ref) -> String {
         if let Ok(o) = self.obj(r) {

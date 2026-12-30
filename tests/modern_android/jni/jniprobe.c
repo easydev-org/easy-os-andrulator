@@ -44,7 +44,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     (void)reserved;
     void **v = *(void ***)vm;
     typedef jint (*get_env_fn)(JavaVM *, JNIEnv **, jint);
-    get_env_fn get_env = (get_env_fn)v[7];
+    get_env_fn get_env = (get_env_fn)v[6];
     JNIEnv *env = 0;
     if (get_env(vm, &env, 0x00010006) == 0 && env) {
         g_cls = (jclass)((void *(*)(JNIEnv *, const char *))fn(env, S_FINDCLASS))(env, "app/jni/MainActivity");

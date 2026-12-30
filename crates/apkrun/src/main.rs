@@ -568,6 +568,7 @@ fn main() {
     host.clock_hook = Some(apkrun_now_ms);
     host.wall_hook = Some(apkrun_wall_ms);
     host.sleep_hook = Some(apkrun_sleep);
+    host.debug_hook = Some(apkrun_debug);
     {
         let data_root = std::env::var("ANDR_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from("/tmp/andr_data"));
         let fs = hostfs::HostFsSqlite::new(data_root);
@@ -833,6 +834,7 @@ fn apkrun_prefs_path(pkg: &str, name: &str) -> std::path::PathBuf {
     let root = std::env::var("ANDR_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from("/tmp/andr_data"));
     root.join("data").join("user").join("0").join(pkg).join("shared_prefs").join(format!("{}.prefs", name.replace('/', "_")))
 }
+fn apkrun_debug(msg: &str) { eprintln!("{}", msg); }
 fn apkrun_prefs_load(pkg: &str, name: &str) -> Option<String> {
     std::fs::read_to_string(apkrun_prefs_path(pkg, name)).ok()
 }
@@ -943,6 +945,7 @@ fn run_one_app(boot_path: &str, apk: &Apk, pkg: &str, acts: &[String], registry:
         host.res = res;
     }
     host.prefs = prefs.clone();
+    host.debug_hook = Some(apkrun_debug);
     {
         let mut libs: Vec<(String, Vec<u8>)> = Vec::new();
         for e in apk.entries.iter() {

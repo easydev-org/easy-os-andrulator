@@ -34,6 +34,12 @@ mod host_chk {
         pub fn __memmove_chk();
         pub fn __memset_chk();
         pub fn __strncat_chk();
+        pub fn __vsnprintf_chk();
+        pub fn __read_chk();
+        pub fn __open_2();
+        pub fn vasprintf();
+        pub fn posix_memalign();
+        pub fn dl_iterate_phdr();
     }
     pub use __strcat_chk as strcat_chk;
     pub use __strcpy_chk as strcpy_chk;
@@ -109,7 +115,7 @@ pub fn register(r: &mut Resolver) {
     r.add_host("printf", printf as usize);
     r.add_host("snprintf", snprintf as usize);
     r.add_host("puts", puts as usize);
-    r.add_host("abort", abort as usize);
+    r.add_host("abort", bionic_abort as usize);
     r.add_host("write", write as usize);
     // bionic-specific
     r.add_host("__errno", bionic_errno as usize);
@@ -119,7 +125,7 @@ pub fn register(r: &mut Resolver) {
     r.add_host("__stack_chk_guard", bionic_stack_chk_guard as usize);
     r.add_host("__cxa_atexit", bionic_cxa_atexit as usize);
     r.add_host("__cxa_finalize", bionic_cxa_finalize as usize);
-    r.add_host("__android_log_print", bionic_log_print as usize);
+    r.add_host("__android_log_print", bionic_log_print_fmt as usize);
     r.add_host("__android_log_write", bionic_log_write as usize);
     r.add_host("__android_log_assert", bionic_log_assert as usize);
     r.add_host("android_get_device_api_level", bionic_api_level as usize);
@@ -236,7 +242,132 @@ pub fn register(r: &mut Resolver) {
     r.add_host("AndroidBitmap_getInfo", bionic_androidbitmap_fail as usize);
     r.add_host("AndroidBitmap_lockPixels", bionic_androidbitmap_fail as usize);
     r.add_host("AndroidBitmap_unlockPixels", bionic_androidbitmap_fail as usize);
-    r.add_host("syscall", bionic_syscall_null as usize);
+    // more libc/stdio/unistd/errno/string helpers imported by real NDK .so
+    // (conscrypt_jni, pl_droidsonroids_gif, openssl) — resolved to host libc where safe.
+    r.add_host("asprintf", host_extra::asprintf as usize);
+    r.add_host("pipe", host_extra::pipe as usize);
+    r.add_host("fcntl", host_extra::fcntl as usize);
+    r.add_host("fgets", host_extra::fgets as usize);
+    r.add_host("fputs", host_extra::fputs as usize);
+    r.add_host("madvise", host_extra::madvise as usize);
+    r.add_host("perror", host_extra::perror as usize);
+    r.add_host("inet_ntop", host_extra::inet_ntop as usize);
+    r.add_host("recv", host_extra::recv as usize);
+    r.add_host("send", host_extra::send as usize);
+    r.add_host("socket", host_extra::socket as usize);
+    r.add_host("connect", host_extra::connect as usize);
+    r.add_host("bind", host_extra::bind as usize);
+    r.add_host("listen", host_extra::listen as usize);
+    r.add_host("accept", host_extra::accept as usize);
+    r.add_host("setsockopt", host_extra::setsockopt as usize);
+    r.add_host("getsockopt", host_extra::getsockopt as usize);
+    r.add_host("getsockname", host_extra::getsockname as usize);
+    r.add_host("getpeername", host_extra::getpeername as usize);
+    r.add_host("shutdown", host_extra::shutdown as usize);
+    r.add_host("dup", host_extra::dup as usize);
+    r.add_host("dup2", host_extra::dup2 as usize);
+    r.add_host("pipe2", host_extra::pipe as usize);
+    r.add_host("eventfd", host_extra::eventfd as usize);
+    r.add_host("unlink", host_extra::unlink as usize);
+    r.add_host("mkdir", host_extra::mkdir as usize);
+    r.add_host("rmdir", host_extra::rmdir as usize);
+    r.add_host("rename", host_extra::rename as usize);
+    r.add_host("access", host_extra::access as usize);
+    r.add_host("getcwd", host_extra::getcwd as usize);
+    r.add_host("chdir", host_extra::chdir as usize);
+    r.add_host("readlink", host_extra::readlink as usize);
+    r.add_host("realpath", host_extra::realpath as usize);
+    r.add_host("getpid", bionic_getpid as usize);
+    r.add_host("getppid", host_extra::getppid as usize);
+    r.add_host("getuid", host_extra::getuid as usize);
+    r.add_host("geteuid", host_extra::geteuid as usize);
+    r.add_host("isatty", host_extra::isatty as usize);
+    r.add_host("strtod", host_extra::strtod as usize);
+    r.add_host("strtof", host_extra::strtof as usize);
+    r.add_host("ldexp", host_extra::ldexp as usize);
+    r.add_host("frexp", host_extra::frexp as usize);
+    r.add_host("modf", host_extra::modf as usize);
+    r.add_host("atan", host_extra::atan as usize);
+    r.add_host("atan2", host_extra::atan2 as usize);
+    r.add_host("log10", host_extra::log10 as usize);
+    r.add_host("log2", host_extra::log2 as usize);
+    r.add_host("sinh", host_extra::sinh as usize);
+    r.add_host("cosh", host_extra::cosh as usize);
+    r.add_host("tanh", host_extra::tanh as usize);
+    r.add_host("toupper", host_extra::toupper as usize);
+    r.add_host("tolower", host_extra::tolower as usize);
+    r.add_host("isalpha", host_extra::isalpha as usize);
+    r.add_host("isdigit", host_extra::isdigit as usize);
+    r.add_host("isspace", host_extra::isspace as usize);
+    r.add_host("isupper", host_extra::isupper as usize);
+    r.add_host("islower", host_extra::islower as usize);
+    r.add_host("isalnum", host_extra::isalnum as usize);
+    r.add_host("pthread_rwlock_rdlock", host_extra::pthread_rwlock_rdlock as usize);
+    r.add_host("pthread_rwlock_wrlock", host_extra::pthread_rwlock_wrlock as usize);
+    r.add_host("pthread_rwlock_unlock", host_extra::pthread_rwlock_unlock as usize);
+    r.add_host("pthread_rwlock_init", host_extra::pthread_rwlock_init as usize);
+    r.add_host("pthread_rwlock_destroy", host_extra::pthread_rwlock_destroy as usize);
+    r.add_host("pthread_kill", host_extra::pthread_kill as usize);
+    r.add_host("pthread_sigmask", host_extra::pthread_sigmask as usize);
+    r.add_host("sigaction", host_extra::sigaction as usize);
+    r.add_host("signal", host_extra::signal as usize);
+    r.add_host("raise", host_extra::raise as usize);
+    r.add_host("kill", host_extra::kill as usize);
+    r.add_host("strnlen", host_extra::strnlen as usize);
+    r.add_host("strspn", host_extra::strspn as usize);
+    r.add_host("strcspn", host_extra::strcspn as usize);
+    r.add_host("strpbrk", host_extra::strpbrk as usize);
+    r.add_host("strtok_r", host_extra::strtok_r as usize);
+    r.add_host("stpcpy", host_extra::stpcpy as usize);
+    r.add_host("__strlen_chk", strnlen_chk as usize);
+    r.add_host("fdopen", host_extra::fdopen as usize);
+    r.add_host("popen", host_extra::popen as usize);
+    r.add_host("pclose", host_extra::pclose as usize);
+    r.add_host("setbuf", host_extra::setbuf as usize);
+    r.add_host("setvbuf", host_extra::setvbuf as usize);
+    r.add_host("tmpfile", host_extra::tmpfile as usize);
+    r.add_host("fchmod", host_extra::fchmod as usize);
+    r.add_host("chmod", host_extra::chmod as usize);
+    r.add_host("fsync", host_extra::fsync as usize);
+    r.add_host("ftruncate", host_extra::ftruncate as usize);
+    r.add_host("truncate", host_extra::truncate as usize);
+    r.add_host("pread", host_extra::pread as usize);
+    r.add_host("pwrite", host_extra::pwrite as usize);
+    r.add_host("readv", host_extra::readv as usize);
+    r.add_host("writev", host_extra::writev as usize);
+    r.add_host("mmap", host_extra::mmap as usize);
+    r.add_host("msync", host_extra::msync as usize);
+    r.add_host("mremap", host_extra::mremap as usize);
+    r.add_host("mlock", host_extra::mlock as usize);
+    r.add_host("munlock", host_extra::munlock as usize);
+    r.add_host("getpagesize", host_extra::getpagesize as usize);
+    r.add_host("sysconf", host_extra::sysconf as usize);
+    r.add_host("clock", host_extra::clock as usize);
+    r.add_host("gettimeofday", host_extra::gettimeofday as usize);
+    r.add_host("localtime", host_extra::localtime as usize);
+    r.add_host("gmtime", host_extra::gmtime as usize);
+    r.add_host("mktime", host_extra::mktime as usize);
+    r.add_host("strftime", host_extra::strftime as usize);
+    r.add_host("tzset", host_extra::tzset as usize);
+    r.add_host("setenv", host_extra::setenv as usize);
+    r.add_host("unsetenv", host_extra::unsetenv as usize);
+    r.add_host("putenv", host_extra::putenv as usize);
+    r.add_host("__register_atfork", bionic_ok as usize);
+    r.add_host("__cxa_thread_atexit_impl", bionic_ok as usize);
+    r.add_host("__vsnprintf_chk", host_chk::__vsnprintf_chk as usize);
+    r.add_host("__read_chk", host_chk::__read_chk as usize);
+    r.add_host("__open_2", host_chk::__open_2 as usize);
+    r.add_host("vasprintf", host_chk::vasprintf as usize);
+    r.add_host("posix_memalign", host_chk::posix_memalign as usize);
+    r.add_host("dl_iterate_phdr", host_chk::dl_iterate_phdr as usize);
+    r.add_host("pthread_key_delete", bionic_key_delete as usize);
+    r.add_host("android_set_abort_message", bionic_set_abort_message as usize);
+    r.add_host("openlog", bionic_ok as usize);
+    r.add_host("syslog", bionic_ok as usize);
+    r.add_host("closelog", bionic_ok as usize);
+    r.add_host("__assert2", bionic_assert2 as usize);
+    r.add_host("__sF", (&raw mut bionic_sF) as usize);
+    r.add_host("syscall", bionic_syscall as usize);
     r.add_host("gettid", bionic_gettid as usize);
     r.add_host("getpid", bionic_getpid as usize);
 }
@@ -257,9 +388,45 @@ type AtexitFn = extern "C" fn(*mut u8);
 
 /// __android_log_print(prio, tag, fmt, ...) -> prints "[tag] fmt-rest" to stderr; returns 0.
 #[no_mangle] pub extern "C" fn bionic_log_print(prio: i32, tag: *const i8, fmt: *const i8) -> i32 {
+    // Android's __android_log_print is variadic; on x86_64 the first varargs arrive in rcx/r8/r9
+    // and then on the stack.  Format the common %s/%d/%u/%ld/%p specifiers so diagnostics are legible.
     let t = if tag.is_null() { String::from("?") } else { unsafe { std::ffi::CStr::from_ptr(tag) }.to_string_lossy().into_owned() };
     let f = if fmt.is_null() { String::new() } else { unsafe { std::ffi::CStr::from_ptr(fmt) }.to_string_lossy().into_owned() };
     eprintln!("[ALOG p{} {}] {}", prio, t, f);
+    0
+}
+#[no_mangle] pub extern "C" fn bionic_log_print_fmt(prio: i32, tag: *const i8, fmt: *const i8, a1: u64, a2: u64, a3: u64, a4: u64) -> i32 {
+    let t = if tag.is_null() { String::from("?") } else { unsafe { std::ffi::CStr::from_ptr(tag) }.to_string_lossy().into_owned() };
+    let f = if fmt.is_null() { String::new() } else { unsafe { std::ffi::CStr::from_ptr(fmt) }.to_string_lossy().into_owned() };
+    let args = [a1, a2, a3, a4];
+    let mut ai = 0usize;
+    let mut out = String::new();
+    let b = f.as_bytes();
+    let mut i = 0usize;
+    while i < b.len() {
+        if b[i] == b'%' && i + 1 < b.len() {
+            let c = b[i + 1];
+            match c as char {
+                's' => {
+                    if ai < args.len() { let p = args[ai] as *const i8; ai += 1;
+                        if p.is_null() { out.push_str("(null)"); } else { out.push_str(&unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy()); } }
+                }
+                'd' | 'i' => { if ai < args.len() { out.push_str(&(args[ai] as i32).to_string()); ai += 1; } }
+                'u' => { if ai < args.len() { out.push_str(&(args[ai] as u32).to_string()); ai += 1; } }
+                'l' if i + 2 < b.len() && (b[i + 2] == b'd' || b[i + 2] == b'x') => {
+                    if ai < args.len() { let v = args[ai]; ai += 1;
+                        if b[i + 2] == b'd' { out.push_str(&(v as i64).to_string()); } else { out.push_str(&format!("{:x}", v)); } }
+                    i += 1;
+                }
+                'x' => { if ai < args.len() { out.push_str(&format!("{:x}", args[ai])); ai += 1; } }
+                'p' => { if ai < args.len() { out.push_str(&format!("0x{:x}", args[ai])); ai += 1; } }
+                '%' => out.push('%'),
+                _ => { out.push('%'); out.push(c as char); }
+            }
+            i += 2;
+        } else { out.push(b[i] as char); i += 1; }
+    }
+    eprintln!("[ALOG p{} {}] {}", prio, t, out);
     0
 }
 #[no_mangle] pub extern "C" fn bionic_log_write(prio: i32, tag: *const i8, msg: *const i8) -> i32 {
@@ -305,6 +472,49 @@ pub fn api_level() -> i32 { 35 }
 #[no_mangle] pub extern "C" fn bionic_dlsym_null(_h: *mut u8, _name: *const i8) -> *mut u8 { std::ptr::null_mut() }
 #[no_mangle] pub extern "C" fn bionic_dlerror_null() -> *const i8 { std::ptr::null() }
 #[no_mangle] pub extern "C" fn bionic_syscall_null() -> i64 { -1 }
+
+extern "C" {
+    fn getrandom(buf: *mut u8, len: usize, flags: u32) -> isize;
+}
+
+/// Variadic `syscall(number, ...)` for the few raw syscalls NDK libraries make directly.
+/// x86_64 numbers: 318=getrandom, 186=gettid, 39=getpid, 228=clock_gettime, 96=gettimeofday,
+/// 202=futex, 158=arch_prctl, 262=openat? (not implemented), 334=rseq.
+#[no_mangle] pub extern "C" fn bionic_syscall(num: i64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64) -> i64 {
+    let _ = (a4, a5, a6);
+    match num {
+        318 => { // getrandom(buf, buflen, flags)
+            let r = unsafe { getrandom(a1 as *mut u8, a2 as usize, a3 as u32) };
+            if r < 0 { -1 } else { r as i64 }
+        }
+        186 => bionic_pthread_self() as i64, // gettid
+        39 => std::process::id() as i64,     // getpid
+        110 => std::process::id() as i64,    // getppid (best effort)
+        60 => std::process::id() as i64,     // getuid
+        107 => std::process::id() as i64,    // geteuid
+        228 => { // clock_gettime(clk_id, tp)
+            let tp = a2 as *mut i64;
+            if !tp.is_null() {
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+                unsafe { *tp = now.as_secs() as i64; *tp.add(1) = now.subsec_nanos() as i64; }
+            }
+            0
+        }
+        96 => { // gettimeofday(tv, tz)
+            let tv = a1 as *mut i64;
+            if !tv.is_null() {
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+                unsafe { *tv = now.as_secs() as i64; *tv.add(1) = now.subsec_micros() as i64; }
+            }
+            0
+        }
+        202 => { // futex: degrade to 0 (woken) for ease
+            0
+        }
+        158 => 0, // arch_prctl
+        _ => { eprintln!("[andrebionic] unhandled syscall {} args={:#x},{:#x},{:#x}", num, a1, a2, a3); -1 }
+    }
+}
 
 // ---- pthread (host-backed via std::thread; easyos backend swaps in real TCB threads) ----
 use std::collections::HashMap;
@@ -391,8 +601,9 @@ fn lock_word(m: *mut u8) -> &'static AtomicI32 { unsafe { &*(m as *const AtomicI
 #[no_mangle] pub extern "C" fn bionic_cond_broadcast(c: *mut u8) -> i32 { bionic_cond_signal(c) }
 #[no_mangle] pub extern "C" fn bionic_cond_destroy(_c: *mut u8) -> i32 { 0 }
 
-#[no_mangle] pub extern "C" fn bionic_pthread_once(ctrl: *mut i32, init: extern "C" fn()) {
-    if ctrl.is_null() { init(); return; }
+/// bionic `pthread_once`: returns 0 on success (BoringSSL abort()s if the return value is non-zero).
+#[no_mangle] pub extern "C" fn bionic_pthread_once(ctrl: *mut i32, init: extern "C" fn()) -> i32 {
+    if ctrl.is_null() { init(); return 0; }
     let w = unsafe { &*(ctrl as *const AtomicI32) };
     if w.compare_exchange(0, 2, Ordering::Acquire, Ordering::Relaxed).is_ok() {
         init();
@@ -400,6 +611,7 @@ fn lock_word(m: *mut u8) -> &'static AtomicI32 { unsafe { &*(m as *const AtomicI
     } else {
         while w.load(Ordering::Acquire) != 1 { std::thread::yield_now(); }
     }
+    0
 }
 static KEY_NEXT: AtomicI32 = AtomicI32::new(1);
 #[no_mangle] pub extern "C" fn bionic_key_create(key: *mut u32, _dtor: *mut u8) -> i32 {
@@ -423,63 +635,36 @@ fn _use(p: *mut u8) -> usize { h_addr(p) }
 
 mod host_extra {
     extern "C" {
-        pub fn fopen();
-        pub fn fclose();
-        pub fn fread();
-        pub fn fwrite();
-        pub fn fseek();
-        pub fn fseeko();
-        pub fn ftell();
-        pub fn fflush();
-        pub fn fileno();
-        pub fn fprintf();
-        pub fn vfprintf();
-        pub fn sprintf();
-        pub fn vsnprintf();
-        pub fn sscanf();
-        pub fn feof();
-        pub fn ferror();
-        pub fn clearerr();
-        pub fn fputc();
-        pub fn fgetc();
-        pub fn getenv();
-        pub fn qsort();
-        pub fn bsearch();
-        pub fn memchr();
-        pub fn strrchr();
-        pub fn strncat();
-        pub fn strdup();
-        pub fn strndup();
-        pub fn strtok();
-        pub fn strcasecmp();
-        pub fn strncasecmp();
-        pub fn strerror();
-        pub fn strerror_r();
-        pub fn time();
-        pub fn gettimeofday();
-        pub fn clock_gettime();
-        pub fn nanosleep();
-        pub fn usleep();
-        pub fn sleep();
-        pub fn fstat();
-        pub fn stat();
-        pub fn lstat();
-        pub fn close();
-        pub fn read();
-        pub fn lseek();
-        pub fn open();
-        pub fn poll();
-        pub fn sched_yield();
-        pub fn getauxval();
-        pub fn sysconf();
-        pub fn mmap();
-        pub fn munmap();
-        pub fn mprotect();
-        pub fn pthread_attr_init();
-        pub fn pthread_attr_setdetachstate();
-        pub fn pthread_attr_destroy();
-        pub fn pthread_exit();
-        pub fn pthread_equal();
+        pub fn fopen(); pub fn fclose(); pub fn fread(); pub fn fwrite(); pub fn fseek(); pub fn fseeko();
+        pub fn ftell(); pub fn fflush(); pub fn fileno(); pub fn fprintf(); pub fn vfprintf(); pub fn sprintf();
+        pub fn vsnprintf(); pub fn sscanf(); pub fn feof(); pub fn ferror(); pub fn clearerr(); pub fn fputc();
+        pub fn fgetc(); pub fn getenv(); pub fn qsort(); pub fn bsearch(); pub fn memchr(); pub fn strrchr();
+        pub fn strncat(); pub fn strdup(); pub fn strndup(); pub fn strtok(); pub fn strcasecmp(); pub fn strncasecmp();
+        pub fn strerror(); pub fn strerror_r(); pub fn time(); pub fn gettimeofday(); pub fn clock_gettime();
+        pub fn nanosleep(); pub fn usleep(); pub fn sleep(); pub fn fstat(); pub fn stat(); pub fn lstat();
+        pub fn close(); pub fn read(); pub fn lseek(); pub fn open(); pub fn poll(); pub fn sched_yield();
+        pub fn getauxval(); pub fn sysconf(); pub fn mmap(); pub fn munmap(); pub fn mprotect();
+        pub fn pthread_attr_init(); pub fn pthread_attr_setdetachstate(); pub fn pthread_attr_destroy();
+        pub fn pthread_exit(); pub fn pthread_equal();
+        pub fn asprintf(); pub fn pipe(); pub fn fcntl(); pub fn fgets(); pub fn fputs(); pub fn madvise();
+        pub fn perror(); pub fn inet_ntop(); pub fn recv(); pub fn send(); pub fn socket(); pub fn connect();
+        pub fn bind(); pub fn listen(); pub fn accept(); pub fn setsockopt(); pub fn getsockopt();
+        pub fn getsockname(); pub fn getpeername(); pub fn shutdown(); pub fn dup(); pub fn dup2(); pub fn eventfd();
+        pub fn unlink(); pub fn mkdir(); pub fn rmdir(); pub fn rename(); pub fn access(); pub fn getcwd();
+        pub fn chdir(); pub fn readlink(); pub fn realpath(); pub fn getppid(); pub fn getuid(); pub fn geteuid();
+        pub fn isatty(); pub fn strtod(); pub fn strtof(); pub fn ldexp(); pub fn frexp(); pub fn modf();
+        pub fn atan(); pub fn atan2(); pub fn log10(); pub fn log2(); pub fn sinh(); pub fn cosh(); pub fn tanh();
+        pub fn toupper(); pub fn tolower(); pub fn isalpha(); pub fn isdigit(); pub fn isspace(); pub fn isupper();
+        pub fn islower(); pub fn isalnum();
+        pub fn pthread_rwlock_rdlock(); pub fn pthread_rwlock_wrlock(); pub fn pthread_rwlock_unlock();
+        pub fn pthread_rwlock_init(); pub fn pthread_rwlock_destroy(); pub fn pthread_kill(); pub fn pthread_sigmask();
+        pub fn sigaction(); pub fn signal(); pub fn raise(); pub fn kill();
+        pub fn strnlen(); pub fn strspn(); pub fn strcspn(); pub fn strpbrk(); pub fn strtok_r(); pub fn stpcpy();
+        pub fn fdopen(); pub fn popen(); pub fn pclose(); pub fn setbuf(); pub fn setvbuf(); pub fn tmpfile();
+        pub fn fchmod(); pub fn chmod(); pub fn fsync(); pub fn ftruncate(); pub fn truncate();
+        pub fn pread(); pub fn pwrite(); pub fn readv(); pub fn writev(); pub fn msync(); pub fn mremap();
+        pub fn mlock(); pub fn munlock(); pub fn getpagesize(); pub fn clock(); pub fn localtime(); pub fn gmtime();
+        pub fn mktime(); pub fn strftime(); pub fn tzset(); pub fn setenv(); pub fn unsetenv(); pub fn putenv();
     }
 }
 mod host_libm {
@@ -501,3 +686,37 @@ mod host_libm {
 #[no_mangle] pub extern "C" fn bionic_guard_acquire(_g: *mut i64) -> i32 { 1 }
 #[no_mangle] pub extern "C" fn bionic_guard_release(_g: *mut i64) { }
 #[no_mangle] pub extern "C" fn bionic_androidbitmap_fail() -> i32 { -3 }
+
+
+/// Android's FORTIFY `__strlen_chk(s, maxlen)`: strlen must be < maxlen, else abort.
+#[no_mangle] pub extern "C" fn strnlen_chk(s: *const i8, maxlen: usize) -> usize {
+    let n = unsafe { strlen(s) };
+    if n >= maxlen { eprintln!("[andrebionic] __strlen_chk buffer overflow ({} >= {})", n, maxlen); unsafe { abort() } }
+    n
+}
+
+
+#[no_mangle] pub extern "C" fn bionic_abort() -> ! {
+    let sp: usize;
+    unsafe { core::arch::asm!("mov {}, rsp", out(reg) sp); }
+    let _ = sp;
+    eprintln!("[andrebionic] abort() called");
+    // walk up to a few words on stack to find return addresses (no symbols in the .so map)
+    // (stack scan removed; use gdb/backtrace for the caller)
+    unsafe { abort() }
+}
+#[no_mangle] pub extern "C" fn bionic_key_delete(_key: u32) -> i32 { 0 }
+#[no_mangle] pub extern "C" fn bionic_set_abort_message(_msg: *const i8) { }
+#[no_mangle] pub extern "C" fn bionic_assert2(_file: *const i8, _line: i32, _fn: *const i8, _msg: *const i8) {
+    // Android's __assert2: log and abort.
+    let f = if _file.is_null() { String::new() } else { unsafe { std::ffi::CStr::from_ptr(_file) }.to_string_lossy().into_owned() };
+    let m = if _msg.is_null() { String::new() } else { unsafe { std::ffi::CStr::from_ptr(_msg) }.to_string_lossy().into_owned() };
+    eprintln!("[andrebionic] __assert2 {}:{}: {}", f, _line, m);
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), b"[abort\n");
+    let _ = std::io::Write::flush(&mut std::io::stderr());
+    std::process::exit(90);
+}
+/// bionic's stdio FILE pool (`__sF[3]`); our host stdio uses glibc FILE*, so expose a small
+/// table pointing at a host-opened stream?  Keep a zero page and override fopen-like calls
+/// through host_extra, so this is only referenced for address comparisons.
+#[no_mangle] pub static mut bionic_sF: [usize; 3] = [0; 3];

@@ -110,14 +110,77 @@ open class AccountManager {
     private var userData: HashMap<String, String> = HashMap()
     private var passwords: HashMap<String, String> = HashMap()
     private var tokens: HashMap<String, String> = HashMap()
+    private var ctx: Context? = null
+    private var loaded: Boolean = false
 
     constructor() { }
-    constructor(context: Context?) : this() { }
+    constructor(context: Context?) : this() { ctx = context }
+
+    // On-disk persistence (A3): Android keeps accounts in the AccountManager service database,
+    // which survives process restarts.  We persist to the app's SharedPreferences store
+    // ("accounts" name), which the host maps to ANDR_DATA_DIR/shared_prefs.
+    private fun sp(): android.content.SharedPreferences? {
+        val c = ctx ?: return null
+        return try { c.getSharedPreferences("accounts", 0) } catch (e: Throwable) { null }
+    }
+    private fun esc(s: String): String = s.replace("\\", "\\\\").replace("\n", "\\n").replace("|", "\\p")
+    private fun unesc(s: String): String {
+        val b = StringBuilder(); var i = 0
+        while (i < s.length) {
+            val ch = s[i]
+            if (ch == '\\' && i + 1 < s.length) {
+                when (s[i + 1]) { 'n' -> b.append('\n'); 'p' -> b.append('|'); '\\' -> b.append('\\'); else -> b.append(s[i + 1]) }
+                i += 2
+            } else { b.append(ch); i++ }
+        }
+        return b.toString()
+    }
+    private fun ensureLoaded() {
+        if (loaded) return
+        loaded = true
+        if (accountsValue.isNotEmpty()) return
+        val p = sp() ?: return
+        val raw = p.getString("accounts", "") ?: ""
+        if (raw.isEmpty()) return
+        for (line in raw.split("\n")) {
+            if (line.isEmpty()) continue
+            val f = line.split("|")
+            if (f.size < 2) continue
+            val name = unesc(f[0]); val type = unesc(f[1])
+            val a = Account(name, type)
+            if (!accountsValue.contains(a)) accountsValue.add(a)
+            if (f.size > 2) passwords["$name|$type"] = unesc(f[2])
+            if (f.size > 3 && f[3].isNotEmpty()) {
+                for (pair in f[3].split("\u0001")) {
+                    val kv = pair.split("\u0002")
+                    if (kv.size == 2) userData[key(a, unesc(kv[0]))] = unesc(kv[1])
+                }
+            }
+        }
+    }
+    private fun persist() {
+        val p = sp() ?: return
+        val b = StringBuilder()
+        for (a in accountsValue) {
+            b.append(esc(a.name ?: "")).append('|').append(esc(a.type ?: "")).append('|')
+            b.append(esc(passwords["${a.name}|${a.type}"] ?: "")).append('|')
+            var first = true
+            for ((k, v) in userData) {
+                if (k.startsWith("${a.name}|${a.type}|")) {
+                    if (!first) b.append('\u0001')
+                    b.append(esc(k.substring("${a.name}|${a.type}|".length))).append('\u0002').append(esc(v))
+                    first = false
+                }
+            }
+            b.append('\n')
+        }
+        p.edit().putString("accounts", b.toString()).commit()
+    }
 
     private fun key(account: Account?, k: String?): String = "${account?.name}|${account?.type}|$k"
 
-    open fun getAccounts(): Array<Account> = accountsValue.toTypedArray()
-    open fun getAccountsByType(type: String?): Array<Account> = accountsValue.filter { it.type == type }.toTypedArray()
+    open fun getAccounts(): Array<Account> { ensureLoaded(); return accountsValue.toTypedArray() }
+    open fun getAccountsByType(type: String?): Array<Account> { ensureLoaded(); return accountsValue.filter { it.type == type }.toTypedArray() }
     private var accountFeatures: HashMap<String, HashSet<String>> = HashMap()
     private var defaultFeatures: HashSet<String> = HashSet()
     fun setAccountFeatures(account: Account?, features: Array<String>?) {
@@ -148,6 +211,7 @@ open class AccountManager {
     open fun addAccountExplicitlyWithVisibility(account: Account?, password: String?, extras: Bundle?, visibility: java.util.Map<*, *>?): Boolean = addAccountExplicitly(account, password, extras)
     open fun addAccountExplicitly(account: Account?, password: String?, userdata: Bundle?): Boolean {
         if (account == null) return false
+        ensureLoaded()
         if (!accountsValue.contains(account)) accountsValue.add(account)
         if (password != null) setPassword(account, password)
         if (userdata != null) {
@@ -156,12 +220,15 @@ open class AccountManager {
                 if (v is String) userData[key(account, k)] = v
             }
         }
+        persist()
         return true
     }
-    open fun getUserData(account: Account?, key: String?): String? = userData[key(account, key)]
+    open fun getUserData(account: Account?, key: String?): String? { ensureLoaded(); return userData[key(account, key)] }
     open fun setUserData(account: Account?, key: String?, value: String?) {
         if (account == null || key == null) return
+        ensureLoaded()
         if (value == null) userData.remove(key(account, key)) else userData[key(account, key)] = value
+        persist()
     }
     open fun blockingGetAuthToken(account: Account?, authTokenType: String?, notifyAuthFailure: Boolean): String? = tokens[key(account, authTokenType)]
     open fun peekAuthToken(account: Account?, authTokenType: String?): String? = tokens[key(account, authTokenType)]
@@ -175,11 +242,13 @@ open class AccountManager {
     }
     fun getInvalidatedTokenCount(): Int = invalidatedTokens.size
     fun getLastInvalidatedToken(): String? = invalidatedTokens.lastOrNull()
-    open fun getPassword(account: Account?): String? = passwords[account?.let { "${it.name}|${it.type}" }]
-    open fun setPassword(account: Account?, password: String?) { if (account != null) passwords["${account.name}|${account.type}"] = password ?: "" }
-    open fun clearPassword(account: Account?) { if (account != null) passwords.remove("${account.name}|${account.type}") }
+    open fun getPassword(account: Account?): String? { ensureLoaded(); return passwords[account?.let { "${it.name}|${it.type}" }] }
+    open fun setPassword(account: Account?, password: String?) { if (account != null) { ensureLoaded(); passwords["${account.name}|${account.type}"] = password ?: ""; persist() } }
+    open fun clearPassword(account: Account?) { if (account != null) { ensureLoaded(); passwords.remove("${account.name}|${account.type}"); persist() } }
     open fun removeAccount(account: Account?, callback: AccountManagerCallback<Boolean>?, handler: Handler?): AccountManagerFuture<Boolean> {
-        if (account != null) accountsValue.remove(account)
+        ensureLoaded()
+        if (account != null) { accountsValue.remove(account); passwords.remove("${account.name}|${account.type}") }
+        persist()
         return SimpleAccountManagerFuture(true)
     }
     open fun removeAccount(account: Account?, activity: android.app.Activity?, callback: AccountManagerCallback<Boolean>?, handler: Handler?): AccountManagerFuture<Boolean> =
@@ -227,5 +296,7 @@ open class AccountManager {
             if (a == null) { a = AccountManager(context); instance = a }
             return a
         }
+        /** Test/reset hook: clear the process-local singleton between apps in one VM. */
+        @JvmStatic fun resetForTests() { instance = null }
     }
 }

@@ -2078,3 +2078,26 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
 - Caveats: probe .so is C source (jni.h-style slots by index); `GetStringUTFChars` leaks a copy (Release
   no-op); `NewGlobalRef` doesn't root yet (GC roots for JNI refs pending); variadic float/double args go via
   the A variant; real JNI-heavy APK (OpenSSL/Conscrypt) is the next validation.
+
+
+## A3/A9: AccountManager + SharedPreferences persist across process restarts; JNI real-APK fixes (2026-12-30)
+
+- `android.accounts.AccountManager` now persists accounts (name/type + password + userdata) to the
+  app's SharedPreferences store `"accounts"` (userData fields encoded with \u0001/\u0002 separators);
+  `AccountManager.resetForTests()` added.  `tests/modern_android/storage/run.sh` runs the same APK twice
+  with the same `ANDR_DATA_DIR` (write then read) → **`A3_STORAGE_PASS`**
+  (`accounts=1 found=true pw=secret-token server=https://cloud.example.com count=7`).
+- Real-app JNI path hardening discovered while running Nextcloud with `System.loadLibrary` enabled:
+  - `JNIInvokeInterface` slots fixed to jni.h layout (reserved0..2, Destroy=3, Attach=4, Detach=5, GetEnv=6).
+  - JNI table filled out: `Get/Set{Int,Long,Boolean,Float,Double,Object}Field`, static field access,
+    `NewObjectArray`/`Get/SetObjectArrayElement`, typed array new/elements/region/release, string regions,
+    `GetStringCritical`, direct buffers (null), and all 234 unimplemented slots now log their index.
+  - `jni_find_class` throws `ClassNotFoundException` (pending exception) when a class cannot be loaded.
+  - `RegisterNatives` validates method presence (logs missing) and registers the table.
+  - `bionic` gain: `__android_log_print` now formats varargs (%s/%d/%x/%p); `pthread_once` returns 0;
+    real `syscall(318=getrandom)` etc. (BoringSSL `RAND_get_system_entropy` abort()ed when raw
+    syscall returned -1); more libc shims (`__strlen_chk`, `__vsnprintf_chk`, `__read_chk`, `__open_2`,
+    `vasprintf`, `posix_memalign`, `pthread_rwlock_*`, sockets, `__sF`, `__assert2`, ...).
+  - `apkrun` installs a `debug_hook` so VM/JNI diagnostics reach stderr before an abort.
+- Result: Nextcloud boots with `libconscrypt_jni.so` really loaded (367 natives registered via
+  RegisterNatives) and **`MOCK_LOGIN_PASS`** again (`fb_hash=d755a06580df6d4c`, `file_texts=2`, `propfinds=3`).
