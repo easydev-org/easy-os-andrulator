@@ -73,6 +73,10 @@ pub fn decode_video(path: &str) -> Option<(u32, u32, Vec<u8>)> {
         format!("{}{}", root.trim_end_matches('/'), path)
     } else { path.to_string() };
     let data = std::fs::read(&host_path).ok()?;
+    // Raw Annex-B H.264 elementary stream (starts with 00 00 00 01 / 00 00 01 and an SPS/PPS NAL).
+    if data.len() >= 5 && ((data[0..4] == [0, 0, 0, 1]) || (data[0..3] == [0, 0, 1])) && init_h264() {
+        if let Some(r) = unsafe { decode_h264(&data) } { return Some(r); }
+    }
     let frames: Vec<(i64, bool, Vec<u8>)> = if data.len() >= 4 && &data[0..4] == b"DKIF" {
         ivf_frames(&data)?
     } else if data.len() >= 4 && data[0] == 0x1a && data[1] == 0x45 && data[2] == 0xdf && data[3] == 0xa3 {
@@ -229,4 +233,150 @@ pub fn extract_samples(path: &str) -> Option<Vec<(i64, bool, Vec<u8>)>> {
     if data.len() >= 4 && &data[0..4] == b"DKIF" { ivf_frames(&data) }
     else if data.len() >= 4 && data[0] == 0x1a { webm_frames(&data) }
     else { None }
+}
+
+
+// ---------------------------------------------------------------------------
+// H.264 (AVC) decoding via the host's prebuilt FFmpeg libavcodec (dlopen FFI; no link-time deps).
+// The libraries are looked up in $ANDR_AVCODEC_DIR (default: third_party/avcodec_host/usr/lib/
+// x86_64-linux-gnu relative to the repo root) and then on the normal loader path.  Extremely
+// thin: avcodec_find_decoder(AV_CODEC_ID_H264=27) -> alloc_context3 -> open2 -> send_packet ->
+// receive_frame; NAL payloads are the raw Annex-B byte stream (start-code 00 00 00 01 or 00 00 01).
+// ---------------------------------------------------------------------------
+struct AvApi {
+    find_decoder: unsafe extern "C" fn(c_int) -> *mut c_void,
+    alloc_ctx: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
+    open2: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) -> c_int,
+    send_packet: unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int,
+    receive_frame: unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int,
+    frame_alloc: unsafe extern "C" fn() -> *mut c_void,
+    pkt_alloc: unsafe extern "C" fn() -> *mut c_void,
+    pkt_unref: unsafe extern "C" fn(*mut c_void),
+    frame_unref: unsafe extern "C" fn(*mut c_void),
+    free_ctx: unsafe extern "C" fn(*mut *mut c_void),
+}
+unsafe impl Send for AvApi {}
+static mut AVAPI: Option<AvApi> = None;
+static AVINIT: std::sync::Once = std::sync::Once::new();
+
+/// Load libavcodec (tries the vendored directory first, then the loader path). Returns true when
+/// H.264 decoding is available.
+extern "C" { fn dlerror() -> *const c_char; }
+pub fn init_h264() -> bool {
+    unsafe {
+        AVINIT.call_once(|| {
+            let dirs: Vec<String> = {
+                let mut d = Vec::new();
+                if let Ok(v) = std::env::var("ANDR_AVCODEC_DIR") { d.push(v); }
+                if let Ok(exe) = std::env::current_exe() {
+                    // <repo>/target/release/apkrun -> <repo>/third_party/avcodec_host/usr/lib/x86_64-linux-gnu
+                    let mut p = exe.clone(); p.pop(); p.pop(); p.pop();
+                    d.push(p.join("third_party/avcodec_host/usr/lib/x86_64-linux-gnu").to_string_lossy().into_owned());
+                }
+                d.push(String::from("third_party/avcodec_host/usr/lib/x86_64-linux-gnu"));
+                d
+            };
+            let mut loaded = false;
+            for dir in &dirs {
+                let prefix = format!("{}/", dir.trim_end_matches('/'));
+                // Preload every dependency in the vendored dir (libva*, libsoxr, libx264, ...) with
+                // RTLD_GLOBAL so that libavutil/libavcodec's DT_NEEDED resolves from the global
+                // namespace (glibc dlopen does not search the requesting library's directory).
+                let mut names: Vec<String> = Vec::new();
+                if let Ok(rd) = std::fs::read_dir(dir) {
+                    for e in rd.flatten() {
+                        let n = e.file_name().to_string_lossy().into_owned();
+                        if n.contains(".so") && !n.ends_with(".a") && !n.starts_with("libavcodec") && !n.starts_with("libavutil") && !n.starts_with("libswresample") { names.push(n); }
+                    }
+                }
+                names.sort();
+                for _pass in 0..2 {
+                    for n in &names {
+                        let path = format!("{}{}", prefix, n);
+                        if let Ok(c) = CString::new(path) { unsafe { dlopen(c.as_ptr(), RTLD_NOW | 0x100); } }
+                    }
+                }
+                let mut ok = true;
+                for n in ["libx264.so.165", "libavutil.so.60", "libswresample.so.6", "libavcodec.so.62"] {
+                    let path = format!("{}{}", prefix, n);
+                    let c = CString::new(path.clone()).unwrap();
+                    let h = dlopen(c.as_ptr(), RTLD_NOW | 0x100 /* RTLD_GLOBAL */);
+                    if h.is_null() { if std::env::var("ANDR_MEDIA_TRACE").is_ok() { eprintln!("[videodecode] dlopen {} failed: {:?}", path, std::ffi::CStr::from_ptr(dlerror()).to_string_lossy()); } ok = false; break; }
+                }
+                if ok { loaded = true; break; }
+            }
+            let h = if loaded { dlopen(b"libavcodec.so.62\0".as_ptr() as *const c_char, RTLD_NOW | 0x100) } else { dlopen(b"libavcodec.so.62\0".as_ptr() as *const c_char, RTLD_NOW) };
+            if h.is_null() { if std::env::var("ANDR_MEDIA_TRACE").is_ok() { eprintln!("[videodecode] libavcodec not available"); } return; }
+            let api = AvApi {
+                find_decoder: match sym::<unsafe extern "C" fn(c_int) -> *mut c_void>(h, b"avcodec_find_decoder\0") { Some(f) => f, None => return },
+                alloc_ctx: match sym::<unsafe extern "C" fn(*mut c_void) -> *mut c_void>(h, b"avcodec_alloc_context3\0") { Some(f) => f, None => return },
+                open2: match sym::<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) -> c_int>(h, b"avcodec_open2\0") { Some(f) => f, None => return },
+                send_packet: match sym::<unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int>(h, b"avcodec_send_packet\0") { Some(f) => f, None => return },
+                receive_frame: match sym::<unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int>(h, b"avcodec_receive_frame\0") { Some(f) => f, None => return },
+                frame_alloc: match sym::<unsafe extern "C" fn() -> *mut c_void>(h, b"av_frame_alloc\0") { Some(f) => f, None => return },
+                pkt_alloc: match sym::<unsafe extern "C" fn() -> *mut c_void>(h, b"av_packet_alloc\0") { Some(f) => f, None => return },
+                pkt_unref: match sym::<unsafe extern "C" fn(*mut c_void)>(h, b"av_packet_unref\0") { Some(f) => f, None => return },
+                frame_unref: match sym::<unsafe extern "C" fn(*mut c_void)>(h, b"av_frame_unref\0") { Some(f) => f, None => return },
+                free_ctx: match sym::<unsafe extern "C" fn(*mut *mut c_void)>(h, b"avcodec_free_context\0") { Some(f) => f, None => return },
+            };
+            AVAPI = Some(api);
+            if std::env::var("ANDR_MEDIA_TRACE").is_ok() { eprintln!("[videodecode] libavcodec H264 ready"); }
+        });
+        AVAPI.is_some()
+    }
+}
+
+/// Decode the first H.264 (Annex-B) frame from `data` and return (width, height, rgba).
+unsafe fn decode_h264(data: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let api = AVAPI.as_ref()?;
+    let codec = (api.find_decoder)(27 /* AV_CODEC_ID_H264 */);
+    if codec.is_null() { return None; }
+    let mut ctx = (api.alloc_ctx)(codec);
+    if ctx.is_null() { return None; }
+    let r = (api.open2)(ctx, codec, std::ptr::null_mut());
+    if r < 0 { (api.free_ctx)(&mut ctx); return None; }
+    let mut pkt = (api.pkt_alloc)();
+    let mut fr = (api.frame_alloc)();
+    if pkt.is_null() || fr.is_null() { (api.free_ctx)(&mut ctx); return None; }
+    // AVPacket: data at +24, size at +32.
+    *(pkt as *mut *const u8).add(3) = data.as_ptr();
+    *(pkt as *mut i32).add(8) = data.len() as i32;
+    let sr = (api.send_packet)(ctx, pkt);
+    let mut out: Option<(u32, u32, Vec<u8>)> = None;
+    if sr >= 0 {
+        loop {
+            let gr = (api.receive_frame)(ctx, fr);
+            if gr < 0 { break; }
+            // AVFrame: data[8] at +0, linesize[8] at +64, width +104, height +108, format +116.
+            let w = *(fr as *const i32).add(26) as usize;
+            let h = *(fr as *const i32).add(27) as usize;
+            let fmt = *(fr as *const i32).add(29);
+            if w == 0 || h == 0 || fmt != 0 /* AV_PIX_FMT_YUV420P */ { (api.frame_unref)(fr); continue; }
+            let planes = fr as *const *const u8;
+            let lines = fr.add(64) as *const i32;
+            let (py, pu, pv) = (*planes, *planes.add(1), *planes.add(2));
+            let (ly, lu, lv) = (*lines, *lines.add(1), *lines.add(2));
+            if py.is_null() || pu.is_null() || pv.is_null() { (api.frame_unref)(fr); continue; }
+            let cw = w / 2; let ch = h / 2;
+            let mut rgba = vec![0u8; w * h * 4];
+            for y in 0..h {
+                for x in 0..w {
+                    let yy = *py.add(y * ly as usize + x) as f32;
+                    let u = *pu.add((y / 2).min(ch - 1) * lu as usize + (x / 2).min(cw - 1)) as f32 - 128.0;
+                    let v = *pv.add((y / 2).min(ch - 1) * lv as usize + (x / 2).min(cw - 1)) as f32 - 128.0;
+                    let rr = (yy + 1.402 * v).clamp(0.0, 255.0) as u8;
+                    let gg = (yy - 0.344136 * u - 0.714136 * v).clamp(0.0, 255.0) as u8;
+                    let bb = (yy + 1.772 * u).clamp(0.0, 255.0) as u8;
+                    let o = (y * w + x) * 4;
+                    rgba[o] = rr; rgba[o + 1] = gg; rgba[o + 2] = bb; rgba[o + 3] = 255;
+                }
+            }
+            out = Some((w as u32, h as u32, rgba));
+            (api.frame_unref)(fr);
+            break;
+        }
+    }
+    (api.pkt_unref)(pkt);
+    (api.free_ctx)(&mut ctx);
+    out
 }

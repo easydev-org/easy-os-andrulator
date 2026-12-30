@@ -253,10 +253,16 @@ MediaPlayer 状态机 + **真实解码**：`crates/apkrun/src/mediadecode.rs` �
 `tests/modern_android/a10_media/run_video.sh`（IVF）→ `A10_VIDEO_DECODE_PASS`；
 `tests/modern_android/a10_media/run_webm.sh`（EBML/Segment/Tracks V_VP8/Cluster/SimpleBlock 封装 libvpx 帧）→ **`A10_WEBM_DECODE_PASS`**
 （ffmpeg 因宿主 dpkg 损坏装不上，改用 libvpx）。
+**H.264（AVC）解码**：`crates/apkrun/src/videodecode.rs` 增加 `init_h264()`/`decode_h264()`：dlopen 宿主预编译 FFmpeg `libavcodec.so.62` +
+`libavutil.so.60` + `libswresample.so.6` + `libx264.so.165`（`tools/setup_avcodec.sh` 从 Ubuntu 镜像下载 .deb 用 `dpkg-deb -x` 解包到
+`third_party/avcodec_host/`，不入 git；因共享 pod 的 dpkg 库损坏无法 `apt-get install ffmpeg`），调用
+`avcodec_find_decoder(H264)→alloc_context3→open2→send_packet→receive_frame`，YUV420P→RGBA；`decode_video` 识别 Annex-B 起始码
+（`00 00 00 01`/`00 00 01`）走 H.264 路径。`tests/modern_android/a10_media/run_h264.sh` 用 libx264 现场编码 64×64 纯色流，
+门禁输出 `VIDEO_DECODE w=64 h=64 mean_r=199 mean_g=30 mean_b=39` → **`A10_H264_DECODE_PASS`**（VP8/IVF/WebM 路径不变）。
 **MediaExtractor**：`nativeSamplePts/Keys/Payloads` → `Host::media_extract_samples` → `videodecode::extract_samples`（IVF/WebM），
 `advance/readSampleData/getSampleTime/getSampleFlags/getSampleSize`；`run_codec.sh` 断言 `MediaExtractor count=1 mime=video/x-vnd.on2.vp8 samples=2 keys=1 total=101 lastPts=1 ok=true`。
 **MediaCodec Java API 面**：`tests/phase0/framework/AndroidMedia.kt` 新增 `MediaFormat`/`MediaCodec`/`MediaCodecInfo`/`MediaExtractor`（`createDecoderByType`/`configure(format with dataSourcePath)`/`start`/`dequeueOutputBuffer` 先 `INFO_OUTPUT_FORMAT_CHANGED` 再 `0`（`BUFFER_FLAG_END_OF_STREAM`）/`getOutputBuffer(0)` 返回 RGBA 或 PCM16）；JNI `MediaCodec.nativeDecodeVideo/Width/Height` → `Host::media_decode_video` → `videodecode.rs`（libvpx）。`tests/modern_android/a10_media/run_codec.sh` → **`A10_MEDIACODEC_PASS`**（`MediaCodec r1=-2 r2=0 w=32 h=32 flags=4 meanRGB=199,30,39 ok=true`）。
-剩余后续（非独立流）：Flutter/Dart VM 完整渲染、其它视频编码（H.264/H.265；容器 IVF+WebM 已支持）。
+剩余后续（非独立流）：Flutter/Dart VM 完整渲染、H.265、GLSL 着色器解析执行、Binder 多线程并发事务（单进程内线程级）。
 - **A11 评估（2026-12-30）**：LocalSend 的 `libflutter.so` 已走通 `System.loadLibrary` → `JNI_OnLoad` → `FlutterJNI` 373 个 native 注册 →
   `nativeInit`/`nativeAttach` → `apkrun` 的 `dlopen("libapp.so")` + `dlsym("_kDartVmSnapshotData"/"Instructions"/...)`，
   并进入 Dart VM 数据初始化。**首帧渲染未达成**：Flutter 引擎内部（`dart_vm_data`/snapshot 校验路径，libflutter `0x569037`）

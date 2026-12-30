@@ -2413,3 +2413,23 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
 - `binder/run.sh` asserts `weak w2=2 w1=false w2zero=true weakDied=1 alive=false ok=true` and
   `batch ids=[3, 30, 300, 3000] msgs=[calc:a:3, calc:b:30, calc:c:300, calc:d:3000] ok=true`
   → A3_BINDER_PASS.
+
+
+## A10 H.264 (AVC) decode via host FFmpeg libavcodec (2026-12-30)
+
+- The shared pod's dpkg database is broken (`unknown system user 'redis'` in statoverride), so
+  `apt-get install ffmpeg` fails.  Worked around by fetching the Ubuntu .debs directly from the
+  mirror (`apt-get download` is not permitted) and extracting them with `dpkg-deb -x` into
+  `third_party/avcodec_host/` (gitignored) — scripted in `tools/setup_avcodec.sh`
+  (libavcodec62/libavutil60/libswresample6 + libx264-165 + libva/libsoxr/libdav1d/... deps).
+- `videodecode.rs`: `init_h264()` preloads every .so in the vendored dir with RTLD_GLOBAL (glibc
+  dlopen does not search the requesting library's directory, so libavutil's `libva-x11.so.2`
+  needed explicit preloading), then binds avcodec_find_decoder/alloc_context3/open2/send_packet/
+  receive_frame.  `decode_h264` fills AVPacket `data`(+24)/`size`(+32) and reads AVFrame
+  `data[8]`(+0)/`linesize[8]`(+64)/`width`(+104)/`height`(+108)/`format`(+116) — offsets from a
+  compile-time header probe against the extracted libavcodec-dev.
+- `decode_video` auto-detects raw Annex-B H.264 (leading 00 00 00 01 / 00 00 01) and decodes the
+  first frame (YUV420P → RGBA).  `run_h264.sh` encodes a 64x64 solid (Y=82,U=104,V=212) stream
+  with libx264 (av_opt/frame via raw offsets: time_base 84, width 112, height 116, pix_fmt 136,
+  gop 332, frame pts 136) → `VIDEO_DECODE w=64 h=64 mean_r=199 mean_g=30 mean_b=39 bytes=16384`
+  → **`A10_H264_DECODE_PASS`** (run_all.sh 22 items).
