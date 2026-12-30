@@ -1193,7 +1193,7 @@ unsafe fn call_variadic_vm(vm: &mut Vm, recv: Ref, key: &str, regs: &[u64; 6]) -
     let r = match vm.invoke_virtual(recv, key, &av) {
         Ok(v) => v,
         Err(VmError::Throw(e)) => { set_pending_exc(e); Val::Int(0) }
-        Err(err) => { vm.log_lines.push(format!("[jni] call {}.{} failed: {:?} recv={} cls={}", cls, key, err.msg(), recv, cls)); Val::Int(0) }
+        Err(err) => { vm.log_lines.push(format!("[jni] call {}.{} failed: {:?} recv={} cls={}", cls, key, err.msg(), recv, cls)); if key.starts_with("handlePlatformMessage(") { vm.debug_log(&format!("[jni] handlePlatformMessage FATAL {}: {}", cls, err.msg())); } Val::Int(0) }
     };
     if key.starts_with("handlePlatformMessage(") {
         let ex = peek_pending_exc();

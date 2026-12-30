@@ -836,6 +836,24 @@ fn buf_put_double2(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
 fn buf_get_double(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
     let v = buf_get_long(vm, a)?.as_long(); Ok(Val::Double(f64::from_bits(v as u64)))
 }
+fn buf_get_char(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let v = buf_get_short(vm, a)?.as_int() as u16;
+    Ok(Val::Int(v as i32))
+}
+fn buf_get_char_at(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let v = buf_get_short_at(vm, a)?.as_int() as u16;
+    Ok(Val::Int(v as i32))
+}
+fn buf_put_char(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let mut a2 = a.to_vec();
+    if a2.len() >= 2 { a2[1] = Val::Int(a2[1].as_int()); }
+    buf_put_short(vm, &a2)
+}
+fn buf_put_char_at(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
+    let mut a2 = a.to_vec();
+    if a2.len() >= 3 { a2[2] = Val::Int(a2[2].as_int()); }
+    buf_put_short2(vm, &a2)
+}
 fn buf_get_double_at(vm: &mut Vm, a: &[Val]) -> Result<Val, VmError> {
     let v = buf_get_long_at(vm, a)?.as_long(); Ok(Val::Double(f64::from_bits(v as u64)))
 }
@@ -1352,6 +1370,10 @@ pub fn register(vm: &mut Vm) {
         vm.reg_method(cls, "putShort", "(IS)Ljava/nio/ByteBuffer;", ACC_PUBLIC, buf_put_short2);
         vm.reg_method(cls, "getShort", "()S", ACC_PUBLIC, buf_get_short);
         vm.reg_method(cls, "getShort", "(I)S", ACC_PUBLIC, buf_get_short_at);
+        vm.reg_method(cls, "getChar", "()C", ACC_PUBLIC, buf_get_char);
+        vm.reg_method(cls, "getChar", "(I)C", ACC_PUBLIC, buf_get_char_at);
+        vm.reg_method(cls, "putChar", "(C)Ljava/nio/ByteBuffer;", ACC_PUBLIC, buf_put_char);
+        vm.reg_method(cls, "putChar", "(IC)Ljava/nio/ByteBuffer;", ACC_PUBLIC, buf_put_char_at);
         vm.reg_method(cls, "putLong", "(J)Ljava/nio/ByteBuffer;", ACC_PUBLIC, buf_put_long);
         vm.reg_method(cls, "putLong", "(IJ)Ljava/nio/ByteBuffer;", ACC_PUBLIC, buf_put_long2);
         vm.reg_method(cls, "getLong", "()J", ACC_PUBLIC, buf_get_long);
