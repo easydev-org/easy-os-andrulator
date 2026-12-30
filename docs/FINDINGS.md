@@ -2218,3 +2218,16 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
 - Current stop: Dart VM data validation aborts inside libflutter (`0x569037` path), because the AOT VM
   snapshot header handling is not yet compatible; full Flutter first frame/render remains follow-up.
 - All other streams re-verified: `MODERN_ANDROID_STREAMS_PASS` (15 items).
+
+
+## A11 Flutter: first-frame attempt still blocked inside Dart VM snapshot validation (2026-12-30)
+
+- Confirmed chain in LocalSend: libflutter.so loaded (unresolved=[]) → JNI_OnLoad → FlutterJNI natives
+  (2/37/2/37) → nativeUpdateRefreshRate/nativePrefetchDefaultFontManager/nativeInit/nativeAttach →
+  apkrun dlopen("libapp.so") → dlsym _kDartVmSnapshotData/_kDartVmSnapshotInstructions/_kDartIsolateSnapshotData/
+  _kDartIsolateSnapshotInstructions (valid headers).
+- The engine then aborts in its DART VM snapshot data validation (libflutter 0x569037 path, after logging
+  `VM snapshot invalid ...` in earlier runs); this is inside Flutter/Dart's AOT snapshot format handling, not
+  a andrublator/JNI gap.  First frame + tap therefore remains NOT achieved; A11 gate stays at
+  "engine loaded + JNI + Dart VM bootstrap entered" (A11_FLUTTER_LOAD_PASS).
+- Removed the abort-stack debug print in andrebionic (9bde605).

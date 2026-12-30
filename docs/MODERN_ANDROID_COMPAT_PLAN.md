@@ -223,6 +223,11 @@ A10 音视频后端：`tests/modern_android/a10_media/run.sh` → **`A10_MEDIA_B
 getMinBufferSize=3528、write 2×4410 shorts、play/pause/stop、head=4410、release；`AudioRecord` 静音源 read 160 shorts×2；
 MediaPlayer 状态机）。
 剩余后续（非独立流）：A3-2 真实 OS 进程 Binder、Flutter/Dart VM 完整渲染、FFmpeg 硬件解码。
+- **A11 评估（2026-12-30）**：LocalSend 的 `libflutter.so` 已走通 `System.loadLibrary` → `JNI_OnLoad` → `FlutterJNI` 373 个 native 注册 →
+  `nativeInit`/`nativeAttach` → `apkrun` 的 `dlopen("libapp.so")` + `dlsym("_kDartVmSnapshotData"/"Instructions"/...)`，
+  并进入 Dart VM 数据初始化。**首帧渲染未达成**：Flutter 引擎内部（`dart_vm_data`/snapshot 校验路径，libflutter `0x569037`）
+  对 AOT VM snapshot 的校验仍 abort。这一步需要 Dart VM/snapshot 格式级兼容，不属于 andrulator 层可在本轮完成的修补；
+  已如实将其列为阻塞项（`A11` 门禁当前只证明“引擎加载 + JNI + Dart VM bootstrap 入口”）。
 
 **每条流的全局验收**（全部满足才算完成）：
 1. `tests/modern_android/<stream>/run.sh` 探针通过并打印 `A<n>_..._PASS`；
