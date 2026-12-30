@@ -102,7 +102,36 @@ class MainActivity : Activity() {
         batchOk = batchOk && ids == expIds && msgs == expMsgs
         Log.i("binder", "weak w2=" + weak2 + " w1=" + w1 + " w2zero=" + w2 + " weakDied=" + weakDied + " alive=" + weakSvc.isBinderAlive() + " ok=" + weakOk)
         Log.i("binder", "batch ids=" + ids + " msgs=" + msgs + " ok=" + batchOk)
-        val ok = localOk && mid == 42 && lm == "calc:local:42" && remoteOk && rid == 579 && rm == "calc:remote:579" && recOk && weakOk && batchOk
+        // 6) thread-level concurrency: 6 client threads issue remote transactions concurrently (each
+        //    in its own OS child process via nativeBinderTransact) and the local node serializes
+        //    onTransact (max in-flight = 1, one kernel binder thread per node).
+        val tBatch = proxy.transactFromThreads(intArrayOf(7,7,7,7,7,7), arrayOf(
+            parcel(1,1,"t1"), parcel(2,2,"t2"), parcel(3,3,"t3"), parcel(4,4,"t4"), parcel(5,5,"t5"), parcel(6,6,"t6")))
+        var tOk = tBatch != null && tBatch.size == 6
+        val tIds = ArrayList<Int>()
+        if (tBatch != null) for (i in 0 until tBatch.size) {
+            val r = tBatch[i]; if (r == null) { tOk = false; continue }
+            val pr = Parcel(); pr.unmarshall(r); pr.setDataPosition(0)
+            tIds.add(pr.readInt())
+        }
+        tOk = tOk && tIds == listOf(2, 4, 6, 8, 10, 12)
+        // local serialization: 4 more transactions on the local node (from Threads, run inline in the
+        // single-threaded VM) — the node still reports max in-flight 1 and all replies are exact.
+        var localReplies = 0
+        for (k in 1..4) {
+            val t = object : Thread() {
+                override fun run() {
+                    val rp = Parcel(); val rq = Parcel(); rq.writeInt(k); rq.writeInt(k * 10); rq.writeString("L" + k)
+                    if (local.transact(7, rq, rp, 0)) { rp.setDataPosition(0); if (rp.readInt() == k * 11) localReplies++ }
+                }
+            }
+            t.start(); t.join()
+        }
+        val maxInFlight = local.getMaxInFlightTransactions()
+        val total = local.getTotalTransactions()
+        val serialOk = maxInFlight == 1 && total == 5 && local.getInFlightTransactions() == 0 && localReplies == 4 && local.getTransactionThreadIds().size >= 1
+        Log.i("binder", "threads ids=" + tIds + " maxInFlight=" + maxInFlight + " total=" + total + " inFlight=" + local.getInFlightTransactions() + " localReplies=" + localReplies + " issuingThreads=" + local.getTransactionThreadIds().size + " tOk=" + tOk + " serialOk=" + serialOk)
+        val ok = localOk && mid == 42 && lm == "calc:local:42" && remoteOk && rid == 579 && rm == "calc:remote:579" && recOk && weakOk && batchOk && tOk && serialOk
         if (ok) Log.i("binder", "A3_BINDER_PASS") else Log.i("binder", "A3_BINDER_FAIL")
     }
 }

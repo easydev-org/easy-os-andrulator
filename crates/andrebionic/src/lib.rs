@@ -1180,31 +1180,32 @@ mod gles_impl {
         while t + 3 <= count as usize {
             let mut v = [[0.0f32; 4]; 3];
             for k in 0..3 { v[k] = read_attr(pos, first as usize + t + k, pos.size.max(2) as usize); }
-            // Programmable path: if a linked GLSL program is current and declares gl_Position, evaluate
-            // it per vertex (uniforms + bound attribute names + `position`).
+            // Programmable path: if a linked GLSL program is current, run its vertex body (statements,
+            // functions, loops, mat4 uniforms) seeded with attributes/uniforms, yielding gl_Position.
             let prog_opt: Option<Prog> = { let p = &raw const PROGS; if CUR_PROG != 0 { unsafe { (&*p).as_ref().and_then(|ps| ps.iter().find(|pr| pr.id == CUR_PROG && pr.linked).cloned()) } } else { None } };
             if let Some(pr) = &prog_opt {
-                if let Some(pos_expr) = &pr.pos {
-                    let uniforms = pr.uniforms.clone();
-                    let attribs = pr.attribs.clone();
+                if !pr.vs_body.trim().is_empty() && pr.pos.is_some() {
                     for k in 0..3 {
                         let vi = first as usize + t + k;
-                        // gather attribute values by bound name (fallback: index 0/1/2)
-                        let mut attr_vals: Vec<(String, Val)> = Vec::new();
-                        for (nm, idx) in attribs.iter() {
+                        let mut seeds: Vec<(String, Val)> = Vec::new();
+                        for (nm, v) in pr.uniforms.iter() { seeds.push((nm.clone(), Val::of(*v, 4))); }
+                        for (nm, idx) in pr.attribs.iter() {
                             let a = &ATTRS[(*idx as usize).min(3)];
                             let vals = read_attr(a, vi, a.size.max(2) as usize);
-                            attr_vals.push((nm.clone(), Val::of(vals, a.size.max(1) as u8)));
+                            seeds.push((nm.clone(), Val::of(vals, a.size.max(1) as u8)));
                         }
-                        let env = |n: &str| -> Option<Val> {
-                            if let Some((_, v)) = uniforms.iter().find(|(u, _)| u == n) { return Some(Val::of(*v, 4)); }
-                            if let Some((_, v)) = attr_vals.iter().find(|(a, _)| a == n) { return Some(*v); }
-                            if n == "position" || n == "a_position" { return Some(Val::of(v[k], 4)); }
-                            None
-                        };
-                        let r = eval(pos_expr, &env);
-                        v[k] = [r.v[0], r.v[1], r.v[2].min(1.0), 1.0];
-                        if r.n == 2 { v[k][2] = 0.0; }
+                        // conventional attribute names used by simple shaders
+                        seeds.push((String::from("a_position"), Val::of(v[k], 2)));
+                        seeds.push((String::from("position"), Val::of(v[k], 2)));
+                        let tuv = read_attr(&ATTRS[2], vi, 2);
+                        seeds.push((String::from("a_texcoord"), Val::of([tuv[0], tuv[1], 0.0, 1.0], 2)));
+                        let tc = read_attr(&ATTRS[1], vi, 4);
+                        seeds.push((String::from("a_color"), Val::of([tc[0], tc[1], tc[2], tc[3]], 4)));
+                        let out = run_stage(pr, &pr.vs_body, seeds);
+                        if let Some((_, pv)) = out.iter().rev().find(|(n, _)| n == "gl_Position") {
+                            let vv = pv.v;
+                            v[k] = [vv[0], vv[1], if pv.n >= 3 { vv[2] } else { 0.0 }, 1.0];
+                        }
                     }
                 }
             }
@@ -1256,11 +1257,29 @@ mod gles_impl {
                             let t = tex_sample(uu, vv);
                             rgba = [rgba[0] * t[0], rgba[1] * t[1], rgba[2] * t[2], rgba[3] * t[3]];
                         }
-                        // Programmable fragment stage: evaluate the shader's gl_FragColor expression.
+                        // Programmable fragment stage: run the fragment body (statements/functions/loops)
+                        // with uniforms, varyings (v_*), attributes' interpolated colour/uv and gl_FragCoord;
+                        // the result is gl_FragColor (or the first declared varying).
                         if let Some(pr) = &prog_opt {
-                            if let Some(fe) = &pr.frag {
+                            if !pr.fs_body.trim().is_empty() {
                                 let uniforms = pr.uniforms.clone();
-                                let col_v = [w0 * col0[0] + w1 * col0[0] + w2 * col0[0], col0[1], col0[2], col0[3]];
+                                let col_v = [col0[0], col0[1], col0[2], col0[3]];
+                                let mut seeds: Vec<(String, Val)> = Vec::new();
+                                for (nm, uv4) in uniforms.iter() { seeds.push((nm.clone(), Val::of(*uv4, 4))); }
+                                seeds.push((String::from("gl_FragCoord"), Val::of([x as f32, y as f32, 0.0, 1.0], 4)));
+                                seeds.push((String::from("v_color"), Val::of(col_v, 4)));
+                                seeds.push((String::from("v_uv"), Val::of([uu, vv, 0.0, 1.0], 4)));
+                                // attributes are also accessible in the fragment stage in this simple model
+                                seeds.push((String::from("a_color"), Val::of(col_v, 4)));
+                                seeds.push((String::from("a_texcoord"), Val::of([uu, vv, 0.0, 1.0], 2)));
+                                let out = run_stage(pr, &pr.fs_body, seeds);
+                                let chosen = out.iter().rev().find(|(n, _)| n == "gl_FragColor").or_else(|| out.iter().rev().find(|(n, _)| n == "fragColor"));
+                                if let Some((_, ov)) = chosen {
+                                    rgba = [ov.v[0], ov.v[1], ov.v[2], if ov.n >= 4 { ov.v[3] } else { 1.0 }];
+                                }
+                            } else if let Some(fe) = &pr.frag {
+                                let uniforms = pr.uniforms.clone();
+                                let col_v = [col0[0], col0[1], col0[2], col0[3]];
                                 let env = |n: &str| -> Option<Val> {
                                     if let Some((_, uv4)) = uniforms.iter().find(|(u, _)| u == n) { return Some(Val::of(*uv4, 4)); }
                                     match n {
@@ -1299,7 +1318,11 @@ mod gles_impl {
     }
     // ---- minimal GLSL subset: uniform declarations + gl_FragColor / gl_Position expressions ----
     #[derive(Clone)]
-    enum Expr { Num(f32), Ident(String), Swz(Box<Expr>, u8), Call(String, Vec<Expr>), Bin(char, Box<Expr>, Box<Expr>) }
+    enum Expr { Num(f32), Ident(String), Swz(Box<Expr>, u8), Call(String, Vec<Expr>), Bin(char, Box<Expr>, Box<Expr>), Cmp(&'static str, Box<Expr>, Box<Expr>), Neg(Box<Expr>), Assign(String, Box<Expr>) }
+    #[derive(Clone, Debug)]
+    struct GlslFn { name: String, ret: String, params: Vec<(String, String)>, body: String }
+    #[derive(Clone)]
+    struct GlslProg { funcs: Vec<GlslFn>, fs_body: String, vs_body: String, uniforms: Vec<String> }
     #[derive(Clone, Copy)]
     struct Val { v: [f32; 4], n: u8 } // n = number of meaningful components (1..4)
     impl Val {
@@ -1312,8 +1335,11 @@ mod gles_impl {
     struct Prog {
         id: u32, vs: u32, fs: u32, linked: bool,
         uniforms: Vec<(String, [f32; 4])>,
+        mats: Vec<(String, [f32; 16])>,
         attribs: Vec<(String, u32)>,
         frag: Option<Expr>, pos: Option<Expr>,
+        vs_body: String, fs_body: String,
+        funcs: Vec<GlslFn>,
     }
     static mut SHADERS: Option<Vec<Shader>> = None;
     static mut PROGS: Option<Vec<Prog>> = None;
@@ -1332,7 +1358,24 @@ mod gles_impl {
     }
     fn is_ident(c: u8) -> bool { c.is_ascii_alphanumeric() || c == b'_' }
     /// Parse an expression starting at byte `i`; returns (expr, next index).
-    fn parse_expr(src: &[u8], mut i: usize) -> Option<(Expr, usize)> {
+    fn parse_expr(src: &[u8], i: usize) -> Option<(Expr, usize)> {
+        let (mut lhs, mut j) = parse_add(src, i)?;
+        loop {
+            let k = skip_ws(src, j);
+            if k >= src.len() { return Some((lhs, j)); }
+            // comparison operators: < <= > >= == != (return 1.0/0.0)
+            let (op, len): (&str, usize) = if k + 1 < src.len() && src[k] == b'<' && src[k+1] == b'=' { ("<=", 2) }
+                else if k + 1 < src.len() && src[k] == b'>' && src[k+1] == b'=' { (">=", 2) }
+                else if k + 1 < src.len() && src[k] == b'=' && src[k+1] == b'=' { ("==", 2) }
+                else if k + 1 < src.len() && src[k] == b'!' && src[k+1] == b'=' { ("!=", 2) }
+                else if src[k] == b'<' { ("<", 1) }
+                else if src[k] == b'>' { (">", 1) }
+                else { return Some((lhs, j)); };
+            let (rhs, m) = parse_add(src, k + len)?;
+            lhs = Expr::Cmp(op, Box::new(lhs), Box::new(rhs)); j = m;
+        }
+    }
+    fn parse_add(src: &[u8], mut i: usize) -> Option<(Expr, usize)> {
         i = skip_ws(src, i);
         let (mut lhs, mut j) = parse_term(src, i)?;
         loop {
@@ -1343,6 +1386,27 @@ mod gles_impl {
                 lhs = Expr::Bin(op, Box::new(lhs), Box::new(rhs)); j = k;
             } else { return Some((lhs, j)); }
         }
+    }
+    fn parse_assign(src: &[u8], i: usize) -> Option<(Expr, usize)> {
+        let i = skip_ws(src, i);
+        // `name = expr` or `name += expr`
+        let mut j = i;
+        if j < src.len() && (src[j].is_ascii_alphabetic() || src[j] == b'_') {
+            while j < src.len() && is_ident(src[j]) { j += 1; }
+            let name = core::str::from_utf8(&src[i..j]).ok()?.to_string();
+            let k = skip_ws(src, j);
+            if k < src.len() && src[k] == b'=' && (k + 1 >= src.len() || src[k+1] != b'=') {
+                let (e, m) = parse_expr(src, k + 1)?;
+                return Some((Expr::Assign(name, Box::new(e)), m));
+            }
+            if k + 1 < src.len() && (src[k] == b'+' || src[k] == b'-' || src[k] == b'*' || src[k] == b'/') && src[k+1] == b'=' {
+                let op = src[k] as char;
+                let (e, m) = parse_expr(src, k + 2)?;
+                let cur = Expr::Ident(name.clone());
+                return Some((Expr::Assign(name, Box::new(Expr::Bin(op, Box::new(cur), Box::new(e)))), m));
+            }
+        }
+        parse_expr(src, i)
     }
     fn skip_ws(src: &[u8], mut i: usize) -> usize { while i < src.len() && (src[i] == b' ' || src[i] == b'\t' || src[i] == b'\n' || src[i] == b'\r') { i += 1; } i }
     fn parse_term(src: &[u8], mut i: usize) -> Option<(Expr, usize)> {
@@ -1360,6 +1424,8 @@ mod gles_impl {
         let i = skip_ws(src, i);
         if i >= src.len() { return None; }
         let c = src[i];
+        if c == b'-' { let (e, j) = parse_factor(src, i + 1)?; return Some((Expr::Neg(Box::new(e)), j)); }
+        if c == b'+' { return parse_factor(src, i + 1); }
         if c == b'(' { let (e, j) = parse_expr(src, i + 1)?; let j = skip_ws(src, j); if j < src.len() && src[j] == b')' { return Some((e, j + 1)); } return None; }
         if c.is_ascii_digit() || c == b'.' {
             let mut j = i; while j < src.len() && (src[j].is_ascii_digit() || src[j] == b'.') { j += 1; }
@@ -1460,14 +1526,316 @@ mod gles_impl {
                 // unknown function: first arg or zero
                 args.get(0).map(|a| eval(a, env)).unwrap_or(Val::s(0.0))
             }
+            Expr::Neg(a) => { let v = eval(a, env); Val::of([-v.v[0], -v.v[1], -v.v[2], -v.v[3]], v.n) }
+            Expr::Cmp(op, l, r) => { let a = eval(l, env); let b = eval(r, env); let x = a.v[0]; let y = b.v[0]; let t = match *op { "<" => x < y, "<=" => x <= y, ">" => x > y, ">=" => x >= y, "==" => x == y, _ => x != y }; Val::s(if t { 1.0 } else { 0.0 }) }
+            Expr::Assign(name, e) => { let v = eval(e, env); let _ = name; v }
             Expr::Bin(op, l, r) => {
                 let a = eval(l, env); let b = eval(r, env);
                 let n = a.n.max(b.n);
+                // matrix * vector: `a` is a 4x4 stored in [16] (n=16) — handled through the Mat variant below
                 let f = |x: f32, y: f32| match op { '+' => x + y, '-' => x - y, '*' => x * y, _ => if y != 0.0 { x / y } else { 0.0 } };
                 Val::of([f(a.v[0], b.v[0]), f(a.v[1], b.v[1]), f(a.v[2], b.v[2]), f(a.v[3], b.v[3])], n)
             }
         }
     }
+
+
+    // ---- statement interpreter: multi-statement shader bodies with local vars, if/else, for/while, user functions ----
+    #[derive(Clone)]
+    enum Stmt { Decl(String, Option<Expr>), Expr(Expr), If(Expr, Vec<Stmt>, Vec<Stmt>), For(Option<Expr>, Option<Expr>, Option<Expr>, Vec<Stmt>), While(Expr, Vec<Stmt>), Return(Option<Expr>), Break, Continue }
+    struct Interp<'a> {
+        funcs: &'a [GlslFn],
+        mats: &'a [(String, [f32; 16])],
+        vars: Vec<(String, Val)>,
+        depth: usize,
+        break_flag: bool, continue_flag: bool, return_flag: bool, ret_val: Option<Val>,
+    }
+    impl<'a> Interp<'a> {
+        fn get(&self, n: &str) -> Option<Val> {
+            if let Some((_, v)) = self.vars.iter().rev().find(|(k, _)| k == n) { return Some(*v); }
+            None
+        }
+        fn set(&mut self, n: &str, v: Val) { if let Some((_, slot)) = self.vars.iter_mut().rev().find(|(k, _)| k == n) { *slot = v; } else { self.vars.push((n.to_string(), v)); } }
+        fn eval_expr(&mut self, e: &Expr) -> Val {
+            // Assign needs mutation, so intercept it here (eval() is pure for sub-expressions).
+            if let Expr::Assign(name, rhs) = e {
+                let v = self.eval_expr(rhs);
+                self.set(name, v);
+                return v;
+            }
+            // Function calls to user functions need &mut self; handle Call/Ident directly below.
+            match e {
+                Expr::Bin(op, l, r) if *op == '*' => {
+                    // matrix * vector (and vector * matrix) when one side is a declared mat4 uniform
+                    let mat_side = match (l.as_ref(), r.as_ref()) {
+                        (Expr::Ident(n), _) => self.mats.iter().find(|(m, _)| m == n).map(|(_, v)| (*v, true)),
+                        (_, Expr::Ident(n)) => self.mats.iter().find(|(m, _)| m == n).map(|(_, v)| (*v, false)),
+                        _ => None,
+                    };
+                    if let Some((m, is_left)) = mat_side {
+                        let vec = if is_left { self.eval_expr(r) } else { self.eval_expr(l) };
+                        let x = [vec.v[0], vec.v[1], vec.v[2], if vec.n >= 4 { vec.v[3] } else { 1.0 }];
+                        let mut out = [0.0f32; 4];
+                        for row in 0..4 {
+                            if is_left { out[row] = m[row*4]*x[0] + m[row*4+1]*x[1] + m[row*4+2]*x[2] + m[row*4+3]*x[3]; }
+                            else { out[row] = m[0*4+row]*x[0] + m[1*4+row]*x[1] + m[2*4+row]*x[2] + m[3*4+row]*x[3]; }
+                        }
+                        return Val::of(out, 4);
+                    }
+                    let a = self.eval_expr(l); let b = self.eval_expr(r); let n = a.n.max(b.n);
+                    Val::of([a.v[0]*b.v[0], a.v[1]*b.v[1], a.v[2]*b.v[2], a.v[3]*b.v[3]], n)
+                }
+                Expr::Bin(op, l, r) => { let a = self.eval_expr(l); let b = self.eval_expr(r); let n = a.n.max(b.n); let f = |x: f32, y: f32| match op { '+' => x + y, '-' => x - y, '*' => x * y, _ => if y != 0.0 { x / y } else { 0.0 } }; Val::of([f(a.v[0], b.v[0]), f(a.v[1], b.v[1]), f(a.v[2], b.v[2]), f(a.v[3], b.v[3])], n) }
+                Expr::Neg(a) => { let v = self.eval_expr(a); Val::of([-v.v[0], -v.v[1], -v.v[2], -v.v[3]], v.n) }
+                Expr::Cmp(op, l, r) => { let a = self.eval_expr(l); let b = self.eval_expr(r); let x = a.v[0]; let y = b.v[0]; let t = match *op { "<" => x < y, "<=" => x <= y, ">" => x > y, ">=" => x >= y, "==" => x == y, _ => x != y }; Val::s(if t { 1.0 } else { 0.0 }) }
+                Expr::Swz(inner, code) => { let v = self.eval_expr(inner); let c = *code; let cnt = (c >> 6) as u8; let mask = c & 0x3f; let mut out = [0.0f32; 4]; for k in 0..cnt.min(4) as usize { out[k] = v.v[((mask >> (2 * k)) & 3) as usize]; } Val::of(out, cnt.max(1)) }
+                Expr::Ident(n) => self.get(n).unwrap_or(Val::s(0.0)),
+                Expr::Num(x) => Val::s(*x),
+                Expr::Call(name, args) => {
+                    if let Some(f) = self.funcs.iter().find(|f| &f.name == name).cloned() {
+                        let mut vals: Vec<Val> = args.iter().map(|a| self.eval_expr(a)).collect();
+                        let mut child = Interp { funcs: self.funcs, mats: self.mats, vars: Vec::new(), depth: self.depth + 1, break_flag: false, continue_flag: false, return_flag: false, ret_val: None };
+                        for (i, (pname, _pty)) in f.params.iter().enumerate() { let v = vals.get(i).copied().unwrap_or(Val::s(0.0)); child.vars.push((pname.clone(), v)); }
+                        let stmts = parse_stmts(&f.body);
+                        child.exec(&stmts);
+                        let out = child.ret_val.unwrap_or(Val::s(0.0));
+                        return out;
+                    }
+                    let vals: Vec<Val> = args.iter().map(|a| self.eval_expr(a)).collect();
+                    eval(&Expr::Call(name.clone(), args.clone()), &|n| { if let Some(i) = args.iter().position(|a| matches!(a, Expr::Ident(k) if k == n)) { vals.get(i).copied() } else { self.get(n) } })
+                }
+                _ => { let env = |n: &str| self.get(n); eval(e, &env) }
+            }
+        }
+        fn exec(&mut self, stmts: &[Stmt]) {
+            for st in stmts {
+                if self.return_flag || self.break_flag || self.continue_flag { break; }
+                match st {
+                    Stmt::Decl(n, init) => { let v = init.as_ref().map(|e| self.eval_expr(e)).unwrap_or(Val::s(0.0)); self.vars.push((n.clone(), v)); }
+                    Stmt::Expr(e) => { self.eval_expr(e); }
+                    Stmt::If(cond, a, b) => { let c = self.eval_expr(cond); if c.v[0] != 0.0 || (c.n > 1 && (c.v[0] != 0.0 || c.v[1] != 0.0 || c.v[2] != 0.0 || c.v[3] != 0.0)) { self.exec(a); } else { self.exec(b); } }
+                    Stmt::For(init, cond, step, body) => {
+                        if let Some(i) = init { self.eval_expr(i); }
+                        let mut guard = 0;
+                        loop {
+                            if let Some(c) = cond { let v = self.eval_expr(c); if v.v[0] == 0.0 { break; } }
+                            self.exec(body);
+                            if self.return_flag { break; }
+                            if self.break_flag { self.break_flag = false; break; }
+                            self.continue_flag = false;
+                            if let Some(s) = step { self.eval_expr(s); }
+                            guard += 1; if guard > 100000 { break; }
+                        }
+                    }
+                    Stmt::While(cond, body) => {
+                        let mut guard = 0;
+                        loop {
+                            let v = self.eval_expr(cond); if v.v[0] == 0.0 { break; }
+                            self.exec(body);
+                            if self.return_flag { break; }
+                            if self.break_flag { self.break_flag = false; break; }
+                            self.continue_flag = false;
+                            guard += 1; if guard > 100000 { break; }
+                        }
+                    }
+                    Stmt::Return(e) => { self.ret_val = Some(e.as_ref().map(|x| self.eval_expr(x)).unwrap_or(Val::s(0.0))); self.return_flag = true; }
+                    Stmt::Break => { self.break_flag = true; }
+                    Stmt::Continue => { self.continue_flag = true; }
+                }
+            }
+        }
+    }
+
+    /// Run a shader stage body through the statement interpreter with seeded variables
+    /// (uniforms, attributes, varyings, gl_FragCoord) and return the resulting variables.
+    fn run_stage(prog: &Prog, body: &str, seeds: Vec<(String, Val)>) -> Vec<(String, Val)> {
+        let mut it = Interp { funcs: &prog.funcs, mats: &prog.mats, vars: seeds, depth: 0, break_flag: false, continue_flag: false, return_flag: false, ret_val: None };
+        let stmts = parse_stmts(body);
+        it.exec(&stmts);
+        it.vars
+    }
+    /// Split source into statements/brace blocks and parse to Stmt trees.
+    fn parse_stmts(src: &str) -> Vec<Stmt> {
+        let b = src.as_bytes();
+        let mut pos = 0usize;
+        parse_block(b, &mut pos, false)
+    }
+    fn skip_ws2(b: &[u8], i: usize) -> usize { skip_ws(b, i) }
+    fn match_word(b: &[u8], i: usize, w: &str) -> bool {
+        let wb = w.as_bytes();
+        if i + wb.len() > b.len() || &b[i..i + wb.len()] != wb { return false; }
+        if i + wb.len() < b.len() && is_ident(b[i + wb.len()]) { return false; }
+        true
+    }
+    fn parse_block(b: &[u8], pos: &mut usize, in_brace: bool) -> Vec<Stmt> {
+        let mut out = Vec::new();
+        loop {
+            *pos = skip_ws(b, *pos);
+            if *pos >= b.len() { break; }
+            if b[*pos] == b'}' { if in_brace { *pos += 1; } break; }
+            if b[*pos] == b';' { *pos += 1; continue; }
+            // skip preprocessor lines
+            if b[*pos] == b'#' { while *pos < b.len() && b[*pos] != b'\n' { *pos += 1; } continue; }
+            if match_word(b, *pos, "else") { *pos += 4; continue; }
+            if match_word(b, *pos, "return") {
+                let mut p = skip_ws(b, *pos + 6);
+                if p < b.len() && b[p] == b';' { out.push(Stmt::Return(None)); *pos = p + 1; continue; }
+                if let Some((e, q)) = parse_assign(b, p) { out.push(Stmt::Return(Some(e))); let q = skip_ws(b, q); *pos = if q < b.len() && b[q] == b';' { q + 1 } else { q }; continue; }
+                *pos += 6; continue;
+            }
+            if match_word(b, *pos, "break") { out.push(Stmt::Break); *pos += 5; if *pos < b.len() && b[*pos] == b';' { *pos += 1; } continue; }
+            if match_word(b, *pos, "continue") { out.push(Stmt::Continue); *pos += 8; if *pos < b.len() && b[*pos] == b';' { *pos += 1; } continue; }
+            if match_word(b, *pos, "if") {
+                let mut p = skip_ws(b, *pos + 2);
+                if p < b.len() && b[p] == b'(' { let mut depth = 0; while p < b.len() { if b[p] == b'(' { depth += 1; } else if b[p] == b')' { depth -= 1; if depth == 0 { p += 1; break; } } p += 1; } }
+                let toks_start = skip_ws(b, *pos + 2) + 1;
+                let cond_end = p.saturating_sub(1);
+                let cond = parse_assign(b, toks_start).map(|(e, _)| e).unwrap_or(Expr::Num(1.0));
+                let _ = cond_end;
+                // then-branch
+                p = skip_ws(b, p);
+                let then_stmts = if p < b.len() && b[p] == b'{' { p += 1; parse_block(b, &mut p, true) } else { let mut q = p; let s = parse_one_stmt(b, &mut q); q = q.max(p); p = q; s };
+                let mut p2 = skip_ws(b, p);
+                let else_stmts = if match_word(b, p2, "else") { p2 = skip_ws(b, p2 + 4); if p2 < b.len() && b[p2] == b'{' { p2 += 1; parse_block(b, &mut p2, true) } else { parse_one_stmt(b, &mut p2) } } else { Vec::new() };
+                out.push(Stmt::If(cond, then_stmts, else_stmts));
+                *pos = p2;
+                continue;
+            }
+            if match_word(b, *pos, "for") || match_word(b, *pos, "while") {
+                let is_for = match_word(b, *pos, "for");
+                let mut p = skip_ws(b, *pos + if is_for { 3 } else { 5 });
+                if p < b.len() && b[p] == b'(' { let mut depth = 0; while p < b.len() { if b[p] == b'(' { depth += 1; } else if b[p] == b')' { depth -= 1; if depth == 0 { p += 1; break; } } p += 1; } }
+                let inner_start = skip_ws(b, *pos + if is_for { 3 } else { 5 }) + 1;
+                let inner_end = p.saturating_sub(1);
+                let inner = core::str::from_utf8(&b[inner_start..inner_end]).unwrap_or("");
+                let body_start = { let mut q = skip_ws(b, p); if q < b.len() && b[q] == b'{' { q + 1 } else { q } };
+                let mut q = body_start;
+                let body = if body_start > 0 && b[body_start - 1] == b'{' { parse_block(b, &mut q, true) } else { parse_one_stmt(b, &mut q) };
+                *pos = q;
+                if is_for {
+                    let parts: Vec<&str> = inner.split(';').collect();
+                    let strip_decl = |s: &str| -> String {
+                        let t = s.trim();
+                        let toks: Vec<&str> = t.split_whitespace().collect();
+                        if toks.len() >= 2 && is_glsl_type(toks[0]) { toks[1..].join(" ") } else { t.to_string() }
+                    };
+                    let init_txt = parts.get(0).map(|s| strip_decl(s)).unwrap_or_default();
+                    let init = parse_assign(init_txt.as_bytes(), 0).map(|(e, _)| e);
+                    let cond = parts.get(1).and_then(|s| parse_assign(s.trim().as_bytes(), 0)).map(|(e, _)| e);
+                    let step_txt = parts.get(2).map(|s| s.trim().to_string()).unwrap_or_default();
+                    let step = if step_txt.ends_with("++") {
+                        let nm = step_txt.trim_end_matches("++").trim().to_string();
+                        Some(Expr::Assign(nm.clone(), Box::new(Expr::Bin('+', Box::new(Expr::Ident(nm)), Box::new(Expr::Num(1.0))))))
+                    } else if step_txt.ends_with("--") {
+                        let nm = step_txt.trim_end_matches("--").trim().to_string();
+                        Some(Expr::Assign(nm.clone(), Box::new(Expr::Bin('-', Box::new(Expr::Ident(nm)), Box::new(Expr::Num(1.0))))))
+                    } else { parse_assign(step_txt.as_bytes(), 0).map(|(e, _)| e) };
+                    out.push(Stmt::For(init, cond, step, body));
+                } else {
+                    let cond = parse_assign(inner.as_bytes(), 0).map(|(e, _)| e).unwrap_or(Expr::Num(1.0));
+                    out.push(Stmt::While(cond, body));
+                }
+                continue;
+            }
+            // block or declaration or expression statement
+            if b[*pos] == b'{' { *pos += 1; let s = parse_block(b, pos, true); out.push(Stmt::If(Expr::Num(1.0), s, Vec::new())); continue; }
+            let start = *pos;
+            let stmts = parse_one_stmt(b, pos);
+            let _ = start;
+            out.extend(stmts);
+        }
+        // drop trailing empty/duplicate harmless
+        out
+    }
+    fn parse_one_stmt(b: &[u8], pos: &mut usize) -> Vec<Stmt> {
+        *pos = skip_ws(b, *pos);
+        if *pos >= b.len() { return Vec::new(); }
+        // find end of statement: ';' at depth 0, or a '{' block
+        let start = *pos;
+        let mut p = start;
+        let mut depth = 0i32;
+        while p < b.len() {
+            let c = b[p];
+            if c == b'(' || c == b'[' { depth += 1; }
+            else if c == b')' || c == b']' { depth -= 1; }
+            else if depth == 0 && c == b';' { break; }
+            else if depth == 0 && c == b'{' {
+                // function definition or bare block: parse it as raw body for `parse_body_text` (functions handled separately)
+                let mut q = p + 1; let mut d = 1; while q < b.len() && d > 0 { if b[q] == b'{' { d += 1; } else if b[q] == b'}' { d -= 1; } q += 1; }
+                p = q; break;
+            }
+            p += 1;
+        }
+        let text = core::str::from_utf8(&b[start..p]).unwrap_or("").trim();
+        *pos = if p < b.len() && b[p] == b';' { p + 1 } else { p };
+        if text.is_empty() { return Vec::new(); }
+        // declaration: `<type> <name> [= expr]` where type is float/int/vecN/matN/bool
+        let toks: Vec<&str> = text.split_whitespace().collect();
+        let is_type = |t: &str| matches!(t, "float"|"int"|"bool"|"vec2"|"vec3"|"vec4"|"ivec2"|"ivec3"|"ivec4"|"mat2"|"mat3"|"mat4"|"mediump"|"highp"|"lowp"|"const"|"precision"|"uniform"|"varying"|"attribute");
+        if toks.iter().any(|t| is_type(t)) && (toks.len() >= 2) {
+            // skip declarations like `precision mediump float` / `uniform ...`
+            let is_decl = toks.len() >= 2 && is_type(toks[0]) && !toks[1].starts_with('(');
+            // find name = the last identifier before '=' or ';'
+            let eq = text.find('=');
+            let (lhs, rhs) = match eq { Some(i) => (text[..i].trim(), Some(text[i+1..].trim())), None => (text.trim(), None) };
+            let lname = lhs.split_whitespace().last().unwrap_or("").trim_matches(|c| c == ',' || c == ';');
+            if lname.is_empty() || lname == "float" || lname == "int" || lname == "bool" || lname == "mediump" || lname == "highp" || lname == "lowp" { return Vec::new(); }
+            // skip `uniform`/`varying`/`attribute` declarations (handled by collect_uniforms / attribute binding)
+            if toks[0] == "uniform" || toks[0] == "varying" || toks[0] == "attribute" || toks[0] == "precision" || toks[0] == "const" { return Vec::new(); }
+            let init = rhs.and_then(|r| parse_assign(r.as_bytes(), 0)).map(|(e, _)| e);
+            if !is_decl { return Vec::new(); }
+            // handle `float x = ...` and comma lists minimally
+            return vec![Stmt::Decl(lname.to_string(), init)];
+        }
+        if let Some((e, _)) = parse_assign(text.as_bytes(), 0) { return vec![Stmt::Expr(e)]; }
+        Vec::new()
+    }
+    /// Extract function definitions `ret name(params) { body }` from a shader source, returning their
+    /// bodies (the source with function bodies removed) and the function list.
+    fn extract_funcs(src: &str, is_vertex: bool) -> (Vec<GlslFn>, String, String) {
+        let b = src.as_bytes();
+        let mut funcs: Vec<GlslFn> = Vec::new();
+        let mut main_body = String::new();
+        let mut i = 0usize;
+        let mut stripped = String::new();
+        while i < b.len() {
+            // find a `{`
+            if b[i] == b'{' {
+                // find matching '}'
+                let mut j = i + 1; let mut d = 1;
+                while j < b.len() && d > 0 { if b[j] == b'{' { d += 1; } else if b[j] == b'}' { d -= 1; } j += 1; }
+                // signature before '{' (from previous ';' or '}' or start)
+                let mut k = i;
+                while k > 0 && b[k-1] != b';' && b[k-1] != b'}' && b[k-1] != b'\n' { k -= 1; }
+                let sig = core::str::from_utf8(&b[k..i]).unwrap_or("").trim();
+                let body = core::str::from_utf8(&b[i+1..j.saturating_sub(1)]).unwrap_or("").to_string();
+                // is it a function? sig like `vec4 fn(vec2 a, float b)` or `void main()`
+                if let (Some(lp), Some(rp)) = (sig.find('('), sig.rfind(')')) {
+                    let before = sig[..lp].trim();
+                    let name = before.split_whitespace().last().unwrap_or("").to_string();
+                    let ret = before.split_whitespace().next().unwrap_or("").to_string();
+                    let params_txt = &sig[lp+1..rp];
+                    let mut params = Vec::new();
+                    for pt in params_txt.split(',') {
+                        let pt = pt.trim(); if pt.is_empty() { continue; }
+                        let toks: Vec<&str> = pt.split_whitespace().collect();
+                        if toks.len() >= 2 { params.push((toks[toks.len()-1].to_string(), toks[..toks.len()-1].join(" "))); }
+                    }
+                    if name == "main" { main_body = body.clone(); stripped.push_str(&format!("{{}}\n")); }
+                    else if !name.is_empty() && is_glsl_type(&ret) { funcs.push(GlslFn { name, ret, params, body: body.clone() }); stripped.push_str(&format!("{}\n", sig)); }
+                    else { stripped.push_str(&format!("{}\n", sig)); }
+                }
+                i = j;
+                continue;
+            }
+            stripped.push(b[i] as char);
+            i += 1;
+        }
+        if main_body.is_empty() { main_body = stripped.clone(); }
+        let _ = is_vertex;
+        (funcs, main_body, stripped)
+    }
+    fn is_glsl_type(t: &str) -> bool { matches!(t, "float"|"int"|"bool"|"vec2"|"vec3"|"vec4"|"ivec2"|"ivec3"|"ivec4"|"mat2"|"mat3"|"mat4"|"void") }
 
     pub unsafe extern "C" fn glCreateShader(ty: u32) -> u32 { let id = (shaders().len() + 1) as u32; shaders().push(Shader { id, ty, src: String::new(), compiled: false }); id }
     pub unsafe extern "C" fn glShaderSource(shader: u32, count: i32, strings: *const *const i8, _lengths: *const i32) {
@@ -1487,7 +1855,7 @@ mod gles_impl {
         *out = match pname { 0x8B81 /* COMPILE_STATUS */ => if sh.map(|s| s.compiled).unwrap_or(false) { 1 } else { 0 }, 0x8B84 /* INFO_LOG_LENGTH */ => 1, _ => 0 };
     }
     pub unsafe extern "C" fn glGetShaderInfoLog(_shader: u32, _bufsize: i32, _length: *mut i32, info: *mut i8) { if !info.is_null() { *info = 0; } }
-    pub unsafe extern "C" fn glCreateProgram() -> u32 { let id = (progs().len() + 1) as u32; progs().push(Prog { id, vs: 0, fs: 0, linked: false, uniforms: Vec::new(), attribs: Vec::new(), frag: None, pos: None }); id }
+    pub unsafe extern "C" fn glCreateProgram() -> u32 { let id = (progs().len() + 1) as u32; progs().push(Prog { id, vs: 0, fs: 0, linked: false, uniforms: Vec::new(), mats: Vec::new(), attribs: Vec::new(), frag: None, pos: None, vs_body: String::new(), fs_body: String::new(), funcs: Vec::new() }); id }
     pub unsafe extern "C" fn glAttachShader(prog: u32, shader: u32) {
         let ty = shaders().iter().find(|s| s.id == shader).map(|s| s.ty).unwrap_or(0);
         if let Some(p) = progs().iter_mut().find(|p| p.id == prog) { if ty == 0x8B31 { p.vs = shader; } else if ty == 0x8B30 { p.fs = shader; } }
@@ -1497,6 +1865,22 @@ mod gles_impl {
         let n = core::ffi::CStr::from_ptr(name).to_string_lossy().into_owned();
         if let Some(p) = progs().iter_mut().find(|p| p.id == prog) { p.attribs.push((n, index)); }
     }
+    fn collect_uniform_types(src: &str) -> Vec<(String, bool)> {
+        // (name, is_mat4)
+        let mut out = Vec::new();
+        for line in src.split(|c| c == ';' || c == '\n') {
+            let l = line.trim();
+            if !l.starts_with("uniform") { continue; }
+            let toks: Vec<&str> = l.split_whitespace().collect();
+            if toks.len() < 3 { continue; }
+            let ty = toks[1];
+            if ty.starts_with("sampler") { continue; }
+            let name = toks[toks.len()-1].trim_matches(|c| c == ';' || c == ' ').trim_end_matches("[0]").to_string();
+            if name.is_empty() { continue; }
+            out.push((name, ty == "mat4"));
+        }
+        out
+    }
     pub unsafe extern "C" fn glLinkProgram(prog: u32) {
         let (vs_src, fs_src) = {
             let p = match progs().iter().find(|p| p.id == prog) { Some(p) => p.clone(), None => return };
@@ -1504,16 +1888,30 @@ mod gles_impl {
              shaders().iter().find(|s| s.id == p.fs).map(|s| s.src.clone()).unwrap_or_default())
         };
         let vs_c = strip_comments(&vs_src); let fs_c = strip_comments(&fs_src);
-        let mut uniforms = collect_uniforms(&fs_c);
-        for u in collect_uniforms(&vs_c) { if !uniforms.iter().any(|x| x.0 == u.0) { uniforms.push(u); } }
+        let (mut vfuncs, vmain, _) = extract_funcs(&vs_c, true);
+        let (ffuncs, fmain, _) = extract_funcs(&fs_c, false);
+        vfuncs.extend(ffuncs);
+        // uniforms (vec/scalar) and matrices in declaration order; fs declarations first so a
+        // fragment-only uniform keeps its index
+        let mut uniforms: Vec<(String, [f32; 4])> = Vec::new();
+        let mut mats: Vec<(String, [f32; 16])> = Vec::new();
+        for src in [&fs_c, &vs_c] {
+            for (name, is_mat) in collect_uniform_types(src) {
+                if is_mat { if !mats.iter().any(|(m, _)| *m == name) { let mut m = [0.0f32; 16]; for i in 0..4 { m[i * 4 + i] = 1.0; } mats.push((name, m)); } }
+                else if !uniforms.iter().any(|(u, _)| *u == name) { uniforms.push((name, [0.0f32, 0.0, 0.0, 1.0])); }
+            }
+        }
         let frag = find_assign(&fs_c, "gl_FragColor").or_else(|| find_assign(&fs_c, "fragColor"));
         let pos = find_assign(&vs_c, "gl_Position");
-        if let Some(p) = progs().iter_mut().find(|p| p.id == prog) { p.linked = true; p.uniforms = uniforms; p.frag = frag; p.pos = pos; }
+        if let Some(p) = progs().iter_mut().find(|p| p.id == prog) {
+            p.linked = true; p.uniforms = uniforms; p.mats = mats; p.frag = frag; p.pos = pos;
+            p.vs_body = vmain; p.fs_body = fmain; p.funcs = vfuncs;
+        }
     }
     pub unsafe extern "C" fn glGetProgramiv(prog: u32, pname: u32, out: *mut i32) {
         if out.is_null() { return; }
         let p = progs().iter().find(|p| p.id == prog);
-        *out = match pname { 0x8B82 /* LINK_STATUS */ => if p.map(|p| p.linked).unwrap_or(false) { 1 } else { 0 }, 0x8B84 => 1, 0x8B86 /* ACTIVE_UNIFORMS */ => p.map(|p| p.uniforms.len() as i32).unwrap_or(0), 0x8B89 /* ACTIVE_ATTRIBUTES */ => p.map(|p| p.attribs.len() as i32).unwrap_or(0), _ => 0 };
+        *out = match pname { 0x8B82 /* LINK_STATUS */ => if p.map(|p| p.linked).unwrap_or(false) { 1 } else { 0 }, 0x8B84 => 1, 0x8B86 /* ACTIVE_UNIFORMS */ => p.map(|p| (p.uniforms.len() + p.mats.len()) as i32).unwrap_or(0), 0x8B89 /* ACTIVE_ATTRIBUTES */ => p.map(|p| p.attribs.len() as i32).unwrap_or(0), _ => 0 };
     }
     pub unsafe extern "C" fn glGetProgramInfoLog(_p: u32, _b: i32, _l: *mut i32, info: *mut i8) { if !info.is_null() { *info = 0; } }
     pub unsafe extern "C" fn glUseProgram(prog: u32) { CUR_PROG = prog; }
@@ -1528,6 +1926,7 @@ mod gles_impl {
         let base = raw.split('[').next().unwrap_or(&raw).to_string();
         if let Some(p) = progs().iter().find(|p| p.id == prog) {
             if let Some(i) = p.uniforms.iter().position(|(u, _)| *u == base) { return i as i32; }
+            if let Some(i) = p.mats.iter().position(|(u, _)| *u == base) { return 1000 + i as i32; }
         }
         -1
     }
@@ -1537,6 +1936,7 @@ mod gles_impl {
             let p = &raw mut PROGS;
             if let Some(ps) = (&mut *p).as_mut() {
                 if let Some(pr) = ps.iter_mut().find(|pr| pr.id == CUR_PROG) {
+                    if loc >= 1000 { return; }
                     if loc >= 0 && (loc as usize) < pr.uniforms.len() {
                         let u = &mut pr.uniforms[loc as usize].1;
                         if n == 1 { *u = [v[0], v[0], v[0], v[0]]; } else { for k in 0..n as usize { u[k] = v[k]; } if n < 4 { for k in n as usize..4 { u[k] = 1.0; } } }
@@ -1553,8 +1953,21 @@ mod gles_impl {
     pub unsafe extern "C" fn glUniform3fv(loc: i32, v: *const f32) { if !v.is_null() { set_uniform(loc, [*v, *v.add(1), *v.add(2), 1.0], 3); } }
     pub unsafe extern "C" fn glUniform1fv(loc: i32, v: *const f32) { if !v.is_null() { set_uniform(loc, [*v, *v, *v, *v], 1); } }
     pub unsafe extern "C" fn glUniform4fv(loc: i32, v: *const f32) { if !v.is_null() { set_uniform(loc, [*v, *v.add(1), *v.add(2), *v.add(3)], 4); } }
-    pub unsafe extern "C" fn glUniformMatrix4fv(_loc: i32, _count: i32, _transpose: u8, v: *const f32) { if v.is_null() { return; } unsafe { MATRIX = [*v, *v.add(1), *v.add(4), *v.add(5), *v.add(12), *v.add(13)]; } }
-    static mut MATRIX: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    pub unsafe extern "C" fn glUniformMatrix4fv(loc: i32, _count: i32, _transpose: u8, v: *const f32) {
+        if v.is_null() { return; }
+        unsafe {
+            if CUR_PROG == 0 || loc < 1000 { return; }
+            let idx = (loc - 1000) as usize;
+            let p = &raw mut PROGS;
+            if let Some(ps) = (&mut *p).as_mut() {
+                if let Some(pr) = ps.iter_mut().find(|pr| pr.id == CUR_PROG) {
+                    if idx < pr.mats.len() {
+                        for k in 0..16 { pr.mats[idx].1[k] = *v.add(k); }
+                    }
+                }
+            }
+        }
+    }
 
     pub unsafe extern "C" fn eglChooseConfig(_d: usize, _attribs: *const i32, configs: *mut usize, config_size: i32, num: *mut i32) -> u32 { if !num.is_null() { *num = 1; } if !configs.is_null() && config_size > 0 { *configs = 0xE6100002; } 1 }
     pub unsafe extern "C" fn eglCreateContext(_d: usize, _c: usize, _share: usize, _attribs: *const i32) -> usize { 0xE6100003 }

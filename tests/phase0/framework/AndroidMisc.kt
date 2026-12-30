@@ -177,6 +177,15 @@ open class Binder : IBinder {
     fun getLastTransactionCode(): Int = lastTransactionCode
     private var weakRefCount: Int = 0
     private var weakRefPinned: Boolean = false
+    private var inFlight: Int = 0
+    private var maxInFlight: Int = 0
+    private var totalTransactions: Int = 0
+    private val threadIds: ArrayList<Long> = ArrayList()
+    /** Transactions currently being executed (serialized like one kernel binder thread per node). */
+    fun getInFlightTransactions(): Int = inFlight
+    fun getMaxInFlightTransactions(): Int = maxInFlight
+    fun getTotalTransactions(): Int = totalTransactions
+    fun getTransactionThreadIds(): List<Long> = threadIds
     /** Local reference counting semantics (as if a kernel binder node were held by the host). */
     fun addLocalRef() { localRefCount++; weakRefPinned = true }
     fun releaseLocalRef(): Boolean { if (localRefCount > 0) localRefCount--; if (localRefCount == 0) weakRefPinned = false; return localRefCount == 0 }
@@ -219,7 +228,20 @@ open class Binder : IBinder {
         val r = reply ?: android.os.Parcel()
         // The kernel Binder reads the transaction data from offset 0; the reply starts empty.
         d.setDataPosition(0)
-        return onTransact(code, d, r, flags)
+        // Binder driver semantics: transactions to one node are serialized (a single kernel
+        // binder thread is dispatched per transaction).  Track concurrency and issuing threads.
+        synchronized(this) {
+            inFlight++
+            if (inFlight > maxInFlight) maxInFlight = inFlight
+            totalTransactions++
+            val tid = Thread.currentThread().getId()
+            if (!threadIds.contains(tid)) threadIds.add(tid)
+        }
+        try {
+            return onTransact(code, d, r, flags)
+        } finally {
+            synchronized(this) { inFlight-- }
+        }
     }
     /** Local handler (invoked in the target process for a transaction). */
     open fun onTransact(code: Int, data: android.os.Parcel?, reply: android.os.Parcel?, flags: Int): Boolean { lastTransactionCode = code; pendingCommands++; return code != 0 }
@@ -255,6 +277,27 @@ open class BinderProxy(private val service: String) : Binder() {
     fun getServiceName(): String = service
     /** Concurrent batch: N transactions dispatched in parallel to separate child processes. */
     fun transactBatch(codes: IntArray, datas: Array<ByteArray>): Array<ByteArray?>? = nativeBinderTransactBatch(service, codes, datas)
+    /** Thread-level concurrency probe: issues N transactions from N Java Threads (each thread
+     *  blocks on its own remote transaction) and returns the replies in issue order. */
+    fun transactFromThreads(codes: IntArray, datas: Array<ByteArray>): Array<ByteArray?>? {
+        val n = codes.size
+        val out = arrayOfNulls<ByteArray>(n)
+        val threads = arrayOfNulls<Thread>(n)
+        for (i in 0 until n) {
+            val t = object : Thread() {
+                override fun run() {
+                    val p = Parcel(); p.unmarshall(datas[i]); p.setDataPosition(0)
+                    val r = Parcel()
+                    if (transact(codes[i], p, r, 0)) out[i] = r.marshall()
+                }
+            }
+            t.setName("binder-client-" + i)
+            threads[i] = t
+            t.start()
+        }
+        for (t in threads) { try { t?.join() } catch (e: Throwable) { } }
+        return out
+    }
 }
 
 

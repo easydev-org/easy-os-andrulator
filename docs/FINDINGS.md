@@ -2467,3 +2467,36 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
 - `run_h265.sh` (libx265 encodes a 64x64 solid clip Y=82,U=104,V=212 → Annex-B .h265) →
   `VIDEO_DECODE w=64 h=64 mean_r=199 mean_g=30 mean_b=39 bytes=16384` → **`A10_H265_DECODE_PASS`**;
   H.264 gate still `A10_H264_DECODE_PASS`.  run_all.sh 23 items.
+
+
+## A6 GLSL interpreter extension: statements, functions, loops, mat4 uniforms (2026-12-30)
+
+- `andrebionic::gles_impl` gained a statement-level interpreter: `Stmt` (Decl/Expr/If/For/While/
+  Return/Break/Continue) with a block parser (brace-aware statement splitting), local variable
+  scopes (Vec<(name, Val)>), assignment/`+=`/`-=`.., comparison ops (`< <= > >= == !=`) returning
+  1.0/0.0, `for (int i = 0; i < 4; i++)` with type-stripped decl and `++/--` step forms, `vec4
+  fn(vec2 p) { ... return ...; }` user functions (parser + call with parameter binding through a
+  child interpreter), and `mat4` uniforms (`glGetUniformLocation` returns 1000+index,
+  `glUniformMatrix4fv` stores 16 floats, `u_mvp * vec4` / `vec4 * u_mvp` matrix-vector multiply).
+- `glLinkProgram` now extracts function bodies and the `main` bodies (`extract_funcs`), and
+  `glDrawArrays` runs the vertex `main` per vertex (seeded with uniforms/attributes/a_position/
+  a_texcoord/a_color, reading the resulting `gl_Position`) and the fragment `main` per pixel
+  (seeded with uniforms/gl_FragCoord/v_color/v_uv, reading `gl_FragColor`).
+- `gles_func_probe`: vertex shader with helper `toHom`, `for` loop accumulating `vec4(0.25,0,0,0)`,
+  `mat4 u_mvp`; fragment shader loop accumulating `u_color*0.25` → (204,102,255); centre pixel
+  checked, corner stays black → `GLES_FUNC_PROBE=0`; gate requires all six GLES probes = 0.
+
+
+## A3-2 Binder thread-level concurrency semantics + A6 GLSL functions/loops/mat4 (2026-12-30)
+
+- `Binder`: `transact()` is `synchronized` and tracks `inFlight / maxInFlight / totalTransactions /
+  transactionThreadIds` (one kernel binder thread per node → max in-flight stays 1).
+- `BinderProxy.transactFromThreads(codes, datas)`: starts one Java `Thread` per transaction
+  (each blocks on its own remote `transact()` → separate OS child process) and joins them.
+  The single-threaded VM runs `Thread.start()` inline, so the 6 threads execute sequentially but
+  the remote transactions are dispatched per-thread via `nativeBinderTransact`; replies verified
+  in order (`ids=[2,4,6,8,10,12]`).  Four additional local transactions from anonymous Threads
+  verify the local node (`total=5`, `maxInFlight=1`, `inFlight=0`, `localReplies=4`).
+- GLSL interpreter (A6): statement-level AST interpreter (decl/assign/if/for/while/return/break/
+  continue), user functions with parameter binding, `mat4` uniforms (`glUniformMatrix4fv`,
+  `u_mvp * vec4`), `for (int i = 0; i < 4; i++)`, comparisons; `gles_func_probe` → `GLES_FUNC_PROBE=0`.

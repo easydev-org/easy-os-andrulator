@@ -41,6 +41,7 @@ extern int glGetUniformLocation(unsigned prog, const char *name);
 extern int glGetAttribLocation(unsigned prog, const char *name);
 extern void glUniform3f(int loc, float x, float y, float z);
 extern void glUniform1f(int loc, float x);
+extern void glUniformMatrix4fv(int loc, int count, unsigned char transpose, const float *v);
 extern unsigned int glCreateShader(unsigned int type);
 extern unsigned int glCreateProgram(void);
 
@@ -244,6 +245,73 @@ int gles_shader_probe(void) {
     /* outside the scaled quad (corner 2,2) must stay black (clear colour) */
     glReadPixels(2, 2, 1, 1, 0x1908, 0x1401, px);
     if (!(px[0] == 0 && px[1] == 0 && px[2] == 0)) return 40 + (px[0] >> 6) + (px[1] >> 6) * 3;
+    glUseProgram(0);
+    return 0;
+}
+
+/* GLSL functions / loops / mat4 probe: a vertex shader with a helper function, a for loop and a
+   mat4 uniform; a fragment shader with a loop accumulating into a colour. */
+int gles_func_probe(void) {
+    EGLDisplay d = eglGetDisplay(0); EGLint maj = 0, min = 0;
+    if (!d || !eglInitialize(d, &maj, &min)) return 1;
+    EGLConfig cfg = 0; EGLint num = 0;
+    if (!eglChooseConfig(d, 0, &cfg, 1, &num) || num != 1) return 2;
+    EGLContext ctx = eglCreateContext(d, cfg, 0, 0);
+    if (!ctx || !eglMakeCurrent(d, 0, 0, ctx)) return 3;
+    glViewport(0, 0, 32, 32);
+    glClearColor(0, 0, 0, 1); glClear(0x4000);
+    const char *vs_src =
+        "#version 100\n"
+        "attribute vec2 a_position;\n"
+        "uniform mat4 u_mvp;\n"
+        "vec4 toHom(vec2 p) {\n"
+        "  vec4 v = vec4(p, 0.0, 1.0);\n"
+        "  v.x = v.x * 0.5 + 0.0;\n"
+        "  return v;\n"
+        "}\n"
+        "void main() {\n"
+        "  vec4 acc = vec4(0.0, 0.0, 0.0, 0.0);\n"
+        "  for (int i = 0; i < 4; i++) { acc = acc + vec4(0.25, 0.0, 0.0, 0.0); }\n"
+        "  vec4 p = toHom(a_position);\n"
+        "  p.x = p.x * acc.x;\n"
+        "  gl_Position = u_mvp * p;\n"
+        "}\n";
+    const char *fs_src =
+        "#version 100\n"
+        "precision mediump float;\n"
+        "uniform vec3 u_color;\n"
+        "void main() {\n"
+        "  vec3 c = vec3(0.0, 0.0, 0.0);\n"
+        "  for (int i = 0; i < 4; i++) { c = c + u_color * 0.25; }\n"
+        "  gl_FragColor = vec4(c, 1.0);\n"
+        "}\n";
+    unsigned vs = glCreateShader(0x8B31);
+    glShaderSource(vs, 1, &vs_src, 0); glCompileShader(vs);
+    unsigned fs = glCreateShader(0x8B30);
+    glShaderSource(fs, 1, &fs_src, 0); glCompileShader(fs);
+    unsigned prog = glCreateProgram();
+    glAttachShader(prog, vs); glAttachShader(prog, fs);
+    glBindAttribLocation(prog, 0, "a_position");
+    glLinkProgram(prog);
+    int ok = 0; glGetProgramiv(prog, 0x8B82, &ok);
+    if (!ok) return 10;
+    glUseProgram(prog);
+    int locColor = glGetUniformLocation(prog, "u_color");
+    int locMvp = glGetUniformLocation(prog, "u_mvp");
+    if (locColor < 0 || locMvp < 0) return 11;
+    glUniform3f(locColor, 0.8f, 0.4f, 1.0f);      /* loop -> c = (0.8,0.4,1.0) -> (204,102,255) */
+    /* mat4 scale 0.5 -> quad of NDC [-1,1] scaled to [-0.5,0.5], and vs helper keeps p.x*0.25? */
+    const float mvp[16] = {0.5f,0,0,0, 0,0.5f,0,0, 0,0,1,0, 0,0,0,1};
+    glUniformMatrix4fv(locMvp, 1, 0, mvp);
+    const float quad[12] = { -1,-1,  1,-1,  -1,1,   1,-1,  1,1,  -1,1 };
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, 0x1406, 0, 0, quad);
+    glDrawArrays(4, 0, 6);
+    unsigned char px[4];
+    glReadPixels(16, 16, 1, 1, 0x1908, 0x1401, px);
+    if (!(px[0] >= 198 && px[0] <= 210 && px[1] >= 96 && px[1] <= 108 && px[2] >= 249 && px[2] <= 255)) return 20 + (px[0] >> 6) + (px[1] >> 6) * 3 + (px[2] >> 6) * 9;
+    glReadPixels(2, 2, 1, 1, 0x1908, 0x1401, px);
+    if (!(px[0] == 0 && px[1] == 0 && px[2] == 0)) return 40 + (px[0] >> 6);
     glUseProgram(0);
     return 0;
 }

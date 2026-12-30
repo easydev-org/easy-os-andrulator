@@ -227,7 +227,9 @@ A6 EGL/GLES 软件层：`tests/modern_android/gles/run.sh` → **`A6_GLES_PASS`*
 GLSL 子集（`uniform` 声明、向量/标量算术、`.xyzw` 分量、`vec2/3/4()`、`texture2D()`、`gl_FragColor`/`gl_Position` 赋值），
 在顶点阶段求值 `gl_Position = vec4(a_position * u_scale, 0.0, 1.0)`、片元阶段求值 `gl_FragColor = vec4(u_color * 0.5 + vec3(0.0,0.25,0.0), 1.0)`；
 `gles_shader_probe` 用真实 GLSL 源码 + `glBindAttribLocation("a_position")→0` + `glGetUniformLocation("u_color"/"u_scale")` 画 Quad 并读像素验证
-（中心 ≈ (77,115,128)，缩放外保持清屏黑）→ `GLES_SHADER_PROBE=0`。更复杂 GLSL（循环/函数/纹理采样器数组/矩阵运算）仍为后续。
+（中心 ≈ (77,115,128)，缩放外保持清屏黑）→ `GLES_SHADER_PROBE=0`。
+**GLSL 扩展**：语句级解释器（局部变量、赋值/`+=`、`if/else`、`for/while` 含 `i++`、`break/continue/return`）、自定义函数（`vec4 toHom(vec2 p) {…}` 递归下降解析+调用）、`mat4` uniform（`glUniformMatrix4fv` + `u_mvp * vec4`/`vec4 * u_mvp`）；
+`gles_func_probe` 用带函数/循环/mat4 的真实 GLSL 着色器画 quad（片元循环 4 次累加 `u_color*0.25` → (204,102,255)，顶点 `toHom`+`u_mvp` 缩放，角落黑）→ `GLES_FUNC_PROBE=0`。数组/纹理采样器实例/struct 未实现。
 A3-2 多应用/服务语义：`tests/modern_android/a3_services/run.sh` → **`A3_MULTI_APP_SERVICES_PASS`**（phase9 两 APK 跨应用 startActivity、per-app prefs/notifications；phase14 跨进程 startService 调度 `app.alpha -> app.beta WorkerService`）。
 A3-2 真实多进程：`tests/modern_android/a3_services/run_proc.sh` → **`A3_MULTI_PROCESS_PASS`**：跨应用 `startService` 时父 `apkrun`
 A3-2 Binder/Parcel 编组：`tests/modern_android/binder/run.sh` → **`A3_BINDER_PASS`**：`Parcel` 增加 `marshall()/unmarshall()/appendFrom`；
@@ -243,6 +245,9 @@ A3-2 Binder/Parcel 编组：`tests/modern_android/binder/run.sh` → **`A3_BINDE
 **弱引用与并发事务**：`Binder.addWeakRef()/releaseWeakRef()/getWeakRefCount()/isWeakAlive()`（强引用为 0 且最后一个弱引用释放时节点死亡并通知 DeathRecipient，
 `weak w2=2 w1=false w2zero=true weakDied=1 alive=false ok=true`）；`Binder.nativeBinderTransactBatch(service, codes, datas)` 用 Rust 线程**并行**
 spawn 4 个独立子进程执行事务并回传各自 reply Parcel（`batch ids=[3, 30, 300, 3000] msgs=[calc:a:3, calc:b:30, calc:c:300, calc:d:3000] ok=true`）。
+**线程级并发**：`BinderProxy.transactFromThreads` 用 6 个 Java `Thread` 并发发起远程事务（每线程独立子进程）；
+本地 `Binder.transact` 是 `synchronized` 的（单节点单内核 binder 线程语义），计数 `inFlight/maxInFlight/totalTransactions/threadIds`：
+`threads ids=[2, 4, 6, 8, 10, 12] maxInFlight=1 total=5 inFlight=0 localReplies=4 issuingThreads=1 tOk=true serialOk=true`。
 不再只记一条调度记录，而是 `Command::new(自身)` 启动子进程（`ANDR_RUN_SERVICE=<pkg>/<cls>`，独立 PID/VM/native libs/数据目录）
 运行 `app.beta.WorkerService` 的 `onCreate`/`onStartCommand`，父进程回收其 `SVC_OK` 与日志，`cross service result=spawned:pid=..:SVC_OK`。
 仍有别于内核级 Binder：没有 Parcel 编组与 Binder 驱动，跨进程数据通过 intent 字符串/环境变量传递。
@@ -271,7 +276,7 @@ Annex-B 流按 access unit 切分（H.264 按 VCL nal_unit_type 1..5，HEVC 按 
 **MediaExtractor**：`nativeSamplePts/Keys/Payloads` → `Host::media_extract_samples` → `videodecode::extract_samples`（IVF/WebM），
 `advance/readSampleData/getSampleTime/getSampleFlags/getSampleSize`；`run_codec.sh` 断言 `MediaExtractor count=1 mime=video/x-vnd.on2.vp8 samples=2 keys=1 total=101 lastPts=1 ok=true`。
 **MediaCodec Java API 面**：`tests/phase0/framework/AndroidMedia.kt` 新增 `MediaFormat`/`MediaCodec`/`MediaCodecInfo`/`MediaExtractor`（`createDecoderByType`/`configure(format with dataSourcePath)`/`start`/`dequeueOutputBuffer` 先 `INFO_OUTPUT_FORMAT_CHANGED` 再 `0`（`BUFFER_FLAG_END_OF_STREAM`）/`getOutputBuffer(0)` 返回 RGBA 或 PCM16）；JNI `MediaCodec.nativeDecodeVideo/Width/Height` → `Host::media_decode_video` → `videodecode.rs`（libvpx）。`tests/modern_android/a10_media/run_codec.sh` → **`A10_MEDIACODEC_PASS`**（`MediaCodec r1=-2 r2=0 w=32 h=32 flags=4 meanRGB=199,30,39 ok=true`）。
-剩余后续（非独立流）：Flutter/Dart VM 完整渲染、GLSL 循环/函数/矩阵、Binder 单进程内多线程并发事务。
+剩余后续（非独立流）：Flutter/Dart VM 完整渲染、GLSL 数组/采样器实例/struct。
 - **A11 评估（2026-12-30）**：LocalSend 的 `libflutter.so` 已走通 `System.loadLibrary` → `JNI_OnLoad` → `FlutterJNI` 373 个 native 注册 →
   `nativeInit`/`nativeAttach` → `apkrun` 的 `dlopen("libapp.so")` + `dlsym("_kDartVmSnapshotData"/"Instructions"/...)`，
   并进入 Dart VM 数据初始化。**首帧渲染未达成**：Flutter 引擎内部（`dart_vm_data`/snapshot 校验路径，libflutter `0x569037`）

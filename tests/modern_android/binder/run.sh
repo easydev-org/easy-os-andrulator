@@ -29,5 +29,8 @@ grep -aq 'refcount acq=2 zero1=false zero2=true left=0 linked=1 died=1 aliveBefo
 grep -aq 'weak w2=2 w1=false w2zero=true weakDied=1 alive=false ok=true' "$LOG" || ok=0
 # concurrent transactions: 4 parallel child processes, replies in order
 grep -aq 'batch ids=\[3, 30, 300, 3000\] msgs=\[calc:a:3, calc:b:30, calc:c:300, calc:d:3000\] ok=true' "$LOG" || ok=0
+# thread-level concurrency: 6 client threads + local serialization counters
+grep -aq 'threads ids=\[2, 4, 6, 8, 10, 12\] maxInFlight=1 total=5 inFlight=0 localReplies=4 ' "$LOG" || ok=0
+grep -aq 'tOk=true serialOk=true' "$LOG" || ok=0
 grep -aqE '^\[binderproc\] pid=[0-9]+ svc=app.binderprobe.RemoteCalc code=7 ok=true' "$LOG" || ok=0
 if [ "$ok" -eq 1 ]; then echo "A3_BINDER_PASS"; else echo "A3_BINDER_FAIL"; tail -20 "$LOG"; exit 1; fi
