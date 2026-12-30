@@ -27,6 +27,10 @@ fn main() {
         let s = unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy();
         println!("ANDRELF_CALL hello_greet={}", s);
     }
+    if let Some(&a) = img.exports.get("gles_probe") {
+        let f: extern "C" fn() -> i32 = unsafe { std::mem::transmute(a) };
+        println!("GLES_PROBE={}", f());
+    }
     if let Some(&a) = img.exports.get("bionic_probe") {
         let f: extern "C" fn() -> i32 = unsafe { std::mem::transmute(a) };
         let v = f();

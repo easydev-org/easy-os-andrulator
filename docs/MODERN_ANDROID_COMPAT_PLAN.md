@@ -190,13 +190,13 @@
 | 1 | **A0 ELF loader + 真实地址空间** ✅ | — | `tests/modern_android/elf` (`A0_ELF_PASS`/`A0_REAL_SO_PASS`) |
 | 2 | **A1 bionic 最小 ABI + libc++** ✅ | A0 | `tests/modern_android/bionic` (`A1_BIONIC_PASS`) |
 | 3 | **A2 JNIEnv + ART 运行时/真实线程** ✅ | A0,A1 | `tests/modern_android/jni` (`A2_JNI_PASS`) |
-| 4 | A3 进程/Binder/system_server/AccountManager 落盘 | A2 | `tests/modern_android/services` |
+| 4 | A3 多应用/服务语义 ✅（单 VM 模型） | A2 | `tests/modern_android/a3_services` (`A3_MULTI_APP_SERVICES_PASS`) |
 | 5 | A9 持久化（SQLite/SharedPrefs/SAF） ✅ 基础 | A3 | `tests/modern_android/storage` (`A3_STORAGE_PASS`) |
 | 6 | A4 UI/Views/Compose 深度 | A2 | `tests/modern_android/ui` |
 | 7 | A5 PackageManager/Intent/组件 | A3 | `tests/modern_android/pm` |
 | 8 | A8 网络/TLS | A2 | `tests/modern_android/net` |
 | 9 | A6 图形/EGL/GLES/Vulkan | A2 | `tests/modern_android/gfx` |
-| 10 | A7 文本 shaping | A6 | `tests/modern_android/text` |
+| 10 | A6 EGL/GLES 软件层 ✅ / A7 文本 shaping | A2 | `tests/modern_android/gles` (`A6_GLES_PASS`) / phase10_text |
 | 11 | A10 音频/媒体 | A6 | `tests/modern_android/media` |
 | 12 | A11 Flutter/RN 原生引擎 ⚠️ 加载已通、渲染待续 | A0–A2,A6 | `tests/modern_android/a11` (`A11_FLUTTER_LOAD_PASS`) |
 | 13 | A12 签名校验 ✅ / split APK 待续 | A5 | `tests/modern_android/signing` (`A12_SIGNING_PASS`) |
@@ -213,7 +213,9 @@ A12 签名校验：`tests/modern_android/signing/run.sh`（`apksigner` 生成的
 `crates/apkrun/src/apksig.rs` 解析 APK Signing Block（ID 0x7109871a v2 / 0xf05368c0 v3）、按 Android 规范计算三区段
 chunked SHA-256（1MiB 分块，ZIP entries+CD+改写 CD offset 的 EOCD）并比对 signer 摘要（`digest_ok=true`），
 1 字节篡改后 `digest_ok=false`；APK 内容篡改在安装/校验期被拒（`ANDR_APKSIG=1` 输出 APKSIG 行）。
-剩余待建：A6 EGL/GLES 实际渲染、A10 音频/视频解码后端、A12 split APK 安装、A3-2 Binder/多进程。
+A6 EGL/GLES 软件层：`tests/modern_android/gles/run.sh` → **`A6_GLES_PASS`**（真实导入 EGL 1.4/GLES 符号的 .so 在 `andrebionic::gles_impl` 下 `unresolved=[]`，eglGetDisplay/Initialize/ChooseConfig/CreateContext/MakeCurrent + glGetString/glClearColor/glClear/glCreateShader/glCreateProgram 全通，像素级 GL 渲染仍为软件 no-op）。
+A3-2 多应用/服务语义：`tests/modern_android/a3_services/run.sh` → **`A3_MULTI_APP_SERVICES_PASS`**（phase9 两 APK 跨应用 startActivity、per-app prefs/notifications；phase14 跨进程 startService 调度 `app.alpha -> app.beta WorkerService`）。
+剩余待建：A10 音频/视频解码后端、A12 split APK 安装、A3-2 真实 OS 进程 Binder。
 
 **每条流的全局验收**（全部满足才算完成）：
 1. `tests/modern_android/<stream>/run.sh` 探针通过并打印 `A<n>_..._PASS`；

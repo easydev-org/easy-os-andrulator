@@ -2160,3 +2160,17 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
 - `tests/modern_android/signing/run.sh` → **`A12_SIGNING_PASS`**: apksigner v2 output verifies
   (`digest_ok=true`), a 1-byte tampered copy reports `digest_ok=false`; v3 (v2+v3 dual signed) also
   parses as v2.
+
+
+## A3-2 multi-app/service gate + A6 EGL/GLES software layer gate (2026-12-30)
+
+- `tests/modern_android/a3_services/run.sh` → **`A3_MULTI_APP_SERVICES_PASS`**: wraps phase9_multi_app
+  (two APKs installed, cross-app `startActivity`, per-app prefs/notifications, `PHASE9_MULTI_APP_PASS`)
+  and phase14_services (cross-process `startService` scheduling `app.alpha -> app.beta.WorkerService`,
+  `PHASE14_HOST_PASS`).  In this single-VM design IPC/Binder is modeled by the cross-app activity/service
+  and ContentProvider registry; real separate OS processes remain follow-up.
+- `tests/modern_android/gles/run.sh` → **`A6_GLES_PASS`**: `egl_probe.c` (imports EGL 1.4 + GLES
+  symbols) loaded via `andrelf::load_so` with `unresolved=[]`; `eglGetDisplay/eglInitialize` (1.4) /
+  `eglChooseConfig` / `eglCreateContext` / `eglMakeCurrent` + `glGetString` ("OpenGL ES 3.0 easyos") /
+  `glClearColor` / `glClear` / `glCreateShader` / `glCreateProgram` succeed through
+  `andrebionic::gles_impl` (software state, GL draw calls no-op; pixel rendering is follow-up).
