@@ -1156,7 +1156,7 @@ unsafe fn call_variadic_vm(vm: &mut Vm, recv: Ref, key: &str, regs: &[u64; 6]) -
     let sig = jni_sig_of(key);
     let av = vals_from_regs(&sig, regs);
     let cls = vm.class_of(recv).map(String::from).unwrap_or_default();
-    if key.starts_with("nativeInvokePlatformMessageResponseCallback(") {
+    if key.starts_with("invokePlatformMessageResponseCallback(") || key.starts_with("invokePlatformMessageEmptyResponseCallback(") {
         let mut head: Vec<u8> = Vec::new();
         for a in av.iter() {
             match a {
