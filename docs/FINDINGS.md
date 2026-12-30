@@ -2310,3 +2310,19 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
 - `tests/modern_android/a10_media/run_video.sh`: encodes a 32x32 solid (Y=82,U=104,V=212) 2-frame VP8
   IVF with libvpx through ctypes, decodes via apkrun → `VIDEO_DECODE w=32 h=32 mean_r=199 mean_g=30
   mean_b=39 bytes=4096` → **`A10_VIDEO_DECODE_PASS`** (wired into run_all.sh, 18 items).
+
+
+## A10 MediaCodec Java API over libvpx/libsndfile (2026-12-30)
+
+- Kotlin framework (`tests/phase0/framework/AndroidMedia.kt`): `MediaFormat` (createVideoFormat/
+  createAudioFormat, setString/Int/Long, setDataSourcePath), `MediaCodec` (createDecoderByType,
+  configure(format, surface, crypto, flags), start -> decode, dequeueOutputBuffer ->
+  INFO_OUTPUT_FORMAT_CHANGED then 0 with BUFFER_FLAG_END_OF_STREAM=4, getOutputBuffer(0) = RGBA for
+  video / PCM16 for audio, getOutputFlags, probeWidth/Height/DecodedRgba/DecodedPcm), `MediaCodecInfo`,
+  `MediaExtractor` (minimal), and `MediaPlayer.decodeAudioSync`.
+- JNI natives on MediaCodec (`nativeDecodeVideo/Width/Height`) -> `Host::media_decode_video` +
+  `FramebufferHost::video_decode_hook` -> `videodecode.rs` (libvpx VP8).  Audio uses
+  `MediaPlayer.nativeDecodeAudio` (libsndfile).
+- `tests/modern_android/a10_media/run_codec.sh` → **`A10_MEDIACODEC_PASS`**:
+  `MediaCodec r1=-2 r2=0 w=32 h=32 flags=4 meanRGB=199,30,39 ok=true`; the plain `run.sh` also
+  requires the MediaCodec line now (generates probe.ivf before running).  run_all.sh 19 items.

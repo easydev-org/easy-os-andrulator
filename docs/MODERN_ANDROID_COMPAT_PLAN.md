@@ -235,7 +235,8 @@ MediaPlayer 状态机 + **真实解码**：`crates/apkrun/src/mediadecode.rs` �
 `vpx_codec_dec_init_ver` / `vpx_codec_decode` / `vpx_codec_get_frame`）解 IVF/VP8 帧并转 RGBA；
 `tests/modern_android/a10_media/run_video.sh` 用 libvpx 现场编码 32×32 纯色两帧 VP8，`ANDR_VIDEO_PROBE` 解码断言
 `VIDEO_DECODE w=32 h=32 mean_r=199 mean_g=30 mean_b=39` → **`A10_VIDEO_DECODE_PASS`**（ffmpeg 因宿主 dpkg 损坏装不上，改用 libvpx）。
-剩余后续（非独立流）：内核级 Binder/Parcel 编组、Flutter/Dart VM 完整渲染、MediaCodec Java API 面（后端 VP8 解码已有）、其它容器/编码（H.264/H.265/WebM 封装）。
+**MediaCodec Java API 面**：`tests/phase0/framework/AndroidMedia.kt` 新增 `MediaFormat`/`MediaCodec`/`MediaCodecInfo`/`MediaExtractor`（`createDecoderByType`/`configure(format with dataSourcePath)`/`start`/`dequeueOutputBuffer` 先 `INFO_OUTPUT_FORMAT_CHANGED` 再 `0`（`BUFFER_FLAG_END_OF_STREAM`）/`getOutputBuffer(0)` 返回 RGBA 或 PCM16）；JNI `MediaCodec.nativeDecodeVideo/Width/Height` → `Host::media_decode_video` → `videodecode.rs`（libvpx）。`tests/modern_android/a10_media/run_codec.sh` → **`A10_MEDIACODEC_PASS`**（`MediaCodec r1=-2 r2=0 w=32 h=32 flags=4 meanRGB=199,30,39 ok=true`）。
+剩余后续（非独立流）：内核级 Binder/Parcel 编组、Flutter/Dart VM 完整渲染、其它视频编码/容器（H.264/H.265/WebM 封装）。
 - **A11 评估（2026-12-30）**：LocalSend 的 `libflutter.so` 已走通 `System.loadLibrary` → `JNI_OnLoad` → `FlutterJNI` 373 个 native 注册 →
   `nativeInit`/`nativeAttach` → `apkrun` 的 `dlopen("libapp.so")` + `dlsym("_kDartVmSnapshotData"/"Instructions"/...)`，
   并进入 Dart VM 数据初始化。**首帧渲染未达成**：Flutter 引擎内部（`dart_vm_data`/snapshot 校验路径，libflutter `0x569037`）

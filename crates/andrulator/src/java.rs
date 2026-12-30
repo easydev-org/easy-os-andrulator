@@ -7433,6 +7433,9 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/os/Looper;", "nativeRestoreThread", "(Ljava/lang/Thread;)V", native_looper_restore_thread);
     vm.register_native("Landroid/os/Looper$Companion;", "nativeRestoreThread", "(Ljava/lang/Thread;)V", native_looper_restore_thread);
     vm.register_native("Landroid/content/Context;", "nativeRequestPermission", "(Ljava/lang/String;Ljava/lang/String;)Z", native_request_permission);
+    vm.register_native("Landroid/media/MediaCodec;", "nativeDecodeVideo", "(Ljava/lang/String;)[B", native_media_decode_video);
+    vm.register_native("Landroid/media/MediaCodec;", "nativeDecodeVideoWidth", "(Ljava/lang/String;)I", native_media_decode_video_w);
+    vm.register_native("Landroid/media/MediaCodec;", "nativeDecodeVideoHeight", "(Ljava/lang/String;)I", native_media_decode_video_h);
     vm.register_native("Landroid/media/MediaPlayer;", "nativeDecodeAudio", "(Ljava/lang/String;)[B", native_media_decode);
     vm.register_native("Landroid/media/MediaPlayer;", "nativeDecodeAudioRate", "(Ljava/lang/String;)I", native_media_decode_rate);
     vm.register_native("Landroid/media/MediaPlayer;", "nativeDecodeAudioChannels", "(Ljava/lang/String;)I", native_media_decode_channels);
@@ -7823,6 +7826,33 @@ fn native_do_privileged(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_get_security_manager(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(0)) }
 fn native_system_getenv(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { let r = vm.alloc_string(""); Ok(Val::Ref(r)) }
+fn native_media_decode_video(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let path = vm.str_of(r).map(String::from).unwrap_or_default();
+    let path = String::from(path.trim_start_matches("file://"));
+    match vm.host.media_decode_video(&path) {
+        Some((_w, _h, rgba)) => {
+            let arr = vm.alloc_array("[B", rgba.len(), Val::Int(0))?;
+            if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data {
+                for (i, b) in rgba.iter().enumerate() { a[i] = Val::Int(*b as i8 as i32); }
+            }
+            Ok(Val::Ref(arr))
+        }
+        None => Ok(Val::Ref(0)),
+    }
+}
+fn native_media_decode_video_w(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let path = vm.str_of(r).map(String::from).unwrap_or_default();
+    let path = String::from(path.trim_start_matches("file://"));
+    Ok(Val::Int(vm.host.media_decode_video(&path).map(|(w, _, _)| w as i32).unwrap_or(0)))
+}
+fn native_media_decode_video_h(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let path = vm.str_of(r).map(String::from).unwrap_or_default();
+    let path = String::from(path.trim_start_matches("file://"));
+    Ok(Val::Int(vm.host.media_decode_video(&path).map(|(_, h, _)| h as i32).unwrap_or(0)))
+}
 fn native_media_decode(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
     let path = vm.str_of(r).map(String::from).unwrap_or_default();

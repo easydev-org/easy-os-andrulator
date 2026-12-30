@@ -34,5 +34,6 @@ run "A3 real multi-process"  "$HERE/a3_services/run_proc.sh"
 run "A12 split APK"          "$HERE/split/run.sh"
 run "A10 audio/video sink"   "$HERE/a10_media/run.sh"
 run "A10 video decode (VP8)" "$HERE/a10_media/run_video.sh"
-echo "--- follow-ups (not separate streams): kernel Binder/parcel marshalling, Flutter/Dart-VM render, MediaCodec Java API surface"
+run "A10 MediaCodec API"     "$HERE/a10_media/run_codec.sh"
+echo "--- follow-ups (not separate streams): kernel Binder/parcel marshalling, Flutter/Dart-VM render, H.264/WebM codecs"
 if [ "$fail" -eq 0 ]; then echo "MODERN_ANDROID_STREAMS_PASS"; else echo "MODERN_ANDROID_STREAMS_FAIL"; exit 1; fi

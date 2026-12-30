@@ -3,6 +3,8 @@ package app.mediatest
 import android.app.Activity
 import android.media.AudioRecord
 import android.media.AudioTrack
+import android.media.MediaCodec
+import android.media.MediaFormat
 import android.media.MediaPlayer
 import android.os.Bundle
 import android.util.Log
@@ -84,7 +86,34 @@ class MainActivity : Activity() {
         Log.i("a10", "Decode prepared=" + prepared2 + " pcmSize=" + (pcmDec?.size ?: -1) + " rate=" + mp2.probeDecodedSampleRate() + " ch=" + mp2.probeDecodedChannels() + " durMs=" + mp2.probeDurationMs() + " mismatches=" + mismatches + " ok=" + decodeOk)
         mp2.stop(); mp2.release()
 
-        val all = trackOk && recOk && mpOk && decodeOk
+        // ---- A10 MediaCodec Java API on the libvpx VP8 backend ----
+        var codecOk = false
+        var codecSummary = "skipped"
+        val ivf = java.io.File(getFilesDirPath(), "probe.ivf")
+        if (ivf.exists()) {
+            val fmt = MediaFormat.createVideoFormat("video/x-vnd.on2.vp8", 32, 32)
+            fmt.setDataSourcePath(ivf.getAbsolutePath())
+            val codec = MediaCodec.createDecoderByType("video/x-vnd.on2.vp8")
+            codec.configure(fmt, null, null, 0)
+            codec.start()
+            val info = Any()
+            val r1 = codec.dequeueOutputBuffer(info, 0)
+            val r2 = codec.dequeueOutputBuffer(info, 0)
+            val rgba = codec.getOutputBuffer(0)
+            var mr = 0; var mg = 0; var mb = 0; var n = 0
+            if (rgba != null && rgba.size == 32 * 32 * 4) {
+                for (i in 0 until rgba.size / 4) { mr += rgba[i * 4].toInt() and 0xFF; mg += rgba[i * 4 + 1].toInt() and 0xFF; mb += rgba[i * 4 + 2].toInt() and 0xFF; n++ }
+            }
+            val meanR = if (n > 0) mr / n else -1
+            val meanG = if (n > 0) mg / n else -1
+            val meanB = if (n > 0) mb / n else -1
+            codecOk = r1 == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED && r2 == 0 && codec.probeWidth() == 32 && codec.probeHeight() == 32 && codec.getOutputFlags(0) == MediaCodec.BUFFER_FLAG_END_OF_STREAM && meanR in 195..205 && meanG in 25..35 && meanB in 35..45
+            codecSummary = "r1=" + r1 + " r2=" + r2 + " w=" + codec.probeWidth() + " h=" + codec.probeHeight() + " flags=" + codec.getOutputFlags(0) + " meanRGB=" + meanR + "," + meanG + "," + meanB + " ok=" + codecOk
+            codec.release()
+        }
+        Log.i("a10", "MediaCodec " + codecSummary)
+
+        val all = trackOk && recOk && mpOk && decodeOk && codecOk
         if (all) Log.i("a10", "A10_MEDIA_BACKEND_PASS") else Log.i("a10", "A10_MEDIA_BACKEND_FAIL")
     }
 

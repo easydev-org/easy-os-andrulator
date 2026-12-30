@@ -288,6 +288,8 @@ pub trait Host {
     /// Decode an audio file through the host's decoder backend (e.g. libsndfile):
     /// returns (sample_rate, channels, pcm16_le) or None when unavailable.
     fn media_decode_audio(&mut self, _path: &str) -> Option<(i32, i32, Vec<u8>)> { None }
+    /// Decode the first video frame of a clip (e.g. libvpx VP8): returns (w, h, rgba).
+    fn media_decode_video(&mut self, _path: &str) -> Option<(u32, u32, Vec<u8>)> { None }
 }
 
 /// Host-side native shared-object provider for `System.loadLibrary` (JNI `.so` files).
@@ -515,6 +517,7 @@ impl<'a> Host for ResHost<'a> {
     fn native_lookup_symbol(&mut self, name: &str) -> Option<usize> { self.inner.native_lookup_symbol(name) }
     fn debug_log(&mut self, msg: &str) { self.inner.debug_log(msg) }
     fn media_decode_audio(&mut self, path: &str) -> Option<(i32, i32, Vec<u8>)> { self.inner.media_decode_audio(path) }
+    fn media_decode_video(&mut self, path: &str) -> Option<(u32, u32, Vec<u8>)> { self.inner.media_decode_video(path) }
 }
 
 /// Sentinel returned by `find_method` for native-fallback methods (see `Vm::native_methods`).

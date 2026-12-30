@@ -136,6 +136,7 @@ open class MediaPlayer {
     external fun nativeDecodeAudio(path: String): ByteArray?
     external fun nativeDecodeAudioRate(path: String): Int
     external fun nativeDecodeAudioChannels(path: String): Int
+
     constructor()
     open fun setDataSource(path: String?) { dataSource = path }
     open fun setDataSource(context: android.content.Context?, uri: android.net.Uri?) { dataSource = uri?.toString() }
@@ -199,5 +200,173 @@ open class MediaPlayer {
         @JvmStatic fun create(context: android.content.Context?, resid: Int): MediaPlayer = MediaPlayer()
         @JvmStatic fun create(context: android.content.Context?, uri: android.net.Uri?): MediaPlayer = MediaPlayer()
         @JvmStatic fun create(context: android.content.Context?, uri: android.net.Uri?, holder: android.view.SurfaceHolder?): MediaPlayer = MediaPlayer()
+        /** Synchronous decode helper shared with MediaCodec (JNI nativeDecodeAudio). */
+        @JvmStatic fun decodeAudioSync(path: String): ByteArray? {
+            val t = try { MediaPlayer() } catch (e: Throwable) { return null }
+            return try { t.nativeDecodeAudio(path) } catch (e: Throwable) { null }
+        }
     }
+}
+
+/**
+ * A10 MediaCodec / MediaFormat / MediaExtractor surface backed by the host decoders
+ * (android.media.MediaCodec.nativeDecodeVideo -> videodecode.rs / libvpx; audio -> mediadecode.rs /
+ * libsndfile).  The probe path is simplified: configure(format) with a file path, then
+ * dequeueOutputBuffer() returns one INFO_OUTPUT_FORMAT_CHANGED and one BUFFER_FLAG_END_OF_STREAM
+ * buffer whose `output` holds RGBA pixels (video) or PCM16 (audio).
+ */
+class MediaFormat() {
+    private val values = HashMap<String, Any>()
+    constructor(mime: String, width: Int, height: Int) : this() { values["mime"] = mime; values["width"] = width; values["height"] = height }
+    fun setString(key: String, v: String?) { if (v != null) values[key] = v }
+    fun setInteger(key: String, v: Int) { values[key] = v }
+    fun setLong(key: String, v: Long) { values[key] = v }
+    fun setFloat(key: String, v: Float) { values[key] = v }
+    fun setByteBuffer(key: String, v: Any?) { if (v != null) values[key] = v }
+    fun getString(key: String): String? = values[key] as? String
+    fun getString(key: String, def: String?): String? = (values[key] as? String) ?: def
+    fun getInteger(key: String): Int = (values[key] as? Int) ?: (values[key] as? Long)?.toInt() ?: 0
+    fun getInteger(key: String, def: Int): Int = (values[key] as? Int) ?: def
+    fun getLong(key: String): Long = (values[key] as? Long) ?: (values[key] as? Int)?.toLong() ?: 0
+    fun getFloat(key: String): Float = (values[key] as? Float) ?: 0f
+    fun containsKey(key: String): Boolean = values.containsKey(key)
+    fun getKeys(): Set<String> = values.keys
+    fun setDataSourcePath(p: String) { values["__path"] = p }
+    fun dataSourcePath(): String? = values["__path"] as? String
+    companion object {
+        const val KEY_MIME = "mime"
+        const val KEY_WIDTH = "width"
+        const val KEY_HEIGHT = "height"
+        const val KEY_SAMPLE_RATE = "sample-rate"
+        const val KEY_CHANNEL_COUNT = "channel-count"
+        const val KEY_MAX_INPUT_SIZE = "max-input-size"
+        const val KEY_DURATION = "durationUs"
+        @JvmStatic fun createVideoFormat(mime: String, w: Int, h: Int): MediaFormat = MediaFormat(mime, w, h)
+        @JvmStatic fun createAudioFormat(mime: String, rate: Int, ch: Int): MediaFormat { val f = MediaFormat(); f.values["mime"] = mime; f.values["sample-rate"] = rate; f.values["channel-count"] = ch; return f }
+    }
+}
+
+open class MediaCodecInfo {
+    private val name: String
+    constructor(name: String) { this.name = name }
+    open fun getName(): String = name
+    open fun isEncoder(): Boolean = false
+    open fun getSupportedTypes(): Array<String> = arrayOf("video/x-vnd.on2.vp8", "audio/mpeg", "audio/mp4a-latm", "audio/flac", "audio/raw", "video/avc")
+}
+
+class MediaCodec {
+    private var configured = false
+    private var started = false
+    private var format: MediaFormat? = null
+    private var width = 0
+    private var height = 0
+    private var outQueue = ArrayList<ByteArray>()
+    private var outFlags = ArrayList<Int>()
+    private var outIndex = 0
+    private var released = false
+    private var decodedRgba: ByteArray? = null
+    private var decodedPcm: ByteArray? = null
+
+    external fun nativeDecodeVideo(path: String): ByteArray?
+    external fun nativeDecodeVideoWidth(path: String): Int
+    external fun nativeDecodeVideoHeight(path: String): Int
+
+    companion object {
+        const val BUFFER_FLAG_KEY_FRAME = 1
+        const val BUFFER_FLAG_CODEC_CONFIG = 2
+        const val BUFFER_FLAG_END_OF_STREAM = 4
+        const val BUFFER_FLAG_PARTIAL_FRAME = 8
+        const val INFO_TRY_AGAIN_LATER = -1
+        const val INFO_OUTPUT_FORMAT_CHANGED = -2
+        const val INFO_OUTPUT_BUFFERS_CHANGED = -3
+        const val CONFIGURE_FLAG_ENCODE = 1
+        const val CRYPTO_MODE_UNENCRYPTED = 0
+        const val VIDEO_SCALING_MODE_SCALE_TO_FIT = 1
+        const val PARAMETER_KEY_REQUEST_SYNC_FRAME = "request-sync"
+        @JvmStatic fun createDecoderByType(type: String): MediaCodec = MediaCodec()
+        @JvmStatic fun createEncoderByType(type: String): MediaCodec = MediaCodec()
+        @JvmStatic fun createByCodecName(name: String): MediaCodec = MediaCodec()
+    }
+    constructor()
+    open fun configure(format: MediaFormat?, surface: Any?, crypto: Any?, flags: Int) { this.format = format; this.configured = true; this.width = format?.getInteger(MediaFormat.KEY_WIDTH) ?: 0; this.height = format?.getInteger(MediaFormat.KEY_HEIGHT) ?: 0 }
+    open fun configure(format: MediaFormat?, surface: Any?, flags: Int) { configure(format, surface, null, flags) }
+    open fun start() { started = true; decode() }
+    open fun stop() { started = false }
+    open fun flush() { outQueue.clear(); outFlags.clear(); outIndex = 0 }
+    open fun release() { released = true; started = false }
+    open fun reset() { configured = false; started = false; outQueue.clear(); outFlags.clear(); outIndex = 0; decodedRgba = null; decodedPcm = null }
+    open fun getInputBuffer(index: Int): Any? = null
+    open fun getOutputBuffer(index: Int): ByteArray? = if (index == 0 && outQueue.isNotEmpty()) outQueue[0] else null
+    open fun getOutputFormat(): MediaFormat = format ?: MediaFormat()
+    open fun getInputBuffer(index: Int, size: Int): Any? = null
+    open fun getOutputBuffer(index: Int, size: Int): ByteArray? = getOutputBuffer(index)
+    open fun getOutputFormat(index: Int): MediaFormat = getOutputFormat()
+
+    private fun decode() {
+        val f = format ?: return
+        val mime = f.getString(MediaFormat.KEY_MIME) ?: ""
+        val path = f.dataSourcePath() ?: return
+        if (mime.startsWith("video/")) {
+            val rgba = nativeDecodeVideo(path) ?: return
+            decodedRgba = rgba
+            width = nativeDecodeVideoWidth(path); height = nativeDecodeVideoHeight(path)
+            outQueue.add(rgba); outFlags.add(BUFFER_FLAG_END_OF_STREAM)
+        } else {
+            val pcm = MediaPlayer.decodeAudioSync(path) ?: return
+            decodedPcm = pcm
+            outQueue.add(pcm); outFlags.add(BUFFER_FLAG_END_OF_STREAM)
+        }
+    }
+    open fun dequeueInputBuffer(timeoutUs: Long): Int = 0
+    open fun queueInputBuffer(index: Int, offset: Int, size: Int, ptsUs: Long, flags: Int) { }
+    open fun queueInputBuffer(index: Int, offset: Int, size: Int, ptsUs: Long, flags: Int, cryptoInfo: Any?) { }
+    open fun dequeueOutputBuffer(info: Any?, timeoutUs: Long): Int {
+        // Simplified: first call reports the output format change, then the decoded buffer(s).
+        return if (!formatReported) { formatReported = true; INFO_OUTPUT_FORMAT_CHANGED } else if (outIndex < outQueue.size) { outIndex++; 0 } else INFO_TRY_AGAIN_LATER
+    }
+    private var formatReported = false
+    open fun dequeueOutputBuffer(info: Any?, timeoutUs: Long, x: Int): Int = dequeueOutputBuffer(info, timeoutUs)
+    open fun releaseOutputBuffer(index: Int, render: Boolean) { }
+    open fun getOutputBuffer(index: Int, x: Any?): Any? = getOutputBuffer(index)
+    open fun getOutputFlags(index: Int): Int = if (outIndex - 1 >= 0 && outIndex - 1 < outFlags.size) outFlags[outIndex - 1] else 0
+    open fun getOutputBufferInfo(index: Int): IntArray = intArrayOf(0, 0, 0, 0)
+    open fun getOutputBuffers(): Array<ByteArray?> = outQueue.map { it as ByteArray? }.toTypedArray()
+    open fun getOutputFormatChanged(): Boolean = formatReported
+    open fun getName(): String = "easyos.decoder"
+    open fun getCodecInfo(): MediaCodecInfo = MediaCodecInfo("easyos.decoder")
+    open fun setVideoScalingMode(mode: Int) { }
+    open fun signalEndOfInputStream() { }
+    open fun createInputSurface(): Any? = null
+    open fun setParameters(params: Any?) { }
+    open fun setOutputSurface(surface: Any?) { }
+    open fun getInputFormat(): MediaFormat = format ?: MediaFormat()
+    // ---- probe helpers (not part of the Android API) ----
+    fun probeDecodedRgba(): ByteArray? = decodedRgba
+    fun probeDecodedPcm(): ByteArray? = decodedPcm
+    fun probeWidth(): Int = width
+    fun probeHeight(): Int = height
+    fun probeReleased(): Boolean = released
+}
+
+open class MediaExtractor {
+    private var path: String? = null
+    private var trackFormat: MediaFormat? = null
+    private var trackMime: String = "video/x-vnd.on2.vp8"
+    open fun setDataSource(path: String) { this.path = path }
+    open fun setDataSource(context: android.content.Context?, uri: android.net.Uri?, headers: Map<String, String>?) { this.path = uri?.getPath() }
+    open fun release() { }
+    open fun getTrackCount(): Int = 1
+    open fun getTrackFormat(index: Int): MediaFormat {
+        val f = MediaFormat(); f.setString(MediaFormat.KEY_MIME, trackMime); return f
+    }
+    open fun selectTrack(index: Int) { }
+    open fun unselectTrack(index: Int) { }
+    open fun seekTo(timeUs: Long, mode: Int) { }
+    open fun advance(): Boolean = false
+    open fun readSampleData(buf: ByteArray?, offset: Int): Int = 0
+    open fun getSampleTime(): Long = 0
+    open fun getSampleFlags(): Int = 0
+    open fun getSampleSize(): Int = 0
+    open fun getSampleTrackIndex(): Int = 0
+    companion object { const val SEEK_TO_CLOSEST_SYNC = 2; const val SEEK_TO_PREVIOUS_SYNC = 0; const val SEEK_TO_NEXT_SYNC = 1 }
 }

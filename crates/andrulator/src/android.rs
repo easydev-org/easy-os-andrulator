@@ -61,6 +61,8 @@ pub struct FramebufferHost {
     pub shape_hook: Option<fn(&str, f32) -> f32>,
     /// Optional audio decode hook (path) -> (sample_rate, channels, pcm16_le) via host decoder.
     pub media_decode_hook: Option<fn(&str) -> Option<(i32, i32, Vec<u8>)>>,
+    /// Optional video decode hook (path) -> (width, height, rgba) for the first frame.
+    pub video_decode_hook: Option<fn(&str) -> Option<(u32, u32, Vec<u8>)>>,
     /// Optional cross-process service hook: spawns a separate OS process running the target
     /// service (returns a status string) when set.
     pub service_spawn_hook: Option<fn(&str, &str) -> Option<String>>,
@@ -115,6 +117,7 @@ impl FramebufferHost {
             sleep_hook: None,
             shape_hook: None,
             media_decode_hook: None,
+            video_decode_hook: None,
             service_spawn_hook: None,
             inputs: Vec::new(),
             prefs: Vec::new(),
@@ -525,6 +528,9 @@ impl Host for FramebufferHost {
     fn debug_log(&mut self, msg: &str) { if let Some(h) = self.debug_hook { h(msg); } }
     fn media_decode_audio(&mut self, path: &str) -> Option<(i32, i32, Vec<u8>)> {
         if let Some(h) = self.media_decode_hook { h(path) } else { None }
+    }
+    fn media_decode_video(&mut self, path: &str) -> Option<(u32, u32, Vec<u8>)> {
+        if let Some(h) = self.video_decode_hook { h(path) } else { None }
     }
 }
 

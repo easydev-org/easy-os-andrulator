@@ -803,7 +803,7 @@ fn main() {
         host.shape_hook = Some(harfbuzz::shape_measure);
     }
     if mediadecode::init() { host.media_decode_hook = Some(mediadecode::decode_audio); }
-    videodecode::init();
+    if videodecode::init() { host.video_decode_hook = Some(videodecode::decode_video); }
     {
         let data_root = std::env::var("ANDR_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from("/tmp/andr_data"));
         let fs = hostfs::HostFsSqlite::new(data_root);
