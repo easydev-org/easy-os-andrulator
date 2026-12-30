@@ -530,6 +530,106 @@ fn spawn_service_process(comp: &str, intent: &str) -> Option<String> {
     Some(format!("spawned:pid={}:{}", out.status.code().unwrap_or(-1), if ok { "SVC_OK" } else { "no-ok" }))
 }
 
+
+/// Binder child mode: instantiate the target Binder (or class with onTransact), unmarshall the
+/// incoming Parcel bytes (passed via file `<tmp>/req.bin`), call transact(code, data, reply, 0),
+/// and write the reply Parcel bytes to `<tmp>/reply.bin`.  Environment: ANDR_BINDER_CODE,
+/// ANDR_BINDER_REQ, ANDR_BINDER_REPLY.  Prints `[binderproc] pid=.. svc=.. code=.. ok=..`.
+fn run_binder_child(boot_path: &str, apk_path: &str, svc: &str) -> i32 {
+    let (pkg, cls) = svc.split_once('/').unwrap_or(("app", svc));
+    let apk_data = std::fs::read(apk_path).expect("binder child read apk");
+    let apk = Apk::parse(apk_data).expect("binder child parse apk");
+    let manifest = apk.read("AndroidManifest.xml").expect("manifest");
+    let root = parse_axml(&manifest).expect("manifest");
+    let arsc_data = apk.read("resources.arsc").expect("resources.arsc");
+    let arsc = parse_arsc(&arsc_data).expect("resources.arsc");
+    let mut strings = std::collections::BTreeMap::new();
+    let mut colors = std::collections::BTreeMap::new();
+    for p in &arsc.packages { for (id, v) in &p.entries { match v.res_type { 0x03 => { if let Some(st) = arsc.get_string(*id) { strings.insert(*id, st); } } 0x1c..=0x1f => { colors.insert(*id, v.data); } _ => {} } } }
+    let boot_data = std::fs::read(boot_path).expect("binder child boot dex");
+    let mut dexs = vec![Dex::parse(&boot_data).expect("parse boot dex")];
+    let mut dex_names: Vec<String> = apk.entries.iter().filter(|e| e.name.starts_with("classes") && e.name.ends_with(".dex")).map(|e| e.name.clone()).collect();
+    dex_names.sort();
+    for n in &dex_names { let d = apk.read(n).expect("classes dex"); dexs.push(Dex::parse(&d).expect("parse classes dex")); }
+    push_extra_dexs(boot_path, &mut dexs, true);
+    let mut host = FramebufferHost::new();
+    apkrun_init_clock();
+    host.clock_hook = Some(apkrun_now_ms); host.wall_hook = Some(apkrun_wall_ms); host.sleep_hook = Some(apkrun_sleep); host.debug_hook = Some(apkrun_debug);
+    { let mut res = andrulator::android::ResData::new(); fill_res_data(&mut res, &apk, &arsc, &root); let (fstr, fcol) = framework_maps(); for (id, v) in fstr.iter() { strings.entry(*id).or_insert_with(|| v.clone()); } for (id, v) in fcol.iter() { colors.entry(*id).or_insert(*v); } host.res = res; }
+    let full = if cls.starts_with('.') { format!("{}{}", pkg, cls) } else if cls.contains('.') { cls.to_string() } else { format!("{}.{}", pkg, cls) };
+    let desc = format!("L{};", full.replace('.', "/"));
+    let code: i32 = std::env::var("ANDR_BINDER_CODE").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
+    let req_path = std::env::var("ANDR_BINDER_REQ").unwrap_or_default();
+    let reply_path = std::env::var("ANDR_BINDER_REPLY").unwrap_or_default();
+    let req = std::fs::read(&req_path).unwrap_or_default();
+    let mut reply_bytes: Vec<u8> = Vec::new();
+    let mut ok = false;
+    let mut exc_msg = String::new();
+    let logs;
+    {
+        let mut rh = ResHost { inner: &mut host, strings, colors };
+        let mut vm = Vm::new(&mut rh, dexs);
+        vm.package_name = pkg.to_string();
+        let r = (|| -> Result<(), andrulator::vm::VmError> {
+            vm.ensure_hierarchy(&desc)?;
+            let obj = vm.alloc_obj(&desc)?;
+            vm.invoke_virtual(obj, "<init>()V", &[])?;
+            let js = vm.alloc_string(pkg);
+            let _ = vm.set_instance_field(obj, "packageName", Val::Ref(js));
+            // Parcel: data + reply
+            let pd = vm.alloc_obj("Landroid/os/Parcel;")?; vm.invoke_virtual(pd, "<init>()V", &[])?;
+            let arr = vm.alloc_array("[B", req.len(), Val::Int(0))?;
+            if let andrulator::vm::ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data { for (i, b) in req.iter().enumerate() { a[i] = Val::Int(*b as i8 as i32); } }
+            let _ = vm.invoke_virtual(pd, "unmarshall([B)V", &[Val::Ref(arr)]);
+            let pr = vm.alloc_obj("Landroid/os/Parcel;")?; vm.invoke_virtual(pr, "<init>()V", &[])?;
+            let rv = vm.invoke_virtual(obj, "transact(ILandroid/os/Parcel;Landroid/os/Parcel;I)Z", &[Val::Int(code), Val::Ref(pd), Val::Ref(pr), Val::Int(0)])?;
+            ok = rv.as_int() != 0;
+            if let Ok(rb) = vm.invoke_virtual(pr, "marshall()[B", &[]) {
+                let rr = rb.as_ref();
+                if let Ok(o) = vm.obj(rr) { if let andrulator::vm::ObjData::Array(ref a) = o.data { for v in a.iter() { reply_bytes.push((v.as_int() & 0xff) as u8); } } }
+            }
+            Ok(())
+        })();
+        if let Err(andrulator::vm::VmError::Throw(ex)) = &r { exc_msg = vm.exc_message(*ex); }
+        logs = vm.log_lines.clone();
+    }
+    if !reply_path.is_empty() { let _ = std::fs::write(&reply_path, &reply_bytes); }
+    println!("[binderproc] pid={} svc={} code={} ok={} req={} reply={}", std::process::id(), full, code, ok, req.len(), reply_bytes.len());
+    for l in &logs { println!("[binderproc:{}] {}", std::process::id(), l); }
+    let _ = host;
+    if exc_msg.is_empty() && ok { 0 } else { if !exc_msg.is_empty() { eprintln!("[binderproc] error: {}", exc_msg); } 1 }
+}
+
+/// Client-side Binder bridge: spawns a separate apkrun OS process for the target service
+/// (`ANDR_RUN_BINDER=pkg/cls`) with the marshalled Parcel bytes in a temp file, waits for it,
+/// and returns the reply Parcel bytes written by the remote `transact()`.
+fn spawn_binder_transact(service: &str, code: i32, data: &[u8]) -> Option<Vec<u8>> {
+    let mut pkg = service.split('/').next().unwrap_or("").to_string();
+    let mut cls = service.split('/').nth(1).unwrap_or("").to_string();
+    if cls.is_empty() { return None; }
+    if cls.starts_with('.') { cls = format!("{}{}", pkg, cls); }
+    if pkg.is_empty() { return None; }
+    let apk_path = std::env::var(format!("ANDR_APK_{}", pkg.replace('.', "_"))).or_else(|_| std::env::var("ANDR_APP2")).ok()?;
+    if !std::path::Path::new(&apk_path).exists() { return None; }
+    let argv0 = std::env::args().next().unwrap_or_else(|| String::from("apkrun"));
+    let boot = std::env::args().nth(1).unwrap_or_default();
+    let dir = std::env::temp_dir().join(format!("andr_binder_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let req = dir.join("req.bin"); let rep = dir.join("reply.bin");
+    std::fs::write(&req, data).ok()?;
+    let _ = std::fs::remove_file(&rep);
+    let out = std::process::Command::new(&argv0).args([&boot, &apk_path])
+        .env("ANDR_RUN_BINDER", format!("{}/{}", pkg, cls))
+        .env("ANDR_BINDER_CODE", code.to_string())
+        .env("ANDR_BINDER_REQ", &req).env("ANDR_BINDER_REPLY", &rep)
+        .env("ANDR_NO_NET", "1").output().ok()?;
+    let so = String::from_utf8_lossy(&out.stdout);
+    for l in so.lines() { if l.starts_with("[binderproc") { println!("{}", l); } }
+    let bytes = std::fs::read(&rep).unwrap_or_default();
+    let _ = std::fs::remove_file(&req); let _ = std::fs::remove_file(&rep);
+    if so.contains("ok=true") { Some(bytes) } else { None }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
@@ -552,6 +652,11 @@ fn main() {
     if let Ok(svc) = std::env::var("ANDR_RUN_SERVICE") {
         if !svc.is_empty() {
             std::process::exit(run_service_child(&args[1], &args[2], &svc));
+        }
+    }
+    if let Ok(bnd) = std::env::var("ANDR_RUN_BINDER") {
+        if !bnd.is_empty() {
+            std::process::exit(run_binder_child(&args[1], &args[2], &bnd));
         }
     }
     if let Ok(vp) = std::env::var("ANDR_VIDEO_PROBE") {
@@ -786,6 +891,7 @@ fn main() {
     }
     apkrun_init_clock();
     if std::env::var("ANDR_TEXT_LOG").is_ok() { host.text_log = true; }
+    if std::env::var("ANDR_BINDER_PROC").is_ok() { host.binder_hook = Some(spawn_binder_transact); }
     if std::env::var("ANDR_SERVICE_PROC").is_ok() && std::env::var("ANDR_APP2").is_ok() {
         std::env::set_var("ANDR_APK_app_beta", std::env::var("ANDR_APP2").unwrap());
         std::env::set_var("ANDR_CURRENT_PKG", &package);
@@ -1185,6 +1291,7 @@ fn run_one_app(boot_path: &str, apk: &Apk, pkg: &str, acts: &[String], registry:
         std::env::set_var("ANDR_CURRENT_PKG", pkg);
         host.service_spawn_hook = Some(spawn_service_process);
     }
+    if std::env::var("ANDR_BINDER_PROC").is_ok() { host.binder_hook = Some(spawn_binder_transact); }
     {
         let mut libs: Vec<(String, Vec<u8>)> = Vec::new();
         for e in apk.entries.iter() {

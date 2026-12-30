@@ -222,6 +222,13 @@ chunked SHA-256（1MiB 分块，ZIP entries+CD+改写 CD offset 的 EOCD）并�
 A6 EGL/GLES 软件层：`tests/modern_android/gles/run.sh` → **`A6_GLES_PASS`**（真实导入 EGL 1.4/GLES 符号的 .so 在 `andrebionic::gles_impl` 下 `unresolved=[]`，eglGetDisplay/Initialize/ChooseConfig/CreateContext/MakeCurrent + glGetString/glCreateShader/glCreateProgram 全通；`glClearColor`/`glClear`/`glViewport`/`glReadPixels`（带 x/y 偏移）接 256x256 软件帧缓冲；**软件光栅化**：`glVertexAttribPointer`/`glEnableVertexAttribArray` 记录位置属性、`glUniform4f` 颜色、`glDrawArrays(GL_TRIANGLES)` 用边函数填充三角形到帧缓冲；`egl_probe.c` 的 `gles_draw_probe` 清黑后画红色三角形，`glReadPixels` 验证中心像素 `[255,0,0,255]`、角落保持黑色（`GLES_DRAW_PROBE=0`）。其余 GL 调用（shader 反射/纹理上传等）仍为 no-op）。
 A3-2 多应用/服务语义：`tests/modern_android/a3_services/run.sh` → **`A3_MULTI_APP_SERVICES_PASS`**（phase9 两 APK 跨应用 startActivity、per-app prefs/notifications；phase14 跨进程 startService 调度 `app.alpha -> app.beta WorkerService`）。
 A3-2 真实多进程：`tests/modern_android/a3_services/run_proc.sh` → **`A3_MULTI_PROCESS_PASS`**：跨应用 `startService` 时父 `apkrun`
+A3-2 Binder/Parcel 编组：`tests/modern_android/binder/run.sh` → **`A3_BINDER_PASS`**：`Parcel` 增加 `marshall()/unmarshall()/appendFrom`；
+`Binder.transact()` 本地同步事务（`d.setDataPosition(0)` 后 `onTransact(code, data, reply, flags)`）；`android.os.BinderProxy(service)`
+的 `transact()` 把 Parcel 序列化为字节，经 JNI `Binder.nativeBinderTransact` → `Host::binder_transact` → `apkrun` 的
+`spawn_binder_transact` 启动**独立 OS 子进程**（`ANDR_RUN_BINDER=pkg/.Class`，独立 PID/VM），子进程 `unmarshall` 请求、
+执行远端 `Binder.onTransact` 并写回 reply Parcel 字节，父进程 `unmarshall` 后 `readInt/readString`：
+`local ok=true id=42 msg=calc:local:42`、`remote ok=true id=579 msg=calc:remote:579`、
+`[binderproc] pid=3635339 svc=app.binderprobe.RemoteCalc code=7 ok=true req=24 reply=38`。
 不再只记一条调度记录，而是 `Command::new(自身)` 启动子进程（`ANDR_RUN_SERVICE=<pkg>/<cls>`，独立 PID/VM/native libs/数据目录）
 运行 `app.beta.WorkerService` 的 `onCreate`/`onStartCommand`，父进程回收其 `SVC_OK` 与日志，`cross service result=spawned:pid=..:SVC_OK`。
 仍有别于内核级 Binder：没有 Parcel 编组与 Binder 驱动，跨进程数据通过 intent 字符串/环境变量传递。
@@ -236,7 +243,7 @@ MediaPlayer 状态机 + **真实解码**：`crates/apkrun/src/mediadecode.rs` �
 `tests/modern_android/a10_media/run_video.sh` 用 libvpx 现场编码 32×32 纯色两帧 VP8，`ANDR_VIDEO_PROBE` 解码断言
 `VIDEO_DECODE w=32 h=32 mean_r=199 mean_g=30 mean_b=39` → **`A10_VIDEO_DECODE_PASS`**（ffmpeg 因宿主 dpkg 损坏装不上，改用 libvpx）。
 **MediaCodec Java API 面**：`tests/phase0/framework/AndroidMedia.kt` 新增 `MediaFormat`/`MediaCodec`/`MediaCodecInfo`/`MediaExtractor`（`createDecoderByType`/`configure(format with dataSourcePath)`/`start`/`dequeueOutputBuffer` 先 `INFO_OUTPUT_FORMAT_CHANGED` 再 `0`（`BUFFER_FLAG_END_OF_STREAM`）/`getOutputBuffer(0)` 返回 RGBA 或 PCM16）；JNI `MediaCodec.nativeDecodeVideo/Width/Height` → `Host::media_decode_video` → `videodecode.rs`（libvpx）。`tests/modern_android/a10_media/run_codec.sh` → **`A10_MEDIACODEC_PASS`**（`MediaCodec r1=-2 r2=0 w=32 h=32 flags=4 meanRGB=199,30,39 ok=true`）。
-剩余后续（非独立流）：内核级 Binder/Parcel 编组、Flutter/Dart VM 完整渲染、其它视频编码/容器（H.264/H.265/WebM 封装）。
+剩余后续（非独立流）：Flutter/Dart VM 完整渲染、其它视频编码/容器（H.264/H.265/WebM 封装）、Binder 驱动语义（多线程事务、引用计数/弱引用、死亡通知）。
 - **A11 评估（2026-12-30）**：LocalSend 的 `libflutter.so` 已走通 `System.loadLibrary` → `JNI_OnLoad` → `FlutterJNI` 373 个 native 注册 →
   `nativeInit`/`nativeAttach` → `apkrun` 的 `dlopen("libapp.so")` + `dlsym("_kDartVmSnapshotData"/"Instructions"/...)`，
   并进入 Dart VM 数据初始化。**首帧渲染未达成**：Flutter 引擎内部（`dart_vm_data`/snapshot 校验路径，libflutter `0x569037`）

@@ -109,4 +109,13 @@ class Parcel {
     fun dataPosition(): Int = pos
     fun setDataPosition(v: Int) { pos = v; rpos = -1 }
     fun recycle() { pos = 0; rpos = -1 }
+    /** Serialise the current buffer (for Binder transactions / cross-process marshalling). */
+    fun marshall(): ByteArray = buf.toByteArray()
+    fun unmarshall(data: ByteArray, offset: Int, length: Int) {
+        buf.reset(); buf.write(data, offset, length); pos = 0; reader = null; rpos = -1
+    }
+    fun unmarshall(data: ByteArray) = unmarshall(data, 0, data.size)
+    fun appendFrom(other: Parcel, offset: Int, length: Int) {
+        val b = other.marshall(); buf.write(b, offset, length); pos = buf.size()
+    }
 }

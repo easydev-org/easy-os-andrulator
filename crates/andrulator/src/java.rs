@@ -7433,6 +7433,7 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/os/Looper;", "nativeRestoreThread", "(Ljava/lang/Thread;)V", native_looper_restore_thread);
     vm.register_native("Landroid/os/Looper$Companion;", "nativeRestoreThread", "(Ljava/lang/Thread;)V", native_looper_restore_thread);
     vm.register_native("Landroid/content/Context;", "nativeRequestPermission", "(Ljava/lang/String;Ljava/lang/String;)Z", native_request_permission);
+    vm.register_native("Landroid/os/Binder;", "nativeBinderTransact", "(Ljava/lang/String;I[B)[B", native_binder_transact);
     vm.register_native("Landroid/media/MediaCodec;", "nativeDecodeVideo", "(Ljava/lang/String;)[B", native_media_decode_video);
     vm.register_native("Landroid/media/MediaCodec;", "nativeDecodeVideoWidth", "(Ljava/lang/String;)I", native_media_decode_video_w);
     vm.register_native("Landroid/media/MediaCodec;", "nativeDecodeVideoHeight", "(Ljava/lang/String;)I", native_media_decode_video_h);
@@ -7826,6 +7827,29 @@ fn native_do_privileged(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_get_security_manager(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(0)) }
 fn native_system_getenv(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { let r = vm.alloc_string(""); Ok(Val::Ref(r)) }
+fn native_binder_transact(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // static native: args[0]=service, args[1]=code, args[2]=byte[] -> byte[] (or null)
+    let svc = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
+    let service = vm.str_of(svc).map(String::from).unwrap_or_default();
+    let code = args.get(1).map(|v| v.as_int()).unwrap_or(0);
+    let arr_ref = args.get(2).map(|v| v.as_ref()).unwrap_or(0);
+    let mut data: Vec<u8> = Vec::new();
+    if let Ok(o) = vm.obj(arr_ref) {
+        if let crate::vm::ObjData::Array(ref a) = o.data {
+            for v in a.iter() { data.push((v.as_int() & 0xff) as u8); }
+        }
+    }
+    match vm.host.binder_transact(&service, code, &data) {
+        Some(reply) => {
+            let arr = vm.alloc_array("[B", reply.len(), Val::Int(0))?;
+            if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data {
+                for (i, b) in reply.iter().enumerate() { a[i] = Val::Int(*b as i8 as i32); }
+            }
+            Ok(Val::Ref(arr))
+        }
+        None => Ok(Val::Ref(0)),
+    }
+}
 fn native_media_decode_video(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
     let path = vm.str_of(r).map(String::from).unwrap_or_default();

@@ -15,7 +15,7 @@
   "android/accounts": {
    "overlay_shallow": 50,
    "pct": 100.0,
-   "real": 101,
+   "real": 108,
    "shallow": 0
   },
   "android/adservices": {
@@ -56,9 +56,9 @@
   },
   "android/content": {
    "overlay_shallow": 1415,
-   "pct": 99.0,
-   "real": 1332,
-   "shallow": 14
+   "pct": 98.9,
+   "real": 1331,
+   "shallow": 15
   },
   "android/credentials": {
    "overlay_shallow": 112,
@@ -133,10 +133,10 @@
    "shallow": 0
   },
   "android/media": {
-   "overlay_shallow": 3181,
-   "pct": 92.6,
-   "real": 314,
-   "shallow": 25
+   "overlay_shallow": 3088,
+   "pct": 89.9,
+   "real": 446,
+   "shallow": 50
   },
   "android/mtp": {
    "overlay_shallow": 104,
@@ -163,9 +163,9 @@
    "shallow": 0
   },
   "android/os": {
-   "overlay_shallow": 781,
+   "overlay_shallow": 777,
    "pct": 98.5,
-   "real": 724,
+   "real": 736,
    "shallow": 11
   },
   "android/permission": {
@@ -297,9 +297,9 @@
  },
  "totals": {
   "overlay_real": 538,
-  "overlay_shallow": 31897,
-  "pct": 97.56,
-  "real": 11567,
-  "shallow": 289
+  "overlay_shallow": 31800,
+  "pct": 97.38,
+  "real": 11717,
+  "shallow": 315
  }
 }

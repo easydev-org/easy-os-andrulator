@@ -290,6 +290,9 @@ pub trait Host {
     fn media_decode_audio(&mut self, _path: &str) -> Option<(i32, i32, Vec<u8>)> { None }
     /// Decode the first video frame of a clip (e.g. libvpx VP8): returns (w, h, rgba).
     fn media_decode_video(&mut self, _path: &str) -> Option<(u32, u32, Vec<u8>)> { None }
+    /// Binder transaction to a service in another process: (service "pkg/.Cls", code, marshalled
+    /// Parcel bytes) -> marshalled reply Parcel bytes.
+    fn binder_transact(&mut self, _service: &str, _code: i32, _data: &[u8]) -> Option<Vec<u8>> { None }
 }
 
 /// Host-side native shared-object provider for `System.loadLibrary` (JNI `.so` files).
@@ -518,6 +521,7 @@ impl<'a> Host for ResHost<'a> {
     fn debug_log(&mut self, msg: &str) { self.inner.debug_log(msg) }
     fn media_decode_audio(&mut self, path: &str) -> Option<(i32, i32, Vec<u8>)> { self.inner.media_decode_audio(path) }
     fn media_decode_video(&mut self, path: &str) -> Option<(u32, u32, Vec<u8>)> { self.inner.media_decode_video(path) }
+    fn binder_transact(&mut self, service: &str, code: i32, data: &[u8]) -> Option<Vec<u8>> { self.inner.binder_transact(service, code, data) }
 }
 
 /// Sentinel returned by `find_method` for native-fallback methods (see `Vm::native_methods`).

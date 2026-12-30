@@ -160,12 +160,45 @@ open class Binder : IBinder {
     private var descriptorValue: String? = null
     private var pendingCommands: Int = 0
     private var lastTransactionCode: Int = -1
-    open fun onTransact(code: Int, data: android.os.Parcel?, reply: android.os.Parcel?, flags: Int): Boolean { lastTransactionCode = code; pendingCommands++; return code != 0 }
     fun attachInterface(owner: android.os.IInterface?, descriptor: String?) { interfaceValue = owner; descriptorValue = descriptor }
     fun getInterfaceDescriptor(): String? = descriptorValue
     fun queryLocalInterface(descriptor: String?): android.os.IInterface? = if (descriptor == descriptorValue) interfaceValue else null
     fun flushPendingCommands() { pendingCommands = 0 }
     fun getLastTransactionCode(): Int = lastTransactionCode
+    /** Perform a synchronous Binder transaction (marshalled Parcel in, Parcel reply out).
+     *  When this binder is a [BinderProxy] with a remote service name the transaction is routed
+     *  through the host to a separate OS process (real multi-process Binder-equivalent). */
+    open fun transact(code: Int, data: android.os.Parcel?, reply: android.os.Parcel?, flags: Int): Boolean {
+        val d = data ?: android.os.Parcel()
+        val r = reply ?: android.os.Parcel()
+        // The kernel Binder reads the transaction data from offset 0; the reply starts empty.
+        d.setDataPosition(0)
+        return onTransact(code, d, r, flags)
+    }
+    /** Local handler (invoked in the target process for a transaction). */
+    open fun onTransact(code: Int, data: android.os.Parcel?, reply: android.os.Parcel?, flags: Int): Boolean { lastTransactionCode = code; pendingCommands++; return code != 0 }
+    companion object {
+        const val FLAG_ONEWAY = 1
+        const val FLAG_REPLY = 16
+        @JvmStatic external fun nativeBinderTransact(service: String, code: Int, data: ByteArray): ByteArray?
+    }
+}
+
+/**
+ * Client-side handle for a Binder owned by another app/process (package/.Class form).
+ * `transact()` marshals the Parcel, routes it to the host's Binder bridge, which starts a
+ * separate OS process for the target service and lets its Binder.onTransact() run the call;
+ * the reply Parcel bytes come back to this process and are unmarshalled here.
+ */
+open class BinderProxy(private val service: String) : Binder() {
+    override fun transact(code: Int, data: android.os.Parcel?, reply: android.os.Parcel?, flags: Int): Boolean {
+        val d = data ?: android.os.Parcel()
+        val out = Binder.nativeBinderTransact(service, code, d.marshall()) ?: return false
+        val r = reply ?: android.os.Parcel()
+        r.unmarshall(out)
+        return true
+    }
+    fun getServiceName(): String = service
 }
 
 

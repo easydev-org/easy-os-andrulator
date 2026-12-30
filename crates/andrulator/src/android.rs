@@ -63,6 +63,8 @@ pub struct FramebufferHost {
     pub media_decode_hook: Option<fn(&str) -> Option<(i32, i32, Vec<u8>)>>,
     /// Optional video decode hook (path) -> (width, height, rgba) for the first frame.
     pub video_decode_hook: Option<fn(&str) -> Option<(u32, u32, Vec<u8>)>>,
+    /// Optional Binder bridge hook (service, code, parcel bytes) -> reply parcel bytes (other OS process).
+    pub binder_hook: Option<fn(&str, i32, &[u8]) -> Option<Vec<u8>>>,
     /// Optional cross-process service hook: spawns a separate OS process running the target
     /// service (returns a status string) when set.
     pub service_spawn_hook: Option<fn(&str, &str) -> Option<String>>,
@@ -118,6 +120,7 @@ impl FramebufferHost {
             shape_hook: None,
             media_decode_hook: None,
             video_decode_hook: None,
+            binder_hook: None,
             service_spawn_hook: None,
             inputs: Vec::new(),
             prefs: Vec::new(),
@@ -531,6 +534,9 @@ impl Host for FramebufferHost {
     }
     fn media_decode_video(&mut self, path: &str) -> Option<(u32, u32, Vec<u8>)> {
         if let Some(h) = self.video_decode_hook { h(path) } else { None }
+    }
+    fn binder_transact(&mut self, service: &str, code: i32, data: &[u8]) -> Option<Vec<u8>> {
+        if let Some(h) = self.binder_hook { h(service, code, data) } else { None }
     }
 }
 

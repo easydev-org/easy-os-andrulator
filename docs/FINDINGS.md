@@ -2339,3 +2339,19 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
   sets attribute 0 (2D float verts) + uniform red, calls glDrawArrays(4,0,3), then reads centre
   pixel (32,22) -> [255,0,0,255] and corner (0,0) -> black → `GLES_DRAW_PROBE=0`; gate now requires
   both GLES_PROBE=0 and GLES_DRAW_PROBE=0 → `A6_GLES_PASS`.
+
+
+## A3-2 Binder/Parcel marshalling with real cross-process transactions (2026-12-30)
+
+- `tests/phase0/framework/Parcel.kt`: `marshall()/unmarshall(data[,off,len])/appendFrom`.
+- `tests/phase0/framework/AndroidMisc.kt`: `Binder.transact(code, data, reply, flags)` sets data position 0
+  and calls `onTransact`; new `BinderProxy(service)` overrides `transact()` to send the marshalled
+  Parcel via JNI `Binder.nativeBinderTransact(service, code, bytes)` (static native) and unmarshals
+  the reply bytes into `reply`.
+- `Host::binder_transact` + `FramebufferHost::binder_hook`; `apkrun::spawn_binder_transact` runs
+  `Command::new(exe)` with `ANDR_RUN_BINDER=<pkg>/<cls>` and req/reply temp files; child mode
+  `run_binder_child` builds its own VM, allocates the Binder class, calls `transact(code, data, reply, 0)`
+  and writes `reply.marshall()`; prints `[binderproc] pid=.. svc=.. code=.. ok=.. req=.. reply=..`.
+- `tests/modern_android/binder/run.sh` → **`A3_BINDER_PASS`**: local `id=42 msg=calc:local:42`; remote
+  `id=579 msg=calc:remote:579` via separate process (`[binderproc] pid=3635339 ... req=24 reply=38`).
+  Wired into run_all.sh (20 items).
