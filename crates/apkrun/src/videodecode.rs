@@ -75,7 +75,13 @@ pub fn decode_video(path: &str) -> Option<(u32, u32, Vec<u8>)> {
     let data = std::fs::read(&host_path).ok()?;
     // Raw Annex-B H.264 elementary stream (starts with 00 00 00 01 / 00 00 01 and an SPS/PPS NAL).
     if data.len() >= 5 && ((data[0..4] == [0, 0, 0, 1]) || (data[0..3] == [0, 0, 1])) && init_h264() {
-        if let Some(r) = unsafe { decode_h264(&data) } { return Some(r); }
+        // Distinguish H.264 from H.265/HEVC by the first NAL header byte: H.264 forbidden_zero_bit=0
+        // and nal_ref_idc/type in bits 5..1; HEVC nal_unit_type = (byte >> 1) & 0x3f, VPS=32 -> 0x40.
+        let off = if data[0..4] == [0, 0, 0, 1] { 4 } else { 3 };
+        let first = data[off];
+        let hevc = (first & 0x80) == 0 && ((first >> 1) & 0x3f) >= 32 && ((first >> 1) & 0x3f) <= 40;
+        let id = if hevc { 173 } else { 27 };
+        if let Some(r) = unsafe { decode_avc(id, &data) } { return Some(r); }
     }
     let frames: Vec<(i64, bool, Vec<u8>)> = if data.len() >= 4 && &data[0..4] == b"DKIF" {
         ivf_frames(&data)?
@@ -326,14 +332,18 @@ pub fn init_h264() -> bool {
     }
 }
 
-/// Decode the first H.264 (Annex-B) frame from `data` and return (width, height, rgba).
-unsafe fn decode_h264(data: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+/// Decode the first H.264 (AV_CODEC_ID_H264=27) or H.265/HEVC (AV_CODEC_ID_HEVC=173) Annex-B
+/// frame from `data` and return (width, height, rgba).
+unsafe fn decode_avc(codec_id: c_int, data: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     let api = AVAPI.as_ref()?;
-    let codec = (api.find_decoder)(27 /* AV_CODEC_ID_H264 */);
+    let trace = std::env::var("ANDR_MEDIA_TRACE").is_ok();
+    let codec = (api.find_decoder)(codec_id);
+    if trace { eprintln!("[videodecode] find_decoder({}) -> {:?}", codec_id, codec); }
     if codec.is_null() { return None; }
     let mut ctx = (api.alloc_ctx)(codec);
     if ctx.is_null() { return None; }
     let r = (api.open2)(ctx, codec, std::ptr::null_mut());
+    if trace { eprintln!("[videodecode] open2 -> {}", r); }
     if r < 0 { (api.free_ctx)(&mut ctx); return None; }
     let mut pkt = (api.pkt_alloc)();
     let mut fr = (api.frame_alloc)();
@@ -341,11 +351,20 @@ unsafe fn decode_h264(data: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     // AVPacket: data at +24, size at +32.
     *(pkt as *mut *const u8).add(3) = data.as_ptr();
     *(pkt as *mut i32).add(8) = data.len() as i32;
-    let sr = (api.send_packet)(ctx, pkt);
+    // Split the Annex-B stream into access units (one VCL NAL per frame) and feed them one by
+    // one, collecting the first decoded frame.
+    let aus = split_annexb_aus(codec_id, data);
     let mut out: Option<(u32, u32, Vec<u8>)> = None;
-    if sr >= 0 {
+    for (ai, au) in aus.iter().enumerate() {
+        let (pdata, psize) = (au.as_ptr(), au.len() as i32);
+        *(pkt as *mut *const u8).add(3) = pdata;
+        *(pkt as *mut i32).add(8) = psize;
+        let sr = (api.send_packet)(ctx, pkt);
+        if trace { eprintln!("[videodecode] send_packet au#{} ({} bytes) -> {}", ai, au.len(), sr); }
+        if sr < 0 { (api.pkt_unref)(pkt); continue; }
         loop {
             let gr = (api.receive_frame)(ctx, fr);
+            if trace { eprintln!("[videodecode] receive_frame -> {}", gr); }
             if gr < 0 { break; }
             // AVFrame: data[8] at +0, linesize[8] at +64, width +104, height +108, format +116.
             let w = *(fr as *const i32).add(26) as usize;
@@ -371,12 +390,45 @@ unsafe fn decode_h264(data: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
                     rgba[o] = rr; rgba[o + 1] = gg; rgba[o + 2] = bb; rgba[o + 3] = 255;
                 }
             }
-            out = Some((w as u32, h as u32, rgba));
+            if out.is_none() { out = Some((w as u32, h as u32, rgba)); }
             (api.frame_unref)(fr);
-            break;
+            if out.is_some() { break; }
         }
+        if out.is_some() { break; }
     }
     (api.pkt_unref)(pkt);
     (api.free_ctx)(&mut ctx);
     out
+}
+
+/// Split an Annex-B elementary stream into access units: a new AU starts at each VCL NAL
+/// (H.264 nal_unit_type 1..5; HEVC nal_unit_type 0..31, first_slice_segment_in_pic_flag = 1).
+fn split_annexb_aus(codec_id: c_int, data: &[u8]) -> Vec<Vec<u8>> {
+    // find start-code offsets (00 00 00 01 or 00 00 01)
+    let mut starts: Vec<(usize, usize, usize)> = Vec::new(); // (offset of start code, offset of NAL header, sc_len)
+    let mut i = 0usize;
+    while i + 3 < data.len() {
+        if data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1 { starts.push((i, i + 3, 3)); i += 3; }
+        else if data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 0 && i + 3 < data.len() && data[i + 3] == 1 { starts.push((i, i + 4, 4)); i += 4; }
+        else { i += 1; }
+    }
+    if starts.is_empty() { return vec![data.to_vec()]; }
+    let mut aus: Vec<Vec<u8>> = Vec::new();
+    let mut cur = Vec::new();
+    let mut cur_has_vcl = false;
+    for (k, &(sc_off, nal_off, _)) in starts.iter().enumerate() {
+        let end = if k + 1 < starts.len() { starts[k + 1].0 } else { data.len() };
+        let nal = &data[nal_off..end];
+        if nal.is_empty() { continue; }
+        let is_vcl = if codec_id == 173 { (nal[0] >> 1) & 0x3f <= 31 } else { (nal[0] & 0x1f) >= 1 && (nal[0] & 0x1f) <= 5 };
+        let first_slice = if codec_id == 173 && is_vcl && nal.len() > 2 { (nal[2] & 0x80) != 0 } else { is_vcl };
+        if is_vcl && first_slice && cur_has_vcl {
+            aus.push(core::mem::take(&mut cur));
+            cur_has_vcl = false;
+        }
+        cur.extend_from_slice(&data[sc_off..end]);
+        if is_vcl { cur_has_vcl = true; }
+    }
+    if !cur.is_empty() { aus.push(cur); }
+    aus
 }

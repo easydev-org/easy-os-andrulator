@@ -2451,3 +2451,19 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
   binding `a_position`→0, uniforms `u_color=(0.6,0.4,1.0)` and `u_scale=0.5`, draws two triangles
   covering the centre half and checks the shaded centre pixel ≈ (77,115,128) while a corner stays
   black → `GLES_SHADER_PROBE=0`; gate now requires all five GLES probes = 0 → `A6_GLES_PASS`.
+
+
+## A10 H.265 (HEVC) decode via libavcodec + per-access-unit feed (2026-12-30)
+
+- `decode_h264` generalised to `decode_avc(codec_id, data)`: `AV_CODEC_ID_H264=27` and
+  `AV_CODEC_ID_HEVC=173` (the vendored `libx265.so.215` is already preloaded; libavcodec's
+  hevc decoder handles the stream).  `decode_video` picks the codec from the first Annex-B NAL
+  header byte: HEVC VPS/SPS/PPS have `(byte>>1)&0x3f` in 32..40, H.264 uses nal_ref_idc/type.
+- Feeding the whole multi-frame stream as one packet made the HEVC decoder emit
+  "Skipping invalid undecodable NALU: 0 / Two slices reporting being the first in the same
+  frame" and produce no frame.  `split_annexb_aus` now slices the Annex-B stream into access
+  units (new AU at each VCL NAL: H.264 nal_unit_type 1..5; HEVC nal_unit_type 0..31 with
+  first_slice_segment_in_pic_flag=1 in the slice header) and sends one AU per `send_packet`.
+- `run_h265.sh` (libx265 encodes a 64x64 solid clip Y=82,U=104,V=212 → Annex-B .h265) →
+  `VIDEO_DECODE w=64 h=64 mean_r=199 mean_g=30 mean_b=39 bytes=16384` → **`A10_H265_DECODE_PASS`**;
+  H.264 gate still `A10_H264_DECODE_PASS`.  run_all.sh 23 items.
