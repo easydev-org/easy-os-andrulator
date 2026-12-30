@@ -2326,3 +2326,16 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
 - `tests/modern_android/a10_media/run_codec.sh` → **`A10_MEDIACODEC_PASS`**:
   `MediaCodec r1=-2 r2=0 w=32 h=32 flags=4 meanRGB=199,30,39 ok=true`; the plain `run.sh` also
   requires the MediaCodec line now (generates probe.ivf before running).  run_all.sh 19 items.
+
+
+## A6 GLES software rasteriser: glDrawArrays triangle fill + glReadPixels sub-rect (2026-12-30)
+
+- `andrebionic::gles_impl`: attribute state (`glVertexAttribPointer` loc0=vec2/vec3 NDC position,
+  loc1=vec4 colour; `glEnable/DisableVertexAttribArray`), `glUniform4f/4fv` flat colour, and
+  `glDrawArrays(GL_TRIANGLES)` edge-function rasteriser writing into the software framebuffer
+  (NDC -> pixel with y flip, min/max clamp).  `glReadPixels` now honours x/y/w/h (was copying from
+  offset 0), so sub-region readbacks work.
+- `tests/modern_android/gles/egl_probe.c`: new `gles_draw_probe` clears black at 64x32 viewport,
+  sets attribute 0 (2D float verts) + uniform red, calls glDrawArrays(4,0,3), then reads centre
+  pixel (32,22) -> [255,0,0,255] and corner (0,0) -> black → `GLES_DRAW_PROBE=0`; gate now requires
+  both GLES_PROBE=0 and GLES_DRAW_PROBE=0 → `A6_GLES_PASS`.

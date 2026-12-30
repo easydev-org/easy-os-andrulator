@@ -1075,15 +1075,92 @@ mod gles_impl {
         let f = fb();
         for px in f.chunks_mut(4) { px.copy_from_slice(&CLEAR); }
     }
-    pub unsafe extern "C" fn glReadPixels(_x: i32, _y: i32, w: i32, h: i32, _fmt: u32, _ty: u32, data: *mut u8) {
+    pub unsafe extern "C" fn glReadPixels(x: i32, y: i32, w: i32, h: i32, _fmt: u32, _ty: u32, data: *mut u8) {
         let f = fb();
         if data.is_null() { return; }
-        let n = ((w.max(0) as usize) * (h.max(0) as usize) * 4).min(f.len());
-        core::ptr::copy_nonoverlapping(f.as_ptr(), data, n);
+        let w = w.max(0) as usize; let h = h.max(0) as usize;
+        for row in 0..h {
+            let sy = (y.max(0) as usize + row).min(FB_H.saturating_sub(1));
+            let sx = (x.max(0) as usize).min(FB_W.saturating_sub(1));
+            let n = w.min(FB_W - sx);
+            let src = sy * FB_W * 4 + sx * 4;
+            if src + n * 4 <= f.len() {
+                core::ptr::copy_nonoverlapping(f.as_ptr().add(src), data.add(row * w * 4), n * 4);
+            }
+        }
     }
     pub unsafe extern "C" fn glViewport(x: i32, y: i32, w: i32, h: i32) {
         if w > 0 && h > 0 && (w as usize) * (h as usize) <= 1024 * 1024 { FB_W = w as usize; FB_H = h as usize; FB = Some(vec![0u8; FB_W * FB_H * 4]); }
         let _ = (x, y);
+    }
+    // ---- minimal programmable pipeline state for software rasterisation ----
+    struct AttrPtr { size: i32, ty: u32, norm: bool, stride: i32, ptr: *const u8, enabled: bool }
+    static mut ATTRS: [AttrPtr; 4] = [
+        AttrPtr { size: 0, ty: 0, norm: false, stride: 0, ptr: core::ptr::null(), enabled: false },
+        AttrPtr { size: 0, ty: 0, norm: false, stride: 0, ptr: core::ptr::null(), enabled: false },
+        AttrPtr { size: 0, ty: 0, norm: false, stride: 0, ptr: core::ptr::null(), enabled: false },
+        AttrPtr { size: 0, ty: 0, norm: false, stride: 0, ptr: core::ptr::null(), enabled: false },
+    ];
+    static mut UNIFORM: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+    pub unsafe extern "C" fn glVertexAttribPointer(index: u32, size: i32, ty: u32, normalized: u8, stride: i32, ptr: *const u8) {
+        if (index as usize) < 4 { ATTRS[index as usize] = AttrPtr { size, ty, norm: normalized != 0, stride, ptr, enabled: ATTRS[index as usize].enabled }; }
+    }
+    pub unsafe extern "C" fn glEnableVertexAttribArray(index: u32) { if (index as usize) < 4 { ATTRS[index as usize].enabled = true; } }
+    pub unsafe extern "C" fn glDisableVertexAttribArray(index: u32) { if (index as usize) < 4 { ATTRS[index as usize].enabled = false; } }
+    pub unsafe extern "C" fn glUniform4f(_loc: i32, x: f32, y: f32, z: f32, w: f32) { UNIFORM = [x, y, z, w]; }
+    pub unsafe extern "C" fn glUniform4fv(_loc: i32, v: *const f32) { if !v.is_null() { UNIFORM = [*v, *v.add(1), *v.add(2), *v.add(3)]; } }
+    fn read_attr(a: &AttrPtr, i: usize, comps: usize) -> [f32; 4] {
+        let mut out = [0.0f32; 4];
+        if a.ptr.is_null() || a.size <= 0 { return out; }
+        let stride = if a.stride > 0 { a.stride as usize } else { a.size as usize * 4 };
+        let base = unsafe { a.ptr.add(i * stride) };
+        for c in 0..comps.min(a.size as usize) {
+            out[c] = unsafe { *(base.add(c * 4) as *const f32) };
+        }
+        out
+    }
+    pub unsafe extern "C" fn glDrawArrays(mode: u32, first: i32, count: i32) {
+        // mode 4 = GL_TRIANGLES; attribute 0 = 2D/3D position (NDC), attribute 1 = RGBA colour if enabled else UNIFORM.
+        if mode != 4 || count < 3 { return; }
+        let pos = &ATTRS[0];
+        let col = &ATTRS[1];
+        if pos.ptr.is_null() || !pos.enabled { return; }
+        let f = fb();
+        let w = FB_W as i32; let h = FB_H as i32;
+        let mut t = 0usize;
+        while t + 3 <= count as usize {
+            let mut v = [[0.0f32; 4]; 3];
+            for k in 0..3 { v[k] = read_attr(pos, first as usize + t + k, 2); }
+            // NDC -> pixel: x*0.5+0.5 .. *W ; y flipped (NDC +1 top)
+            let mut p = [[0.0f32; 2]; 3];
+            for k in 0..3 { p[k][0] = (v[k][0] * 0.5 + 0.5) * w as f32; p[k][1] = (0.5 - v[k][1] * 0.5) * h as f32; }
+            let mut col0 = [UNIFORM[0], UNIFORM[1], UNIFORM[2], UNIFORM[3]];
+            if col.enabled && !col.ptr.is_null() {
+                let c = read_attr(col, first as usize + t, 4);
+                col0 = [c[0], c[1], c[2], c[3]];
+            }
+            let minx = p[0][0].min(p[1][0]).min(p[2][0]).floor().max(0.0) as i32;
+            let maxx = p[0][0].max(p[1][0]).max(p[2][0]).ceil().min(w as f32 - 1.0) as i32;
+            let miny = p[0][1].min(p[1][1]).min(p[2][1]).floor().max(0.0) as i32;
+            let maxy = p[0][1].max(p[1][1]).max(p[2][1]).ceil().min(h as f32 - 1.0) as i32;
+            let edge = |a: [f32; 2], b: [f32; 2], c: [f32; 2]| (c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0]);
+            let area = edge(p[0], p[1], p[2]);
+            if area.abs() < 1e-6 { t += 3; continue; }
+            let px = [col0[0].clamp(0.0, 1.0) * 255.0, col0[1].clamp(0.0, 1.0) * 255.0, col0[2].clamp(0.0, 1.0) * 255.0, col0[3].clamp(0.0, 1.0) * 255.0];
+            for y in miny..=maxy {
+                for x in minx..=maxx {
+                    let c = [x as f32 + 0.5, y as f32 + 0.5];
+                    let w0 = edge(p[1], p[2], c) / area;
+                    let w1 = edge(p[2], p[0], c) / area;
+                    let w2 = edge(p[0], p[1], c) / area;
+                    if w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0 {
+                        let o = ((y as usize) * FB_W + x as usize) * 4;
+                        if o + 4 <= f.len() { f[o] = px[0] as u8; f[o+1] = px[1] as u8; f[o+2] = px[2] as u8; f[o+3] = px[3] as u8; }
+                    }
+                }
+            }
+            t += 3;
+        }
     }
     pub unsafe extern "C" fn eglChooseConfig(_d: usize, _attribs: *const i32, configs: *mut usize, config_size: i32, num: *mut i32) -> u32 { if !num.is_null() { *num = 1; } if !configs.is_null() && config_size > 0 { *configs = 0xE6100002; } 1 }
     pub unsafe extern "C" fn eglCreateContext(_d: usize, _c: usize, _share: usize, _attribs: *const i32) -> usize { 0xE6100003 }
@@ -1135,12 +1212,9 @@ mod gles_impl {
     pub unsafe extern "C" fn glDeleteTextures() -> i64 { 0 }
     pub unsafe extern "C" fn glDepthMask() -> i64 { 0 }
     pub unsafe extern "C" fn glDisable() -> i64 { 0 }
-    pub unsafe extern "C" fn glDisableVertexAttribArray() -> i64 { 0 }
-    pub unsafe extern "C" fn glDrawArrays() -> i64 { 0 }
     pub unsafe extern "C" fn glDrawElements() -> i64 { 0 }
     pub unsafe extern "C" fn glEGLImageTargetTexture2DOES() -> i64 { 0 }
     pub unsafe extern "C" fn glEnable() -> i64 { 0 }
-    pub unsafe extern "C" fn glEnableVertexAttribArray() -> i64 { 0 }
     pub unsafe extern "C" fn glFinish() -> i64 { 0 }
     pub unsafe extern "C" fn glFlush() -> i64 { 0 }
     pub unsafe extern "C" fn glFramebufferRenderbuffer() -> i64 { 0 }
@@ -1194,8 +1268,6 @@ mod gles_impl {
     pub unsafe extern "C" fn glUniform3fv() -> i64 { 0 }
     pub unsafe extern "C" fn glUniform3i() -> i64 { 0 }
     pub unsafe extern "C" fn glUniform3iv() -> i64 { 0 }
-    pub unsafe extern "C" fn glUniform4f() -> i64 { 0 }
-    pub unsafe extern "C" fn glUniform4fv() -> i64 { 0 }
     pub unsafe extern "C" fn glUniform4i() -> i64 { 0 }
     pub unsafe extern "C" fn glUniform4iv() -> i64 { 0 }
     pub unsafe extern "C" fn glUniformMatrix2fv() -> i64 { 0 }
@@ -1206,7 +1278,6 @@ mod gles_impl {
     pub unsafe extern "C" fn glVertexAttrib2fv() -> i64 { 0 }
     pub unsafe extern "C" fn glVertexAttrib3fv() -> i64 { 0 }
     pub unsafe extern "C" fn glVertexAttrib4fv() -> i64 { 0 }
-    pub unsafe extern "C" fn glVertexAttribPointer() -> i64 { 0 }
 }
 #[allow(unused_imports)] use gles_impl as _gles;
 fn register_gles(r: &mut Resolver) {
