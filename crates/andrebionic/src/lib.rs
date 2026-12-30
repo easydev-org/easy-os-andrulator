@@ -367,6 +367,41 @@ pub fn register(r: &mut Resolver) {
     r.add_host("closelog", bionic_ok as usize);
     r.add_host("__assert2", bionic_assert2 as usize);
     r.add_host("__sF", (&raw mut bionic_sF) as usize);
+    // libc++_shared / wide-char / dirent / GL shims needed by VLC (vlcjni/libvlc)
+    r.add_host("wcslen", host_extra::wcslen as usize);
+    r.add_host("wmemchr", host_extra::wmemchr as usize);
+    r.add_host("wmemcmp", host_extra::wmemcmp as usize);
+    r.add_host("wmemcpy", host_extra::wmemcpy as usize);
+    r.add_host("wmemmove", host_extra::wmemmove as usize);
+    r.add_host("wmemset", host_extra::wmemset as usize);
+    r.add_host("strtold", host_extra::strtold as usize);
+    r.add_host("wcstol", host_extra::wcstol as usize);
+    r.add_host("wcstoul", host_extra::wcstoul as usize);
+    r.add_host("wcstoll", host_extra::wcstoll as usize);
+    r.add_host("wcstoull", host_extra::wcstoull as usize);
+    r.add_host("wcstof", host_extra::wcstof as usize);
+    r.add_host("wcstod", host_extra::wcstod as usize);
+    r.add_host("wcstold", host_extra::wcstold as usize);
+    r.add_host("swprintf", host_extra::swprintf as usize);
+    r.add_host("vswprintf", host_extra::vswprintf as usize);
+    r.add_host("longjmp", host_extra::longjmp as usize);
+    r.add_host("_longjmp", host_extra::longjmp as usize);
+    r.add_host("siglongjmp", host_extra::longjmp as usize);
+    r.add_host("setjmp", host_extra::setjmp as usize);
+    r.add_host("_setjmp", host_extra::setjmp as usize);
+    r.add_host("sigsetjmp", host_extra::setjmp as usize);
+    r.add_host("pthread_mutexattr_init", host_extra::pthread_mutexattr_init as usize);
+    r.add_host("pthread_mutexattr_destroy", host_extra::pthread_mutexattr_destroy as usize);
+    r.add_host("pthread_mutexattr_settype", host_extra::pthread_mutexattr_settype as usize);
+    r.add_host("pthread_mutexattr_gettype", host_extra::pthread_mutexattr_gettype as usize);
+    r.add_host("pthread_attr_setstacksize", host_extra::pthread_attr_setstacksize as usize);
+    r.add_host("pthread_attr_setscope", host_extra::pthread_attr_setscope as usize);
+    r.add_host("opendir", host_extra::opendir as usize);
+    r.add_host("readdir", host_extra::readdir as usize);
+    r.add_host("closedir", host_extra::closedir as usize);
+    r.add_host("select", host_extra::select as usize);
+    r.add_host("__FD_SET_chk", bionic_fdset_chk as usize);
+    r.add_host("__FD_ISSET_chk", bionic_fdisset_chk as usize);
     r.add_host("syscall", bionic_syscall as usize);
     r.add_host("gettid", bionic_gettid as usize);
     r.add_host("getpid", bionic_getpid as usize);
@@ -665,6 +700,12 @@ mod host_extra {
         pub fn pread(); pub fn pwrite(); pub fn readv(); pub fn writev(); pub fn msync(); pub fn mremap();
         pub fn mlock(); pub fn munlock(); pub fn getpagesize(); pub fn clock(); pub fn localtime(); pub fn gmtime();
         pub fn mktime(); pub fn strftime(); pub fn tzset(); pub fn setenv(); pub fn unsetenv(); pub fn putenv();
+        pub fn wcslen(); pub fn wmemchr(); pub fn wmemcmp(); pub fn wmemcpy(); pub fn wmemmove(); pub fn wmemset();
+        pub fn strtold(); pub fn wcstol(); pub fn wcstoul(); pub fn wcstoll(); pub fn wcstoull(); pub fn wcstof(); pub fn wcstod(); pub fn wcstold();
+        pub fn swprintf(); pub fn vswprintf(); pub fn longjmp(); pub fn _longjmp(); pub fn siglongjmp(); pub fn setjmp(); pub fn _setjmp();
+        pub fn pthread_mutexattr_init(); pub fn pthread_mutexattr_destroy(); pub fn pthread_mutexattr_settype(); pub fn pthread_mutexattr_gettype();
+        pub fn pthread_attr_setstacksize(); pub fn pthread_attr_setscope();
+        pub fn opendir(); pub fn readdir(); pub fn closedir(); pub fn select();
     }
 }
 mod host_libm {
@@ -720,3 +761,14 @@ mod host_libm {
 /// table pointing at a host-opened stream?  Keep a zero page and override fopen-like calls
 /// through host_extra, so this is only referenced for address comparisons.
 #[no_mangle] pub static mut bionic_sF: [usize; 3] = [0; 3];
+
+
+/// Android's `__FD_SET_chk(fd, fd_set*)` / `__FD_ISSET_chk(fd, fd_set*)` (bionic fortify wrappers over
+/// the standard FD_* macros).  x86_64 glibc `fd_set` is an array of longs.
+#[no_mangle] pub extern "C" fn bionic_fdset_chk(fd: i32, set: *mut u64) {
+    if !set.is_null() && fd >= 0 && fd < 1024 { unsafe { *set.add((fd / 64) as usize) |= 1u64 << (fd % 64); } }
+}
+#[no_mangle] pub extern "C" fn bionic_fdisset_chk(fd: i32, set: *mut u64) -> i32 {
+    if set.is_null() || fd < 0 || fd >= 1024 { return 0; }
+    if unsafe { *set.add((fd / 64) as usize) } & (1u64 << (fd % 64)) != 0 { 1 } else { 0 }
+}

@@ -139,6 +139,7 @@ bash tools/abi/check_symbols.sh --regen      # 重写 symbol/surface 基线
 
 完整计划与 P0/P1 优先级见 `docs/MODERN_ANDROID_COMPAT_PLAN.md`（体例对齐 `easy-os-windulator/docs/MODERN_PLAN.md`）和总路线 `docs/ANDROID_COMPAT_SYSTEM_PLAN.md`。
 一句话：**A0 ELF64 loader/真实地址空间 → A1 bionic C ABI → A2 JNI + 真实 pthread/ART 兼容运行时 → A3 AccountManager 落盘/进程服务** 是当前的 P0；
+（2026-12-30：A0/A1/A2/A3+A9 已通过专用探针 `tests/modern_android/{elf,bionic,jni,storage}`，总入口 `bash tests/modern_android/run_all.sh` 已接入 `check_symbols.sh --all`。）
 之后是 A9 持久化、A4 UI 深度、A8 网络、A5 PackageManager/Intent、A6 图形、A7 文本、A10 媒体、A11 Flutter/RN、A12 签名/split APK。
 旧 `docs/PLAN.md` Phase 3 “pure-DEX” 结论与 `docs/DECISIONS.md` D4 已作废。
 

@@ -206,6 +206,13 @@ pub fn load_bytes(resolver: &mut Resolver, path: &str, bytes: &[u8]) -> Result<u
         unsafe { *target = val; }
     }
 
+    // Android's linker fails `dlopen` when strong imports cannot be resolved (weak imports bind
+    // to 0).  Do the same: reject the image instead of leaving null pointers that crash later.
+    if !unresolved.is_empty() {
+        let _ = unsafe { munmap(base as *mut u8, map_len) };
+        return err(format!("{}: {} unresolved symbol(s), e.g. {:?}", soname, unresolved.len(), &unresolved[..unresolved.len().min(4)]));
+    }
+
     let tls = elf.tls_segment().map(|t| {
         let filesz = t.filesz as usize;
         let init = if t.offset as usize + filesz <= bytes.len() { bytes[t.offset as usize..t.offset as usize + filesz].to_vec() } else { Vec::new() };

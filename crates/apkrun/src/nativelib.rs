@@ -39,7 +39,7 @@ impl NativeLibHost for HostNativeLib {
                         }
                         self.loaded_names.push(c.clone()); return true;
                     }
-                    Err(e) => { eprintln!("[nativelib] load {} failed: {}", c, e); }
+                    Err(e) => { if std::env::var("ANDR_NATIVE_TRACE").is_ok() { eprintln!("[nativelib] load {} failed: {}", c, e); } }
                 }
             }
         }

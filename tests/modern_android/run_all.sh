@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Modern Android compatibility plan (A0-A12) gate summary: runs every stream probe that exists
+# and reports PASS/FAIL per stream.  Streams without a probe yet are reported PENDING.
+set -u
+export PATH="$HOME/.cargo/bin:$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+export ANDROID_TOOLS="${ANDROID_TOOLS:-/home/easy-os-andrulator/android-tools}"
+export FRAMEWORK_RES="${FRAMEWORK_RES:-/usr/share/android-framework-res/framework-res.apk}"
+export JAVA_HOME="${JAVA_HOME:-/home/easy-os-andrulator/tools/jdk17}"
+export PATH="$JAVA_HOME/bin:$PATH"
+cd "$ROOT"
+( cd tests/phase0 && bash build_dex.sh >/dev/null 2>&1 ) || true
+fail=0
+run() { # name script
+  local name="$1" script="$2" out
+  out="$(timeout 300 bash "$script" 2>&1 | grep -E '[A-Z][0-9]_[A-Z_]+_PASS|PHASE[0-9]+_HOST_PASS' | tail -1)"
+  if [ -n "$out" ]; then echo "A-stream $name  $out"; else echo "A-stream $name  FAIL"; fail=1; fi
+}
+run "A0 ELF64 loader"        "$HERE/elf/run.sh"
+run "A1 bionic ABI"          "$HERE/bionic/run.sh"
+run "A2 JNI + loadLibrary"   "$HERE/jni/run.sh"
+run "A3/A9 storage persist"  "$HERE/storage/run.sh"
+run "A4 UI/lifecycle"        "tests/phase16_layout/run_host.sh"
+run "A4 layout-inflate"      "tests/phase15_autostub/run_host.sh"
+run "A7 text (TrueType)"     "tests/phase10_text/run_host.sh"
+run "A8 net/TLS"             "tests/phase17_net/run_host.sh"
+echo "--- pending streams (framework exists, no dedicated gate yet): A5 PM/Intent deep, A6 graphics/EGL, A10 media, A11 Flutter/RN, A12 signing/split"
+if [ "$fail" -eq 0 ]; then echo "MODERN_ANDROID_STREAMS_PASS"; else echo "MODERN_ANDROID_STREAMS_FAIL"; exit 1; fi
