@@ -349,24 +349,49 @@ class MediaCodec {
 }
 
 open class MediaExtractor {
-    private var path: String? = null
-    private var trackFormat: MediaFormat? = null
-    private var trackMime: String = "video/x-vnd.on2.vp8"
-    open fun setDataSource(path: String) { this.path = path }
-    open fun setDataSource(context: android.content.Context?, uri: android.net.Uri?, headers: Map<String, String>?) { this.path = uri?.getPath() }
-    open fun release() { }
-    open fun getTrackCount(): Int = 1
-    open fun getTrackFormat(index: Int): MediaFormat {
-        val f = MediaFormat(); f.setString(MediaFormat.KEY_MIME, trackMime); return f
+    private var payloads: Array<ByteArray> = emptyArray()
+    private var pts: LongArray = LongArray(0)
+    private var keys: IntArray = IntArray(0)
+    private var sampleIdx: Int = -1
+    private var format: MediaFormat? = null
+    external fun nativeSamplePts(path: String): LongArray?
+    external fun nativeSampleKeys(path: String): IntArray?
+    external fun nativeSamplePayloads(path: String): Array<ByteArray?>?
+    open fun setDataSource(path: String) {
+        val p = try { nativeSamplePayloads(path) } catch (e: Throwable) { null }
+        val t = try { nativeSamplePts(path) } catch (e: Throwable) { null }
+        val k = try { nativeSampleKeys(path) } catch (e: Throwable) { null }
+        val list = ArrayList<ByteArray>()
+        if (p != null) for (x in p) { if (x != null) list.add(x) }
+        payloads = list.toTypedArray(); pts = t ?: LongArray(0); keys = k ?: IntArray(0); sampleIdx = -1
+        val f = MediaFormat(); f.setString(MediaFormat.KEY_MIME, "video/x-vnd.on2.vp8")
+        if (payloads.isNotEmpty()) f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, payloads[0].size)
+        format = f
     }
+    open fun setDataSource(context: android.content.Context?, uri: android.net.Uri?, headers: Map<String, String>?) { setDataSource(uri?.getPath() ?: "") }
+    open fun setDataSource(fd: java.io.FileDescriptor?) { }
+    open fun release() { payloads = emptyArray(); sampleIdx = -1 }
+    open fun getTrackCount(): Int = 1
+    open fun getTrackFormat(index: Int): MediaFormat = format ?: MediaFormat().also { it.setString(MediaFormat.KEY_MIME, "video/x-vnd.on2.vp8") }
     open fun selectTrack(index: Int) { }
     open fun unselectTrack(index: Int) { }
-    open fun seekTo(timeUs: Long, mode: Int) { }
-    open fun advance(): Boolean = false
-    open fun readSampleData(buf: ByteArray?, offset: Int): Int = 0
-    open fun getSampleTime(): Long = 0
-    open fun getSampleFlags(): Int = 0
-    open fun getSampleSize(): Int = 0
-    open fun getSampleTrackIndex(): Int = 0
+    open fun seekTo(timeUs: Long, mode: Int) {
+        var i = -1
+        for (n in pts.indices) if (pts[n] * 1000 <= timeUs) i = n
+        sampleIdx = i
+    }
+    open fun advance(): Boolean { if (sampleIdx + 1 < payloads.size) { sampleIdx++; return true }; return false }
+    open fun readSampleData(buf: ByteArray?, offset: Int): Int {
+        if (sampleIdx < 0 || sampleIdx >= payloads.size || buf == null) return -1
+        val payload = payloads[sampleIdx]
+        val n = minOf(payload.size, buf.size - offset)
+        if (n <= 0) return -1
+        System.arraycopy(payload, 0, buf, offset, n)
+        return n
+    }
+    open fun getSampleTime(): Long = if (sampleIdx in pts.indices) pts[sampleIdx] else 0L
+    open fun getSampleFlags(): Int = if (sampleIdx in keys.indices && (keys[sampleIdx] and 1) != 0) 1 else 0
+    open fun getSampleSize(): Int = if (sampleIdx in payloads.indices) payloads[sampleIdx].size else 0
+    open fun getSampleTrackIndex(): Int = sampleIdx
     companion object { const val SEEK_TO_CLOSEST_SYNC = 2; const val SEEK_TO_PREVIOUS_SYNC = 0; const val SEEK_TO_NEXT_SYNC = 1 }
 }

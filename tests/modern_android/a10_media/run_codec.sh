@@ -49,4 +49,4 @@ ANDR_NO_NET=1 ANDR_DISPLAY=360x640 ANDR_MAX_FRAMES=25 ANDR_STEP_LIMIT=20000000 \
   ANDR_DATA_DIR="$DATA" ANDR_EXTRA_DEX="$ROOT/tests/phase2/out/stdlib.dex:$ROOT/tests/phase0/out/overlay.dex" \
   timeout 120 "$ROOT/target/release/apkrun" "$ROOT/tests/phase0/out/boot.dex" "$HERE/out/app-unsigned.apk" > "$LOG" 2>&1 || true
 grep -a 'a10:MediaCodec\\|a10:A10' "$LOG" | sed 's/^log a10://' | cut -c1-220
-if grep -aq 'MediaCodec r1=-2 r2=0 w=32 h=32 flags=4 meanRGB=199,30,39 ok=true' "$LOG" && grep -aq 'A10_MEDIA_BACKEND_PASS' "$LOG"; then echo "A10_MEDIACODEC_PASS"; else echo "A10_MEDIACODEC_FAIL"; tail -12 "$LOG"; exit 1; fi
+if grep -aq 'MediaCodec r1=-2 r2=0 w=32 h=32 flags=4 meanRGB=199,30,39 ok=true' "$LOG" && grep -aq 'MediaExtractor count=1 mime=video/x-vnd.on2.vp8 samples=2 keys=1 total=101 lastPts=1 ok=true' "$LOG" && grep -aq 'A10_MEDIA_BACKEND_PASS' "$LOG"; then echo "A10_MEDIACODEC_PASS"; else echo "A10_MEDIACODEC_FAIL"; tail -12 "$LOG"; exit 1; fi

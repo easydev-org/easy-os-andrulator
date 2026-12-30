@@ -619,6 +619,7 @@ pub fn register(r: &mut Resolver) {
     r.add_host("atanh", host_ndk::atanh as usize);
     // NDK platform (libandroid / liblog / libEGL / GLES): stub for now, real impl in A6
     r.add_host("__android_log_vprint", bionic_log_print as usize);
+    r.add_host("__android_log_assert", bionic_log_assert as usize);
     r.add_host("__system_property_find", bionic_ret0 as usize);
     register_gles(r);
     register_libandroid(r);

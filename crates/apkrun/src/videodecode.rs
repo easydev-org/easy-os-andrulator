@@ -1,8 +1,9 @@
 //! A10 video-decode backend: VP8 decoding through the host's prebuilt `libvpx.so.12` (dlopen
-//! thin FFI, no C sources).  Accepts IVF (VP8) containers, decodes all frames and converts the
-//! YUV420 (I420) first frame to RGBA (BT.601 full-range approximation).
+//! thin FFI, no C sources).  Accepts IVF (VP8) and WebM/EBML (V_VP8) containers, decodes frames
+//! and converts the YUV420 (I420) first frame to RGBA (BT.601 approximation).
 //!
-//! `decode_video(path)` returns `(width, height, rgba)` for the first decoded frame.
+//! `decode_video(path)` returns `(width, height, rgba)` for the first decoded frame;
+//! `extract_samples(path)` returns per-sample (pts_ms, keyframe, bytes) for MediaExtractor.
 
 use std::ffi::{c_char, c_int, c_void, CString};
 
@@ -72,8 +73,12 @@ pub fn decode_video(path: &str) -> Option<(u32, u32, Vec<u8>)> {
         format!("{}{}", root.trim_end_matches('/'), path)
     } else { path.to_string() };
     let data = std::fs::read(&host_path).ok()?;
-    // IVF header: "DKIF", 32 bytes; then frames: 12-byte header (u32 size, u64 pts) + payload.
-    if data.len() < 32 || &data[0..4] != b"DKIF" { return None; }
+    let frames: Vec<(i64, bool, Vec<u8>)> = if data.len() >= 4 && &data[0..4] == b"DKIF" {
+        ivf_frames(&data)?
+    } else if data.len() >= 4 && data[0] == 0x1a && data[1] == 0x45 && data[2] == 0xdf && data[3] == 0xa3 {
+        webm_frames(&data)?
+    } else { return None; };
+    if frames.is_empty() { return None; }
     unsafe {
         let api = API.as_ref()?;
         let mut ctx = vec![0u8; 8 << 20];
@@ -81,14 +86,9 @@ pub fn decode_video(path: &str) -> Option<(u32, u32, Vec<u8>)> {
         let ie = (api.dec_init_ver)(ctx.as_mut_ptr(), iface, std::ptr::null(), 0, 12);
         if std::env::var("ANDR_MEDIA_TRACE").is_ok() { eprintln!("[videodecode] dec_init -> {} iface={:?}", ie, iface); }
         if ie != 0 { return None; }
-        let mut pos = 32usize;
-        while pos + 12 <= data.len() {
-            let sz = u32::from_le_bytes([data[pos], data[pos+1], data[pos+2], data[pos+3]]) as usize;
-            pos += 12;
-            if sz == 0 || pos + sz > data.len() { break; }
-            let e = (api.decode)(ctx.as_mut_ptr(), data[pos..].as_ptr(), sz as u32, std::ptr::null(), 0);
-            pos += sz;
-            if std::env::var("ANDR_MEDIA_TRACE").is_ok() { eprintln!("[videodecode] decode sz={} -> {}", sz, e); }
+        for (_pts, _key, fr) in frames.iter() {
+            let e = (api.decode)(ctx.as_mut_ptr(), fr.as_ptr(), fr.len() as u32, std::ptr::null(), 0);
+            if std::env::var("ANDR_MEDIA_TRACE").is_ok() { eprintln!("[videodecode] decode sz={} -> {}", fr.len(), e); }
             if e != 0 { continue; }
             let mut it: *mut c_void = std::ptr::null_mut();
             let img = (api.get_frame)(ctx.as_mut_ptr(), &mut it);
@@ -119,4 +119,114 @@ pub fn decode_video(path: &str) -> Option<(u32, u32, Vec<u8>)> {
         }
         None
     }
+}
+
+
+/// IVF (DKIF) frames: returns (pts, keyframe, payload) list.  Frame header: u32 size, u64 pts.
+fn ivf_frames(data: &[u8]) -> Option<Vec<(i64, bool, Vec<u8>)>> {
+    if data.len() < 32 { return None; }
+    let mut out = Vec::new();
+    let mut pos = 32usize;
+    while pos + 12 <= data.len() {
+        let sz = u32::from_le_bytes([data[pos], data[pos+1], data[pos+2], data[pos+3]]) as usize;
+        let pts = u64::from_le_bytes([data[pos+4], data[pos+5], data[pos+6], data[pos+7], data[pos+8], data[pos+9], data[pos+10], data[pos+11]]);
+        pos += 12;
+        if sz == 0 || pos + sz > data.len() { break; }
+        let fr = data[pos..pos + sz].to_vec();
+        let key = fr.first().map(|b| (*b & 1) == 0).unwrap_or(false);
+        out.push((pts as i64, key, fr));
+        pos += sz;
+    }
+    if out.is_empty() { None } else { Some(out) }
+}
+
+/// Minimal EBML reader for WebM: parse element IDs/sizes (vint) and walk the tree to pull
+/// SimpleBlock/Block payloads out of Clusters.
+fn read_vint(d: &[u8], pos: usize, keep_marker: bool) -> Option<(u64, usize)> {
+    if pos >= d.len() { return None; }
+    let first = d[pos];
+    if first == 0 { return None; }
+    let mut len = 1usize;
+    let mut mask = 0x80u8;
+    while (first & mask) == 0 { mask >>= 1; len += 1; }
+    if pos + len > d.len() || len > 8 { return None; }
+    let mut v = if keep_marker { first as u64 } else { (first & (mask - 1)) as u64 };
+    for i in 1..len { v = (v << 8) | d[pos + i] as u64; }
+    if !keep_marker {
+        // "unknown size" all-ones means "to end of parent"
+        let all = (1u64 << (7 * len)) - 1;
+        if v == all { return Some((u64::MAX, len)); }
+    }
+    Some((v, len))
+}
+fn ebml_id(d: &[u8], pos: usize) -> Option<(u32, usize)> {
+    let first = d[pos];
+    let mut len = 1usize;
+    let mut mask = 0x80u8;
+    while (first & mask) == 0 { mask >>= 1; len += 1; }
+    if pos + len > d.len() { return None; }
+    let mut v = 0u32;
+    for i in 0..len { v = (v << 8) | d[pos + i] as u32; }
+    Some((v, len))
+}
+
+/// Walk EBML recursively, collecting (pts_ticks, keyframe, payload) for SimpleBlock/Block inside
+/// Clusters.  Segment children: Info(0x1549A966), Tracks(0x1654AE6B), Cluster(0x1F43B675).
+fn webm_frames(data: &[u8]) -> Option<Vec<(i64, bool, Vec<u8>)>> {
+    let mut out: Vec<(i64, bool, Vec<u8>)> = Vec::new();
+    let mut cluster_time: i64 = 0;
+    fn walk(d: &[u8], start: usize, end: usize, depth: usize, cluster_time: &mut i64, out: &mut Vec<(i64, bool, Vec<u8>)>) {
+        if depth > 8 { return; }
+        let mut pos = start;
+        while pos < end {
+            let (id, ilen) = match ebml_id(d, pos) { Some(x) => x, None => return };
+            pos += ilen;
+            let (sz, slen) = match read_vint(d, pos, false) { Some(x) => x, None => return };
+            pos += slen;
+            let body = pos;
+            let body_end = if sz == u64::MAX { end } else { (body as u64 + sz).min(end as u64) as usize };
+            if body_end > end { return; }
+            match id {
+                0x18538067 /* Segment */ | 0x1F43B675 /* Cluster */ | 0x1549A966 /* Info */ | 0x1654AE6B /* Tracks */ | 0xAE /* TrackEntry */ | 0xE0 /* Video */ => {
+                    if id == 0x1F43B675 { *cluster_time = 0; }
+                    walk(d, body, body_end, depth + 1, cluster_time, out);
+                }
+                0xE7 /* Timestamp */ => {
+                    let mut t = 0i64;
+                    for i in 0..(body_end - body) { t = (t << 8) | d[body + i] as i64; }
+                    *cluster_time = t;
+                }
+                0xA3 /* SimpleBlock */ | 0xA1 /* Block */ if body_end > body + 4 => {
+                    // track number vint + 2 byte relative timecode + flags; SimpleBlock: 1 byte lacing/flags
+                    let (_, tl) = match read_vint(d, body, false) { Some(x) => x, None => return };
+                    let p = body + tl;
+                    if p + 2 >= body_end { pos = body_end; continue; }
+                    let rel = i16::from_be_bytes([d[p], d[p + 1]]) as i64;
+                    let flags = d[p + 2];
+                    // header = track vint + 2-byte timecode + 1 flag byte; payload follows directly.
+                    let payload_start = p + 3;
+                    let payload = d[payload_start.min(body_end)..body_end].to_vec();
+                    if !payload.is_empty() {
+                        out.push((*cluster_time + rel, (flags & 0x80) != 0, payload));
+                    }
+                }
+                _ => {}
+            }
+            pos = body_end;
+        }
+    }
+    walk(data, 0, data.len(), 0, &mut cluster_time, &mut out);
+    if out.is_empty() { None } else { Some(out) }
+}
+
+/// MediaExtractor sample list for `path` (IVF or WebM): (pts_ms, keyframe, bytes).
+pub fn extract_samples(path: &str) -> Option<Vec<(i64, bool, Vec<u8>)>> {
+    let host_path: String = if path.starts_with("/data/") {
+        let root = std::env::var("ANDR_DATA_DIR").unwrap_or_else(|_| String::from("/tmp/andr_data"));
+        format!("{}{}", root.trim_end_matches('/'), path)
+    } else { path.to_string() };
+    let data = std::fs::read(&host_path).ok()?;
+    if data.len() >= 4 && &data[0..4] == b"DKIF" { ivf_frames(&data) }
+    else if data.len() >= 4 && data[0] == 0x1a { webm_frames(&data) }
+    else { None }
 }

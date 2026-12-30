@@ -36,5 +36,6 @@ run "A12 split APK"          "$HERE/split/run.sh"
 run "A10 audio/video sink"   "$HERE/a10_media/run.sh"
 run "A10 video decode (VP8)" "$HERE/a10_media/run_video.sh"
 run "A10 MediaCodec API"     "$HERE/a10_media/run_codec.sh"
-echo "--- follow-ups (not separate streams): Flutter/Dart-VM render, H.264/WebM codecs, Binder driver semantics (threads/refcounts/weak refs)"
+run "A10 WebM (EBML/VP8)"   "$HERE/a10_media/run_webm.sh"
+echo "--- follow-ups (not separate streams): Flutter/Dart-VM render, H.264/H.265 codecs, Binder driver semantics (threads/refcounts/weak refs)"
 if [ "$fail" -eq 0 ]; then echo "MODERN_ANDROID_STREAMS_PASS"; else echo "MODERN_ANDROID_STREAMS_FAIL"; exit 1; fi

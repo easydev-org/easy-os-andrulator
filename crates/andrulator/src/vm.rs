@@ -293,6 +293,8 @@ pub trait Host {
     /// Binder transaction to a service in another process: (service "pkg/.Cls", code, marshalled
     /// Parcel bytes) -> marshalled reply Parcel bytes.
     fn binder_transact(&mut self, _service: &str, _code: i32, _data: &[u8]) -> Option<Vec<u8>> { None }
+    /// MediaExtractor sample list for a container path (IVF/WebM): (pts_ms, keyframe, payload).
+    fn media_extract_samples(&mut self, _path: &str) -> Option<Vec<(i64, bool, Vec<u8>)>> { None }
 }
 
 /// Host-side native shared-object provider for `System.loadLibrary` (JNI `.so` files).
@@ -522,6 +524,7 @@ impl<'a> Host for ResHost<'a> {
     fn media_decode_audio(&mut self, path: &str) -> Option<(i32, i32, Vec<u8>)> { self.inner.media_decode_audio(path) }
     fn media_decode_video(&mut self, path: &str) -> Option<(u32, u32, Vec<u8>)> { self.inner.media_decode_video(path) }
     fn binder_transact(&mut self, service: &str, code: i32, data: &[u8]) -> Option<Vec<u8>> { self.inner.binder_transact(service, code, data) }
+    fn media_extract_samples(&mut self, path: &str) -> Option<Vec<(i64, bool, Vec<u8>)>> { self.inner.media_extract_samples(path) }
 }
 
 /// Sentinel returned by `find_method` for native-fallback methods (see `Vm::native_methods`).

@@ -909,7 +909,7 @@ fn main() {
         host.shape_hook = Some(harfbuzz::shape_measure);
     }
     if mediadecode::init() { host.media_decode_hook = Some(mediadecode::decode_audio); }
-    if videodecode::init() { host.video_decode_hook = Some(videodecode::decode_video); }
+    if videodecode::init() { host.video_decode_hook = Some(videodecode::decode_video); host.extract_hook = Some(videodecode::extract_samples); }
     {
         let data_root = std::env::var("ANDR_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from("/tmp/andr_data"));
         let fs = hostfs::HostFsSqlite::new(data_root);

@@ -2355,3 +2355,21 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
 - `tests/modern_android/binder/run.sh` → **`A3_BINDER_PASS`**: local `id=42 msg=calc:local:42`; remote
   `id=579 msg=calc:remote:579` via separate process (`[binderproc] pid=3635339 ... req=24 reply=38`).
   Wired into run_all.sh (20 items).
+
+
+## A10 WebM(EBML) demux + real MediaExtractor (2026-12-30)
+
+- `videodecode.rs`: `ivf_frames` (DKIF + 12-byte frame headers) and `webm_frames` (minimal EBML vint
+  reader walking Segment/Tracks/Cluster/SimpleBlock; Cluster Timestamp + SimpleBlock relative
+  timecode/flags give pts/keyframe/payload).  `decode_video` auto-detects IVF vs EBML
+  (0x1A45DFA3) and feeds frames to libvpx.  SimpleBlock header is track-vint + 2-byte timecode +
+  1 flag byte, payload immediately follows (an extra +1 byte broke first-frame decode).
+- `extract_samples(path)` (IVF/WebM) backs `Host::media_extract_samples` + `extractor_hook` ->
+  JNI `MediaExtractor.nativeSamplePts/Keys/Payloads` (typed arrays; nested Object[] hit a VM
+  Integer.intValue issue).  Kotlin `MediaExtractor` now implements real advance/readSampleData/
+  getSampleTime/getSampleFlags/getSampleSize/seekTo.
+- `tests/modern_android/a10_media/run_webm.sh` → **`A10_WEBM_DECODE_PASS`**
+  (`VIDEO_DECODE w=32 h=32 mean_r=199 mean_g=30 mean_b=39 bytes=4096` from a hand-built
+  EBML/WebM container); `run_codec.sh` now also requires
+  `MediaExtractor count=1 mime=video/x-vnd.on2.vp8 samples=2 keys=1 total=101 lastPts=1 ok=true`
+  → `A10_MEDIACODEC_PASS`.  run_all.sh 21 items.

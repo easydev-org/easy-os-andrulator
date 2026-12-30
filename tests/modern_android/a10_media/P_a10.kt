@@ -113,7 +113,30 @@ class MainActivity : Activity() {
         }
         Log.i("a10", "MediaCodec " + codecSummary)
 
-        val all = trackOk && recOk && mpOk && decodeOk && codecOk
+        // ---- A10 MediaExtractor on the real IVF container (nativeSamples -> samples) ----
+        var extOk = false
+        var extSummary = "skipped"
+        if (ivf.exists()) {
+            val ex = android.media.MediaExtractor()
+            ex.setDataSource(ivf.getAbsolutePath())
+            val count = ex.getTrackCount()
+            val fmt = ex.getTrackFormat(0)
+            val mime = fmt.getString(MediaFormat.KEY_MIME) ?: ""
+            val buf = ByteArray(4096)
+            var samples = 0; var total = 0; var keys = 0; var lastPts = -1L
+            var firstKey = false
+            while (ex.advance()) {
+                val n = ex.readSampleData(buf, 0)
+                if (n > 0) { samples++; total += n; if (ex.getSampleFlags() and 1 != 0) keys++; lastPts = ex.getSampleTime() }
+                if (samples == 1) firstKey = (ex.getSampleFlags() and 1) != 0
+            }
+            extOk = count == 1 && mime.startsWith("video/") && samples == 2 && keys >= 1 && firstKey && lastPts == 1L && total == 59 + 42
+            extSummary = "count=" + count + " mime=" + mime + " samples=" + samples + " keys=" + keys + " total=" + total + " lastPts=" + lastPts + " ok=" + extOk
+            ex.release()
+        }
+        Log.i("a10", "MediaExtractor " + extSummary)
+
+        val all = trackOk && recOk && mpOk && decodeOk && codecOk && extOk
         if (all) Log.i("a10", "A10_MEDIA_BACKEND_PASS") else Log.i("a10", "A10_MEDIA_BACKEND_FAIL")
     }
 

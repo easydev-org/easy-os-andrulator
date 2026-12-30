@@ -7433,6 +7433,9 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/os/Looper;", "nativeRestoreThread", "(Ljava/lang/Thread;)V", native_looper_restore_thread);
     vm.register_native("Landroid/os/Looper$Companion;", "nativeRestoreThread", "(Ljava/lang/Thread;)V", native_looper_restore_thread);
     vm.register_native("Landroid/content/Context;", "nativeRequestPermission", "(Ljava/lang/String;Ljava/lang/String;)Z", native_request_permission);
+    vm.register_native("Landroid/media/MediaExtractor;", "nativeSamplePts", "(Ljava/lang/String;)[J", native_extract_pts);
+    vm.register_native("Landroid/media/MediaExtractor;", "nativeSampleKeys", "(Ljava/lang/String;)[I", native_extract_keys);
+    vm.register_native("Landroid/media/MediaExtractor;", "nativeSamplePayloads", "(Ljava/lang/String;)[[B", native_extract_payloads);
     vm.register_native("Landroid/os/Binder;", "nativeBinderTransact", "(Ljava/lang/String;I[B)[B", native_binder_transact);
     vm.register_native("Landroid/media/MediaCodec;", "nativeDecodeVideo", "(Ljava/lang/String;)[B", native_media_decode_video);
     vm.register_native("Landroid/media/MediaCodec;", "nativeDecodeVideoWidth", "(Ljava/lang/String;)I", native_media_decode_video_w);
@@ -7827,6 +7830,47 @@ fn native_do_privileged(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_get_security_manager(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(0)) }
 fn native_system_getenv(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { let r = vm.alloc_string(""); Ok(Val::Ref(r)) }
+/// MediaExtractor sample tables: nativeSamplePts(path) -> LongArray, nativeSampleKeys -> IntArray
+/// (bit0 keyframe), nativeSamplePayloads(path) -> byte[][] (payload per sample).
+fn extract_path(vm: &mut Vm, args: &[Val]) -> Option<Vec<(i64, bool, Vec<u8>)>> {
+    let r = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let path = vm.str_of(r).map(String::from).unwrap_or_default();
+    let path = String::from(path.trim_start_matches("file://"));
+    vm.host.media_extract_samples(&path)
+}
+fn native_extract_pts(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let list = extract_path(vm, args);
+    let n = list.as_ref().map(|l| l.len()).unwrap_or(0);
+    let arr = vm.alloc_array("[J", n, Val::Long(0))?;
+    if let (Some(l), crate::vm::ObjData::Array(ref mut a)) = (list, &mut vm.obj_mut(arr)?.data) {
+        for (i, (pts, _, _)) in l.iter().enumerate() { a[i] = Val::Long(*pts); }
+    }
+    Ok(Val::Ref(arr))
+}
+fn native_extract_keys(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let list = extract_path(vm, args);
+    let n = list.as_ref().map(|l| l.len()).unwrap_or(0);
+    let arr = vm.alloc_array("[I", n, Val::Int(0))?;
+    if let (Some(l), crate::vm::ObjData::Array(ref mut a)) = (list, &mut vm.obj_mut(arr)?.data) {
+        for (i, (_, key, _)) in l.iter().enumerate() { a[i] = Val::Int(if *key { 1 } else { 0 }); }
+    }
+    Ok(Val::Ref(arr))
+}
+fn native_extract_payloads(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let list = extract_path(vm, args);
+    let n = list.as_ref().map(|l| l.len()).unwrap_or(0);
+    let out = vm.alloc_array("[[B", n, Val::Ref(0))?;
+    if let Some(l) = list {
+        for (i, (_, _, payload)) in l.iter().enumerate() {
+            let parr = vm.alloc_array("[B", payload.len(), Val::Int(0))?;
+            if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(parr)?.data {
+                for (j, b) in payload.iter().enumerate() { a[j] = Val::Int(*b as i8 as i32); }
+            }
+            if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(out)?.data { a[i] = Val::Ref(parr); }
+        }
+    }
+    Ok(Val::Ref(out))
+}
 fn native_binder_transact(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     // static native: args[0]=service, args[1]=code, args[2]=byte[] -> byte[] (or null)
     let svc = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
