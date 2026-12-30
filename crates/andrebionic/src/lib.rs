@@ -235,6 +235,10 @@ pub fn register(r: &mut Resolver) {
     r.add_host("fabs", host_libm::fabs as usize);
     r.add_host("fmod", host_libm::fmod as usize);
     r.add_host("round", host_libm::round as usize);
+    r.add_host("asin", host_libm::asin as usize);
+    r.add_host("acos", host_libm::acos as usize);
+    r.add_host("tan", host_libm::tan as usize);
+    r.add_host("tanh", host_libm::tanh as usize);
     r.add_host("__cxa_guard_acquire", bionic_guard_acquire as usize);
     r.add_host("__cxa_guard_release", bionic_guard_release as usize);
     r.add_host("__cxa_guard_abort", bionic_guard_release as usize);
@@ -402,6 +406,222 @@ pub fn register(r: &mut Resolver) {
     r.add_host("select", host_extra::select as usize);
     r.add_host("__FD_SET_chk", bionic_fdset_chk as usize);
     r.add_host("__FD_ISSET_chk", bionic_fdisset_chk as usize);
+    // NDK libs commonly imported by Flutter/RN/Dart engines
+    r.add_host("stdin", (&raw mut bionic_stdin) as usize);
+    r.add_host("stdout", (&raw mut bionic_stdout) as usize);
+    r.add_host("stderr", (&raw mut bionic_stderr) as usize);
+    r.add_host("__gnu_strerror_r", host_ndk::strerror_r as usize);
+    r.add_host("__write_chk", bionic_write_chk as usize);
+    r.add_host("__fwrite_chk", bionic_fwrite_chk as usize);
+    r.add_host("__memcpy_chk", host_ndk::__memcpy_chk as usize);
+    r.add_host("__memmove_chk", host_ndk::__memmove_chk as usize);
+    r.add_host("__memset_chk", host_ndk::__memset_chk as usize);
+    r.add_host("__strcpy_chk", host_ndk::__strcpy_chk as usize);
+    r.add_host("__strcat_chk", host_ndk::__strcat_chk as usize);
+    r.add_host("__strncat_chk", host_ndk::__strncat_chk as usize);
+    r.add_host("__vsnprintf_chk", host_ndk::__vsnprintf_chk as usize);
+    r.add_host("__vsprintf_chk", host_ndk::__vsprintf_chk as usize);
+    r.add_host("__snprintf_chk", host_ndk::__snprintf_chk as usize);
+    r.add_host("__sprintf_chk", host_ndk::__sprintf_chk as usize);
+    r.add_host("__open_2", host_ndk::__open_2 as usize);
+    r.add_host("__openat_2", host_ndk::__openat_2 as usize);
+    r.add_host("__read_chk", host_ndk::__read_chk as usize);
+    r.add_host("__pread_chk", host_ndk::__pread_chk as usize);
+    r.add_host("__poll_chk", host_ndk::__poll_chk as usize);
+    r.add_host("__readlink_chk", host_ndk::__readlink_chk as usize);
+    r.add_host("__fgets_chk", host_ndk::__fgets_chk as usize);
+    r.add_host("__strncpy_chk", host_ndk::__strncpy_chk as usize);
+    r.add_host("__strchr_chk", bionic_strchr_chk as usize);
+    r.add_host("__getcwd_chk", host_ndk::__getcwd_chk as usize);
+    r.add_host("__strlcat_chk", host_ndk::__strlcat_chk as usize);
+    r.add_host("__strlcpy_chk", host_ndk::__strlcpy_chk as usize);
+    r.add_host("_exit", bionic_exit as usize);
+    r.add_host("exit", bionic_exit as usize);
+    r.add_host("getrusage", host_ndk::getrusage as usize);
+    r.add_host("malloc_usable_size", host_ndk::malloc_usable_size as usize);
+    r.add_host("pthread_detach", host_ndk::pthread_detach as usize);
+    r.add_host("pthread_getattr_np", host_ndk::pthread_getattr_np as usize);
+    r.add_host("pthread_getschedparam", host_ndk::pthread_getschedparam as usize);
+    r.add_host("pthread_setname_np", host_ndk::pthread_setname_np as usize);
+    r.add_host("sched_setaffinity", host_ndk::sched_setaffinity as usize);
+    r.add_host("prctl", host_ndk::prctl as usize);
+    r.add_host("close_range", bionic_ret0 as usize);
+    r.add_host("epoll_create1", host_ndk::epoll_create1 as usize);
+    r.add_host("epoll_ctl", host_ndk::epoll_ctl as usize);
+    r.add_host("epoll_wait", host_ndk::epoll_wait as usize);
+    r.add_host("inotify_init1", host_ndk::inotify_init1 as usize);
+    r.add_host("inotify_add_watch", host_ndk::inotify_add_watch as usize);
+    r.add_host("inotify_rm_watch", host_ndk::inotify_rm_watch as usize);
+    r.add_host("timerfd_create", host_ndk::timerfd_create as usize);
+    r.add_host("timerfd_settime", host_ndk::timerfd_settime as usize);
+    r.add_host("eventfd", host_ndk::eventfd as usize);
+    r.add_host("fork", host_ndk::fork as usize);
+    r.add_host("execvp", bionic_retm1 as usize);
+    r.add_host("wait", host_ndk::wait as usize);
+    r.add_host("kill", host_ndk::kill as usize);
+    r.add_host("getifaddrs", host_ndk::getifaddrs as usize);
+    r.add_host("freeifaddrs", host_ndk::freeifaddrs as usize);
+    r.add_host("if_nametoindex", host_ndk::if_nametoindex as usize);
+    r.add_host("getnameinfo", host_ndk::getnameinfo as usize);
+    r.add_host("getaddrinfo", host_ndk::getaddrinfo as usize);
+    r.add_host("freeaddrinfo", host_ndk::freeaddrinfo as usize);
+    r.add_host("gai_strerror", host_ndk::gai_strerror as usize);
+    r.add_host("recvfrom", host_ndk::recvfrom as usize);
+    r.add_host("sendto", host_ndk::sendto as usize);
+    r.add_host("recvmsg", host_ndk::recvmsg as usize);
+    r.add_host("sendmsg", host_ndk::sendmsg as usize);
+    r.add_host("accept4", host_ndk::accept4 as usize);
+    r.add_host("socketpair", host_ndk::socketpair as usize);
+    r.add_host("inet_pton", host_ndk::inet_pton as usize);
+    r.add_host("inet_ntop", host_ndk::inet_ntop as usize);
+    r.add_host("gethostname", host_ndk::gethostname as usize);
+    r.add_host("openat", host_ndk::openat as usize);
+    r.add_host("fstatat64", host_ndk::fstatat64 as usize);
+    r.add_host("lstat64", host_ndk::lstat64 as usize);
+    r.add_host("lseek64", host_ndk::lseek64 as usize);
+    r.add_host("ftruncate64", host_ndk::ftruncate64 as usize);
+    r.add_host("ftello", host_ndk::ftello as usize);
+    r.add_host("fseeko", host_ndk::fseeko as usize);
+    r.add_host("mkstemp", host_ndk::mkstemp as usize);
+    r.add_host("utimensat", host_ndk::utimensat as usize);
+    r.add_host("renameat", host_ndk::renameat as usize);
+    r.add_host("unlinkat", host_ndk::unlinkat as usize);
+    r.add_host("symlinkat", host_ndk::symlinkat as usize);
+    r.add_host("mkdirat", host_ndk::mkdirat as usize);
+    r.add_host("faccessat", host_ndk::faccessat as usize);
+    r.add_host("readlinkat", host_ndk::readlinkat as usize);
+    r.add_host("sendfile64", host_ndk::sendfile64 as usize);
+    r.add_host("getwc", host_ndk::getwc as usize);
+    r.add_host("ungetwc", host_ndk::ungetwc as usize);
+    r.add_host("fputwc", host_ndk::fputwc as usize);
+    r.add_host("newlocale", host_ndk::newlocale as usize);
+    r.add_host("uselocale", host_ndk::uselocale as usize);
+    r.add_host("freelocale", host_ndk::freelocale as usize);
+    r.add_host("setlocale", host_ndk::setlocale as usize);
+    r.add_host("wcrtomb", host_ndk::wcrtomb as usize);
+    r.add_host("mbrtowc", host_ndk::mbrtowc as usize);
+    r.add_host("mbtowc", host_ndk::mbtowc as usize);
+    r.add_host("mbsrtowcs", host_ndk::mbsrtowcs as usize);
+    r.add_host("mbsnrtowcs", host_ndk::mbsnrtowcs as usize);
+    r.add_host("wcsnrtombs", host_ndk::wcsnrtombs as usize);
+    r.add_host("btowc", host_ndk::btowc as usize);
+    r.add_host("wctomb", host_ndk::wctomb as usize);
+    r.add_host("mbrlen", host_ndk::mbrlen as usize);
+    r.add_host("__ctype_get_mb_cur_max", bionic_mb_cur_max as usize);
+    r.add_host("strftime_l", host_ndk::strftime_l as usize);
+    r.add_host("strtold_l", host_ndk::strtold_l as usize);
+    r.add_host("localeconv", host_ndk::localeconv as usize);
+    r.add_host("vsscanf", host_ndk::vsscanf as usize);
+    r.add_host("vsprintf", host_ndk::vsprintf as usize);
+    r.add_host("__vsprintf_chk", host_ndk::__vsprintf_chk as usize);
+    r.add_host("fscanf", host_ndk::fscanf as usize);
+    r.add_host("getc", host_ndk::getc as usize);
+    r.add_host("ungetc", host_ndk::ungetc as usize);
+    r.add_host("setbuf", host_ndk::setbuf as usize);
+    r.add_host("rewind", host_ndk::rewind as usize);
+    r.add_host("clearerr", host_ndk::clearerr as usize);
+    r.add_host("remove", host_ndk::remove as usize);
+    r.add_host("symlink", host_ndk::symlink as usize);
+    r.add_host("link", host_ndk::link as usize);
+    r.add_host("pathconf", host_ndk::pathconf as usize);
+    r.add_host("statvfs", host_ndk::statvfs as usize);
+    r.add_host("fdopendir", host_ndk::fdopendir as usize);
+    r.add_host("rewinddir", host_ndk::rewinddir as usize);
+    r.add_host("fchmodat", host_ndk::fchmodat as usize);
+    r.add_host("fdatasync", host_ndk::fdatasync as usize);
+    r.add_host("posix_fadvise", host_ndk::posix_fadvise as usize);
+    r.add_host("posix_madvise", host_ndk::posix_madvise as usize);
+    r.add_host("prctl2", host_ndk::prctl as usize);
+    r.add_host("clock", host_ndk::clock as usize);
+    r.add_host("localetime", host_ndk::localtime as usize);
+    r.add_host("localtime_r", host_ndk::localtime_r as usize);
+    r.add_host("gmtime_r", host_ndk::gmtime_r as usize);
+    r.add_host("gettimeofday", host_ndk::gettimeofday as usize);
+    r.add_host("nanosleep", host_ndk::nanosleep as usize);
+    r.add_host("sysconf", host_ndk::sysconf as usize);
+    r.add_host("getpagesize", host_ndk::getpagesize as usize);
+    r.add_host("dladdr", host_ndk::dladdr as usize);
+    r.add_host("dlopen", host_ndk::dlopen as usize);
+    r.add_host("dlsym", host_ndk::dlsym as usize);
+    r.add_host("dlclose", host_ndk::dlclose as usize);
+    r.add_host("dlerror", host_ndk::dlerror as usize);
+    r.add_host("getenv", host_ndk::getenv as usize);
+    r.add_host("setenv", host_ndk::setenv as usize);
+    r.add_host("unsetenv", host_ndk::unsetenv as usize);
+    r.add_host("putenv", host_ndk::putenv as usize);
+    r.add_host("environ", host_ndk::environ as usize);
+    r.add_host("rand", host_ndk::rand as usize);
+    r.add_host("srand", host_ndk::srand as usize);
+    r.add_host("qsort", host_ndk::qsort as usize);
+    r.add_host("bsearch", host_ndk::bsearch as usize);
+    r.add_host("atoi", host_ndk::atoi as usize);
+    r.add_host("atof", host_ndk::atof as usize);
+    r.add_host("atoll", host_ndk::atoll as usize);
+    r.add_host("strtol", host_ndk::strtol as usize);
+    r.add_host("strtoul", host_ndk::strtoul as usize);
+    r.add_host("strtoll", host_ndk::strtoll as usize);
+    r.add_host("strtoull", host_ndk::strtoull as usize);
+    r.add_host("strtod", host_ndk::strtod as usize);
+    r.add_host("strtof", host_ndk::strtof as usize);
+    r.add_host("strcasestr", host_ndk::strcasestr as usize);
+    r.add_host("strsep", host_ndk::strsep as usize);
+    r.add_host("strlcpy", host_ndk::strlcpy as usize);
+    r.add_host("memrchr", host_ndk::memrchr as usize);
+    r.add_host("getline", host_ndk::getline as usize);
+    r.add_host("tsearch", host_ndk::tsearch as usize);
+    r.add_host("tfind", host_ndk::tfind as usize);
+    r.add_host("twalk", host_ndk::twalk as usize);
+    r.add_host("tdelete", host_ndk::tdelete as usize);
+    r.add_host("tdestroy", host_ndk::tdestroy as usize);
+    r.add_host("wcwidth", host_ndk::wcwidth as usize);
+    r.add_host("iswspace", host_ndk::iswspace as usize);
+    r.add_host("fmodf", host_ndk::fmodf as usize);
+    r.add_host("powf", host_ndk::powf as usize);
+    r.add_host("sqrtf", host_ndk::sqrtf as usize);
+    r.add_host("fabsf", host_ndk::fabsf as usize);
+    r.add_host("sinf", host_ndk::sinf as usize);
+    r.add_host("cosf", host_ndk::cosf as usize);
+    r.add_host("tanf", host_ndk::tanf as usize);
+    r.add_host("sinhf", host_ndk::sinhf as usize);
+    r.add_host("coshf", host_ndk::coshf as usize);
+    r.add_host("tanhf", host_ndk::tanhf as usize);
+    r.add_host("asinf", host_ndk::asinf as usize);
+    r.add_host("acosf", host_ndk::acosf as usize);
+    r.add_host("atanf", host_ndk::atanf as usize);
+    r.add_host("atan2f", host_ndk::atan2f as usize);
+    r.add_host("expf", host_ndk::expf as usize);
+    r.add_host("exp2", host_ndk::exp2 as usize);
+    r.add_host("exp2f", host_ndk::exp2f as usize);
+    r.add_host("logf", host_ndk::logf as usize);
+    r.add_host("log2f", host_ndk::log2f as usize);
+    r.add_host("log10f", host_ndk::log10f as usize);
+    r.add_host("lrint", host_ndk::lrint as usize);
+    r.add_host("lroundf", host_ndk::lroundf as usize);
+    r.add_host("llround", host_ndk::llround as usize);
+    r.add_host("llroundf", host_ndk::llroundf as usize);
+    r.add_host("roundf", host_ndk::roundf as usize);
+    r.add_host("trunc", host_ndk::trunc as usize);
+    r.add_host("cbrt", host_ndk::cbrt as usize);
+    r.add_host("cbrtf", host_ndk::cbrtf as usize);
+    r.add_host("hypot", host_ndk::hypot as usize);
+    r.add_host("hypotf", host_ndk::hypotf as usize);
+    r.add_host("fma", host_ndk::fma as usize);
+    r.add_host("fmaf", host_ndk::fmaf as usize);
+    r.add_host("sincosf", host_ndk::sincosf as usize);
+    r.add_host("scalbnf", host_ndk::scalbnf as usize);
+    r.add_host("ilogbf", host_ndk::ilogbf as usize);
+    r.add_host("remainder", host_ndk::remainder as usize);
+    r.add_host("modff", host_ndk::modff as usize);
+    r.add_host("nextafterf", host_ndk::nextafterf as usize);
+    r.add_host("erff", host_ndk::erff as usize);
+    r.add_host("acosh", host_ndk::acosh as usize);
+    r.add_host("asinh", host_ndk::asinh as usize);
+    r.add_host("atanh", host_ndk::atanh as usize);
+    // NDK platform (libandroid / liblog / libEGL / GLES): stub for now, real impl in A6
+    r.add_host("__android_log_vprint", bionic_log_print as usize);
+    r.add_host("__system_property_find", bionic_ret0 as usize);
+    register_gles(r);
+    register_libandroid(r);
     r.add_host("syscall", bionic_syscall as usize);
     r.add_host("gettid", bionic_gettid as usize);
     r.add_host("getpid", bionic_getpid as usize);
@@ -708,6 +928,33 @@ mod host_extra {
         pub fn opendir(); pub fn readdir(); pub fn closedir(); pub fn select();
     }
 }
+mod host_ndk {
+    extern "C" {
+        pub fn strerror_r(); pub fn write(); pub fn fwrite(); pub fn __memcpy_chk(); pub fn __memmove_chk(); pub fn __memset_chk();
+        pub fn __strcpy_chk(); pub fn __strcat_chk(); pub fn __strncat_chk(); pub fn __vsnprintf_chk(); pub fn __vsprintf_chk();
+        pub fn __snprintf_chk(); pub fn __sprintf_chk(); pub fn __open_2(); pub fn __openat_2(); pub fn __read_chk(); pub fn __pread_chk();
+        pub fn __poll_chk(); pub fn __readlink_chk(); pub fn __fgets_chk(); pub fn __strncpy_chk(); pub fn __strchr_chk(); pub fn __getcwd_chk();
+        pub fn __strlcat_chk(); pub fn __strlcpy_chk(); pub fn getrusage(); pub fn malloc_usable_size(); pub fn pthread_detach();
+        pub fn pthread_getattr_np(); pub fn pthread_getschedparam(); pub fn pthread_setname_np(); pub fn sched_setaffinity(); pub fn prctl();
+        pub fn ret0(); pub fn epoll_create1(); pub fn epoll_ctl(); pub fn epoll_wait(); pub fn inotify_init1(); pub fn inotify_add_watch(); pub fn inotify_rm_watch();
+        pub fn timerfd_create(); pub fn timerfd_settime(); pub fn eventfd(); pub fn fork(); pub fn retm1(); pub fn wait(); pub fn kill();
+        pub fn getifaddrs(); pub fn freeifaddrs(); pub fn if_nametoindex(); pub fn getnameinfo(); pub fn getaddrinfo(); pub fn freeaddrinfo(); pub fn gai_strerror();
+        pub fn recvfrom(); pub fn sendto(); pub fn recvmsg(); pub fn sendmsg(); pub fn accept4(); pub fn socketpair(); pub fn inet_pton(); pub fn inet_ntop(); pub fn gethostname();
+        pub fn openat(); pub fn fstatat64(); pub fn lstat64(); pub fn lseek64(); pub fn ftruncate64(); pub fn ftello(); pub fn fseeko(); pub fn mkstemp(); pub fn utimensat();
+        pub fn renameat(); pub fn unlinkat(); pub fn symlinkat(); pub fn mkdirat(); pub fn faccessat(); pub fn readlinkat(); pub fn sendfile64();
+        pub fn getwc(); pub fn ungetwc(); pub fn fputwc(); pub fn newlocale(); pub fn uselocale(); pub fn freelocale(); pub fn setlocale(); pub fn wcrtomb(); pub fn mbrtowc(); pub fn mbtowc();
+        pub fn mbsrtowcs(); pub fn mbsnrtowcs(); pub fn wcsnrtombs(); pub fn btowc(); pub fn wctomb(); pub fn mbrlen(); pub fn mb_cur_max(); pub fn strftime_l(); pub fn strtold_l(); pub fn localeconv();
+        pub fn vsscanf(); pub fn vsprintf(); pub fn fscanf(); pub fn getc(); pub fn ungetc(); pub fn setbuf(); pub fn rewind(); pub fn clearerr(); pub fn remove(); pub fn symlink(); pub fn link();
+        pub fn pathconf(); pub fn statvfs(); pub fn fdopendir(); pub fn rewinddir(); pub fn fchmodat(); pub fn fdatasync(); pub fn posix_fadvise(); pub fn posix_madvise(); pub fn clock();
+        pub fn localtime(); pub fn localtime_r(); pub fn gmtime_r(); pub fn gettimeofday(); pub fn nanosleep(); pub fn sysconf(); pub fn getpagesize();
+        pub fn dladdr(); pub fn dlopen(); pub fn dlsym(); pub fn dlclose(); pub fn dlerror(); pub fn getenv(); pub fn setenv(); pub fn unsetenv(); pub fn putenv(); pub fn environ();
+        pub fn rand(); pub fn srand(); pub fn qsort(); pub fn bsearch(); pub fn atoi(); pub fn atof(); pub fn atoll(); pub fn strtol(); pub fn strtoul(); pub fn strtoll(); pub fn strtoull(); pub fn strtod(); pub fn strtof();
+        pub fn strcasestr(); pub fn strsep(); pub fn strlcpy(); pub fn memrchr(); pub fn getline(); pub fn tsearch(); pub fn tfind(); pub fn twalk(); pub fn tdelete(); pub fn tdestroy(); pub fn wcwidth(); pub fn iswspace();
+        pub fn fmodf(); pub fn powf(); pub fn sqrtf(); pub fn fabsf(); pub fn sinf(); pub fn cosf(); pub fn tanf(); pub fn sinhf(); pub fn coshf(); pub fn tanhf(); pub fn asinf(); pub fn acosf(); pub fn atanf(); pub fn atan2f();
+        pub fn expf(); pub fn exp2(); pub fn exp2f(); pub fn logf(); pub fn log2f(); pub fn log10f(); pub fn lrint(); pub fn lroundf(); pub fn llround(); pub fn llroundf(); pub fn roundf(); pub fn trunc(); pub fn cbrt(); pub fn cbrtf();
+        pub fn hypot(); pub fn hypotf(); pub fn fma(); pub fn fmaf(); pub fn sincosf(); pub fn scalbnf(); pub fn ilogbf(); pub fn remainder(); pub fn modff(); pub fn nextafterf(); pub fn erff(); pub fn acosh(); pub fn asinh(); pub fn atanh();
+    }
+}
 mod host_libm {
     extern "C" {
         pub fn exp();
@@ -720,7 +967,7 @@ mod host_libm {
         pub fn ceil();
         pub fn fabs();
         pub fn fmod();
-        pub fn round();
+        pub fn round(); pub fn asin(); pub fn acos(); pub fn tan(); pub fn tanh();
     }
 }
 
@@ -771,4 +1018,398 @@ mod host_libm {
 #[no_mangle] pub extern "C" fn bionic_fdisset_chk(fd: i32, set: *mut u64) -> i32 {
     if set.is_null() || fd < 0 || fd >= 1024 { return 0; }
     if unsafe { *set.add((fd / 64) as usize) } & (1u64 << (fd % 64)) != 0 { 1 } else { 0 }
+}
+
+
+/// glibc/musl stdin/stdout/stderr placeholders (FILE* values are never dereferenced by JNI code
+/// that only passes them to fprintf).
+#[no_mangle] pub static mut bionic_stdin: usize = 0;
+#[no_mangle] pub static mut bionic_stdout: usize = 1;
+#[no_mangle] pub static mut bionic_stderr: usize = 2;
+
+#[no_mangle] pub extern "C" fn bionic_exit(code: i32) -> ! { std::process::exit(code) }
+#[no_mangle] pub extern "C" fn bionic_mb_cur_max() -> usize { 4 }
+
+
+/// FORTIFY `__write_chk(fd, buf, count, buflen)`.
+#[no_mangle] pub extern "C" fn bionic_write_chk(fd: i32, buf: *const u8, count: usize, buflen: usize) -> isize {
+    if count > buflen { return -1; }
+    unsafe { write(fd, buf, count) }
+}
+/// FORTIFY `__fwrite_chk(ptr, size, nmemb, stream, buflen)`.
+#[no_mangle] pub extern "C" fn bionic_fwrite_chk(ptr: *const u8, size: usize, nmemb: usize, stream: *mut u8, buflen: usize) -> usize {
+    if size.saturating_mul(nmemb) > buflen { return 0; }
+    extern "C" { fn fwrite(ptr: *const u8, size: usize, nmemb: usize, stream: *mut u8) -> usize; }
+    unsafe { fwrite(ptr, size, nmemb, stream) }
+}
+/// FORTIFY `__strchr_chk(s, c, s_len)`.
+#[no_mangle] pub extern "C" fn bionic_strchr_chk(s: *const i8, c: i32, _slen: usize) -> *const i8 {
+    extern "C" { fn strchr(s: *const i8, c: i32) -> *const i8; }
+    unsafe { strchr(s, c) }
+}
+
+#[no_mangle] pub extern "C" fn bionic_ret0() -> i64 { 0 }
+#[no_mangle] pub extern "C" fn bionic_retm1() -> i64 { -1 }
+
+
+// ---- EGL/GLES software layer (A6/A11): minimal EGL state + GL entry points (GL no-ops for now) ----
+#[allow(non_snake_case)]
+#[allow(unused_variables)]
+mod gles_impl {
+    pub unsafe extern "C" fn eglChooseConfig(_d: usize, _attribs: *const i32, configs: *mut usize, config_size: i32, num: *mut i32) -> u32 { if !num.is_null() { *num = 1; } if !configs.is_null() && config_size > 0 { *configs = 0xE6100002; } 1 }
+    pub unsafe extern "C" fn eglCreateContext(_d: usize, _c: usize, _share: usize, _attribs: *const i32) -> usize { 0xE6100003 }
+    pub unsafe extern "C" fn eglCreateImageKHR(_d: usize, _c: usize, _t: u32, _b: usize, _a: *const i32) -> usize { 0xE6100006 }
+    pub unsafe extern "C" fn eglCreatePbufferSurface(_d: usize, _c: usize, _attribs: *const i32) -> usize { 0xE6100005 }
+    pub unsafe extern "C" fn eglCreateWindowSurface(_d: usize, _c: usize, _w: usize, _attribs: *const i32) -> usize { 0xE6100004 }
+    pub unsafe extern "C" fn eglDestroyContext(_d: usize, _c: usize) -> u32 { 1 }
+    pub unsafe extern "C" fn eglDestroyImageKHR(_d: usize, _i: usize) -> u32 { 1 }
+    pub unsafe extern "C" fn eglDestroySurface(_d: usize, _s: usize) -> u32 { 1 }
+    pub unsafe extern "C" fn eglGetCurrentContext() -> usize { 0xE6100003 }
+    pub unsafe extern "C" fn eglGetCurrentDisplay() -> usize { 0xE6100001 }
+    pub unsafe extern "C" fn eglGetCurrentSurface(_r: i32) -> usize { 0xE6100004 }
+    pub unsafe extern "C" fn eglGetDisplay(_d: usize) -> usize { 0xE6100001 }
+    pub unsafe extern "C" fn eglGetError() -> i32 { 0x3000 }
+    pub unsafe extern "C" fn eglGetProcAddress() -> i64 { 0 }
+    pub unsafe extern "C" fn eglInitialize(_d: usize, maj: *mut i32, min: *mut i32) -> u32 { if !maj.is_null() { *maj = 1; } if !min.is_null() { *min = 4; } 1 }
+    pub unsafe extern "C" fn eglMakeCurrent(_d: usize, _draw: usize, _read: usize, _ctx: usize) -> u32 { 1 }
+    pub unsafe extern "C" fn eglQueryString(_d: usize, name: i32) -> *const i8 { match name { 0x3055 => b"EGL_KHR_image\0".as_ptr() as *const i8, 0x3053 => b"1.4 easyos-eGL\0".as_ptr() as *const i8, 0x3054 => b"easyos EGL\0".as_ptr() as *const i8, _ => b"\0".as_ptr() as *const i8 } }
+    pub unsafe extern "C" fn eglQuerySurface(_d: usize, _s: usize, attr: i32, val: *mut i32) -> u32 { if !val.is_null() { *val = match attr { 0x3057 => 360, 0x3056 => 640, _ => 0 }; } 1 }
+    pub unsafe extern "C" fn eglSwapBuffers(_d: usize, _s: usize) -> u32 { 1 }
+    pub unsafe extern "C" fn eglTerminate(_d: usize) -> u32 { 1 }
+    pub unsafe extern "C" fn glActiveTexture() -> i64 { 0 }
+    pub unsafe extern "C" fn glAttachShader() -> i64 { 0 }
+    pub unsafe extern "C" fn glBindAttribLocation() -> i64 { 0 }
+    pub unsafe extern "C" fn glBindBuffer() -> i64 { 0 }
+    pub unsafe extern "C" fn glBindFramebuffer() -> i64 { 0 }
+    pub unsafe extern "C" fn glBindRenderbuffer() -> i64 { 0 }
+    pub unsafe extern "C" fn glBindTexture() -> i64 { 0 }
+    pub unsafe extern "C" fn glBlendColor() -> i64 { 0 }
+    pub unsafe extern "C" fn glBlendEquation() -> i64 { 0 }
+    pub unsafe extern "C" fn glBlendFunc() -> i64 { 0 }
+    pub unsafe extern "C" fn glBufferData() -> i64 { 0 }
+    pub unsafe extern "C" fn glBufferSubData() -> i64 { 0 }
+    pub unsafe extern "C" fn glCheckFramebufferStatus(_t: u32) -> u32 { 0x8CD5 }
+    pub unsafe extern "C" fn glClear() -> i64 { 0 }
+    pub unsafe extern "C" fn glClearColor() -> i64 { 0 }
+    pub unsafe extern "C" fn glClearStencil() -> i64 { 0 }
+    pub unsafe extern "C" fn glColorMask() -> i64 { 0 }
+    pub unsafe extern "C" fn glCompileShader() -> i64 { 0 }
+    pub unsafe extern "C" fn glCompressedTexImage2D() -> i64 { 0 }
+    pub unsafe extern "C" fn glCompressedTexSubImage2D() -> i64 { 0 }
+    pub unsafe extern "C" fn glCopyTexSubImage2D() -> i64 { 0 }
+    pub unsafe extern "C" fn glCreateProgram() -> u32 { 1 }
+    pub unsafe extern "C" fn glCreateShader(_t: u32) -> u32 { 1 }
+    pub unsafe extern "C" fn glCullFace() -> i64 { 0 }
+    pub unsafe extern "C" fn glDeleteBuffers() -> i64 { 0 }
+    pub unsafe extern "C" fn glDeleteFramebuffers() -> i64 { 0 }
+    pub unsafe extern "C" fn glDeleteProgram() -> i64 { 0 }
+    pub unsafe extern "C" fn glDeleteRenderbuffers() -> i64 { 0 }
+    pub unsafe extern "C" fn glDeleteShader() -> i64 { 0 }
+    pub unsafe extern "C" fn glDeleteTextures() -> i64 { 0 }
+    pub unsafe extern "C" fn glDepthMask() -> i64 { 0 }
+    pub unsafe extern "C" fn glDisable() -> i64 { 0 }
+    pub unsafe extern "C" fn glDisableVertexAttribArray() -> i64 { 0 }
+    pub unsafe extern "C" fn glDrawArrays() -> i64 { 0 }
+    pub unsafe extern "C" fn glDrawElements() -> i64 { 0 }
+    pub unsafe extern "C" fn glEGLImageTargetTexture2DOES() -> i64 { 0 }
+    pub unsafe extern "C" fn glEnable() -> i64 { 0 }
+    pub unsafe extern "C" fn glEnableVertexAttribArray() -> i64 { 0 }
+    pub unsafe extern "C" fn glFinish() -> i64 { 0 }
+    pub unsafe extern "C" fn glFlush() -> i64 { 0 }
+    pub unsafe extern "C" fn glFramebufferRenderbuffer() -> i64 { 0 }
+    pub unsafe extern "C" fn glFramebufferTexture2D() -> i64 { 0 }
+    pub unsafe extern "C" fn glFrontFace() -> i64 { 0 }
+    pub unsafe extern "C" fn glGenBuffers(n: i32, buffers: *mut u32) { for i in 0..n.max(0) as usize { if !buffers.is_null() { *buffers.add(i) = (i + 1) as u32; } } }
+    pub unsafe extern "C" fn glGenFramebuffers(n: i32, fb: *mut u32) { for i in 0..n.max(0) as usize { if !fb.is_null() { *fb.add(i) = (i + 1) as u32; } } }
+    pub unsafe extern "C" fn glGenRenderbuffers(n: i32, rb: *mut u32) { for i in 0..n.max(0) as usize { if !rb.is_null() { *rb.add(i) = (i + 1) as u32; } } }
+    pub unsafe extern "C" fn glGenTextures(n: i32, textures: *mut u32) { for i in 0..n.max(0) as usize { if !textures.is_null() { *textures.add(i) = (i + 1) as u32; } } }
+    pub unsafe extern "C" fn glGenerateMipmap() -> i64 { 0 }
+    pub unsafe extern "C" fn glGetBufferParameteriv() -> i64 { 0 }
+    pub unsafe extern "C" fn glGetError() -> i32 { 0 }
+    pub unsafe extern "C" fn glGetFramebufferAttachmentParameteriv() -> i64 { 0 }
+    pub unsafe extern "C" fn glGetIntegerv(pname: u32, data: *mut i32) { if !data.is_null() { let v = match pname { 0x0D33 => 4096, 0x0D3A => 4096, 0x8B8D => 1, 0x8B8C => 0, _ => 16 }; *data = v; } }
+    pub unsafe extern "C" fn glGetProgramInfoLog(_p: u32, _bufsize: i32, _len: *mut i32, _info: *mut i8) { }
+    pub unsafe extern "C" fn glGetProgramiv(_p: u32, pname: u32, out: *mut i32) { if !out.is_null() { *out = if pname == 0x8B82 { 1 } else { 0 }; } }
+    pub unsafe extern "C" fn glGetRenderbufferParameteriv() -> i64 { 0 }
+    pub unsafe extern "C" fn glGetShaderInfoLog(_s: u32, _bufsize: i32, _len: *mut i32, _info: *mut i8) { }
+    pub unsafe extern "C" fn glGetShaderPrecisionFormat() -> i64 { 0 }
+    pub unsafe extern "C" fn glGetShaderiv(_s: u32, pname: u32, out: *mut i32) { if !out.is_null() { *out = if pname == 0x8B81 { 1 } else { 0 }; } }
+    pub unsafe extern "C" fn glGetString(name: u32) -> *const i8 { match name { 0x1F02 => b"OpenGL ES 3.0 easyos\0".as_ptr() as *const i8, 0x1F01 => b"easyos GLES\0".as_ptr() as *const i8, 0x1F00 => b"easyos\0".as_ptr() as *const i8, _ => b"\0".as_ptr() as *const i8 } }
+    pub unsafe extern "C" fn glGetUniformLocation(_p: u32, _n: *const i8) -> i32 { 0 }
+    pub unsafe extern "C" fn glIsTexture() -> i64 { 0 }
+    pub unsafe extern "C" fn glLineWidth() -> i64 { 0 }
+    pub unsafe extern "C" fn glLinkProgram() -> i64 { 0 }
+    pub unsafe extern "C" fn glPixelStorei() -> i64 { 0 }
+    pub unsafe extern "C" fn glReadPixels() -> i64 { 0 }
+    pub unsafe extern "C" fn glRenderbufferStorage() -> i64 { 0 }
+    pub unsafe extern "C" fn glScissor() -> i64 { 0 }
+    pub unsafe extern "C" fn glShaderSource() -> i64 { 0 }
+    pub unsafe extern "C" fn glStencilFunc() -> i64 { 0 }
+    pub unsafe extern "C" fn glStencilFuncSeparate() -> i64 { 0 }
+    pub unsafe extern "C" fn glStencilMask() -> i64 { 0 }
+    pub unsafe extern "C" fn glStencilMaskSeparate() -> i64 { 0 }
+    pub unsafe extern "C" fn glStencilOp() -> i64 { 0 }
+    pub unsafe extern "C" fn glStencilOpSeparate() -> i64 { 0 }
+    pub unsafe extern "C" fn glTexImage2D() -> i64 { 0 }
+    pub unsafe extern "C" fn glTexParameterf() -> i64 { 0 }
+    pub unsafe extern "C" fn glTexParameterfv() -> i64 { 0 }
+    pub unsafe extern "C" fn glTexParameteri() -> i64 { 0 }
+    pub unsafe extern "C" fn glTexParameteriv() -> i64 { 0 }
+    pub unsafe extern "C" fn glTexSubImage2D() -> i64 { 0 }
+    pub unsafe extern "C" fn glUniform1f() -> i64 { 0 }
+    pub unsafe extern "C" fn glUniform1fv() -> i64 { 0 }
+    pub unsafe extern "C" fn glUniform1i() -> i64 { 0 }
+    pub unsafe extern "C" fn glUniform1iv() -> i64 { 0 }
+    pub unsafe extern "C" fn glUniform2f() -> i64 { 0 }
+    pub unsafe extern "C" fn glUniform2fv() -> i64 { 0 }
+    pub unsafe extern "C" fn glUniform2i() -> i64 { 0 }
+    pub unsafe extern "C" fn glUniform2iv() -> i64 { 0 }
+    pub unsafe extern "C" fn glUniform3f() -> i64 { 0 }
+    pub unsafe extern "C" fn glUniform3fv() -> i64 { 0 }
+    pub unsafe extern "C" fn glUniform3i() -> i64 { 0 }
+    pub unsafe extern "C" fn glUniform3iv() -> i64 { 0 }
+    pub unsafe extern "C" fn glUniform4f() -> i64 { 0 }
+    pub unsafe extern "C" fn glUniform4fv() -> i64 { 0 }
+    pub unsafe extern "C" fn glUniform4i() -> i64 { 0 }
+    pub unsafe extern "C" fn glUniform4iv() -> i64 { 0 }
+    pub unsafe extern "C" fn glUniformMatrix2fv() -> i64 { 0 }
+    pub unsafe extern "C" fn glUniformMatrix3fv() -> i64 { 0 }
+    pub unsafe extern "C" fn glUniformMatrix4fv() -> i64 { 0 }
+    pub unsafe extern "C" fn glUseProgram() -> i64 { 0 }
+    pub unsafe extern "C" fn glVertexAttrib1f() -> i64 { 0 }
+    pub unsafe extern "C" fn glVertexAttrib2fv() -> i64 { 0 }
+    pub unsafe extern "C" fn glVertexAttrib3fv() -> i64 { 0 }
+    pub unsafe extern "C" fn glVertexAttrib4fv() -> i64 { 0 }
+    pub unsafe extern "C" fn glVertexAttribPointer() -> i64 { 0 }
+    pub unsafe extern "C" fn glViewport() -> i64 { 0 }
+}
+#[allow(unused_imports)] use gles_impl as _gles;
+fn register_gles(r: &mut Resolver) {
+    r.add_host("eglChooseConfig", gles_impl::eglChooseConfig as usize);
+    r.add_host("eglCreateContext", gles_impl::eglCreateContext as usize);
+    r.add_host("eglCreateImageKHR", gles_impl::eglCreateImageKHR as usize);
+    r.add_host("eglCreatePbufferSurface", gles_impl::eglCreatePbufferSurface as usize);
+    r.add_host("eglCreateWindowSurface", gles_impl::eglCreateWindowSurface as usize);
+    r.add_host("eglDestroyContext", gles_impl::eglDestroyContext as usize);
+    r.add_host("eglDestroyImageKHR", gles_impl::eglDestroyImageKHR as usize);
+    r.add_host("eglDestroySurface", gles_impl::eglDestroySurface as usize);
+    r.add_host("eglGetCurrentContext", gles_impl::eglGetCurrentContext as usize);
+    r.add_host("eglGetCurrentDisplay", gles_impl::eglGetCurrentDisplay as usize);
+    r.add_host("eglGetCurrentSurface", gles_impl::eglGetCurrentSurface as usize);
+    r.add_host("eglGetDisplay", gles_impl::eglGetDisplay as usize);
+    r.add_host("eglGetError", gles_impl::eglGetError as usize);
+    r.add_host("eglGetProcAddress", gles_impl::eglGetProcAddress as usize);
+    r.add_host("eglInitialize", gles_impl::eglInitialize as usize);
+    r.add_host("eglMakeCurrent", gles_impl::eglMakeCurrent as usize);
+    r.add_host("eglQueryString", gles_impl::eglQueryString as usize);
+    r.add_host("eglQuerySurface", gles_impl::eglQuerySurface as usize);
+    r.add_host("eglSwapBuffers", gles_impl::eglSwapBuffers as usize);
+    r.add_host("eglTerminate", gles_impl::eglTerminate as usize);
+    r.add_host("glActiveTexture", gles_impl::glActiveTexture as usize);
+    r.add_host("glAttachShader", gles_impl::glAttachShader as usize);
+    r.add_host("glBindAttribLocation", gles_impl::glBindAttribLocation as usize);
+    r.add_host("glBindBuffer", gles_impl::glBindBuffer as usize);
+    r.add_host("glBindFramebuffer", gles_impl::glBindFramebuffer as usize);
+    r.add_host("glBindRenderbuffer", gles_impl::glBindRenderbuffer as usize);
+    r.add_host("glBindTexture", gles_impl::glBindTexture as usize);
+    r.add_host("glBlendColor", gles_impl::glBlendColor as usize);
+    r.add_host("glBlendEquation", gles_impl::glBlendEquation as usize);
+    r.add_host("glBlendFunc", gles_impl::glBlendFunc as usize);
+    r.add_host("glBufferData", gles_impl::glBufferData as usize);
+    r.add_host("glBufferSubData", gles_impl::glBufferSubData as usize);
+    r.add_host("glCheckFramebufferStatus", gles_impl::glCheckFramebufferStatus as usize);
+    r.add_host("glClear", gles_impl::glClear as usize);
+    r.add_host("glClearColor", gles_impl::glClearColor as usize);
+    r.add_host("glClearStencil", gles_impl::glClearStencil as usize);
+    r.add_host("glColorMask", gles_impl::glColorMask as usize);
+    r.add_host("glCompileShader", gles_impl::glCompileShader as usize);
+    r.add_host("glCompressedTexImage2D", gles_impl::glCompressedTexImage2D as usize);
+    r.add_host("glCompressedTexSubImage2D", gles_impl::glCompressedTexSubImage2D as usize);
+    r.add_host("glCopyTexSubImage2D", gles_impl::glCopyTexSubImage2D as usize);
+    r.add_host("glCreateProgram", gles_impl::glCreateProgram as usize);
+    r.add_host("glCreateShader", gles_impl::glCreateShader as usize);
+    r.add_host("glCullFace", gles_impl::glCullFace as usize);
+    r.add_host("glDeleteBuffers", gles_impl::glDeleteBuffers as usize);
+    r.add_host("glDeleteFramebuffers", gles_impl::glDeleteFramebuffers as usize);
+    r.add_host("glDeleteProgram", gles_impl::glDeleteProgram as usize);
+    r.add_host("glDeleteRenderbuffers", gles_impl::glDeleteRenderbuffers as usize);
+    r.add_host("glDeleteShader", gles_impl::glDeleteShader as usize);
+    r.add_host("glDeleteTextures", gles_impl::glDeleteTextures as usize);
+    r.add_host("glDepthMask", gles_impl::glDepthMask as usize);
+    r.add_host("glDisable", gles_impl::glDisable as usize);
+    r.add_host("glDisableVertexAttribArray", gles_impl::glDisableVertexAttribArray as usize);
+    r.add_host("glDrawArrays", gles_impl::glDrawArrays as usize);
+    r.add_host("glDrawElements", gles_impl::glDrawElements as usize);
+    r.add_host("glEGLImageTargetTexture2DOES", gles_impl::glEGLImageTargetTexture2DOES as usize);
+    r.add_host("glEnable", gles_impl::glEnable as usize);
+    r.add_host("glEnableVertexAttribArray", gles_impl::glEnableVertexAttribArray as usize);
+    r.add_host("glFinish", gles_impl::glFinish as usize);
+    r.add_host("glFlush", gles_impl::glFlush as usize);
+    r.add_host("glFramebufferRenderbuffer", gles_impl::glFramebufferRenderbuffer as usize);
+    r.add_host("glFramebufferTexture2D", gles_impl::glFramebufferTexture2D as usize);
+    r.add_host("glFrontFace", gles_impl::glFrontFace as usize);
+    r.add_host("glGenBuffers", gles_impl::glGenBuffers as usize);
+    r.add_host("glGenFramebuffers", gles_impl::glGenFramebuffers as usize);
+    r.add_host("glGenRenderbuffers", gles_impl::glGenRenderbuffers as usize);
+    r.add_host("glGenTextures", gles_impl::glGenTextures as usize);
+    r.add_host("glGenerateMipmap", gles_impl::glGenerateMipmap as usize);
+    r.add_host("glGetBufferParameteriv", gles_impl::glGetBufferParameteriv as usize);
+    r.add_host("glGetError", gles_impl::glGetError as usize);
+    r.add_host("glGetFramebufferAttachmentParameteriv", gles_impl::glGetFramebufferAttachmentParameteriv as usize);
+    r.add_host("glGetIntegerv", gles_impl::glGetIntegerv as usize);
+    r.add_host("glGetProgramInfoLog", gles_impl::glGetProgramInfoLog as usize);
+    r.add_host("glGetProgramiv", gles_impl::glGetProgramiv as usize);
+    r.add_host("glGetRenderbufferParameteriv", gles_impl::glGetRenderbufferParameteriv as usize);
+    r.add_host("glGetShaderInfoLog", gles_impl::glGetShaderInfoLog as usize);
+    r.add_host("glGetShaderPrecisionFormat", gles_impl::glGetShaderPrecisionFormat as usize);
+    r.add_host("glGetShaderiv", gles_impl::glGetShaderiv as usize);
+    r.add_host("glGetString", gles_impl::glGetString as usize);
+    r.add_host("glGetUniformLocation", gles_impl::glGetUniformLocation as usize);
+    r.add_host("glIsTexture", gles_impl::glIsTexture as usize);
+    r.add_host("glLineWidth", gles_impl::glLineWidth as usize);
+    r.add_host("glLinkProgram", gles_impl::glLinkProgram as usize);
+    r.add_host("glPixelStorei", gles_impl::glPixelStorei as usize);
+    r.add_host("glReadPixels", gles_impl::glReadPixels as usize);
+    r.add_host("glRenderbufferStorage", gles_impl::glRenderbufferStorage as usize);
+    r.add_host("glScissor", gles_impl::glScissor as usize);
+    r.add_host("glShaderSource", gles_impl::glShaderSource as usize);
+    r.add_host("glStencilFunc", gles_impl::glStencilFunc as usize);
+    r.add_host("glStencilFuncSeparate", gles_impl::glStencilFuncSeparate as usize);
+    r.add_host("glStencilMask", gles_impl::glStencilMask as usize);
+    r.add_host("glStencilMaskSeparate", gles_impl::glStencilMaskSeparate as usize);
+    r.add_host("glStencilOp", gles_impl::glStencilOp as usize);
+    r.add_host("glStencilOpSeparate", gles_impl::glStencilOpSeparate as usize);
+    r.add_host("glTexImage2D", gles_impl::glTexImage2D as usize);
+    r.add_host("glTexParameterf", gles_impl::glTexParameterf as usize);
+    r.add_host("glTexParameterfv", gles_impl::glTexParameterfv as usize);
+    r.add_host("glTexParameteri", gles_impl::glTexParameteri as usize);
+    r.add_host("glTexParameteriv", gles_impl::glTexParameteriv as usize);
+    r.add_host("glTexSubImage2D", gles_impl::glTexSubImage2D as usize);
+    r.add_host("glUniform1f", gles_impl::glUniform1f as usize);
+    r.add_host("glUniform1fv", gles_impl::glUniform1fv as usize);
+    r.add_host("glUniform1i", gles_impl::glUniform1i as usize);
+    r.add_host("glUniform1iv", gles_impl::glUniform1iv as usize);
+    r.add_host("glUniform2f", gles_impl::glUniform2f as usize);
+    r.add_host("glUniform2fv", gles_impl::glUniform2fv as usize);
+    r.add_host("glUniform2i", gles_impl::glUniform2i as usize);
+    r.add_host("glUniform2iv", gles_impl::glUniform2iv as usize);
+    r.add_host("glUniform3f", gles_impl::glUniform3f as usize);
+    r.add_host("glUniform3fv", gles_impl::glUniform3fv as usize);
+    r.add_host("glUniform3i", gles_impl::glUniform3i as usize);
+    r.add_host("glUniform3iv", gles_impl::glUniform3iv as usize);
+    r.add_host("glUniform4f", gles_impl::glUniform4f as usize);
+    r.add_host("glUniform4fv", gles_impl::glUniform4fv as usize);
+    r.add_host("glUniform4i", gles_impl::glUniform4i as usize);
+    r.add_host("glUniform4iv", gles_impl::glUniform4iv as usize);
+    r.add_host("glUniformMatrix2fv", gles_impl::glUniformMatrix2fv as usize);
+    r.add_host("glUniformMatrix3fv", gles_impl::glUniformMatrix3fv as usize);
+    r.add_host("glUniformMatrix4fv", gles_impl::glUniformMatrix4fv as usize);
+    r.add_host("glUseProgram", gles_impl::glUseProgram as usize);
+    r.add_host("glVertexAttrib1f", gles_impl::glVertexAttrib1f as usize);
+    r.add_host("glVertexAttrib2fv", gles_impl::glVertexAttrib2fv as usize);
+    r.add_host("glVertexAttrib3fv", gles_impl::glVertexAttrib3fv as usize);
+    r.add_host("glVertexAttrib4fv", gles_impl::glVertexAttrib4fv as usize);
+    r.add_host("glVertexAttribPointer", gles_impl::glVertexAttribPointer as usize);
+    r.add_host("glViewport", gles_impl::glViewport as usize);
+}
+
+// ---- libandroid (NDK) minimal: ALooper / AAssetManager / ANativeWindow ----
+#[allow(non_snake_case)]
+pub mod libandroid_min {
+    use super::*;
+    pub unsafe extern "C" fn AAssetManager_fromJava(_env: *mut u8, _mgr: *mut u8) -> *mut u8 { core::ptr::null_mut() }
+    pub unsafe extern "C" fn AAssetManager_open(_mgr: *mut u8, _name: *const i8, _mode: i32) -> *mut u8 { core::ptr::null_mut() }
+    pub unsafe extern "C" fn AAsset_close(_a: *mut u8) { }
+    pub unsafe extern "C" fn AAsset_getLength(_a: *mut u8) -> i64 { 0 }
+    pub unsafe extern "C" fn AAsset_getBuffer(_a: *mut u8) -> *const u8 { core::ptr::null() }
+    pub unsafe extern "C" fn AAsset_isAllocated(_a: *mut u8) -> i32 { 0 }
+
+    static mut FAKE_LOOPER: u64 = 0x1000;
+    static mut FAKE_WINDOW: u64 = 0x2000;
+    pub unsafe extern "C" fn ALooper_forThread() -> *mut u8 { &raw mut FAKE_LOOPER as *mut u8 }
+    pub unsafe extern "C" fn ALooper_prepare(_opts: i32) -> *mut u8 { &raw mut FAKE_LOOPER as *mut u8 }
+    pub unsafe extern "C" fn ALooper_acquire(_l: *mut u8) { }
+    pub unsafe extern "C" fn ALooper_release(_l: *mut u8) { }
+    pub unsafe extern "C" fn ALooper_addFd(_l: *mut u8, _fd: i32, _ident: i32, _events: i32, _cb: *const u8, _data: *mut u8) -> i32 {
+        if std::env::var("ANDR_LOOPER_TRACE").is_ok() { eprintln!("[libandroid] ALooper_addFd fd={} ident={} events={}", _fd, _ident, _events); }
+        let _ = (_fd, _ident, _events, _cb, _data);
+        1 // bionic ALooper_addFd returns 1 on success (ALOOPER_POLL_ERROR = -4)
+    }
+    pub unsafe extern "C" fn ALooper_removeFd(_l: *mut u8, _fd: i32) -> i32 { 0 }
+    pub unsafe extern "C" fn ALooper_pollOnce(_timeout: i32, _out_fd: *mut i32, _out_events: *mut i32, _out_data: *mut *mut u8) -> i32 { -3 /* ALOOPER_POLL_TIMEOUT */ }
+    pub unsafe extern "C" fn ALooper_wake(_l: *mut u8) { }
+
+    pub unsafe extern "C" fn ANativeWindow_fromSurface(_env: *mut u8, _surface: *mut u8) -> *mut u8 { &raw mut FAKE_WINDOW as *mut u8 }
+    pub unsafe extern "C" fn ANativeWindow_release(_w: *mut u8) { }
+    pub unsafe extern "C" fn ANativeWindow_lock(_w: *mut u8, _out: *mut u8, _dirty: *mut u8) -> i32 { -1 }
+    pub unsafe extern "C" fn ANativeWindow_unlockAndPost(_w: *mut u8) -> i32 { 0 }
+    pub unsafe extern "C" fn ANativeWindow_getFormat(_w: *mut u8) -> i32 { 1 }
+    pub unsafe extern "C" fn ANativeWindow_getWidth(_w: *mut u8) -> i32 { 360 }
+    pub unsafe extern "C" fn ANativeWindow_getHeight(_w: *mut u8) -> i32 { 640 }
+
+    // libc leftovers
+    pub unsafe extern "C" fn sem_init(_s: *mut u8, _pshared: i32, _value: u32) -> i32 { 0 }
+    pub unsafe extern "C" fn sem_destroy(_s: *mut u8) -> i32 { 0 }
+    pub unsafe extern "C" fn sem_wait(_s: *mut u8) -> i32 { 0 }
+    pub unsafe extern "C" fn sem_trywait(_s: *mut u8) -> i32 { 0 }
+    pub unsafe extern "C" fn sem_post(_s: *mut u8) -> i32 { 0 }
+    pub unsafe extern "C" fn ioctl(_fd: i32, _req: u64, _arg: u64) -> i32 { -1 }
+    pub unsafe extern "C" fn setsid() -> i32 { 1 }
+    pub unsafe extern "C" fn setpriority(_which: i32, _who: u32, _prio: i32) -> i32 { 0 }
+    pub unsafe extern "C" fn sigemptyset(_set: *mut u64) -> i32 { if !_set.is_null() { *_set = 0; } 0 }
+    pub unsafe extern "C" fn sigfillset(_set: *mut u64) -> i32 { if !_set.is_null() { *_set = !0; } 0 }
+    pub unsafe extern "C" fn sigaddset(_set: *mut u64, sig: i32) -> i32 { if !_set.is_null() && sig > 0 && sig < 64 { *_set |= 1u64 << (sig - 1); } 0 }
+    pub unsafe extern "C" fn pthread_condattr_init(_a: *mut u8) -> i32 { 0 }
+    pub unsafe extern "C" fn pthread_condattr_destroy(_a: *mut u8) -> i32 { 0 }
+    pub unsafe extern "C" fn pthread_condattr_setclock(_a: *mut u8, _c: i32) -> i32 { 0 }
+    pub unsafe extern "C" fn pthread_attr_getstack(_a: *mut u8, _addr: *mut *mut u8, _size: *mut usize) -> i32 { if !_addr.is_null() { *_addr = core::ptr::null_mut(); } if !_size.is_null() { *_size = 1 << 20; } 0 }
+    pub unsafe extern "C" fn iswlower_l(_c: u32, _l: *mut u8) -> i32 { 0 }
+    pub unsafe extern "C" fn strtoll_l(_s: *const i8, _e: *mut *mut i8, _b: i32, _l: *mut u8) -> i64 { 0 }
+    pub unsafe extern "C" fn strtoull_l(_s: *const i8, _e: *mut *mut i8, _b: i32, _l: *mut u8) -> u64 { 0 }
+    pub unsafe extern "C" fn __cmsg_nxthdr(_m: *mut u8, _c: *mut u8) -> *mut u8 { core::ptr::null_mut() }
+}
+
+fn register_libandroid(r: &mut Resolver) {
+    for (n, a) in [
+        ("AAssetManager_fromJava", libandroid_min::AAssetManager_fromJava as usize),
+        ("AAssetManager_open", libandroid_min::AAssetManager_open as usize),
+        ("AAsset_close", libandroid_min::AAsset_close as usize),
+        ("AAsset_getLength", libandroid_min::AAsset_getLength as usize),
+        ("AAsset_getBuffer", libandroid_min::AAsset_getBuffer as usize),
+        ("AAsset_isAllocated", libandroid_min::AAsset_isAllocated as usize),
+        ("ALooper_forThread", libandroid_min::ALooper_forThread as usize),
+        ("ALooper_prepare", libandroid_min::ALooper_prepare as usize),
+        ("ALooper_acquire", libandroid_min::ALooper_acquire as usize),
+        ("ALooper_release", libandroid_min::ALooper_release as usize),
+        ("ALooper_addFd", libandroid_min::ALooper_addFd as usize),
+        ("ALooper_removeFd", libandroid_min::ALooper_removeFd as usize),
+        ("ALooper_pollOnce", libandroid_min::ALooper_pollOnce as usize),
+        ("ALooper_wake", libandroid_min::ALooper_wake as usize),
+        ("ANativeWindow_fromSurface", libandroid_min::ANativeWindow_fromSurface as usize),
+        ("ANativeWindow_release", libandroid_min::ANativeWindow_release as usize),
+        ("ANativeWindow_lock", libandroid_min::ANativeWindow_lock as usize),
+        ("ANativeWindow_unlockAndPost", libandroid_min::ANativeWindow_unlockAndPost as usize),
+        ("ANativeWindow_getFormat", libandroid_min::ANativeWindow_getFormat as usize),
+        ("ANativeWindow_getWidth", libandroid_min::ANativeWindow_getWidth as usize),
+        ("ANativeWindow_getHeight", libandroid_min::ANativeWindow_getHeight as usize),
+        ("sem_init", libandroid_min::sem_init as usize),
+        ("sem_destroy", libandroid_min::sem_destroy as usize),
+        ("sem_wait", libandroid_min::sem_wait as usize),
+        ("sem_trywait", libandroid_min::sem_trywait as usize),
+        ("sem_post", libandroid_min::sem_post as usize),
+        ("ioctl", libandroid_min::ioctl as usize),
+        ("setsid", libandroid_min::setsid as usize),
+        ("setpriority", libandroid_min::setpriority as usize),
+        ("sigemptyset", libandroid_min::sigemptyset as usize),
+        ("sigfillset", libandroid_min::sigfillset as usize),
+        ("sigaddset", libandroid_min::sigaddset as usize),
+        ("pthread_condattr_init", libandroid_min::pthread_condattr_init as usize),
+        ("pthread_condattr_destroy", libandroid_min::pthread_condattr_destroy as usize),
+        ("pthread_condattr_setclock", libandroid_min::pthread_condattr_setclock as usize),
+        ("pthread_attr_getstack", libandroid_min::pthread_attr_getstack as usize),
+        ("iswlower_l", libandroid_min::iswlower_l as usize),
+        ("strtoll_l", libandroid_min::strtoll_l as usize),
+        ("strtoull_l", libandroid_min::strtoull_l as usize),
+        ("__cmsg_nxthdr", libandroid_min::__cmsg_nxthdr as usize),
+    ] { r.add_host(n, a); }
 }

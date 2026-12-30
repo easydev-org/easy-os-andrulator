@@ -198,7 +198,7 @@
 | 9 | A6 图形/EGL/GLES/Vulkan | A2 | `tests/modern_android/gfx` |
 | 10 | A7 文本 shaping | A6 | `tests/modern_android/text` |
 | 11 | A10 音频/媒体 | A6 | `tests/modern_android/media` |
-| 12 | A11 Flutter/RN 原生引擎 | A0–A2,A6 | `tests/modern_android/native_apps` |
+| 12 | A11 Flutter/RN 原生引擎 ⚠️ 加载已通、渲染待续 | A0–A2,A6 | `tests/modern_android/a11` (`A11_FLUTTER_LOAD_PASS`) |
 | 13 | A12 签名/split APK/安全 | A5 | `tests/modern_android/pkg` |
 
 **门禁总入口**：`bash tests/modern_android/run_all.sh`（已接入 `check_symbols.sh --all`）。2026-12-30 状态：
@@ -206,7 +206,10 @@ A0/A1/A2/A3+A9 已过专用探针（`A0_ELF_PASS`/`A0_REAL_SO_PASS`/`A1_BIONIC_P
 A4（phase16_layout/phase15_autostub）、A7（phase10_text）、A8（phase17_net）复用既有 host 门禁 PASS；
 A5/A6/A10 专用探针 `tests/modern_android/framework/run.sh` → `A5_A6_A10_PASS`（PackageManager/Intent resolve、
 BitmapFactory 4x2 PNG 解码像素/bounds、Canvas、MediaPlayer 状态机、14/14 getSystemService）。
-剩余待建：A6 EGL/GLES GPU 路径、A10 音频/视频解码后端、A11 Flutter/RN（语料中无 Flutter/RN APK）、A12 签名/split APK。
+A11 Flutter/RN：新增 `tests/modern_android/a11/run.sh`（真实 Flutter 应用 LocalSend v1.19.1 android-x64，按需下载）→ **`A11_FLUTTER_LOAD_PASS`**：
+`libflutter.so`（485 个 import：EGL/GLES 126 + libandroid/looper/asset/window + bionic 扩展 + libc++）在 `andrelf` 下 `ANDRELF_LOADED unresolved=[]`，
+apkrun 的 `System.loadLibrary("flutter")` 真实加载并进入 `FlutterJNI` 的 `RegisterNatives`（37 natives）；完整 Dart VM/Impeller 渲染列为后续。
+剩余待建：A6 EGL/GLES 实际渲染、A10 音频/视频解码后端、A12 签名/split APK、A3-2 Binder/多进程。
 
 **每条流的全局验收**（全部满足才算完成）：
 1. `tests/modern_android/<stream>/run.sh` 探针通过并打印 `A<n>_..._PASS`；

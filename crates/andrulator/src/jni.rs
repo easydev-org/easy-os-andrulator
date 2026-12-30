@@ -751,6 +751,8 @@ fill_unimpl!(t;
         set!(JNI_GETSTRINGUTFLENGTH, jni_get_string_utf_length);
         set!(JNI_NEWSTRING, jni_new_string);
         set!(JNI_GETSTRINGLENGTH, jni_get_string_length);
+        set!(165, jni_get_string_chars);
+        set!(166, jni_release_string_chars);
         set!(JNI_GETARRAYLENGTH, jni_get_array_length);
         set!(JNI_NEWBYTEARRAY, jni_new_byte_array);
         set!(JNI_NEWINTARRAY, jni_new_int_array);
@@ -1292,6 +1294,19 @@ unsafe extern "C" fn jni_new_string(_env: *mut *const JniNativeInterface, ch: *c
     }
     with_vm(|vm| to_obj(vm.alloc_string(&s))).unwrap_or(core::ptr::null_mut())
 }
+/// GetStringChars: leaked UTF-16 copy (Release is a no-op); *isCopy set when requested.
+unsafe extern "C" fn jni_get_string_chars(_env: *mut *const JniNativeInterface, str_: *mut u8, is_copy: *mut u8) -> *const u16 {
+    let r = to_ref(str_);
+    let s: String = with_vm(|vm| vm.str_of(r).map(String::from).unwrap_or_default()).unwrap_or_default();
+    let mut v: Vec<u16> = s.encode_utf16().collect();
+    v.push(0);
+    let mut boxed = v.into_boxed_slice();
+    let p = boxed.as_mut_ptr();
+    core::mem::forget(boxed);
+    if !is_copy.is_null() { *is_copy = 1; }
+    p
+}
+unsafe extern "C" fn jni_release_string_chars(_env: *mut *const JniNativeInterface, _str_: *mut u8, _chars: *const u16) { }
 unsafe extern "C" fn jni_get_string_length(_env: *mut *const JniNativeInterface, str_: *mut u8) -> i32 {
     let r = to_ref(str_);
     with_vm(|vm| vm.str_of(r).map(|s| s.chars().count() as i32).unwrap_or(0)).unwrap_or(0)

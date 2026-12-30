@@ -2114,3 +2114,34 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
 - Fixed `PackageManager.resolveActivity` to parse `ComponentName.flattenToString()` in both
   `pkg/pkg.Cls` and `pkg/.Cls` forms (previously returned null for its own `getLaunchIntentForPackage`).
 - Wired into `tests/modern_android/run_all.sh` (also in `check_symbols.sh --all`).
+
+
+## A11: real Flutter APK libflutter.so loads (LocalSend v1.19.1 android-x64) (2026-12-30)
+
+- Corpus addition: LocalSend v1.19.1 android-x64 APK (downloaded on demand by `tests/modern_android/a11/run.sh`,
+  not committed) — `lib/x86_64/{libflutter.so,libapp.so,libdartjni.so,librust_lib_localsend_app.so,...}`.
+- `andrebionic` grew to cover libflutter.so's 485 undefined imports: ~120 more libc/math/dirent/locale/
+  socket/stat shims (`sem_*`, `ioctl`, `getifaddrs`, `epoll_*`, `inotify_*`, `timerfd_*`, `getline`,
+  `tsearch`, wide chars/locales, `__*_chk` FORTIFY family, `stdin/stdout/stderr` placeholders),
+  `libandroid_min` (ALooper/AAssetManager/ANativeWindow — `ALooper_addFd` returns 1 like bionic),
+  and `gles_impl` (EGL 1.4 state + GLES2/3 no-op entry points, `glGetString` reports "OpenGL ES 3.0 easyos").
+- `tests/modern_android/a11/run.sh` → **`A11_FLUTTER_LOAD_PASS`**:
+  - `andrelf::load_so libflutter.so` → `ANDRELF_LOADED so=libflutter.so exports=50 unresolved=[]`
+  - apkrun on the LocalSend APK: `[nativelib] loaded libflutter.so`, `FlutterJNI` RegisterNatives
+    (2 + 37 + 2 + 37 natives) and flutter logs appear; full engine start currently segfaults inside
+    `flutter::JNIOnLoad`-driven JNI init (next: EGL/Impeller + Dart VM bring-up).
+- `andrelf::LoadError` now carries the full unresolved list (`andrelf::take_unresolved()`), used by
+  the `load_so` probe (`ANDRELF_ALL_UNRESOLVED=1`).
+
+
+## Fix: andrebionic no_mangle symbols interposed on host libc (net connect broke) (2026-12-30)
+
+- `andrebionic::libandroid_min` originally declared its libc/NDK stubs with `#[no_mangle] pub extern "C"`
+  (`ioctl`, `sem_*`, `sigemptyset`, `setpriority`, `strtoll_l`, `ALooper_*`, ...).  Those symbols became
+  global exports of the `apkrun` binary and interposed on the host process's own libc (`ioctl` was hit by
+  `std::net::TcpStream::connect_timeout` → `ENOENT`), which silently broke `tests/phase17_net`.
+- Fix: all `libandroid_min` functions are now plain Rust functions referenced only via the resolver
+  table (no `#[no_mangle]`); only `bionic_*`-prefixed wrappers keep `#[no_mangle]` where an exported
+  name is actually needed.  `PHASE17_HOST_PASS` restored; `A11_FLUTTER_LOAD_PASS` unaffected.
+- Also made `tests/phase17_net/run_host.sh`'s python server robust: file-based script + `serve_forever`,
+  wait for both ports to accept before running `apkrun`, kill the server instead of `wait`.

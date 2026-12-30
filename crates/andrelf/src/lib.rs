@@ -40,6 +40,9 @@ pub struct TlsInfo {
 
 #[derive(Debug, Clone)]
 pub struct LoadError(pub String);
+static UNRESOLVED_LOG: std::sync::OnceLock<std::sync::Mutex<Vec<String>>> = std::sync::OnceLock::new();
+/// Take the unresolved symbols recorded by the most recent failed `load`/`load_bytes`.
+pub fn take_unresolved() -> Vec<String> { UNRESOLVED_LOG.get_or_init(|| std::sync::Mutex::new(Vec::new())).lock().unwrap().drain(..).collect() }
 impl std::fmt::Display for LoadError { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "{}", self.0) } }
 impl std::error::Error for LoadError {}
 fn err<T>(m: impl Into<String>) -> Result<T, LoadError> { Err(LoadError(m.into())) }
@@ -210,7 +213,8 @@ pub fn load_bytes(resolver: &mut Resolver, path: &str, bytes: &[u8]) -> Result<u
     // to 0).  Do the same: reject the image instead of leaving null pointers that crash later.
     if !unresolved.is_empty() {
         let _ = unsafe { munmap(base as *mut u8, map_len) };
-        return err(format!("{}: {} unresolved symbol(s), e.g. {:?}", soname, unresolved.len(), &unresolved[..unresolved.len().min(4)]));
+        { let mut g = UNRESOLVED_LOG.get_or_init(|| std::sync::Mutex::new(Vec::new())).lock().unwrap(); *g = unresolved.clone(); }
+        return Err(LoadError(format!("{}: {} unresolved symbol(s), e.g. {:?}", soname, unresolved.len(), &unresolved[..unresolved.len().min(4)])));
     }
 
     let tls = elf.tls_segment().map(|t| {

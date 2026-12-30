@@ -158,7 +158,7 @@ impl NetHost for HostNet {
                     self.conns.insert(h, Stream::Tcp(s));
                     return h;
                 }
-                Err(e) => { last_err = e.to_string(); }
+                Err(e) => { if net_trace() { eprintln!("NET connect err {}: {}", addr, e); } last_err = e.to_string(); }
             }
         }
         self.last_error = format!("connect {}:{}: {}", host, port, last_err);

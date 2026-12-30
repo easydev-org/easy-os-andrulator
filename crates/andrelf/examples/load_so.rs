@@ -10,10 +10,13 @@ fn main() {
     r.search_dirs.push(std::path::Path::new(&args[1]).parent().unwrap_or(std::path::Path::new(".")).to_string_lossy().into_owned());
     let idx = match andrelf::load(&mut r, &args[1]) {
         Ok(i) => i,
-        Err(e) => { eprintln!("ANDRELF_LOAD_FAIL {}", e); std::process::exit(1); }
+        Err(e) => { eprintln!("ANDRELF_LOAD_FAIL {}", e); if std::env::var("ANDRELF_ALL_UNRESOLVED").is_ok() { for u in andrelf::take_unresolved() { println!("UNRESOLVED {}", u); } } std::process::exit(1); }
     };
     let img = &r.loaded[idx];
     println!("ANDRELF_LOADED so={} base={:#x} exports={} unresolved={:?}", img.soname, img.base, img.exports.len(), img.unresolved);
+    if std::env::var("ANDRELF_ALL_UNRESOLVED").is_ok() {
+        for u in &img.unresolved { println!("UNRESOLVED {}", u); }
+    }
     if let Some(&a) = img.exports.get("hello_add") {
         let f: extern "C" fn(i32, i32) -> i32 = unsafe { std::mem::transmute(a) };
         println!("ANDRELF_CALL hello_add(20,22)={}", f(20, 22));
