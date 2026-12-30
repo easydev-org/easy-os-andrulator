@@ -538,7 +538,33 @@ pub unsafe extern "C" fn eglMakeCurrent(_d: *mut c_void, draw: *mut c_void, read
     if trace() { eprintln!("[gles_real] eglMakeCurrent(draw={:?} read={:?} ctx={:?}) -> {} err={:#x}", draw, read, ctx, r, (a.eglGetError)()); }
     r
 }
-pub unsafe extern "C" fn eglSwapBuffers(_d: *mut c_void, _s: *mut c_void) -> u32 { 1 }
+pub unsafe extern "C" fn eglSwapBuffers(_d: *mut c_void, _s: *mut c_void) -> u32 {
+    // Capture the frame that Flutter/Impeller just rendered into the pbuffer so the host can fold
+    // it into its framebuffer (headless: there is no compositor to consume the swap).
+    if let Some(a) = api() {
+        (a.glFinish)();
+        let mut vp = [0i32; 4];
+        (a.glGetIntegerv)(0x0BA2 /* GL_VIEWPORT */, vp.as_mut_ptr());
+        let (mut w, mut h) = (vp[2], vp[3]);
+        if w <= 0 || h <= 0 { w = PBUF_W; h = PBUF_H; }
+        if w > 0 && h > 0 && w <= 4096 && h <= 4096 {
+            let n = (w as usize) * (h as usize) * 4;
+            let mut buf = vec![0u8; n];
+            (a.glPixelStorei)(0x0D05 /* GL_PACK_ALIGNMENT */, 1);
+            (a.glReadPixels)(0, 0, w, h, 0x1908, 0x1401, buf.as_mut_ptr());
+            let mut lit = 0usize;
+            let mut nonzero = 0usize;
+            for px in buf.chunks_exact(4) {
+                if px[0] != 0 || px[1] != 0 || px[2] != 0 { nonzero += 1; }
+                if px[3] != 0 { lit += 1; }
+            }
+            if trace() { eprintln!("[gles_real] eglSwapBuffers readback {}x{} nonzero={} a!=0={}", w, h, nonzero, lit); }
+            let p = &raw mut LAST_READBACK;
+            *p = Some((0, 0, w, h, buf));
+        }
+    }
+    1
+}
 pub unsafe extern "C" fn eglDestroyContext(_d: *mut c_void, ctx: *mut c_void) -> u32 {
     match api() { Some(a) => (a.eglDestroyContext)(DISPLAY, ctx), None => 0 }
 }

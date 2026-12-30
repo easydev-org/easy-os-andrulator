@@ -1037,7 +1037,8 @@ unsafe fn new_object_impl(clazz: *mut u8, mid: *mut u8, args: *const u64) -> *mu
     }).unwrap_or(core::ptr::null_mut())
 }
 unsafe extern "C" fn jni_new_object(_env: *mut *const JniNativeInterface, clazz: *mut u8, mid: *mut u8, args: *const u64) -> *mut u8 {
-    jni_trace("jni_new_object");
+    let key = if mid.is_null() { String::new() } else { CStr::from_ptr(mid as *const i8).to_string_lossy().into_owned() };
+    jni_trace(&format!("jni_new_object key={} args={:?}", key, args));
     new_object_impl(clazz, mid, args)
 }
 unsafe extern "C" fn jni_new_object_v(_env: *mut *const JniNativeInterface, clazz: *mut u8, mid: *mut u8, _args: *mut u8) -> *mut u8 {
@@ -1829,51 +1830,123 @@ pub fn dispatch_native(vm: &mut Vm, owner: &str, key: &str, args: &[Val]) -> Res
 
 /// Call a raw JNI function pointer: `(JNIEnv*, jobject|jclass, ...)` using System V AMD64
 /// argument registers (rdi=env, rsi=jclass/jthis, rdx..=up to 4 more integer/pointer args).
+#[repr(C)]
+pub struct JniCallCtx {
+    pub func: usize,
+    pub gp: [u64; 6],
+    pub xmm: [u64; 8],
+    pub stack: *const u64,
+    pub nstack: usize,
+    pub ret_rax: u64,
+    pub ret_xmm: u64,
+}
+
+// SysV x86_64 call bridge: GP args in rdi..r9, FP args in xmm0..7, overflow args pushed on the
+// stack (16-byte aligned), call *func, and capture both rax and xmm0.
+core::arch::global_asm!(
+    ".text",
+    ".globl andr_jni_call_bridge",
+    ".type andr_jni_call_bridge,@function",
+    "andr_jni_call_bridge:",
+    "push rbp",
+    "mov rbp, rsp",
+    "push rbx",
+    "push r12",
+    "push r13",
+    "push r14",
+    "push r15",
+    "mov r12, rdi",              // ctx
+    // struct layout: func@0x00, gp[6]@0x08, xmm[8]@0x38, stack@0x78, nstack@0x80, ret_rax@0x88, ret_xmm@0x90
+    "movdqu xmm0, [r12 + 0x38]",
+    "movdqu xmm1, [r12 + 0x40]",
+    "movdqu xmm2, [r12 + 0x48]",
+    "movdqu xmm3, [r12 + 0x50]",
+    "movdqu xmm4, [r12 + 0x58]",
+    "movdqu xmm5, [r12 + 0x60]",
+    "movdqu xmm6, [r12 + 0x68]",
+    "movdqu xmm7, [r12 + 0x70]",
+    "mov r13, [r12 + 0x78]",     // stack ptr
+    "mov r14, [r12 + 0x80]",     // nstack
+    "test r14, r14",
+    "jz 2f",
+    "mov rax, r14",
+    "shl rax, 3",
+    "sub rsp, rax",
+    "and rsp, -16",
+    "mov rcx, r14",
+    "1:",
+    "sub rcx, 1",
+    "mov rax, [r13 + rcx*8]",
+    "mov [rsp + rcx*8], rax",
+    "test rcx, rcx",
+    "jnz 1b",
+    "jmp 3f",
+    "2:",
+    "and rsp, -16",
+    "3:",
+    "mov rdi, [r12 + 0x08]",
+    "mov rsi, [r12 + 0x10]",
+    "mov rdx, [r12 + 0x18]",
+    "mov rcx, [r12 + 0x20]",
+    "mov r8,  [r12 + 0x28]",
+    "mov r9,  [r12 + 0x30]",
+    "mov rax, [r12 + 0x00]",
+    "call rax",
+    "mov [r12 + 0x88], rax",
+    "movq [r12 + 0x90], xmm0",
+    "lea rsp, [rbp - 40]",
+    "pop r15",
+    "pop r14",
+    "pop r13",
+    "pop r12",
+    "pop rbx",
+    "pop rbp",
+    "ret",
+);
+extern "C" { fn andr_jni_call_bridge(ctx: *mut JniCallCtx); }
+
 pub fn call_jni(vm: &mut Vm, owner: &str, key: &str, addr: usize, args: &[Val]) -> Result<Val, VmError> {
     let (env, _jvm) = init_env();
     let ret = crate::vm::key_ret(key);
-    let mut jvals: Vec<u64> = Vec::with_capacity(args.len());
-    for v in args {
-        jvals.push(match v {
-            Val::Int(x) => *x as i64 as u64,
-            Val::Long(x) => *x as u64,
-            Val::Float(x) => x.to_bits() as u64,
-            Val::Double(x) => x.to_bits(),
-            Val::Ref(r) => *r as u64,
-        });
+    // Classify each Java argument as GP or FP from the JNI signature (after the name).
+    // call_jni receives args = [receiver/jclass, jarg0, jarg1, ...]; the JNI C function's first
+    // parameter (env) is always GP.
+    let sig = jni_sig_of(key);
+    let params = crate::vm::parse_param_descs(params_of(&sig));
+    let mut gp: Vec<u64> = Vec::with_capacity(8);
+    let mut fp: Vec<u64> = Vec::with_capacity(8);
+    let mut stack: Vec<u64> = Vec::new();
+    gp.push(env as usize as u64);
+    for (i, v) in args.iter().enumerate() {
+        // args[0] is the receiver (jclass/jobject) — it corresponds to C param 2 (after env).
+        let pdesc = if i == 0 { "L" } else { params.get(i - 1).map(|s| s.as_str()).unwrap_or("?") };
+        let (is_fp, bits) = match v {
+            Val::Float(x) => (true, x.to_bits() as u64),
+            Val::Double(x) => (true, x.to_bits()),
+            Val::Int(x) => (pdesc == "F" || pdesc == "D", *x as i64 as u64),
+            Val::Long(x) => (pdesc == "D", *x as u64),
+            Val::Ref(r) => (false, *r as u64),
+        };
+        if is_fp {
+            if fp.len() < 8 { fp.push(bits); } else { stack.push(bits); }
+        } else if gp.len() < 6 {
+            gp.push(bits);
+        } else {
+            stack.push(bits);
+        }
     }
-    if jvals.is_empty() { jvals.push(0); } // jclass = 0 (unused by most JNI_OnLoad-era natives)
-    // `args[0]` is the receiver for virtual/static calls: instance -> jobject (this),
-    // static -> the first declared-array argument remains args[1]...  Static calls pass the
-    // jclass as the second argument on Android; callers that need it set it via `args[0]`.
-    let mut regs = [0u64; 6];
-    regs[0] = env as usize as u64;
-    for i in 0..5 { if i < jvals.len() { regs[i + 1] = jvals[i]; } }
-    let f: extern "C" fn(u64, u64, u64, u64, u64, u64) -> u64 = unsafe { core::mem::transmute(addr) };
+    let mut gp_arr = [0u64; 6];
+    for (i, v) in gp.iter().enumerate() { if i < 6 { gp_arr[i] = *v; } }
+    let mut xmm_arr = [0u64; 8];
+    for (i, v) in fp.iter().enumerate() { if i < 8 { xmm_arr[i] = *v; } }
+    let mut ctx = JniCallCtx { func: addr, gp: gp_arr, xmm: xmm_arr, stack: if stack.is_empty() { core::ptr::null() } else { stack.as_ptr() }, nstack: stack.len(), ret_rax: 0, ret_xmm: 0 };
     let _ = &env;
     let prev = set_vm_ptr(vm);
     set_pending_exc(0);
-    with_vm(|vm| vm.debug_log(&format!("[jni] ENTER {}.{} addr={:#x}", owner, key, addr)));
-    if key.starts_with("nativeInvokePlatformMessageResponseCallback") {
-        // args: [jclass/receiver, jlong shell_holder, jint responseId, ByteBuffer message, jint position]
-        let mut buf: Vec<u8> = Vec::new();
-        let mut rid = 0i32; let mut pos = 0i32;
-        for (i, a) in args.iter().enumerate() {
-            match a {
-                Val::Int(v) if i == 2 => rid = *v,
-                Val::Int(v) if i == 4 => pos = *v,
-                Val::Ref(r) if *r != 0 => {
-                    if let Ok(Val::Ref(arr)) = vm.get_instance_field(*r, "hb") {
-                        if let Ok(o) = vm.obj(arr) { if let crate::vm::ObjData::Array(v) = &o.data { buf = v.iter().take(48).map(|x| (x.as_int() & 0xff) as u8).collect(); } }
-                    }
-                }
-                _ => {}
-            }
-        }
-        with_vm(|vm| vm.debug_log(&format!("[jni] REPLY id={} pos={} bytes={:02x?}", rid, pos, buf)));
-    }
-    let out = f(regs[0], regs[1], regs[2], regs[3], regs[4], regs[5]);
-    if key.contains("setClassLoader") || key.contains("setClassLoader") {
+    with_vm(|vm| vm.debug_log(&format!("[jni] ENTER {}.{} addr={:#x} args={:?} gp={:x?} fp={:x?} stk={:x?}", owner, key, addr, args.len(), &gp_arr, &xmm_arr[..fp.len().min(8)], &stack)));
+    unsafe { andr_jni_call_bridge(&mut ctx as *mut JniCallCtx); }
+    let out = ctx.ret_rax;
+    if key.contains("setClassLoader") {
         with_vm(|vm| vm.debug_log(&format!("[jni] call {} returned out={:#x}", key, out)));
     }
     restore_vm_ptr(prev);
@@ -1882,8 +1955,8 @@ pub fn call_jni(vm: &mut Vm, owner: &str, key: &str, addr: usize, args: &[Val]) 
         "V" => Val::Int(0),
         "Z" | "B" | "C" | "S" | "I" => Val::Int(out as i32),
         "J" => Val::Long(out as i64),
-        "F" => Val::Float(f32::from_bits(out as u32)),
-        "D" => Val::Double(f64::from_bits(out)),
+        "F" => Val::Float(f32::from_bits(ctx.ret_xmm as u32)),
+        "D" => Val::Double(f64::from_bits(ctx.ret_xmm)),
         _ => Val::Ref(out as u32),
     })
 }
