@@ -222,7 +222,12 @@ chunked SHA-256（1MiB 分块，ZIP entries+CD+改写 CD offset 的 EOCD）并�
 A6 EGL/GLES 软件层：`tests/modern_android/gles/run.sh` → **`A6_GLES_PASS`**（真实导入 EGL 1.4/GLES 符号的 .so 在 `andrebionic::gles_impl` 下 `unresolved=[]`，eglGetDisplay/Initialize/ChooseConfig/CreateContext/MakeCurrent + glGetString/glCreateShader/glCreateProgram 全通；`glClearColor`/`glClear`/`glViewport`/`glReadPixels`（带 x/y 偏移）接 256x256 软件帧缓冲；**软件光栅化**：`glVertexAttribPointer`/`glEnableVertexAttribArray` 记录位置属性、`glUniform4f` 颜色、`glDrawArrays(GL_TRIANGLES)` 用边函数填充三角形到帧缓冲；`egl_probe.c` 的 `gles_draw_probe` 清黑后画红色三角形，`glReadPixels` 验证中心像素 `[255,0,0,255]`、角落保持黑色（`GLES_DRAW_PROBE=0`）。
 **纹理采样 + 深度测试 + 混合**：`glTexImage2D/glBindTexture/glActiveTexture` 建 2×2 RGBA 纹理，属性 2（UV）插值最近邻采样 × uniform 颜色（`gles_tex_probe`：四象限分别红/绿/蓝/白，`GLES_TEX_PROBE=0`）；
 `glDepthFunc/glDepthMask/glClear(DEPTH)` + z 插值深度测试（`gles_depth_probe`：远红近蓝，DEPTH_LESS 下近蓝胜出、角落保持红，`GLES_DEPTH_PROBE=0`）；
-`glBlendFunc(SRC_ALPHA, ONE_MINUS_SRC_ALPHA)` 50% 绿叠加在蓝上得 (0,128,128)。GLSL 着色器解析执行仍为 no-op。
+`glBlendFunc(SRC_ALPHA, ONE_MINUS_SRC_ALPHA)` 50% 绿叠加在蓝上得 (0,128,128)。
+**GLSL 迷你着色器解释器**：`glCreateShader/glShaderSource/glCompileShader/glGetShaderiv/glCreateProgram/glAttachShader/glBindAttribLocation/glLinkProgram/glGetProgramiv/glUseProgram/glGetUniformLocation/glGetAttribLocation/glUniform1f,3f,4f,4fv` 真实实现；解析简单的
+GLSL 子集（`uniform` 声明、向量/标量算术、`.xyzw` 分量、`vec2/3/4()`、`texture2D()`、`gl_FragColor`/`gl_Position` 赋值），
+在顶点阶段求值 `gl_Position = vec4(a_position * u_scale, 0.0, 1.0)`、片元阶段求值 `gl_FragColor = vec4(u_color * 0.5 + vec3(0.0,0.25,0.0), 1.0)`；
+`gles_shader_probe` 用真实 GLSL 源码 + `glBindAttribLocation("a_position")→0` + `glGetUniformLocation("u_color"/"u_scale")` 画 Quad 并读像素验证
+（中心 ≈ (77,115,128)，缩放外保持清屏黑）→ `GLES_SHADER_PROBE=0`。更复杂 GLSL（循环/函数/纹理采样器数组/矩阵运算）仍为后续。
 A3-2 多应用/服务语义：`tests/modern_android/a3_services/run.sh` → **`A3_MULTI_APP_SERVICES_PASS`**（phase9 两 APK 跨应用 startActivity、per-app prefs/notifications；phase14 跨进程 startService 调度 `app.alpha -> app.beta WorkerService`）。
 A3-2 真实多进程：`tests/modern_android/a3_services/run_proc.sh` → **`A3_MULTI_PROCESS_PASS`**：跨应用 `startService` 时父 `apkrun`
 A3-2 Binder/Parcel 编组：`tests/modern_android/binder/run.sh` → **`A3_BINDER_PASS`**：`Parcel` 增加 `marshall()/unmarshall()/appendFrom`；

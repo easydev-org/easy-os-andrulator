@@ -1157,8 +1157,7 @@ mod gles_impl {
     }
     pub unsafe extern "C" fn glEnableVertexAttribArray(index: u32) { if (index as usize) < 4 { ATTRS[index as usize].enabled = true; } }
     pub unsafe extern "C" fn glDisableVertexAttribArray(index: u32) { if (index as usize) < 4 { ATTRS[index as usize].enabled = false; } }
-    pub unsafe extern "C" fn glUniform4f(_loc: i32, x: f32, y: f32, z: f32, w: f32) { UNIFORM = [x, y, z, w]; }
-    pub unsafe extern "C" fn glUniform4fv(_loc: i32, v: *const f32) { if !v.is_null() { UNIFORM = [*v, *v.add(1), *v.add(2), *v.add(3)]; } }
+    pub unsafe extern "C" fn glUniform4f(loc: i32, x: f32, y: f32, z: f32, w: f32) { UNIFORM = [x, y, z, w]; set_uniform(loc, [x, y, z, w], 4); }
     fn read_attr(a: &AttrPtr, i: usize, comps: usize) -> [f32; 4] {
         let mut out = [0.0f32; 4];
         if a.ptr.is_null() || a.size <= 0 { return out; }
@@ -1181,6 +1180,34 @@ mod gles_impl {
         while t + 3 <= count as usize {
             let mut v = [[0.0f32; 4]; 3];
             for k in 0..3 { v[k] = read_attr(pos, first as usize + t + k, pos.size.max(2) as usize); }
+            // Programmable path: if a linked GLSL program is current and declares gl_Position, evaluate
+            // it per vertex (uniforms + bound attribute names + `position`).
+            let prog_opt: Option<Prog> = { let p = &raw const PROGS; if CUR_PROG != 0 { unsafe { (&*p).as_ref().and_then(|ps| ps.iter().find(|pr| pr.id == CUR_PROG && pr.linked).cloned()) } } else { None } };
+            if let Some(pr) = &prog_opt {
+                if let Some(pos_expr) = &pr.pos {
+                    let uniforms = pr.uniforms.clone();
+                    let attribs = pr.attribs.clone();
+                    for k in 0..3 {
+                        let vi = first as usize + t + k;
+                        // gather attribute values by bound name (fallback: index 0/1/2)
+                        let mut attr_vals: Vec<(String, Val)> = Vec::new();
+                        for (nm, idx) in attribs.iter() {
+                            let a = &ATTRS[(*idx as usize).min(3)];
+                            let vals = read_attr(a, vi, a.size.max(2) as usize);
+                            attr_vals.push((nm.clone(), Val::of(vals, a.size.max(1) as u8)));
+                        }
+                        let env = |n: &str| -> Option<Val> {
+                            if let Some((_, v)) = uniforms.iter().find(|(u, _)| u == n) { return Some(Val::of(*v, 4)); }
+                            if let Some((_, v)) = attr_vals.iter().find(|(a, _)| a == n) { return Some(*v); }
+                            if n == "position" || n == "a_position" { return Some(Val::of(v[k], 4)); }
+                            None
+                        };
+                        let r = eval(pos_expr, &env);
+                        v[k] = [r.v[0], r.v[1], r.v[2].min(1.0), 1.0];
+                        if r.n == 2 { v[k][2] = 0.0; }
+                    }
+                }
+            }
             // NDC -> pixel: x*0.5+0.5 .. *W ; y flipped (NDC +1 top)
             let mut p = [[0.0f32; 2]; 3];
             let mut z = [0.0f32; 3];
@@ -1223,11 +1250,29 @@ mod gles_impl {
                         } else { true };
                         if !pass { continue; }
                         let mut rgba = col0;
+                        let uu = w0 * uv[0][0] + w1 * uv[1][0] + w2 * uv[2][0];
+                        let vv = w0 * uv[0][1] + w1 * uv[1][1] + w2 * uv[2][1];
                         if use_tex {
-                            let u = w0 * uv[0][0] + w1 * uv[1][0] + w2 * uv[2][0];
-                            let vv = w0 * uv[0][1] + w1 * uv[1][1] + w2 * uv[2][1];
-                            let t = tex_sample(u, vv);
+                            let t = tex_sample(uu, vv);
                             rgba = [rgba[0] * t[0], rgba[1] * t[1], rgba[2] * t[2], rgba[3] * t[3]];
+                        }
+                        // Programmable fragment stage: evaluate the shader's gl_FragColor expression.
+                        if let Some(pr) = &prog_opt {
+                            if let Some(fe) = &pr.frag {
+                                let uniforms = pr.uniforms.clone();
+                                let col_v = [w0 * col0[0] + w1 * col0[0] + w2 * col0[0], col0[1], col0[2], col0[3]];
+                                let env = |n: &str| -> Option<Val> {
+                                    if let Some((_, uv4)) = uniforms.iter().find(|(u, _)| u == n) { return Some(Val::of(*uv4, 4)); }
+                                    match n {
+                                        "gl_FragCoord" => Some(Val::of([x as f32, y as f32, 0.0, 1.0], 4)),
+                                        "v_color" | "color" | "vColor" => Some(Val::of(col_v, 4)),
+                                        "v_uv" | "uv" | "vUV" | "texcoord" | "vTexCoord" => Some(Val::of([uu, vv, 0.0, 1.0], 4)),
+                                        _ => None,
+                                    }
+                                };
+                                let out = eval(fe, &env);
+                                rgba = [out.v[0], out.v[1], out.v[2], if out.n >= 4 { out.v[3] } else { 1.0 }];
+                            }
                         }
                         let o = pix * 4;
                         if o + 4 <= f.len() {
@@ -1252,6 +1297,265 @@ mod gles_impl {
             t += 3;
         }
     }
+    // ---- minimal GLSL subset: uniform declarations + gl_FragColor / gl_Position expressions ----
+    #[derive(Clone)]
+    enum Expr { Num(f32), Ident(String), Swz(Box<Expr>, u8), Call(String, Vec<Expr>), Bin(char, Box<Expr>, Box<Expr>) }
+    #[derive(Clone, Copy)]
+    struct Val { v: [f32; 4], n: u8 } // n = number of meaningful components (1..4)
+    impl Val {
+        fn s(x: f32) -> Val { Val { v: [x, x, x, x], n: 1 } }
+        fn of(v: [f32; 4], n: u8) -> Val { Val { v, n } }
+    }
+    #[derive(Clone)]
+    struct Shader { id: u32, ty: u32, src: String, compiled: bool }
+    #[derive(Clone)]
+    struct Prog {
+        id: u32, vs: u32, fs: u32, linked: bool,
+        uniforms: Vec<(String, [f32; 4])>,
+        attribs: Vec<(String, u32)>,
+        frag: Option<Expr>, pos: Option<Expr>,
+    }
+    static mut SHADERS: Option<Vec<Shader>> = None;
+    static mut PROGS: Option<Vec<Prog>> = None;
+    static mut CUR_PROG: u32 = 0;
+    fn shaders() -> &'static mut Vec<Shader> { unsafe { if SHADERS.is_none() { SHADERS = Some(Vec::new()); } let p = &raw mut SHADERS; (&mut *p).as_mut().unwrap() } }
+    fn progs() -> &'static mut Vec<Prog> { unsafe { if PROGS.is_none() { PROGS = Some(Vec::new()); } let p = &raw mut PROGS; (&mut *p).as_mut().unwrap() } }
+
+    fn strip_comments(src: &str) -> String {
+        let b = src.as_bytes(); let mut out = String::new(); let mut i = 0;
+        while i < b.len() {
+            if i + 1 < b.len() && b[i] == b'/' && b[i+1] == b'/' { while i < b.len() && b[i] != b'\n' { i += 1; } }
+            else if i + 1 < b.len() && b[i] == b'/' && b[i+1] == b'*' { i += 2; while i + 1 < b.len() && !(b[i] == b'*' && b[i+1] == b'/') { i += 1; } i += 2; }
+            else { out.push(b[i] as char); i += 1; }
+        }
+        out
+    }
+    fn is_ident(c: u8) -> bool { c.is_ascii_alphanumeric() || c == b'_' }
+    /// Parse an expression starting at byte `i`; returns (expr, next index).
+    fn parse_expr(src: &[u8], mut i: usize) -> Option<(Expr, usize)> {
+        i = skip_ws(src, i);
+        let (mut lhs, mut j) = parse_term(src, i)?;
+        loop {
+            j = skip_ws(src, j);
+            if j < src.len() && (src[j] == b'+' || src[j] == b'-') {
+                let op = src[j] as char;
+                let (rhs, k) = parse_term(src, j + 1)?;
+                lhs = Expr::Bin(op, Box::new(lhs), Box::new(rhs)); j = k;
+            } else { return Some((lhs, j)); }
+        }
+    }
+    fn skip_ws(src: &[u8], mut i: usize) -> usize { while i < src.len() && (src[i] == b' ' || src[i] == b'\t' || src[i] == b'\n' || src[i] == b'\r') { i += 1; } i }
+    fn parse_term(src: &[u8], mut i: usize) -> Option<(Expr, usize)> {
+        let (mut lhs, mut j) = parse_factor(src, i)?;
+        loop {
+            j = skip_ws(src, j);
+            if j < src.len() && (src[j] == b'*' || src[j] == b'/') {
+                let op = src[j] as char;
+                let (rhs, k) = parse_factor(src, j + 1)?;
+                lhs = Expr::Bin(op, Box::new(lhs), Box::new(rhs)); j = k;
+            } else { return Some((lhs, j)); }
+        }
+    }
+    fn parse_factor(src: &[u8], i: usize) -> Option<(Expr, usize)> {
+        let i = skip_ws(src, i);
+        if i >= src.len() { return None; }
+        let c = src[i];
+        if c == b'(' { let (e, j) = parse_expr(src, i + 1)?; let j = skip_ws(src, j); if j < src.len() && src[j] == b')' { return Some((e, j + 1)); } return None; }
+        if c.is_ascii_digit() || c == b'.' {
+            let mut j = i; while j < src.len() && (src[j].is_ascii_digit() || src[j] == b'.') { j += 1; }
+            let v: f32 = core::str::from_utf8(&src[i..j]).ok()?.parse().ok()?;
+            return Some((Expr::Num(v), j));
+        }
+        if c.is_ascii_alphabetic() || c == b'_' {
+            let mut j = i; while j < src.len() && is_ident(src[j]) { j += 1; }
+            let name = core::str::from_utf8(&src[i..j]).ok()?.to_string();
+            let mut k = skip_ws(src, j);
+            if k < src.len() && src[k] == b'(' {
+                let mut args = Vec::new(); let mut p = k + 1;
+                loop {
+                    p = skip_ws(src, p);
+                    if p < src.len() && src[p] == b')' { p += 1; break; }
+                    let (a, q) = parse_expr(src, p)?; args.push(a); p = skip_ws(src, q);
+                    if p < src.len() && src[p] == b',' { p += 1; continue; }
+                    if p < src.len() && src[p] == b')' { p += 1; break; }
+                    return None;
+                }
+                return Some((Expr::Call(name, args), p));
+            }
+            let mut e = Expr::Ident(name);
+            // swizzle: .xyzw / .rgba (one to four letters)
+            loop {
+                let k2 = skip_ws(src, k);
+                if k2 < src.len() && src[k2] == b'.' && k2 + 1 < src.len() && b"xyzwrgba".contains(&src[k2+1]) {
+                    let mut m = k2 + 1; let mut mask = 0u32;
+                    while m < src.len() && b"xyzwrgba".contains(&src[m]) { let idx = match src[m] { b'x'|b'r' => 0, b'y'|b'g' => 1, b'z'|b'b' => 2, _ => 3 }; mask |= idx << (2 * (m - k2 - 1)); m += 1; }
+                    let cnt = (m - k2 - 1) as u8;
+                    let code = (mask as u8) | (cnt << 6);
+                    e = Expr::Swz(Box::new(e), code); k = m;
+                } else { break; }
+            }
+            return Some((e, k));
+        }
+        None
+    }
+    /// Find `lhs_name = <expr>` (first assignment) inside the shader source.
+    fn find_assign(src: &str, name: &str) -> Option<Expr> {
+        let bytes = src.as_bytes();
+        let mut i = 0;
+        while let Some(pos) = src[i..].find(name) {
+            let start = i + pos;
+            let mut j = start + name.len();
+            j = skip_ws(bytes, j);
+            // skip array suffix [0]
+            if j < bytes.len() && bytes[j] == b'[' { while j < bytes.len() && bytes[j] != b']' { j += 1; } j = skip_ws(bytes, j + 1); }
+            if j < bytes.len() && bytes[j] == b'=' && (j + 1 >= bytes.len() || bytes[j+1] != b'=') {
+                if let Some((e, _)) = parse_expr(bytes, j + 1) { return Some(e); }
+            }
+            i = start + name.len();
+        }
+        None
+    }
+    fn collect_uniforms(src: &str) -> Vec<(String, [f32; 4])> {
+        let mut out = Vec::new();
+        for line in src.split(|c| c == ';' || c == '\n') {
+            let l = line.trim();
+            if !l.starts_with("uniform") { continue; }
+            let toks: Vec<&str> = l.split_whitespace().collect();
+            if toks.len() >= 3 {
+                let ty = toks[1];
+                if ty == "sampler2D" || ty == "samplerCube" || ty == "samplerExternalOES" { continue; }
+                let name = toks[toks.len()-1].trim_matches(|c| c == ';' || c == ' ').trim_end_matches("[0]").to_string();
+                if name.is_empty() { continue; }
+                // flatten any comma-separated declarations
+                let init = [0.0f32, 0.0, 0.0, 1.0];
+                out.push((name, init));
+            }
+        }
+        out
+    }
+    fn eval(e: &Expr, env: &dyn Fn(&str) -> Option<Val>) -> Val {
+        match e {
+            Expr::Num(x) => Val::s(*x),
+            Expr::Ident(n) => env(n).unwrap_or(Val::s(0.0)),
+            Expr::Swz(inner, code) => {
+                let c = *code; let cnt = (c >> 6) as u8; let mask = c & 0x3f;
+                let v = eval(inner, env); let mut out = [0.0f32; 4];
+                for k in 0..cnt.min(4) as usize { let idx = ((mask >> (2 * k)) & 3) as usize; out[k] = if idx < v.n as usize || true { v.v[idx] } else { 0.0 }; }
+                Val::of(out, cnt.max(1))
+            }
+            Expr::Call(name, args) => {
+                if name == "texture2D" || name == "texture" {
+                    let uv = args.get(1).map(|a| eval(a, env)).unwrap_or(Val::s(0.0));
+                    let t = tex_sample(uv.v[0], uv.v[1]);
+                    return Val::of(t, 4);
+                }
+                let comps: usize = match name.as_str() { "vec2"|"ivec2"|"bvec2" => 2, "vec3"|"ivec3"|"bvec3" => 3, "vec4"|"ivec4"|"bvec4" => 4, _ => 0 };
+                if comps > 0 {
+                    let mut out = [0.0f32; 4]; let mut k = 0usize;
+                    for a in args { let v = eval(a, env); for c in 0..v.n as usize { if k < comps && k < 4 { out[k] = v.v[c]; } k += 1; } }
+                    return Val::of(out, comps as u8);
+                }
+                if name == "abs" { let a = args.get(0).map(|a| eval(a, env)).unwrap_or(Val::s(0.0)); return Val::of([a.v[0].abs(), a.v[1].abs(), a.v[2].abs(), a.v[3].abs()], a.n); }
+                if name == "clamp" { let a = args.get(0).map(|a| eval(a, env)).unwrap_or(Val::s(0.0)); let lo = args.get(1).map(|a| eval(a, env)).unwrap_or(Val::s(0.0)); let hi = args.get(2).map(|a| eval(a, env)).unwrap_or(Val::s(1.0)); return Val::of([a.v[0].clamp(lo.v[0], hi.v[0]), a.v[1].clamp(lo.v[1], hi.v[1]), a.v[2].clamp(lo.v[2], hi.v[2]), a.v[3].clamp(lo.v[3], hi.v[3])], a.n); }
+                // unknown function: first arg or zero
+                args.get(0).map(|a| eval(a, env)).unwrap_or(Val::s(0.0))
+            }
+            Expr::Bin(op, l, r) => {
+                let a = eval(l, env); let b = eval(r, env);
+                let n = a.n.max(b.n);
+                let f = |x: f32, y: f32| match op { '+' => x + y, '-' => x - y, '*' => x * y, _ => if y != 0.0 { x / y } else { 0.0 } };
+                Val::of([f(a.v[0], b.v[0]), f(a.v[1], b.v[1]), f(a.v[2], b.v[2]), f(a.v[3], b.v[3])], n)
+            }
+        }
+    }
+
+    pub unsafe extern "C" fn glCreateShader(ty: u32) -> u32 { let id = (shaders().len() + 1) as u32; shaders().push(Shader { id, ty, src: String::new(), compiled: false }); id }
+    pub unsafe extern "C" fn glShaderSource(shader: u32, count: i32, strings: *const *const i8, _lengths: *const i32) {
+        if strings.is_null() { return; }
+        let mut src = String::new();
+        for i in 0..count.max(0) as usize {
+            let p = *strings.add(i);
+            if p.is_null() { continue; }
+            src.push_str(&core::ffi::CStr::from_ptr(p).to_string_lossy());
+        }
+        if let Some(sh) = shaders().iter_mut().find(|s| s.id == shader) { sh.src = src; }
+    }
+    pub unsafe extern "C" fn glCompileShader(shader: u32) { if let Some(sh) = shaders().iter_mut().find(|s| s.id == shader) { sh.compiled = true; } }
+    pub unsafe extern "C" fn glGetShaderiv(shader: u32, pname: u32, out: *mut i32) {
+        if out.is_null() { return; }
+        let sh = shaders().iter().find(|s| s.id == shader);
+        *out = match pname { 0x8B81 /* COMPILE_STATUS */ => if sh.map(|s| s.compiled).unwrap_or(false) { 1 } else { 0 }, 0x8B84 /* INFO_LOG_LENGTH */ => 1, _ => 0 };
+    }
+    pub unsafe extern "C" fn glGetShaderInfoLog(_shader: u32, _bufsize: i32, _length: *mut i32, info: *mut i8) { if !info.is_null() { *info = 0; } }
+    pub unsafe extern "C" fn glCreateProgram() -> u32 { let id = (progs().len() + 1) as u32; progs().push(Prog { id, vs: 0, fs: 0, linked: false, uniforms: Vec::new(), attribs: Vec::new(), frag: None, pos: None }); id }
+    pub unsafe extern "C" fn glAttachShader(prog: u32, shader: u32) {
+        let ty = shaders().iter().find(|s| s.id == shader).map(|s| s.ty).unwrap_or(0);
+        if let Some(p) = progs().iter_mut().find(|p| p.id == prog) { if ty == 0x8B31 { p.vs = shader; } else if ty == 0x8B30 { p.fs = shader; } }
+    }
+    pub unsafe extern "C" fn glBindAttribLocation(prog: u32, index: u32, name: *const i8) {
+        if name.is_null() { return; }
+        let n = core::ffi::CStr::from_ptr(name).to_string_lossy().into_owned();
+        if let Some(p) = progs().iter_mut().find(|p| p.id == prog) { p.attribs.push((n, index)); }
+    }
+    pub unsafe extern "C" fn glLinkProgram(prog: u32) {
+        let (vs_src, fs_src) = {
+            let p = match progs().iter().find(|p| p.id == prog) { Some(p) => p.clone(), None => return };
+            (shaders().iter().find(|s| s.id == p.vs).map(|s| s.src.clone()).unwrap_or_default(),
+             shaders().iter().find(|s| s.id == p.fs).map(|s| s.src.clone()).unwrap_or_default())
+        };
+        let vs_c = strip_comments(&vs_src); let fs_c = strip_comments(&fs_src);
+        let mut uniforms = collect_uniforms(&fs_c);
+        for u in collect_uniforms(&vs_c) { if !uniforms.iter().any(|x| x.0 == u.0) { uniforms.push(u); } }
+        let frag = find_assign(&fs_c, "gl_FragColor").or_else(|| find_assign(&fs_c, "fragColor"));
+        let pos = find_assign(&vs_c, "gl_Position");
+        if let Some(p) = progs().iter_mut().find(|p| p.id == prog) { p.linked = true; p.uniforms = uniforms; p.frag = frag; p.pos = pos; }
+    }
+    pub unsafe extern "C" fn glGetProgramiv(prog: u32, pname: u32, out: *mut i32) {
+        if out.is_null() { return; }
+        let p = progs().iter().find(|p| p.id == prog);
+        *out = match pname { 0x8B82 /* LINK_STATUS */ => if p.map(|p| p.linked).unwrap_or(false) { 1 } else { 0 }, 0x8B84 => 1, 0x8B86 /* ACTIVE_UNIFORMS */ => p.map(|p| p.uniforms.len() as i32).unwrap_or(0), 0x8B89 /* ACTIVE_ATTRIBUTES */ => p.map(|p| p.attribs.len() as i32).unwrap_or(0), _ => 0 };
+    }
+    pub unsafe extern "C" fn glGetProgramInfoLog(_p: u32, _b: i32, _l: *mut i32, info: *mut i8) { if !info.is_null() { *info = 0; } }
+    pub unsafe extern "C" fn glUseProgram(prog: u32) { CUR_PROG = prog; }
+    pub unsafe extern "C" fn glGetAttribLocation(prog: u32, name: *const i8) -> i32 {
+        if name.is_null() { return -1; }
+        let n = core::ffi::CStr::from_ptr(name).to_string_lossy().into_owned();
+        progs().iter().find(|p| p.id == prog).and_then(|p| p.attribs.iter().find(|(a, _)| *a == n)).map(|(_, i)| *i as i32).unwrap_or(-1)
+    }
+    pub unsafe extern "C" fn glGetUniformLocation(prog: u32, name: *const i8) -> i32 {
+        if name.is_null() { return -1; }
+        let raw = core::ffi::CStr::from_ptr(name).to_string_lossy().into_owned();
+        let base = raw.split('[').next().unwrap_or(&raw).to_string();
+        if let Some(p) = progs().iter().find(|p| p.id == prog) {
+            if let Some(i) = p.uniforms.iter().position(|(u, _)| *u == base) { return i as i32; }
+        }
+        -1
+    }
+    fn set_uniform(loc: i32, v: [f32; 4], n: u8) {
+        unsafe {
+            if CUR_PROG == 0 { return; }
+            let p = &raw mut PROGS;
+            if let Some(ps) = (&mut *p).as_mut() {
+                if let Some(pr) = ps.iter_mut().find(|pr| pr.id == CUR_PROG) {
+                    if loc >= 0 && (loc as usize) < pr.uniforms.len() {
+                        let u = &mut pr.uniforms[loc as usize].1;
+                        if n == 1 { *u = [v[0], v[0], v[0], v[0]]; } else { for k in 0..n as usize { u[k] = v[k]; } if n < 4 { for k in n as usize..4 { u[k] = 1.0; } } }
+                    }
+                }
+            }
+        }
+    }
+    pub unsafe extern "C" fn glUniform1f(loc: i32, x: f32) { set_uniform(loc, [x, x, x, x], 1); }
+    pub unsafe extern "C" fn glUniform1i(loc: i32, x: i32) { set_uniform(loc, [x as f32, x as f32, x as f32, x as f32], 1); }
+    pub unsafe extern "C" fn glUniform2f(loc: i32, x: f32, y: f32) { set_uniform(loc, [x, y, 0.0, 1.0], 2); }
+    pub unsafe extern "C" fn glUniform3f(loc: i32, x: f32, y: f32, z: f32) { set_uniform(loc, [x, y, z, 1.0], 3); }
+    pub unsafe extern "C" fn glUniform2fv(loc: i32, v: *const f32) { if !v.is_null() { set_uniform(loc, [*v, *v.add(1), 0.0, 1.0], 2); } }
+    pub unsafe extern "C" fn glUniform3fv(loc: i32, v: *const f32) { if !v.is_null() { set_uniform(loc, [*v, *v.add(1), *v.add(2), 1.0], 3); } }
+    pub unsafe extern "C" fn glUniform1fv(loc: i32, v: *const f32) { if !v.is_null() { set_uniform(loc, [*v, *v, *v, *v], 1); } }
+    pub unsafe extern "C" fn glUniform4fv(loc: i32, v: *const f32) { if !v.is_null() { set_uniform(loc, [*v, *v.add(1), *v.add(2), *v.add(3)], 4); } }
+    pub unsafe extern "C" fn glUniformMatrix4fv(_loc: i32, _count: i32, _transpose: u8, v: *const f32) { if v.is_null() { return; } unsafe { MATRIX = [*v, *v.add(1), *v.add(4), *v.add(5), *v.add(12), *v.add(13)]; } }
+    static mut MATRIX: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+
     pub unsafe extern "C" fn eglChooseConfig(_d: usize, _attribs: *const i32, configs: *mut usize, config_size: i32, num: *mut i32) -> u32 { if !num.is_null() { *num = 1; } if !configs.is_null() && config_size > 0 { *configs = 0xE6100002; } 1 }
     pub unsafe extern "C" fn eglCreateContext(_d: usize, _c: usize, _share: usize, _attribs: *const i32) -> usize { 0xE6100003 }
     pub unsafe extern "C" fn eglCreateImageKHR(_d: usize, _c: usize, _t: u32, _b: usize, _a: *const i32) -> usize { 0xE6100006 }
@@ -1272,8 +1576,6 @@ mod gles_impl {
     pub unsafe extern "C" fn eglQuerySurface(_d: usize, _s: usize, attr: i32, val: *mut i32) -> u32 { if !val.is_null() { *val = match attr { 0x3057 => 360, 0x3056 => 640, _ => 0 }; } 1 }
     pub unsafe extern "C" fn eglSwapBuffers(_d: usize, _s: usize) -> u32 { 1 }
     pub unsafe extern "C" fn eglTerminate(_d: usize) -> u32 { 1 }
-    pub unsafe extern "C" fn glAttachShader() -> i64 { 0 }
-    pub unsafe extern "C" fn glBindAttribLocation() -> i64 { 0 }
     pub unsafe extern "C" fn glBindBuffer() -> i64 { 0 }
     pub unsafe extern "C" fn glBindFramebuffer() -> i64 { 0 }
     pub unsafe extern "C" fn glBindRenderbuffer() -> i64 { 0 }
@@ -1284,12 +1586,9 @@ mod gles_impl {
     pub unsafe extern "C" fn glCheckFramebufferStatus(_t: u32) -> u32 { 0x8CD5 }
     pub unsafe extern "C" fn glClearStencil() -> i64 { 0 }
     pub unsafe extern "C" fn glColorMask() -> i64 { 0 }
-    pub unsafe extern "C" fn glCompileShader() -> i64 { 0 }
     pub unsafe extern "C" fn glCompressedTexImage2D() -> i64 { 0 }
     pub unsafe extern "C" fn glCompressedTexSubImage2D() -> i64 { 0 }
     pub unsafe extern "C" fn glCopyTexSubImage2D() -> i64 { 0 }
-    pub unsafe extern "C" fn glCreateProgram() -> u32 { 1 }
-    pub unsafe extern "C" fn glCreateShader(_t: u32) -> u32 { 1 }
     pub unsafe extern "C" fn glCullFace() -> i64 { 0 }
     pub unsafe extern "C" fn glDeleteBuffers() -> i64 { 0 }
     pub unsafe extern "C" fn glDeleteFramebuffers() -> i64 { 0 }
@@ -1313,21 +1612,14 @@ mod gles_impl {
     pub unsafe extern "C" fn glGetError() -> i32 { 0 }
     pub unsafe extern "C" fn glGetFramebufferAttachmentParameteriv() -> i64 { 0 }
     pub unsafe extern "C" fn glGetIntegerv(pname: u32, data: *mut i32) { if !data.is_null() { let v = match pname { 0x0D33 => 4096, 0x0D3A => 4096, 0x8B8D => 1, 0x8B8C => 0, _ => 16 }; *data = v; } }
-    pub unsafe extern "C" fn glGetProgramInfoLog(_p: u32, _bufsize: i32, _len: *mut i32, _info: *mut i8) { }
-    pub unsafe extern "C" fn glGetProgramiv(_p: u32, pname: u32, out: *mut i32) { if !out.is_null() { *out = if pname == 0x8B82 { 1 } else { 0 }; } }
     pub unsafe extern "C" fn glGetRenderbufferParameteriv() -> i64 { 0 }
-    pub unsafe extern "C" fn glGetShaderInfoLog(_s: u32, _bufsize: i32, _len: *mut i32, _info: *mut i8) { }
     pub unsafe extern "C" fn glGetShaderPrecisionFormat() -> i64 { 0 }
-    pub unsafe extern "C" fn glGetShaderiv(_s: u32, pname: u32, out: *mut i32) { if !out.is_null() { *out = if pname == 0x8B81 { 1 } else { 0 }; } }
     pub unsafe extern "C" fn glGetString(name: u32) -> *const i8 { match name { 0x1F02 => b"OpenGL ES 3.0 easyos\0".as_ptr() as *const i8, 0x1F01 => b"easyos GLES\0".as_ptr() as *const i8, 0x1F00 => b"easyos\0".as_ptr() as *const i8, _ => b"\0".as_ptr() as *const i8 } }
-    pub unsafe extern "C" fn glGetUniformLocation(_p: u32, _n: *const i8) -> i32 { 0 }
     pub unsafe extern "C" fn glIsTexture() -> i64 { 0 }
     pub unsafe extern "C" fn glLineWidth() -> i64 { 0 }
-    pub unsafe extern "C" fn glLinkProgram() -> i64 { 0 }
     pub unsafe extern "C" fn glPixelStorei() -> i64 { 0 }
     pub unsafe extern "C" fn glRenderbufferStorage() -> i64 { 0 }
     pub unsafe extern "C" fn glScissor() -> i64 { 0 }
-    pub unsafe extern "C" fn glShaderSource() -> i64 { 0 }
     pub unsafe extern "C" fn glStencilFunc() -> i64 { 0 }
     pub unsafe extern "C" fn glStencilFuncSeparate() -> i64 { 0 }
     pub unsafe extern "C" fn glStencilMask() -> i64 { 0 }
@@ -1339,24 +1631,15 @@ mod gles_impl {
     pub unsafe extern "C" fn glTexParameteri() -> i64 { 0 }
     pub unsafe extern "C" fn glTexParameteriv() -> i64 { 0 }
     pub unsafe extern "C" fn glTexSubImage2D() -> i64 { 0 }
-    pub unsafe extern "C" fn glUniform1f() -> i64 { 0 }
-    pub unsafe extern "C" fn glUniform1fv() -> i64 { 0 }
-    pub unsafe extern "C" fn glUniform1i() -> i64 { 0 }
     pub unsafe extern "C" fn glUniform1iv() -> i64 { 0 }
-    pub unsafe extern "C" fn glUniform2f() -> i64 { 0 }
-    pub unsafe extern "C" fn glUniform2fv() -> i64 { 0 }
     pub unsafe extern "C" fn glUniform2i() -> i64 { 0 }
     pub unsafe extern "C" fn glUniform2iv() -> i64 { 0 }
-    pub unsafe extern "C" fn glUniform3f() -> i64 { 0 }
-    pub unsafe extern "C" fn glUniform3fv() -> i64 { 0 }
     pub unsafe extern "C" fn glUniform3i() -> i64 { 0 }
     pub unsafe extern "C" fn glUniform3iv() -> i64 { 0 }
     pub unsafe extern "C" fn glUniform4i() -> i64 { 0 }
     pub unsafe extern "C" fn glUniform4iv() -> i64 { 0 }
     pub unsafe extern "C" fn glUniformMatrix2fv() -> i64 { 0 }
     pub unsafe extern "C" fn glUniformMatrix3fv() -> i64 { 0 }
-    pub unsafe extern "C" fn glUniformMatrix4fv() -> i64 { 0 }
-    pub unsafe extern "C" fn glUseProgram() -> i64 { 0 }
     pub unsafe extern "C" fn glVertexAttrib1f() -> i64 { 0 }
     pub unsafe extern "C" fn glVertexAttrib2fv() -> i64 { 0 }
     pub unsafe extern "C" fn glVertexAttrib3fv() -> i64 { 0 }
@@ -1445,6 +1728,7 @@ fn register_gles(r: &mut Resolver) {
     r.add_host("glGetShaderiv", gles_impl::glGetShaderiv as usize);
     r.add_host("glGetString", gles_impl::glGetString as usize);
     r.add_host("glGetUniformLocation", gles_impl::glGetUniformLocation as usize);
+    r.add_host("glGetAttribLocation", gles_impl::glGetAttribLocation as usize);
     r.add_host("glIsTexture", gles_impl::glIsTexture as usize);
     r.add_host("glLineWidth", gles_impl::glLineWidth as usize);
     r.add_host("glLinkProgram", gles_impl::glLinkProgram as usize);

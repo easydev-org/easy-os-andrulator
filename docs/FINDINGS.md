@@ -2433,3 +2433,21 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
   with libx264 (av_opt/frame via raw offsets: time_base 84, width 112, height 116, pix_fmt 136,
   gop 332, frame pts 136) → `VIDEO_DECODE w=64 h=64 mean_r=199 mean_g=30 mean_b=39 bytes=16384`
   → **`A10_H264_DECODE_PASS`** (run_all.sh 22 items).
+
+
+## A6 GLSL mini shader interpreter (2026-12-30)
+
+- `andrebionic::gles_impl` now implements a small GLSL subset end-to-end:
+  `glCreateShader/glShaderSource/glCompileShader/glGetShaderiv` (shader objects with source),
+  `glCreateProgram/glAttachShader/glBindAttribLocation/glLinkProgram/glGetProgramiv`,
+  `glUseProgram/glGetUniformLocation/glGetAttribLocation`, `glUniform1f/1i/2f/3f/4f/1fv/2fv/3fv/4fv`,
+  `glUniformMatrix4fv`.  A tiny recursive-descent expression parser handles numbers, identifiers,
+  arithmetic (`+ - * /`), vector constructors `vec2/3/4`, swizzles `.xyzw/.rgba`, `abs`, `clamp` and
+  `texture2D`.  `glLinkProgram` scans the sources for `uniform` declarations and the `gl_Position`
+  (vertex) / `gl_FragColor` (fragment) assignments; `glDrawArrays` evaluates `gl_Position` per
+  vertex (uniforms, bound attribute names, `position`) and `gl_FragColor` per pixel (uniforms,
+  `gl_FragCoord`, `v_color`, `v_uv`), replacing the fixed-pipeline colour when a program is active.
+- `egl_probe.c` new `gles_shader_probe`: real `#version 100` vertex/fragment sources, attribute
+  binding `a_position`→0, uniforms `u_color=(0.6,0.4,1.0)` and `u_scale=0.5`, draws two triangles
+  covering the centre half and checks the shaded centre pixel ≈ (77,115,128) while a corner stays
+  black → `GLES_SHADER_PROBE=0`; gate now requires all five GLES probes = 0 → `A6_GLES_PASS`.

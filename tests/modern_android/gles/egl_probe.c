@@ -27,6 +27,20 @@ extern void glDisable(unsigned cap);
 extern void glDepthFunc(unsigned func);
 extern void glDepthMask(unsigned char flag);
 extern void glBlendFunc(unsigned sfactor, unsigned dfactor);
+extern unsigned glCreateShader(unsigned ty);
+extern void glShaderSource(unsigned shader, int count, const char *const *strings, const int *lengths);
+extern void glCompileShader(unsigned shader);
+extern void glGetShaderiv(unsigned shader, unsigned pname, int *out);
+extern unsigned glCreateProgram(void);
+extern void glAttachShader(unsigned prog, unsigned shader);
+extern void glBindAttribLocation(unsigned prog, unsigned index, const char *name);
+extern void glLinkProgram(unsigned prog);
+extern void glGetProgramiv(unsigned prog, unsigned pname, int *out);
+extern void glUseProgram(unsigned prog);
+extern int glGetUniformLocation(unsigned prog, const char *name);
+extern int glGetAttribLocation(unsigned prog, const char *name);
+extern void glUniform3f(int loc, float x, float y, float z);
+extern void glUniform1f(int loc, float x);
 extern unsigned int glCreateShader(unsigned int type);
 extern unsigned int glCreateProgram(void);
 
@@ -166,5 +180,70 @@ int gles_depth_probe(void) {
     glDisable(0x0BE2);
     glDepthFunc(0x0203);         /* GL_GREATER: far red must now lose to near blue at centre */
     glDisable(0x0B71);
+    return 0;
+}
+
+/* GLSL shader probe: compile a real vertex shader (gl_Position = vec4(a_position, 0.0, 1.0)) and
+   fragment shader (gl_FragColor = vec4(u_color, 1.0) * 0.5 + vec4(0.0, 0.25, 0.0, 0.0) - ...),
+   link, bind attribute location "a_position" -> 0, set uniforms via glGetUniformLocation, draw a
+   quad and verify the shaded colours via glReadPixels. */
+int gles_shader_probe(void) {
+    EGLDisplay d = eglGetDisplay(0); EGLint maj = 0, min = 0;
+    if (!d || !eglInitialize(d, &maj, &min)) return 1;
+    EGLConfig cfg = 0; EGLint num = 0;
+    if (!eglChooseConfig(d, 0, &cfg, 1, &num) || num != 1) return 2;
+    EGLContext ctx = eglCreateContext(d, cfg, 0, 0);
+    if (!ctx || !eglMakeCurrent(d, 0, 0, ctx)) return 3;
+    glViewport(0, 0, 32, 32);
+    glClearColor(0, 0, 0, 1); glClear(0x4000);
+    const char *vs_src =
+        "#version 100\n"
+        "attribute vec2 a_position;\n"
+        "uniform float u_scale;\n"
+        "void main() {\n"
+        "  gl_Position = vec4(a_position * u_scale, 0.0, 1.0);\n"
+        "}\n";
+    const char *fs_src =
+        "#version 100\n"
+        "precision mediump float;\n"
+        "uniform vec3 u_color;\n"
+        "void main() {\n"
+        "  gl_FragColor = vec4(u_color * 0.5 + vec3(0.0, 0.25, 0.0), 1.0);\n"
+        "}\n";
+    unsigned vs = glCreateShader(0x8B31);
+    glShaderSource(vs, 1, &vs_src, 0); glCompileShader(vs);
+    int ok = 0; glGetShaderiv(vs, 0x8B81, &ok);
+    if (!ok) return 10;
+    unsigned fs = glCreateShader(0x8B30);
+    glShaderSource(fs, 1, &fs_src, 0); glCompileShader(fs);
+    glGetShaderiv(fs, 0x8B81, &ok);
+    if (!ok) return 11;
+    unsigned prog = glCreateProgram();
+    glAttachShader(prog, vs); glAttachShader(prog, fs);
+    glBindAttribLocation(prog, 0, "a_position");
+    glLinkProgram(prog);
+    glGetProgramiv(prog, 0x8B82, &ok);
+    if (!ok) return 12;
+    glUseProgram(prog);
+    int locColor = glGetUniformLocation(prog, "u_color");
+    int locScale = glGetUniformLocation(prog, "u_scale");
+    int locPos = glGetAttribLocation(prog, "a_position");
+    if (locColor < 0 || locScale < 0 || locPos != 0) return 13;
+    glUniform3f(locColor, 0.6f, 0.4f, 1.0f);   /* -> r=0.3 g=0.45 b=0.5 => (77,115,128) */
+    glUniform1f(locScale, 0.5f);               /* quad covers the centre half (px 8..24) */
+    const float quad[6] = { -1,-1,  1,-1,  -1,1 }; /* one big triangle through 3 corners */
+    const float quad2[6] = { 1,-1,  1,1,  -1,1 };
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, 0x1406, 0, 0, quad);
+    glDrawArrays(4, 0, 3);
+    glVertexAttribPointer(0, 2, 0x1406, 0, 0, quad2);
+    glDrawArrays(4, 0, 3);
+    unsigned char px[4];
+    glReadPixels(16, 16, 1, 1, 0x1908, 0x1401, px);
+    if (!(px[0] >= 70 && px[0] <= 84 && px[1] >= 108 && px[1] <= 122 && px[2] >= 121 && px[2] <= 135)) return 20 + (px[0] >> 6) + (px[1] >> 6) * 3 + (px[2] >> 6) * 9;
+    /* outside the scaled quad (corner 2,2) must stay black (clear colour) */
+    glReadPixels(2, 2, 1, 1, 0x1908, 0x1401, px);
+    if (!(px[0] == 0 && px[1] == 0 && px[2] == 0)) return 40 + (px[0] >> 6) + (px[1] >> 6) * 3;
+    glUseProgram(0);
     return 0;
 }
