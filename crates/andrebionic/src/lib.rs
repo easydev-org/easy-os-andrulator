@@ -12,6 +12,8 @@
 
 use andrelf::Resolver;
 
+pub mod gles_real;
+
 /// Host libc's *_chk symbols (x86_64 Linux) used for direct mapping in the host probe; on easyos
 /// these are replaced by bionic-native implementations.
 mod host_strtol {
@@ -2376,6 +2378,12 @@ mod gles_impl {
 }
 #[allow(unused_imports)] use gles_impl as _gles;
 fn register_gles(r: &mut Resolver) {
+    // Real GPU backend (A6 P0): opt in with ANDR_GL_REAL=1; falls back to the software
+    // rasteriser (gles_impl) when libEGL/libGLESv2 or a headless display is unavailable.
+    if std::env::var("ANDR_GL_REAL").is_ok() && gles_real::init() {
+        register_gles_real(r);
+        return;
+    }
     r.add_host("eglChooseConfig", gles_impl::eglChooseConfig as usize);
     r.add_host("eglCreateContext", gles_impl::eglCreateContext as usize);
     r.add_host("eglCreateImageKHR", gles_impl::eglCreateImageKHR as usize);
@@ -2622,3 +2630,80 @@ fn register_libandroid(r: &mut Resolver) {
     unsafe { pthread_self() }
 }
 #[no_mangle] pub extern "C" fn bionic_pthread_setname_np(_thread: usize, _name: *const i8) -> i32 { 0 }
+
+
+fn register_gles_real(r: &mut Resolver) {
+    use gles_real as g;
+    for (n, a) in [
+        ("eglGetDisplay", g::eglGetDisplay as usize),
+        ("eglInitialize", g::eglInitialize as usize),
+        ("eglChooseConfig", g::eglChooseConfig as usize),
+        ("eglCreateContext", g::eglCreateContext as usize),
+        ("eglCreateWindowSurface", g::eglCreateWindowSurface as usize),
+        ("eglCreatePbufferSurface", g::eglCreatePbufferSurface as usize),
+        ("eglMakeCurrent", g::eglMakeCurrent as usize),
+        ("eglSwapBuffers", g::eglSwapBuffers as usize),
+        ("eglDestroyContext", g::eglDestroyContext as usize),
+        ("eglDestroySurface", g::eglDestroySurface as usize),
+        ("eglTerminate", g::eglTerminate as usize),
+        ("eglGetError", g::eglGetError as usize),
+        ("eglQueryString", g::eglQueryString as usize),
+        ("eglQuerySurface", g::eglQuerySurface as usize),
+        ("eglGetCurrentContext", g::eglGetCurrentContext as usize),
+        ("eglGetCurrentDisplay", g::eglGetCurrentDisplay as usize),
+        ("eglGetCurrentSurface", g::eglGetCurrentSurface as usize),
+        ("eglGetProcAddress", g::eglGetProcAddress as usize),
+        ("eglCreateImageKHR", g::eglCreateImageKHR as usize),
+        ("eglDestroyImageKHR", g::eglDestroyImageKHR as usize),
+        ("glGetString", g::glGetString as usize),
+        ("glGetError", g::glGetError as usize),
+        ("glClearColor", g::glClearColor as usize),
+        ("glClear", g::glClear as usize),
+        ("glViewport", g::glViewport as usize),
+        ("glReadPixels", g::glReadPixels as usize),
+        ("glCreateShader", g::glCreateShader as usize),
+        ("glShaderSource", g::glShaderSource as usize),
+        ("glCompileShader", g::glCompileShader as usize),
+        ("glGetShaderiv", g::glGetShaderiv as usize),
+        ("glGetShaderInfoLog", g::glGetShaderInfoLog as usize),
+        ("glCreateProgram", g::glCreateProgram as usize),
+        ("glAttachShader", g::glAttachShader as usize),
+        ("glBindAttribLocation", g::glBindAttribLocation as usize),
+        ("glLinkProgram", g::glLinkProgram as usize),
+        ("glGetProgramiv", g::glGetProgramiv as usize),
+        ("glGetProgramInfoLog", g::glGetProgramInfoLog as usize),
+        ("glUseProgram", g::glUseProgram as usize),
+        ("glGetUniformLocation", g::glGetUniformLocation as usize),
+        ("glGetAttribLocation", g::glGetAttribLocation as usize),
+        ("glUniform1f", g::glUniform1f as usize),
+        ("glUniform1i", g::glUniform1i as usize),
+        ("glUniform2f", g::glUniform2f as usize),
+        ("glUniform3f", g::glUniform3f as usize),
+        ("glUniform4f", g::glUniform4f as usize),
+        ("glUniform1fv", g::glUniform1fv as usize),
+        ("glUniform2fv", g::glUniform2fv as usize),
+        ("glUniform3fv", g::glUniform3fv as usize),
+        ("glUniform4fv", g::glUniform4fv as usize),
+        ("glUniformMatrix4fv", g::glUniformMatrix4fv as usize),
+        ("glVertexAttribPointer", g::glVertexAttribPointer as usize),
+        ("glEnableVertexAttribArray", g::glEnableVertexAttribArray as usize),
+        ("glDisableVertexAttribArray", g::glDisableVertexAttribArray as usize),
+        ("glDrawArrays", g::glDrawArrays as usize),
+        ("glGenTextures", g::glGenTextures as usize),
+        ("glDeleteTextures", g::glDeleteTextures as usize),
+        ("glBindTexture", g::glBindTexture as usize),
+        ("glActiveTexture", g::glActiveTexture as usize),
+        ("glTexImage2D", g::glTexImage2D as usize),
+        ("glTexParameteri", g::glTexParameteri as usize),
+        ("glEnable", g::glEnable as usize),
+        ("glDisable", g::glDisable as usize),
+        ("glDepthFunc", g::glDepthFunc as usize),
+        ("glDepthMask", g::glDepthMask as usize),
+        ("glBlendFunc", g::glBlendFunc as usize),
+        ("glFinish", g::glFinish as usize),
+        ("glFlush", g::glFlush as usize),
+        ("glGetIntegerv", g::glGetIntegerv as usize),
+        ("glScissor", g::glScissor as usize),
+        ("glPixelStorei", g::glPixelStorei as usize),
+    ] { r.add_host(n, a); }
+}

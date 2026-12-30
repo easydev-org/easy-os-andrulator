@@ -219,6 +219,15 @@ A12 签名校验：`tests/modern_android/signing/run.sh`（`apksigner` v2/v3 + `
 `crates/apkrun/src/apksig.rs` 解析 APK Signing Block（ID 0x7109871a v2 / 0xf05368c0 v3）、按 Android 规范计算三区段
 chunked SHA-256（1MiB 分块，ZIP entries+CD+改写 CD offset 的 EOCD）并比对 signer 摘要（`digest_ok=true`），
 1 字节篡改后 `digest_ok=false`；v1（JAR）：解析 `MANIFEST.MF`（条目 SHA-256 `-Digest`，解压 DEFLATE 后比对）+ `.SF`（`SHA-256-Digest-Manifest`）+ PKCS#7 验签，`scheme=v1 entries=4 manifest_ok=true entries_ok=true`，篡改 `entries_ok=false`。
+A6 EGL/GLES 真实 GPU：`tests/modern_android/gles_real/run.sh` → **`A6_GLES_REAL_PASS`**：`ANDR_GL_REAL=1` 时 `andrebionic::gles_real` dlopen
+宿主 `libEGL.so.1` + `libGLESv2.so.2`，`eglGetPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA=0x31DD)` 建立无窗口 EGL 1.5 display +
+64×64 pbuffer + OpenGL ES 3.x context（本机 NVIDIA A800，`GL_RENDERER="NVIDIA A800-SXM4-80GB/PCIe/SSE2"`、`GL_VERSION="OpenGL ES 3.2 NVIDIA 580.126.09"`），
+把 EGL/GLES 入口转发到真实驱动：清屏红 `glReadPixels`→`[255,0,0,255]`、真实 GLSL 着色器（attribute + u_color）画三角→(77,51,128)、深度测试（远红 z=0.9 / 近蓝 z=0.1）中心为蓝。
+`real_probe` 覆盖 eglGetDisplay/eglInitialize/glGetString/glClear/glReadPixels/glCreateShader/glCompileShader/glLinkProgram/glUseProgram/glBindAttribLocation/glGetUniformLocation/glUniform3f/4f/glVertexAttribPointer/glDrawArrays/glEnable/glDepthFunc/glDepthMask。
+软件层（`gles/run.sh`，7 探针）仍作为无 GPU 环境 fallback。
+A6 Vulkan（P1）：`tests/modern_android/vulkan/run.sh` → **`A6_VULKAN_PASS`**：`crates/apkrun/src/vulkan_probe.rs`（`ANDR_VULKAN_PROBE=1`）dlopen `libvulkan.so.1`，
+`vkCreateInstance→vkEnumeratePhysicalDevices（5 设备）→vkCreateDevice+queue→host-visible VkBuffer→vkCmdCopyBuffer→vkWaitForFences→map 读回`，
+`VULKAN_PROBE ok gpu="NVIDIA A800-SXM4-80GB" devices=5 queue_family=0 copy=ok data=deadbeef...`。
 A6 EGL/GLES 软件层：`tests/modern_android/gles/run.sh` → **`A6_GLES_PASS`**（真实导入 EGL 1.4/GLES 符号的 .so 在 `andrebionic::gles_impl` 下 `unresolved=[]`，eglGetDisplay/Initialize/ChooseConfig/CreateContext/MakeCurrent + glGetString/glCreateShader/glCreateProgram 全通；`glClearColor`/`glClear`/`glViewport`/`glReadPixels`（带 x/y 偏移）接 256x256 软件帧缓冲；**软件光栅化**：`glVertexAttribPointer`/`glEnableVertexAttribArray` 记录位置属性、`glUniform4f` 颜色、`glDrawArrays(GL_TRIANGLES)` 用边函数填充三角形到帧缓冲；`egl_probe.c` 的 `gles_draw_probe` 清黑后画红色三角形，`glReadPixels` 验证中心像素 `[255,0,0,255]`、角落保持黑色（`GLES_DRAW_PROBE=0`）。
 **纹理采样 + 深度测试 + 混合**：`glTexImage2D/glBindTexture/glActiveTexture` 建 2×2 RGBA 纹理，属性 2（UV）插值最近邻采样 × uniform 颜色（`gles_tex_probe`：四象限分别红/绿/蓝/白，`GLES_TEX_PROBE=0`）；
 `glDepthFunc/glDepthMask/glClear(DEPTH)` + z 插值深度测试（`gles_depth_probe`：远红近蓝，DEPTH_LESS 下近蓝胜出、角落保持红，`GLES_DEPTH_PROBE=0`）；

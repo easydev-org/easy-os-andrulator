@@ -9,6 +9,7 @@ mod apksig;
 mod harfbuzz;
 mod mediadecode;
 mod videodecode;
+mod vulkan_probe;
 mod jarverify;
 use andrulator::android::{fb_hash, fb_lit, FramebufferHost};
 use andrulator::dex::Dex;
@@ -697,6 +698,12 @@ fn main() {
     if let Ok(bnd) = std::env::var("ANDR_RUN_BINDER") {
         if !bnd.is_empty() {
             std::process::exit(run_binder_child(&args[1], &args[2], &bnd));
+        }
+    }
+    if std::env::var("ANDR_VULKAN_PROBE").is_ok() {
+        match vulkan_probe::run() {
+            Ok(msg) => { println!("VULKAN_PROBE ok {}", msg); std::process::exit(0); }
+            Err(e) => { println!("VULKAN_PROBE fail {}", e); std::process::exit(1); }
         }
     }
     if let Ok(vp) = std::env::var("ANDR_VIDEO_PROBE") {

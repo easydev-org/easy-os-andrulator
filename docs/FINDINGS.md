@@ -2533,3 +2533,30 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
   sampler2D s_tex` (unit 1, 2x2 red/green/blue/white texture) + `varying vec2 v_uv`;
   checks bottom-left (red-dominant) and bottom-right (green-dominant) pixels →
   `GLES_ARRAY_PROBE=0`; gate requires all 7 GLES probes = 0 → `A6_GLES_PASS`.
+
+
+## A6 P0: real GPU backend via EGL/GLES (2026-12-30)
+
+- Host has 5x NVIDIA A800-SXM4-80GB (Vulkan 1.4.312 / driver 580.126.09, EGL 1.5 + GLES 3.2 via
+  `EGL_PLATFORM_SURFACELESS_MESA`); `andrebionic::gles_real` (new module) dlopens `libEGL.so.1` +
+  `libGLESv2.so.2`, creates a surfaceless display + pbuffer surface + ES3 context and forwards ~70
+  EGL/GLES entry points (glGetString/Clear/ClearColor/Viewport/ReadPixels/shaders/programs/uniforms/
+  attribs/DrawArrays/textures/Enable/DepthFunc/DepthMask/BlendFunc/Finish/GetIntegerv/Scissor...).
+  `andrebionic::register` selects the real backend when `ANDR_GL_REAL=1` and init succeeds (software
+  `gles_impl` remains the fallback).
+- Fixed a subtle bug in the first version: `load_api()` returned the Api but `init()` never stored
+  it into the global `API` static, so every `gl*` call saw `api() == None`; now `API = load_api(...)`
+  before use.
+- `tests/modern_android/gles_real/run.sh` → **`A6_GLES_REAL_PASS`** with
+  `GL_RENDERER="NVIDIA A800-SXM4-80GB/PCIe/SSE2"`, `GL_VERSION="OpenGL ES 3.2 NVIDIA 580.126.09"`,
+  clear-red readback [255,0,0,255], shader draw (77,51,128), depth test (near blue wins).
+
+
+## A6 P1: Vulkan headless probe (2026-12-30)
+
+- `crates/apkrun/src/vulkan_probe.rs` (`ANDR_VULKAN_PROBE=1`): dlopen libvulkan.so.1, hand-declared
+  Vulkan 1.0 ABI structs (no headers on host), runs the full headless path (instance, 5 physical
+  devices on the host, device+queue, host-visible coherent VkBuffers, command pool/buffer,
+  vkCmdCopyBuffer, fence, map/readback) → `VULKAN_PROBE ok gpu="NVIDIA A800-SXM4-80GB" devices=5
+  queue_family=0 copy=ok data=deadbeef0102030405060708090a0b0c`.  Gate:
+  tests/modern_android/vulkan/run.sh -> A6_VULKAN_PASS (run_all.sh 25 items).
