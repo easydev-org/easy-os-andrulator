@@ -161,7 +161,11 @@ Remaining: GC + baseline JIT/faster interpreter, Phase 3 native `.so`/Flutter
 decision record, Service/WindowManager process separation, file-backed storage
 on easyos.
 
-## Phase 3 native `.so` / Flutter decision gate (DECIDED 2026-12-23)
+## Phase 3 native `.so` / Flutter decision gate — REVERSED 2026-12-30
+
+> **方向纠正**：本节旧结论（pure-DEX，不支持 native `.so`/JNI/Flutter）已作废。
+> 目标改为“完整 Android 兼容系统”，详见 `docs/ANDROID_COMPAT_SYSTEM_PLAN.md`。
+> 旧决策存档如下。
 
 Supported scope is pure-DEX Android apps (Kotlin/Java compiled with d8) running
 on the Rust DEX VM with our Kotlin `android.*` framework and Rust `java.*`.

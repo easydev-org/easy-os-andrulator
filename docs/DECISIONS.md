@@ -58,6 +58,14 @@ Flutter/Dart APKs always contain `libflutter.so`; they fall under the Phase 3
 decision (a narrow ELF/NDK compatibility layer or porting engines to our
 platform interface).
 
+## D4-correction (2026-12-30): D4 reversed — native code is required
+
+`docs/DECISIONS.md` D4 (“No Linux ABI / no ELF loader / no native `.so`”) is
+reversed. Running standard Android apps requires a real Android ELF loader,
+JNI, bionic ABI and native `.so`/Flutter support; the clean-room rule applies
+to *not reusing AOSP binaries*, not to excluding native code. See
+`docs/ANDROID_COMPAT_SYSTEM_PLAN.md` for the replacement architecture.
+
 ## D5. Verification on easyos only
 
 All integration verification runs on QEMU-booted easyos via KVM, using the
