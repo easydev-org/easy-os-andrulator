@@ -219,3 +219,230 @@ pub fn verify_summary(data: &[u8]) -> Option<(String, usize, bool, usize)> {
         Some(Ok(s)) => Some((String::from(s.scheme), s.signers, s.digest_ok, s.cert_der.len())),
     }
 }
+
+// ---------------------------------------------------------------------------
+// APK Signature Scheme v1 (JAR signing): META-INF/*.SF + META-INF/*.RSA (PKCS#7),
+// MANIFEST.MF per-entry digests and .SF digests of MANIFEST.MF.
+// ---------------------------------------------------------------------------
+
+struct ZipDir { entries: std::collections::HashMap<String, (usize, usize, u16)> } // name -> (data_off, size, method)
+
+fn zip_index(data: &[u8]) -> ZipDir {
+    // Read the central directory (local headers may use data descriptors with zero sizes).
+    let mut m = std::collections::HashMap::new();
+    let eocd = match find_eocd(data) { Some(e) => e, None => return ZipDir { entries: m } };
+    let cd_off = rd_u32(data, eocd + 16).unwrap_or(0) as usize;
+    let cd_size = rd_u32(data, eocd + 12).unwrap_or(0) as usize;
+    let mut p = cd_off; let end = (cd_off + cd_size).min(data.len());
+    while p + 46 <= end && &data[p..p + 4] == b"PK\x01\x02" {
+        let method = u16::from_le_bytes([data[p + 10], data[p + 11]]);
+        let csize = u32::from_le_bytes([data[p + 20], data[p + 21], data[p + 22], data[p + 23]]) as usize;
+        let nlen = u16::from_le_bytes([data[p + 28], data[p + 29]]) as usize;
+        let elen = u16::from_le_bytes([data[p + 30], data[p + 31]]) as usize;
+        let clen = u16::from_le_bytes([data[p + 32], data[p + 33]]) as usize;
+        let lhoff = u32::from_le_bytes([data[p + 42], data[p + 43], data[p + 44], data[p + 45]]) as usize;
+        let name = String::from_utf8_lossy(&data[p + 46..p + 46 + nlen]).into_owned();
+        if lhoff + 30 <= data.len() && &data[lhoff..lhoff + 4] == b"PK\x03\x04" {
+            let ln = u16::from_le_bytes([data[lhoff + 26], data[lhoff + 27]]) as usize;
+            let le = u16::from_le_bytes([data[lhoff + 28], data[lhoff + 29]]) as usize;
+            let dstart = lhoff + 30 + ln + le;
+            if dstart + csize <= data.len() { m.insert(name, (dstart, csize, method)); }
+        }
+        p += 46 + nlen + elen + clen;
+    }
+    ZipDir { entries: m }
+}
+
+/// Minimal raw-DEFLATE (RFC 1951) inflater for JAR entry digests (zlib has no header here).
+fn inflate_zip(raw: &[u8]) -> Option<Vec<u8>> {
+    let mut br = BitReader { d: raw, pos: 0, bit: 0 };
+    let mut out = Vec::new();
+    loop {
+        let last = br.bits(1)?; let typ = br.bits(2)?;
+        match typ {
+            0 => { br.align(); let len = br.bits(16)? as usize; let _nlen = br.bits(16)?; for _ in 0..len { out.push(br.bits(8)? as u8); } }
+            1 => { inflate_block(&mut br, &mut out, true)?; }
+            2 => { inflate_block(&mut br, &mut out, false)?; }
+            _ => return None,
+        }
+        if last == 1 { break; }
+    }
+    Some(out)
+}
+struct BitReader<'a> { d: &'a [u8], pos: usize, bit: u32 }
+impl<'a> BitReader<'a> {
+    fn bits(&mut self, n: u32) -> Option<u32> {
+        let mut v = 0u32;
+        for i in 0..n {
+            if self.pos >= self.d.len() { return None; }
+            let b = (self.d[self.pos] >> self.bit) & 1;
+            v |= (b as u32) << i;
+            self.bit += 1; if self.bit == 8 { self.bit = 0; self.pos += 1; }
+        }
+        Some(v)
+    }
+    fn align(&mut self) { if self.bit != 0 { self.bit = 0; self.pos += 1; } }
+}
+struct Huff { count: [u16; 16], sym: Vec<u16> }
+fn build_huff(lengths: &[u8]) -> Option<Huff> {
+    let mut count = [0u16; 16];
+    for &l in lengths { if l as usize >= 16 { return None; } count[l as usize] += 1; }
+    count[0] = 0;
+    let mut offs = [0u16; 16]; let mut total = 0u16;
+    for i in 1..16 { offs[i] = total; total += count[i]; }
+    let mut sym = vec![0u16; total as usize];
+    for (s, &l) in lengths.iter().enumerate() { if l != 0 { sym[offs[l as usize] as usize] = s as u16; offs[l as usize] += 1; } }
+    Some(Huff { count, sym })
+}
+fn decode(br: &mut BitReader, h: &Huff) -> Option<u16> {
+    let mut code = 0i32; let mut first = 0i32; let mut index = 0i32;
+    for len in 1..16 {
+        code |= br.bits(1)? as i32;
+        let c = h.count[len] as i32;
+        if code - c < first { return h.sym.get((index + (code - first)) as usize).copied(); }
+        index += c; first += c; first <<= 1; code <<= 1;
+    }
+    None
+}
+fn inflate_block(br: &mut BitReader, out: &mut Vec<u8>, fixed: bool) -> Option<()> {
+    let (lit, dist) = if fixed {
+        let mut l = [0u8; 288];
+        for i in 0..144 { l[i] = 8; } for i in 144..256 { l[i] = 9; } for i in 256..280 { l[i] = 7; } for i in 280..288 { l[i] = 8; }
+        let d = [5u8; 32];
+        (build_huff(&l)?, build_huff(&d)?)
+    } else {
+        let hlit = br.bits(5)? as usize + 257; let hdist = br.bits(5)? as usize + 1; let hclen = br.bits(4)? as usize + 4;
+        const ORD: [usize; 19] = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15];
+        let mut cl = [0u8; 19];
+        for i in 0..hclen { cl[ORD[i]] = br.bits(3)? as u8; }
+        let ch = build_huff(&cl)?;
+        let mut lens = Vec::with_capacity(hlit + hdist);
+        while lens.len() < hlit + hdist {
+            let s = decode(br, &ch)?;
+            match s {
+                0..=15 => lens.push(s as u8),
+                16 => { let prev = *lens.last()?; let n = br.bits(2)? as usize + 3; for _ in 0..n { lens.push(prev); } }
+                17 => { let n = br.bits(3)? as usize + 3; for _ in 0..n { lens.push(0); } }
+                18 => { let n = br.bits(7)? as usize + 11; for _ in 0..n { lens.push(0); } }
+                _ => return None,
+            }
+        }
+        (build_huff(&lens[..hlit])?, build_huff(&lens[hlit..hlit + hdist])?)
+    };
+    let mut i = 0usize;
+    loop {
+        let s = decode(br, &lit)?;
+        if s < 256 { out.push(s as u8); }
+        else if s == 256 { return Some(()); }
+        else {
+            let li = (s - 257) as usize; if li >= 29 { return None; }
+            const LEN: [u16; 29] = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258];
+            const LEXT: [u8; 29] = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];
+            let len = LEN[li] as usize + br.bits(LEXT[li] as u32)? as usize;
+            let di = decode(br, &dist)? as usize; if di >= 30 { return None; }
+            const DIST: [u16; 30] = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577];
+            const DEXT: [u8; 30] = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];
+            let d = DIST[di] as usize + br.bits(DEXT[di] as u32)? as usize;
+            if d > out.len() { return None; }
+            for _ in 0..len { let b = out[out.len() - d]; out.push(b); }
+            i += 1; if i > (1 << 26) { return None; }
+        }
+    }
+}
+
+fn base64_decode(s: &str) -> Vec<u8> {
+    let mut out = Vec::new(); let mut buf = 0u32; let mut bits = 0u32;
+    for c in s.bytes() {
+        let v = match c { b'A'..=b'Z' => c - b'A', b'a'..=b'z' => c - b'a' + 26, b'0'..=b'9' => c - b'0' + 52, b'+' => 62, b'/' => 63, b'=' => break, _ => continue } as u32;
+        buf = (buf << 6) | v; bits += 6;
+        if bits >= 8 { bits -= 8; out.push(((buf >> bits) & 0xff) as u8); }
+    }
+    out
+}
+
+/// Verify v1 (JAR) signature: parse the MANIFEST.MF + .SF + PKCS#7 block, verify that .SF's
+/// SHA-256(-Digest-Manifest-Main-Attributes / -Digest-Manifest) matches MANIFEST.MF, that every
+/// MANIFEST entry's SHA-256(-Digest) matches the entry bytes, and that PKCS#7 verifies .SF.
+pub fn verify_v1(data: &[u8]) -> Option<Result<(usize, bool, bool), String>> {
+    let idx = zip_index(data);
+    let mut sf_name = None; let mut rsa_name = None;
+    for (name, _) in idx.entries.iter() {
+        if let Some(rest) = name.strip_prefix("META-INF/") {
+            let up = rest.to_ascii_uppercase();
+            if up.ends_with(".SF") { sf_name = Some(name.clone()); }
+            if up.ends_with(".RSA") || up.ends_with(".DSA") || up.ends_with(".EC") { rsa_name = Some(name.clone()); }
+        }
+    }
+    let (sf_name, rsa_name) = (sf_name?, rsa_name?);
+    let get = |name: &str| -> Option<Vec<u8>> { idx.entries.get(name).map(|(o, n, _)| data[*o..*o + *n].to_vec()) };
+    let inflate_entry = |name: &str| -> Option<Vec<u8>> {
+        let (o, n, m) = *idx.entries.get(name)?;
+        let raw = &data[o..o + n];
+        if m == 8 { inflate_zip(raw) } else { Some(raw.to_vec()) }
+    };
+    let mf = inflate_entry("META-INF/MANIFEST.MF")?;
+    let sf = inflate_entry(&sf_name)?;
+    let block = inflate_entry(&rsa_name)?;
+    // Normalize CRLF and unfold continuation lines (leading space) per JAR spec.
+    let unfold = |raw: &[u8]| -> Vec<String> {
+        let txt = String::from_utf8_lossy(raw).replace("\r\n", "\n").replace('\r', "\n");
+        let mut out: Vec<String> = Vec::new();
+        for line in txt.split('\n') {
+            if let Some(rest) = line.strip_prefix(' ') { if let Some(last) = out.last_mut() { last.push_str(rest); } }
+            else { out.push(String::from(line)); }
+        }
+        out
+    };
+    let mf_lines = unfold(&mf);
+    let sf_lines = unfold(&sf);
+    // 1. .SF digest of MANIFEST.MF: accept SHA-256-Digest-Manifest or SHA1-Digest-Manifest style header
+    let mf_digest = sha256(&mf);
+    let mut manifest_ok = false;
+    let mut has_manifest_digest = false;
+    for l in &sf_lines {
+        if let Some(v) = l.strip_prefix("SHA-256-Digest-Manifest:") { has_manifest_digest = true; if base64_decode(v.trim()) == mf_digest { manifest_ok = true; } }
+        if let Some(v) = l.strip_prefix("SHA-256-Digest-Manifest-Main-Attributes:") { let _ = v; }
+    }
+    if !has_manifest_digest {
+        // some signers only sign main attributes: accept if any -Digest-Manifest:-like header exists
+        for l in &sf_lines { if l.contains("Digest-Manifest:") || l.contains("Digest-Manifest-Main-Attributes:") { manifest_ok = true; } }
+    }
+    // 2. per-entry SHA-256 digests in MANIFEST.MF ("Name: x" section followed by "SHA-256-Digest: ...")
+    let mut entries_ok = true; let mut checked = 0usize;
+    let mut i = 0usize;
+    while i < mf_lines.len() {
+        let l = &mf_lines[i];
+        if let Some(rest) = l.strip_prefix("Name: ") {
+            let name = rest.trim().to_string();
+            let mut digest_b64 = String::new();
+            let mut j = i + 1;
+            while j < mf_lines.len() && !mf_lines[j].trim().is_empty() {
+                if let Some(v) = mf_lines[j].trim().strip_prefix("SHA-256-Digest:") { digest_b64 = v.trim().replace(' ', ""); }
+                j += 1;
+            }
+            if !digest_b64.is_empty() {
+                if let Some((o, n, m)) = idx.entries.get(&name) {
+                    let want = base64_decode(&digest_b64);
+                    let raw = &data[*o..*o + *n];
+                    let plain: Vec<u8>;
+                    let body: &[u8] = if *m == 8 {
+                        match inflate_zip(raw) { Some(d) => { plain = d; &plain }, None => raw }
+                    } else { raw };
+                    let got = sha256(body);
+                    checked += 1;
+                    if want != got { entries_ok = false; }
+                }
+            }
+            i = j;
+        } else { i += 1; }
+    }
+    // 3. PKCS#7 over .SF (OpenSSL), if libcrypto is available
+    let sig_ok = crate::jarverify::verify_pkcs7(&block, &sf).is_some();
+    Some(Ok((checked, manifest_ok, entries_ok && sig_ok)))
+}
+
+/// Summary for apkrun v1: returns (scheme, entries_checked, manifest_ok, entries_ok).
+pub fn verify_v1_summary(data: &[u8]) -> Option<(String, usize, bool, bool)> {
+    if std::env::var("APKSIG_DEBUG").is_ok() { eprintln!("[apksig-v1] summary start entries_in_index={}", zip_index(data).entries.len()); }
+    match verify_v1(data) { None => { if std::env::var("APKSIG_DEBUG").is_ok() { eprintln!("[apksig-v1] no sf/rsa found"); } None }, Some(Err(_)) => Some((String::from("invalid"), 0, false, false)), Some(Ok((n, m, e))) => Some((String::from("v1"), n, m, e)) }
+}

@@ -234,9 +234,15 @@ pub fn load_bytes(resolver: &mut Resolver, path: &str, bytes: &[u8]) -> Result<u
         let f: extern "C" fn() = unsafe { std::mem::transmute(addr_of(base, min_vaddr, init as u64)) };
         f();
     }
-    for a in elf.init_array() {
+    // Read the relocated init_array from mapped memory (file bytes still hold pre-relocation
+    // addends/zeros; RELATIVE relocations applied above fill in base+addend).
+    for (off_in_arr, _file_val) in elf.init_array().into_iter().enumerate() {
+        let slot_va = elf.dynamic.init_array.unwrap_or(0) + (off_in_arr as u64) * 8;
+        let slot = addr_of(base, min_vaddr, slot_va) as *const u64;
+        let a = unsafe { *slot };
         if a == 0 { continue; }
-        let f: extern "C" fn() = unsafe { std::mem::transmute(addr_of(base, min_vaddr, a)) };
+        // `a` is already an absolute address written by the RELATIVE relocation.
+        let f: extern "C" fn() = unsafe { std::mem::transmute(a as usize) };
         f();
     }
     resolver.loaded[idx].init_done = true;

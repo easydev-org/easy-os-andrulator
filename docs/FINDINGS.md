@@ -2193,3 +2193,14 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
 - `tests/modern_android/a10_media/run.sh` → **`A10_MEDIA_BACKEND_PASS`**: AudioTrack minBuf=3528, two
   4410-short writes, head=4410, state INITIALIZED, pause/stop/release; AudioRecord 2×160 silent reads;
   MediaPlayer state machine.  Real device audio output/FFmpeg decode remain follow-up.
+
+
+## A12 v1 (JAR) APK signature verification (2026-12-30)
+
+- `apksig::verify_v1` handles APKs signed only with the JAR scheme (v1, `jarsigner`): reads zip via
+  central directory (jarsigner uses DEFLATE + data descriptors), parses `META-INF/MANIFEST.MF`
+  (per-entry `SHA-256-Digest`, inflating compressed entries), `.SF` (`SHA-256-Digest-Manifest`
+  matching MANIFEST.MF), and verifies the PKCS#7 block over `.SF` via OpenSSL.
+- `tests/modern_android/signing/run.sh` now also signs with `jarsigner -sigalg SHA256withRSA`:
+  `v1: APKSIG scheme=v1 entries=4 manifest_ok=true entries_ok=true`; tampering `classes.dex` gives
+  `entries_ok=false` → `A12_SIGNING_PASS`.

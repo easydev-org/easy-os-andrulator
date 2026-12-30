@@ -209,10 +209,10 @@ BitmapFactory 4x2 PNG 解码像素/bounds、Canvas、MediaPlayer 状态机、14/
 A11 Flutter/RN：新增 `tests/modern_android/a11/run.sh`（真实 Flutter 应用 LocalSend v1.19.1 android-x64，按需下载）→ **`A11_FLUTTER_LOAD_PASS`**：
 `libflutter.so`（485 个 import：EGL/GLES 126 + libandroid/looper/asset/window + bionic 扩展 + libc++）在 `andrelf` 下 `ANDRELF_LOADED unresolved=[]`，
 apkrun 的 `System.loadLibrary("flutter")` 真实加载并进入 `FlutterJNI` 的 `RegisterNatives`（37 natives）；完整 Dart VM/Impeller 渲染列为后续。
-A12 签名校验：`tests/modern_android/signing/run.sh`（`apksigner` 生成的 v2 签名 APK）→ **`A12_SIGNING_PASS`**：
+A12 签名校验：`tests/modern_android/signing/run.sh`（`apksigner` v2/v3 + `jarsigner` v1）→ **`A12_SIGNING_PASS`**：
 `crates/apkrun/src/apksig.rs` 解析 APK Signing Block（ID 0x7109871a v2 / 0xf05368c0 v3）、按 Android 规范计算三区段
 chunked SHA-256（1MiB 分块，ZIP entries+CD+改写 CD offset 的 EOCD）并比对 signer 摘要（`digest_ok=true`），
-1 字节篡改后 `digest_ok=false`；APK 内容篡改在安装/校验期被拒（`ANDR_APKSIG=1` 输出 APKSIG 行）。
+1 字节篡改后 `digest_ok=false`；v1（JAR）：解析 `MANIFEST.MF`（条目 SHA-256 `-Digest`，解压 DEFLATE 后比对）+ `.SF`（`SHA-256-Digest-Manifest`）+ PKCS#7 验签，`scheme=v1 entries=4 manifest_ok=true entries_ok=true`，篡改 `entries_ok=false`。
 A6 EGL/GLES 软件层：`tests/modern_android/gles/run.sh` → **`A6_GLES_PASS`**（真实导入 EGL 1.4/GLES 符号的 .so 在 `andrebionic::gles_impl` 下 `unresolved=[]`，eglGetDisplay/Initialize/ChooseConfig/CreateContext/MakeCurrent + glGetString/glClearColor/glClear/glCreateShader/glCreateProgram 全通，像素级 GL 渲染仍为软件 no-op）。
 A3-2 多应用/服务语义：`tests/modern_android/a3_services/run.sh` → **`A3_MULTI_APP_SERVICES_PASS`**（phase9 两 APK 跨应用 startActivity、per-app prefs/notifications；phase14 跨进程 startService 调度 `app.alpha -> app.beta WorkerService`）。
 A12 split APK：`tests/modern_android/split/run.sh` → **`A12_SPLIT_PASS`**（`ANDR_SPLIT_APK=<config split>` 时 `apkrun` 把 base + split 合并为内存 APK：split 的 `classesN.dex` 改名为 `splitN.dex`、其余 res/assets/libs 合入；合并后应用照常启动渲染，`split: base=... split=... entries=N`）。

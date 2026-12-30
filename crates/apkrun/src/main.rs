@@ -450,9 +450,12 @@ fn main() {
     println!("apk entries: {:?}", apk.entries.iter().map(|e| e.name.clone()).collect::<Vec<_>>());
     if std::env::var("ANDR_APKSIG").is_ok() {
         match apksig::verify(&apk_data) {
-            None => println!("APKSIG unsigned"),
-            Some(Err(e)) => println!("APKSIG invalid: {}", e),
             Some(Ok(s)) => println!("APKSIG scheme={} signers={} digest_ok={} certs={}", s.scheme, s.signers, s.digest_ok, s.cert_der.len()),
+            Some(Err(e)) => println!("APKSIG invalid: {}", e),
+            None => match apksig::verify_v1_summary(&apk_data) {
+                None => println!("APKSIG unsigned"),
+                Some((_, n, m, e)) => println!("APKSIG scheme=v1 entries={} manifest_ok={} entries_ok={}", n, m, e),
+            },
         }
     }
 

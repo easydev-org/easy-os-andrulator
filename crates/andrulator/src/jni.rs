@@ -809,6 +809,11 @@ fill_unimpl!(t;
         set!(229, jni_new_direct_byte_buffer);
         set!(230, jni_get_direct_buffer_address);
         set!(231, jni_get_direct_buffer_capacity);
+        set!(226, jni_new_weak_global_ref);
+        set!(227, jni_delete_weak_global_ref);
+        set!(229, jni_new_direct_byte_buffer);
+        set!(230, jni_get_direct_buffer_address);
+        set!(231, jni_get_direct_buffer_capacity);
         set!(JNI_REGISTERNATIVES, jni_register_natives);
         set!(JNI_UNREGISTERNATIVES, jni_unregister_natives);
         set!(JNI_MONITORENTER, jni_monitor_enter);
@@ -1110,6 +1115,7 @@ macro_rules! variadic_call {
             let r = to_ref(obj);
             let key = CStr::from_ptr(mid as *const i8).to_string_lossy().into_owned();
             let regs = [a1, a2, a3, a4, a5, a6];
+            jni_trace(&format!("[jni] Call* {} regs0={:x}", key, a1));
             let v = with_vm(|vm| call_variadic_vm(vm, r, &key, &regs)).unwrap_or(Val::Int(0));
             let f: fn(Val) -> $ret = $conv;
             f(v)
@@ -1174,6 +1180,7 @@ unsafe extern "C" fn jni_set_int_field(_env: *mut *const JniNativeInterface, obj
 }
 unsafe extern "C" fn jni_get_object_field(_env: *mut *const JniNativeInterface, obj: *mut u8, fid: *mut u8) -> *mut u8 {
     let r = to_ref(obj);
+    { let n = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned(); jni_trace(&format!("[jni] GetObjectField obj={:#x} {}", r, n)); }
     let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
     with_vm(|vm| match vm.get_instance_field(r, &name) { Ok(v) => to_obj(v.as_ref()), Err(_) => core::ptr::null_mut() }).unwrap_or(core::ptr::null_mut())
 }
@@ -1225,6 +1232,7 @@ unsafe extern "C" fn jni_set_double_field(_env: *mut *const JniNativeInterface, 
 }
 unsafe extern "C" fn jni_get_static_object_field(_env: *mut *const JniNativeInterface, clazz: *mut u8, fid: *mut u8) -> *mut u8 {
     let c = to_ref(clazz);
+    { let n = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned(); jni_trace(&format!("[jni] GetStaticObjectField clazz={:#x} {}", c, n)); }
     let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
     with_vm(|vm| {
         let desc = vm.class_obj_desc(c).unwrap_or_default();
@@ -1233,6 +1241,7 @@ unsafe extern "C" fn jni_get_static_object_field(_env: *mut *const JniNativeInte
 }
 unsafe extern "C" fn jni_set_static_object_field(_env: *mut *const JniNativeInterface, clazz: *mut u8, fid: *mut u8, v: *mut u8) {
     let c = to_ref(clazz);
+    { let n = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned(); jni_trace(&format!("[jni] SetStaticObjectField clazz={:#x} {} v={:#x}", c, n, v as usize)); }
     let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
     with_vm(|vm| { let desc = vm.class_obj_desc(c).unwrap_or_default(); let _ = vm.set_static_field(&desc, &name, Val::Ref(to_ref(v))); });
 }
@@ -1262,13 +1271,16 @@ unsafe extern "C" fn jni_get_static_method_id(_env: *mut *const JniNativeInterfa
     jni_get_method_id(_env, clazz, name, sig)
 }
 unsafe extern "C" fn jni_get_static_field_id(_env: *mut *const JniNativeInterface, _clazz: *mut u8, name: *const i8, _sig: *const i8) -> *mut u8 {
-    jni_trace("jni_get_static_field_id");
     let n = if name.is_null() { String::new() } else { CStr::from_ptr(name).to_string_lossy().into_owned() };
+    let c = to_ref(_clazz);
+    let cdesc = with_vm(|vm| vm.class_obj_desc(c)).flatten().unwrap_or_default();
+    jni_trace(&format!("[jni] GetStaticFieldID {}.{}", cdesc, n));
     intern_key(&n) as *mut u8
 }
 
 unsafe extern "C" fn jni_new_string_utf(_env: *mut *const JniNativeInterface, s: *const i8) -> *mut u8 {
-    jni_trace("jni_new_string_utf");
+    let dbg_s = if s.is_null() { String::new() } else { CStr::from_ptr(s).to_string_lossy().into_owned() };
+    jni_trace(&format!("jni_new_string_utf({:?})", dbg_s));
     let txt = if s.is_null() { String::new() } else { CStr::from_ptr(s).to_string_lossy().into_owned() };
     with_vm(|vm| to_obj(vm.alloc_string(&txt))).unwrap_or(core::ptr::null_mut())
 }
@@ -1422,6 +1434,9 @@ unsafe extern "C" fn jni_unregister_natives(_env: *mut *const JniNativeInterface
     0
 }
 
+unsafe extern "C" fn jni_new_weak_global_ref(_env: *mut *const JniNativeInterface, obj: *mut u8) -> *mut u8 { obj }
+unsafe extern "C" fn jni_delete_weak_global_ref(_env: *mut *const JniNativeInterface, _obj: *mut u8) { }
+
 unsafe extern "C" fn jni_monitor_enter(_env: *mut *const JniNativeInterface, _obj: *mut u8) -> i32 { 0 }
 unsafe extern "C" fn jni_monitor_exit(_env: *mut *const JniNativeInterface, _obj: *mut u8) -> i32 { 0 }
 unsafe extern "C" fn jni_get_java_vm(_env: *mut *const JniNativeInterface, vm_out: *mut *mut JavaVmHandle) -> i32 {
@@ -1519,6 +1534,7 @@ pub fn call_jni(vm: &mut Vm, owner: &str, key: &str, addr: usize, args: &[Val]) 
     let _ = &env;
     let prev = set_vm_ptr(vm);
     set_pending_exc(0);
+    with_vm(|vm| vm.debug_log(&format!("[jni] ENTER {}.{} addr={:#x}", owner, key, addr)));
     let out = f(regs[0], regs[1], regs[2], regs[3], regs[4], regs[5]);
     restore_vm_ptr(prev);
     if let Some(exc) = take_pending_exc() { return Err(VmError::Throw(exc)); }

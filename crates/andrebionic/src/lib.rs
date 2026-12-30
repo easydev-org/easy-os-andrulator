@@ -138,7 +138,7 @@ pub fn register(r: &mut Resolver) {
     // pthread (host-backed; easyos backend swaps these for real TCB threads)
     r.add_host("pthread_create", bionic_pthread_create as usize);
     r.add_host("pthread_join", bionic_pthread_join as usize);
-    r.add_host("pthread_self", bionic_pthread_self as usize);
+    r.add_host("pthread_self", bionic_pthread_self_real as usize);
     r.add_host("pthread_mutex_init", bionic_mutex_init as usize);
     r.add_host("pthread_mutex_lock", bionic_mutex_lock as usize);
     r.add_host("pthread_mutex_unlock", bionic_mutex_unlock as usize);
@@ -442,7 +442,7 @@ pub fn register(r: &mut Resolver) {
     r.add_host("pthread_detach", host_ndk::pthread_detach as usize);
     r.add_host("pthread_getattr_np", host_ndk::pthread_getattr_np as usize);
     r.add_host("pthread_getschedparam", host_ndk::pthread_getschedparam as usize);
-    r.add_host("pthread_setname_np", host_ndk::pthread_setname_np as usize);
+    r.add_host("pthread_setname_np", bionic_pthread_setname_np as usize);
     r.add_host("sched_setaffinity", host_ndk::sched_setaffinity as usize);
     r.add_host("prctl", host_ndk::prctl as usize);
     r.add_host("close_range", bionic_ret0 as usize);
@@ -622,6 +622,9 @@ pub fn register(r: &mut Resolver) {
     r.add_host("__system_property_find", bionic_ret0 as usize);
     register_gles(r);
     register_libandroid(r);
+    r.add_host("eventfd_read", bionic_eventfd_read as usize);
+    r.add_host("eventfd_write", bionic_eventfd_write as usize);
+    r.add_host("ANativeWindow_setBuffersGeometry", bionic_anw_set_buffers_geometry as usize);
     r.add_host("syscall", bionic_syscall as usize);
     r.add_host("gettid", bionic_gettid as usize);
     r.add_host("getpid", bionic_getpid as usize);
@@ -1413,3 +1416,19 @@ fn register_libandroid(r: &mut Resolver) {
         ("__cmsg_nxthdr", libandroid_min::__cmsg_nxthdr as usize),
     ] { r.add_host(n, a); }
 }
+
+
+/// Android NDK `eventfd_read(fd, value)` / `eventfd_write(fd, value)`.
+#[no_mangle] pub extern "C" fn bionic_eventfd_read(_fd: i32, value: *mut u64) -> i32 { if !value.is_null() { unsafe { *value = 0; } } 0 }
+#[no_mangle] pub extern "C" fn bionic_eventfd_write(_fd: i32, _value: u64) -> i32 { 0 }
+
+#[no_mangle] pub extern "C" fn bionic_anw_set_buffers_geometry(_w: *mut u8, _width: i32, _height: i32, _format: i32) -> i32 { 0 }
+
+
+/// Real glibc pthread_self() (Flutter/Dart pass this to glibc pthread_* APIs, so a fake TID
+/// breaks them; bionic_pthread_self() remains the internal VM id for Java Thread).
+#[no_mangle] pub extern "C" fn bionic_pthread_self_real() -> usize {
+    extern "C" { fn pthread_self() -> usize; }
+    unsafe { pthread_self() }
+}
+#[no_mangle] pub extern "C" fn bionic_pthread_setname_np(_thread: usize, _name: *const i8) -> i32 { 0 }
