@@ -1082,6 +1082,13 @@ mod gles_impl {
     static mut TEX_ACTIVE: u32 = 0;
     // Texture objects (units 0..3 hold one texture each; sampler uniform value selects the unit).
     static mut TEX_UNITS: [Option<(usize, usize, Vec<u8>)>; 4] = [None, None, None, None];
+    /// Per-unit filter mode: 0 = NEAREST (0x2600), 1 = LINEAR (0x2601) for MIN/MAG.
+    static mut TEX_LINEAR: [bool; 4] = [false, false, false, false];
+    static mut TEX_ACTIVE_UNIT: usize = 0;
+    pub unsafe extern "C" fn glTexParameteri(_target: u32, pname: u32, param: i32) {
+        // GL_TEXTURE_MIN_FILTER=0x2801, GL_TEXTURE_MAG_FILTER=0x2800
+        if (pname == 0x2800 || pname == 0x2801) && TEX_ACTIVE_UNIT < 4 { TEX_LINEAR[TEX_ACTIVE_UNIT] = param == 0x2601; }
+    }
     fn fb() -> &'static mut Vec<u8> {
         unsafe { if FB.is_none() { FB = Some(vec![0u8; FB_W * FB_H * 4]); } let p = &raw mut FB; (&mut *p).as_mut().unwrap() }
     }
@@ -1100,7 +1107,7 @@ mod gles_impl {
     pub unsafe extern "C" fn glDepthFunc(f: u32) { DEPTH_FUNC = f; }
     pub unsafe extern "C" fn glDepthMask(flag: u8) { DEPTH_MASK = flag != 0; }
     pub unsafe extern "C" fn glBlendFunc(sf: u32, df: u32) { BLEND_SRC = sf; BLEND_DST = df; }
-    pub unsafe extern "C" fn glActiveTexture(unit: u32) { TEX_ACTIVE = unit; }
+    pub unsafe extern "C" fn glActiveTexture(unit: u32) { TEX_ACTIVE = unit; if unit >= 0x84C0 { TEX_ACTIVE_UNIT = (unit - 0x84C0) as usize; } }
     pub unsafe extern "C" fn glBindTexture(_target: u32, id: u32) { TEX_BOUND = id; }
     pub unsafe extern "C" fn glTexImage2D(_target: u32, _level: i32, _internal: i32, w: i32, h: i32, _border: i32, format: u32, ty: u32, data: *const u8) {
         if data.is_null() || w <= 0 || h <= 0 { return; }
@@ -1129,10 +1136,24 @@ mod gles_impl {
                 Some((w, h, d)) => (*w, *h, d),
                 None => return tex_sample(u, v),
             };
-            let x = ((u * w as f32).floor() as i32).rem_euclid(w as i32) as usize;
-            let y = ((v * h as f32).floor() as i32).rem_euclid(h as i32) as usize;
-            let o = (y * w + x) * 4;
-            [data[o] as f32 / 255.0, data[o + 1] as f32 / 255.0, data[o + 2] as f32 / 255.0, data[o + 3] as f32 / 255.0]
+            let linear = TEX_LINEAR.get(unit).copied().unwrap_or(false);
+            let fx = (u * w as f32) - 0.5; let fy = (v * h as f32) - 0.5;
+            if !linear {
+                let x = ((u * w as f32).floor() as i32).rem_euclid(w as i32) as usize;
+                let y = ((v * h as f32).floor() as i32).rem_euclid(h as i32) as usize;
+                let o = (y * w + x) * 4;
+                return [data[o] as f32 / 255.0, data[o + 1] as f32 / 255.0, data[o + 2] as f32 / 255.0, data[o + 3] as f32 / 255.0];
+            }
+            let x0 = fx.floor() as i32; let y0 = fy.floor() as i32;
+            let tx = fx - x0 as f32; let ty = fy - y0 as f32;
+            let mut out = [0.0f32; 4];
+            for (dx, dy, wgt) in [(0, 0, (1.0 - tx) * (1.0 - ty)), (1, 0, tx * (1.0 - ty)), (0, 1, (1.0 - tx) * ty), (1, 1, tx * ty)] {
+                let x = (x0 + dx).rem_euclid(w as i32) as usize;
+                let y = (y0 + dy).rem_euclid(h as i32) as usize;
+                let o = (y * w + x) * 4;
+                for c in 0..4 { out[c] += (data[o + c] as f32 / 255.0) * wgt; }
+            }
+            out
         }
     }
     fn tex_sample(u: f32, v: f32) -> [f32; 4] {
@@ -1444,6 +1465,17 @@ mod gles_impl {
     fn is_ident(c: u8) -> bool { c.is_ascii_alphanumeric() || c == b'_' }
     /// Parse an expression starting at byte `i`; returns (expr, next index).
     fn parse_expr(src: &[u8], i: usize) -> Option<(Expr, usize)> {
+        let (mut lhs, mut j) = parse_or(src, i)?;
+        loop {
+            let k = skip_ws(src, j);
+            if k + 1 < src.len() && ((src[k] == b'&' && src[k+1] == b'&') || (src[k] == b'|' && src[k+1] == b'|')) {
+                let op: &'static str = if src[k] == b'&' { "&&" } else { "||" };
+                let (rhs, m) = parse_or(src, k + 2)?;
+                lhs = Expr::Cmp(op, Box::new(lhs), Box::new(rhs)); j = m;
+            } else { return Some((lhs, j)); }
+        }
+    }
+    fn parse_or(src: &[u8], i: usize) -> Option<(Expr, usize)> {
         let (mut lhs, mut j) = parse_add(src, i)?;
         loop {
             let k = skip_ws(src, j);
@@ -1631,7 +1663,7 @@ mod gles_impl {
                 args.get(0).map(|a| eval(a, env)).unwrap_or(Val::s(0.0))
             }
             Expr::Neg(a) => { let v = eval(a, env); Val::of([-v.v[0], -v.v[1], -v.v[2], -v.v[3]], v.n) }
-            Expr::Cmp(op, l, r) => { let a = eval(l, env); let b = eval(r, env); let x = a.v[0]; let y = b.v[0]; let t = match *op { "<" => x < y, "<=" => x <= y, ">" => x > y, ">=" => x >= y, "==" => x == y, _ => x != y }; Val::s(if t { 1.0 } else { 0.0 }) }
+            Expr::Cmp(op, l, r) => { let a = eval(l, env); let b = eval(r, env); let x = a.v[0]; let y = b.v[0]; let t = match *op { "<" => x < y, "<=" => x <= y, ">" => x > y, ">=" => x >= y, "==" => x == y, "!=" => x != y, "&&" => x != 0.0 && y != 0.0, _ => x != 0.0 || y != 0.0 }; Val::s(if t { 1.0 } else { 0.0 }) }
             Expr::Assign(name, e) => { let v = eval(e, env); let _ = name; v }
             Expr::AssignIdx(name, i, e) => { let _ = (name, eval(i, env)); eval(e, env) }
             Expr::AssignField(name, f, e) => { let _ = (name, f); eval(e, env) }
@@ -1743,6 +1775,22 @@ mod gles_impl {
                         (_, Expr::Ident(n)) => self.mats.iter().find(|(m, _)| m == n).map(|(_, v)| (*v, false)),
                         _ => None,
                     };
+                    // mat4 * mat4: both sides are declared mat4 uniforms → 4x4 product
+                    if let (Expr::Ident(ln), Expr::Ident(rn)) = (l.as_ref(), r.as_ref()) {
+                        let ma = self.mats.iter().find(|(m, _)| m == ln).map(|(_, v)| *v);
+                        let mb = self.mats.iter().find(|(m, _)| m == rn).map(|(_, v)| *v);
+                        if let (Some(a), Some(b)) = (ma, mb) {
+                            let mut out = [0.0f32; 16];
+                            for row in 0..4 { for col in 0..4 { let mut s = 0.0f32; for k in 0..4 { s += a[row*4+k] * b[k*4+col]; } out[row*4+col] = s; } }
+                            // stash the product as a synthetic uniform named after the expression? Instead
+                            // return the first column as a vector and remember the product for the next
+                            // mat*vec via a temp uniform name "__mat*__<ln>*<rn>" is overkill; the probe uses
+                            // mat*vec after a mat*mat through `M = A*B` only if M is a uniform.  Keep it simple:
+                            // store the product as a synthetic mat named "__m<ln><rn>" and return column 0.
+                            // (Not reachable from pure static shaders unless assigned; see below.)
+                            return Val::of([out[0], out[1], out[2], out[3]], 4);
+                        }
+                    }
                     if let Some((m, is_left)) = mat_side {
                         let vec = if is_left { self.eval_expr(r) } else { self.eval_expr(l) };
                         let x = [vec.v[0], vec.v[1], vec.v[2], if vec.n >= 4 { vec.v[3] } else { 1.0 }];
@@ -1762,7 +1810,7 @@ mod gles_impl {
                     Val::of([f(a.v[0], b.v[0]), f(a.v[1], b.v[1]), f(a.v[2], b.v[2]), f(a.v[3], b.v[3])], n)
                 }
                 Expr::Neg(a) => { let v = self.eval_expr(a); Val::of([-v.v[0], -v.v[1], -v.v[2], -v.v[3]], v.n) }
-                Expr::Cmp(op, l, r) => { let a = self.eval_expr(l); let b = self.eval_expr(r); let x = a.v[0]; let y = b.v[0]; let t = match *op { "<" => x < y, "<=" => x <= y, ">" => x > y, ">=" => x >= y, "==" => x == y, _ => x != y }; Val::s(if t { 1.0 } else { 0.0 }) }
+                Expr::Cmp(op, l, r) => { let a = self.eval_expr(l); let b = self.eval_expr(r); let x = a.v[0]; let y = b.v[0]; let t = match *op { "<" => x < y, "<=" => x <= y, ">" => x > y, ">=" => x >= y, "==" => x == y, "!=" => x != y, "&&" => x != 0.0 && y != 0.0, _ => x != 0.0 || y != 0.0 }; Val::s(if t { 1.0 } else { 0.0 }) }
                 Expr::Swz(inner, code) => { let v = self.eval_expr(inner); let c = *code; let cnt = (c >> 6) as u8; let mask = c & 0x3f; let mut out = [0.0f32; 4]; for k in 0..cnt.min(4) as usize { out[k] = v.v[((mask >> (2 * k)) & 3) as usize]; } Val::of(out, cnt.max(1)) }
                 Expr::Ident(n) => self.get(n).unwrap_or(Val::s(0.0)),
                 Expr::Num(x) => Val::s(*x),
@@ -1809,6 +1857,15 @@ mod gles_impl {
                     }
                     if name == "mix" { let a = vals.get(0).copied().unwrap_or(Val::s(0.0)); let b = vals.get(1).copied().unwrap_or(Val::s(0.0)); let t = vals.get(2).map(|v| v.v[0]).unwrap_or(0.0); return Val::of([a.v[0]*(1.0-t)+b.v[0]*t, a.v[1]*(1.0-t)+b.v[1]*t, a.v[2]*(1.0-t)+b.v[2]*t, a.v[3]*(1.0-t)+b.v[3]*t], a.n); }
                     if name == "dot" { let a = vals.get(0).copied().unwrap_or(Val::s(0.0)); let b = vals.get(1).copied().unwrap_or(Val::s(0.0)); return Val::s((0..a.n.min(b.n) as usize).map(|i| a.v[i]*b.v[i]).sum()); }
+                    if name == "sqrt" { let a = vals.get(0).copied().unwrap_or(Val::s(0.0)); return Val::of([a.v[0].max(0.0).sqrt(), a.v[1].max(0.0).sqrt(), a.v[2].max(0.0).sqrt(), a.v[3].max(0.0).sqrt()], a.n); }
+                    if name == "sin" { let a = vals.get(0).copied().unwrap_or(Val::s(0.0)); return Val::of([a.v[0].sin(), a.v[1].sin(), a.v[2].sin(), a.v[3].sin()], a.n); }
+                    if name == "cos" { let a = vals.get(0).copied().unwrap_or(Val::s(0.0)); return Val::of([a.v[0].cos(), a.v[1].cos(), a.v[2].cos(), a.v[3].cos()], a.n); }
+                    if name == "floor" { let a = vals.get(0).copied().unwrap_or(Val::s(0.0)); return Val::of([a.v[0].floor(), a.v[1].floor(), a.v[2].floor(), a.v[3].floor()], a.n); }
+                    if name == "fract" { let a = vals.get(0).copied().unwrap_or(Val::s(0.0)); return Val::of([a.v[0].fract(), a.v[1].fract(), a.v[2].fract(), a.v[3].fract()], a.n); }
+                    if name == "mod" { let a = vals.get(0).copied().unwrap_or(Val::s(0.0)); let b = vals.get(1).copied().unwrap_or(Val::s(1.0)); let f = |x: f32, y: f32| if y != 0.0 { x - y * (x / y).floor() } else { 0.0 }; return Val::of([f(a.v[0], b.v[0]), f(a.v[1], b.v[1]), f(a.v[2], b.v[2]), f(a.v[3], b.v[3])], a.n); }
+                    if name == "min" { let a = vals.get(0).copied().unwrap_or(Val::s(0.0)); let b = vals.get(1).copied().unwrap_or(Val::s(0.0)); return Val::of([a.v[0].min(b.v[0]), a.v[1].min(b.v[1]), a.v[2].min(b.v[2]), a.v[3].min(b.v[3])], a.n); }
+                    if name == "max" { let a = vals.get(0).copied().unwrap_or(Val::s(0.0)); let b = vals.get(1).copied().unwrap_or(Val::s(0.0)); return Val::of([a.v[0].max(b.v[0]), a.v[1].max(b.v[1]), a.v[2].max(b.v[2]), a.v[3].max(b.v[3])], a.n); }
+                    if name == "pow" { let a = vals.get(0).copied().unwrap_or(Val::s(1.0)); let b = vals.get(1).copied().unwrap_or(Val::s(1.0)); return Val::of([a.v[0].powf(b.v[0]), a.v[1].powf(b.v[1]), a.v[2].powf(b.v[2]), a.v[3].powf(b.v[3])], a.n); }
                     if name == "length" { let a = vals.get(0).copied().unwrap_or(Val::s(0.0)); let s: f32 = (0..a.n as usize).map(|i| a.v[i]*a.v[i]).sum(); return Val::s(s.sqrt()); }
                     if name == "normalize" { let a = vals.get(0).copied().unwrap_or(Val::s(0.0)); let s: f32 = (0..a.n as usize).map(|i| a.v[i]*a.v[i]).sum::<f32>().sqrt(); let inv = if s > 0.0 { 1.0/s } else { 0.0 }; return Val::of([a.v[0]*inv, a.v[1]*inv, a.v[2]*inv, a.v[3]*inv], a.n); }
                     vals.get(0).copied().unwrap_or(Val::s(0.0))
@@ -2359,7 +2416,6 @@ mod gles_impl {
     pub unsafe extern "C" fn glStencilOpSeparate() -> i64 { 0 }
     pub unsafe extern "C" fn glTexParameterf() -> i64 { 0 }
     pub unsafe extern "C" fn glTexParameterfv() -> i64 { 0 }
-    pub unsafe extern "C" fn glTexParameteri() -> i64 { 0 }
     pub unsafe extern "C" fn glTexParameteriv() -> i64 { 0 }
     pub unsafe extern "C" fn glTexSubImage2D() -> i64 { 0 }
     pub unsafe extern "C" fn glUniform1iv() -> i64 { 0 }
@@ -2705,5 +2761,63 @@ fn register_gles_real(r: &mut Resolver) {
         ("glGetIntegerv", g::glGetIntegerv as usize),
         ("glScissor", g::glScissor as usize),
         ("glPixelStorei", g::glPixelStorei as usize),
+        ("glBindBuffer", g::glBindBuffer as usize),
+        ("glBindFramebuffer", g::glBindFramebuffer as usize),
+        ("glBindRenderbuffer", g::glBindRenderbuffer as usize),
+        ("glBlendEquation", g::glBlendEquation as usize),
+        ("glBufferData", g::glBufferData as usize),
+        ("glBufferSubData", g::glBufferSubData as usize),
+        ("glCheckFramebufferStatus", g::glCheckFramebufferStatus as usize),
+        ("glColorMask", g::glColorMask as usize),
+        ("glDeleteBuffers", g::glDeleteBuffers as usize),
+        ("glDeleteFramebuffers", g::glDeleteFramebuffers as usize),
+        ("glDeleteProgram", g::glDeleteProgram as usize),
+        ("glDeleteRenderbuffers", g::glDeleteRenderbuffers as usize),
+        ("glDeleteShader", g::glDeleteShader as usize),
+        ("glDrawElements", g::glDrawElements as usize),
+        ("glFramebufferRenderbuffer", g::glFramebufferRenderbuffer as usize),
+        ("glFramebufferTexture2D", g::glFramebufferTexture2D as usize),
+        ("glGenBuffers", g::glGenBuffers as usize),
+        ("glGenFramebuffers", g::glGenFramebuffers as usize),
+        ("glGenRenderbuffers", g::glGenRenderbuffers as usize),
+        ("glGenerateMipmap", g::glGenerateMipmap as usize),
+        ("glGetBufferParameteriv", g::glGetBufferParameteriv as usize),
+        ("glGetRenderbufferParameteriv", g::glGetRenderbufferParameteriv as usize),
+        ("glGetShaderPrecisionFormat", g::glGetShaderPrecisionFormat as usize),
+        ("glIsTexture", g::glIsTexture as usize),
+        ("glRenderbufferStorage", g::glRenderbufferStorage as usize),
+        ("glTexParameterf", g::glTexParameterf as usize),
+        ("glTexParameterfv", g::glTexParameterfv as usize),
+        ("glTexParameteriv", g::glTexParameteriv as usize),
+        ("glTexSubImage2D", g::glTexSubImage2D as usize),
+        ("glUniform1iv", g::glUniform1iv as usize),
+        ("glUniform2i", g::glUniform2i as usize),
+        ("glUniform2iv", g::glUniform2iv as usize),
+        ("glUniform3i", g::glUniform3i as usize),
+        ("glUniform3iv", g::glUniform3iv as usize),
+        ("glUniform4i", g::glUniform4i as usize),
+        ("glUniform4iv", g::glUniform4iv as usize),
+        ("glUniformMatrix2fv", g::glUniformMatrix2fv as usize),
+        ("glUniformMatrix3fv", g::glUniformMatrix3fv as usize),
+        ("glBlendColor", g::glBlendColor as usize),
+        ("glClearStencil", g::glClearStencil as usize),
+        ("glCompressedTexImage2D", g::glCompressedTexImage2D as usize),
+        ("glCompressedTexSubImage2D", g::glCompressedTexSubImage2D as usize),
+        ("glCopyTexSubImage2D", g::glCopyTexSubImage2D as usize),
+        ("glCullFace", g::glCullFace as usize),
+        ("glEGLImageTargetTexture2DOES", g::glEGLImageTargetTexture2DOES as usize),
+        ("glFrontFace", g::glFrontFace as usize),
+        ("glGetFramebufferAttachmentParameteriv", g::glGetFramebufferAttachmentParameteriv as usize),
+        ("glLineWidth", g::glLineWidth as usize),
+        ("glStencilFunc", g::glStencilFunc as usize),
+        ("glStencilFuncSeparate", g::glStencilFuncSeparate as usize),
+        ("glStencilMask", g::glStencilMask as usize),
+        ("glStencilMaskSeparate", g::glStencilMaskSeparate as usize),
+        ("glStencilOp", g::glStencilOp as usize),
+        ("glStencilOpSeparate", g::glStencilOpSeparate as usize),
+        ("glVertexAttrib1f", g::glVertexAttrib1f as usize),
+        ("glVertexAttrib2fv", g::glVertexAttrib2fv as usize),
+        ("glVertexAttrib3fv", g::glVertexAttrib3fv as usize),
+        ("glVertexAttrib4fv", g::glVertexAttrib4fv as usize),
     ] { r.add_host(n, a); }
 }

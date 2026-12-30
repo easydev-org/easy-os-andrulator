@@ -98,6 +98,45 @@ type GlFlush = unsafe extern "C" fn();
 type GlGetIntegerv = unsafe extern "C" fn(u32, *mut i32);
 type GlScissor = unsafe extern "C" fn(i32, i32, i32, i32);
 type GlPixelStorei = unsafe extern "C" fn(u32, i32);
+type GlBindBuffer = unsafe extern "C" fn(u32, u32);
+type GlBindFramebuffer = unsafe extern "C" fn(u32, u32);
+type GlBindRenderbuffer = unsafe extern "C" fn(u32, u32);
+type GlBlendEquation = unsafe extern "C" fn(u32);
+type GlBufferData = unsafe extern "C" fn(u32, i64, *const c_void, u32);
+type GlBufferSubData = unsafe extern "C" fn(u32, i64, i64, *const c_void);
+type GlCheckFramebufferStatus = unsafe extern "C" fn(u32) -> u32;
+type GlColorMask = unsafe extern "C" fn(u8, u8, u8, u8);
+type GlDeleteBuffers = unsafe extern "C" fn(i32, *const u32);
+type GlDeleteFramebuffers = unsafe extern "C" fn(i32, *const u32);
+type GlDeleteProgram = unsafe extern "C" fn(u32);
+type GlDeleteRenderbuffers = unsafe extern "C" fn(i32, *const u32);
+type GlDeleteShader = unsafe extern "C" fn(u32);
+type GlDrawElements = unsafe extern "C" fn(u32, i32, u32, *const c_void);
+type GlFramebufferRenderbuffer = unsafe extern "C" fn(u32, u32, u32, u32);
+type GlFramebufferTexture2D = unsafe extern "C" fn(u32, u32, u32, u32, i32);
+type GlGenBuffers = unsafe extern "C" fn(i32, *mut u32);
+type GlGenFramebuffers = unsafe extern "C" fn(i32, *mut u32);
+type GlGenRenderbuffers = unsafe extern "C" fn(i32, *mut u32);
+type GlGenerateMipmap = unsafe extern "C" fn(u32);
+type GlGetBufferParameteriv = unsafe extern "C" fn(u32, u32, *mut i32);
+type GlGetRenderbufferParameteriv = unsafe extern "C" fn(u32, u32, *mut i32);
+type GlGetShaderPrecisionFormat = unsafe extern "C" fn(u32, u32, *mut i32, *mut i32);
+type GlIsTexture = unsafe extern "C" fn(u32) -> u8;
+type GlRenderbufferStorage = unsafe extern "C" fn(u32, u32, i32, i32);
+type GlTexParameterf = unsafe extern "C" fn(u32, u32, f32);
+type GlTexParameterfv = unsafe extern "C" fn(u32, u32, *const f32);
+type GlTexParameteriv = unsafe extern "C" fn(u32, u32, *const i32);
+type GlTexSubImage2D = unsafe extern "C" fn(u32, i32, i32, i32, i32, i32, u32, u32, *const c_void);
+type GlUniform1iv = unsafe extern "C" fn(i32, i32, *const i32);
+type GlUniform2i = unsafe extern "C" fn(i32, i32, i32);
+type GlUniform2iv = unsafe extern "C" fn(i32, i32, *const i32);
+type GlUniform3i = unsafe extern "C" fn(i32, i32, i32, i32);
+type GlUniform3iv = unsafe extern "C" fn(i32, i32, *const i32);
+type GlUniform4i = unsafe extern "C" fn(i32, i32, i32, i32, i32);
+type GlUniform4iv = unsafe extern "C" fn(i32, i32, *const i32);
+type GlUniformMatrix2fv = unsafe extern "C" fn(i32, i32, u8, *const f32);
+type GlUniformMatrix3fv = unsafe extern "C" fn(i32, i32, u8, *const f32);
+
 
 macro_rules! api {
     ($($name:ident : $ty:ty),* $(,)?) => {
@@ -171,6 +210,44 @@ api!(
     glGetIntegerv: GlGetIntegerv,
     glScissor: GlScissor,
     glPixelStorei: GlPixelStorei,
+    glBindBuffer: GlBindBuffer,
+    glBindFramebuffer: GlBindFramebuffer,
+    glBindRenderbuffer: GlBindRenderbuffer,
+    glBlendEquation: GlBlendEquation,
+    glBufferData: GlBufferData,
+    glBufferSubData: GlBufferSubData,
+    glCheckFramebufferStatus: GlCheckFramebufferStatus,
+    glColorMask: GlColorMask,
+    glDeleteBuffers: GlDeleteBuffers,
+    glDeleteFramebuffers: GlDeleteFramebuffers,
+    glDeleteProgram: GlDeleteProgram,
+    glDeleteRenderbuffers: GlDeleteRenderbuffers,
+    glDeleteShader: GlDeleteShader,
+    glDrawElements: GlDrawElements,
+    glFramebufferRenderbuffer: GlFramebufferRenderbuffer,
+    glFramebufferTexture2D: GlFramebufferTexture2D,
+    glGenBuffers: GlGenBuffers,
+    glGenFramebuffers: GlGenFramebuffers,
+    glGenRenderbuffers: GlGenRenderbuffers,
+    glGenerateMipmap: GlGenerateMipmap,
+    glGetBufferParameteriv: GlGetBufferParameteriv,
+    glGetRenderbufferParameteriv: GlGetRenderbufferParameteriv,
+    glGetShaderPrecisionFormat: GlGetShaderPrecisionFormat,
+    glIsTexture: GlIsTexture,
+    glRenderbufferStorage: GlRenderbufferStorage,
+    glTexParameterf: GlTexParameterf,
+    glTexParameterfv: GlTexParameterfv,
+    glTexParameteriv: GlTexParameteriv,
+    glTexSubImage2D: GlTexSubImage2D,
+    glUniform1iv: GlUniform1iv,
+    glUniform2i: GlUniform2i,
+    glUniform2iv: GlUniform2iv,
+    glUniform3i: GlUniform3i,
+    glUniform3iv: GlUniform3iv,
+    glUniform4i: GlUniform4i,
+    glUniform4iv: GlUniform4iv,
+    glUniformMatrix2fv: GlUniformMatrix2fv,
+    glUniformMatrix3fv: GlUniformMatrix3fv,
 );
 
 
@@ -242,6 +319,44 @@ eglGetDisplay: sym!(egl, "eglGetDisplay", EglGetDisplay),
                 glGetIntegerv: sym!(gles, "glGetIntegerv", GlGetIntegerv),
                 glScissor: sym!(gles, "glScissor", GlScissor),
                 glPixelStorei: sym!(gles, "glPixelStorei", GlPixelStorei),
+                glBindBuffer: sym!(gles, "glBindBuffer", GlBindBuffer),
+                glBindFramebuffer: sym!(gles, "glBindFramebuffer", GlBindFramebuffer),
+                glBindRenderbuffer: sym!(gles, "glBindRenderbuffer", GlBindRenderbuffer),
+                glBlendEquation: sym!(gles, "glBlendEquation", GlBlendEquation),
+                glBufferData: sym!(gles, "glBufferData", GlBufferData),
+                glBufferSubData: sym!(gles, "glBufferSubData", GlBufferSubData),
+                glCheckFramebufferStatus: sym!(gles, "glCheckFramebufferStatus", GlCheckFramebufferStatus),
+                glColorMask: sym!(gles, "glColorMask", GlColorMask),
+                glDeleteBuffers: sym!(gles, "glDeleteBuffers", GlDeleteBuffers),
+                glDeleteFramebuffers: sym!(gles, "glDeleteFramebuffers", GlDeleteFramebuffers),
+                glDeleteProgram: sym!(gles, "glDeleteProgram", GlDeleteProgram),
+                glDeleteRenderbuffers: sym!(gles, "glDeleteRenderbuffers", GlDeleteRenderbuffers),
+                glDeleteShader: sym!(gles, "glDeleteShader", GlDeleteShader),
+                glDrawElements: sym!(gles, "glDrawElements", GlDrawElements),
+                glFramebufferRenderbuffer: sym!(gles, "glFramebufferRenderbuffer", GlFramebufferRenderbuffer),
+                glFramebufferTexture2D: sym!(gles, "glFramebufferTexture2D", GlFramebufferTexture2D),
+                glGenBuffers: sym!(gles, "glGenBuffers", GlGenBuffers),
+                glGenFramebuffers: sym!(gles, "glGenFramebuffers", GlGenFramebuffers),
+                glGenRenderbuffers: sym!(gles, "glGenRenderbuffers", GlGenRenderbuffers),
+                glGenerateMipmap: sym!(gles, "glGenerateMipmap", GlGenerateMipmap),
+                glGetBufferParameteriv: sym!(gles, "glGetBufferParameteriv", GlGetBufferParameteriv),
+                glGetRenderbufferParameteriv: sym!(gles, "glGetRenderbufferParameteriv", GlGetRenderbufferParameteriv),
+                glGetShaderPrecisionFormat: sym!(gles, "glGetShaderPrecisionFormat", GlGetShaderPrecisionFormat),
+                glIsTexture: sym!(gles, "glIsTexture", GlIsTexture),
+                glRenderbufferStorage: sym!(gles, "glRenderbufferStorage", GlRenderbufferStorage),
+                glTexParameterf: sym!(gles, "glTexParameterf", GlTexParameterf),
+                glTexParameterfv: sym!(gles, "glTexParameterfv", GlTexParameterfv),
+                glTexParameteriv: sym!(gles, "glTexParameteriv", GlTexParameteriv),
+                glTexSubImage2D: sym!(gles, "glTexSubImage2D", GlTexSubImage2D),
+                glUniform1iv: sym!(gles, "glUniform1iv", GlUniform1iv),
+                glUniform2i: sym!(gles, "glUniform2i", GlUniform2i),
+                glUniform2iv: sym!(gles, "glUniform2iv", GlUniform2iv),
+                glUniform3i: sym!(gles, "glUniform3i", GlUniform3i),
+                glUniform3iv: sym!(gles, "glUniform3iv", GlUniform3iv),
+                glUniform4i: sym!(gles, "glUniform4i", GlUniform4i),
+                glUniform4iv: sym!(gles, "glUniform4iv", GlUniform4iv),
+                glUniformMatrix2fv: sym!(gles, "glUniformMatrix2fv", GlUniformMatrix2fv),
+                glUniformMatrix3fv: sym!(gles, "glUniformMatrix3fv", GlUniformMatrix3fv),
         })
     }
 }
@@ -457,3 +572,52 @@ pub unsafe extern "C" fn glFlush() { if let Some(api_) = api() { (api_.glFlush)(
 pub unsafe extern "C" fn glGetIntegerv(pname: u32, data: *mut i32) { if let Some(api_) = api() { (api_.glGetIntegerv)(pname, data); } }
 pub unsafe extern "C" fn glScissor(x: i32, y: i32, w: i32, h: i32) { if let Some(api_) = api() { (api_.glScissor)(x, y, w, h); } }
 pub unsafe extern "C" fn glPixelStorei(pname: u32, param: i32) { if let Some(api_) = api() { (api_.glPixelStorei)(pname, param); } }
+
+pub unsafe extern "C" fn glBindBuffer(t: u32, id: u32) { if let Some(api_) = api() { (api_.glBindBuffer)(t, id); } }
+pub unsafe extern "C" fn glBindFramebuffer(t: u32, fb: u32) { if let Some(api_) = api() { (api_.glBindFramebuffer)(t, fb); } }
+pub unsafe extern "C" fn glBindRenderbuffer(t: u32, rb: u32) { if let Some(api_) = api() { (api_.glBindRenderbuffer)(t, rb); } }
+pub unsafe extern "C" fn glBlendEquation(m: u32) { if let Some(api_) = api() { (api_.glBlendEquation)(m); } }
+pub unsafe extern "C" fn glBufferData(t: u32, sz: i64, d: *const c_void, u: u32) { if let Some(api_) = api() { (api_.glBufferData)(t, sz, d, u); } }
+pub unsafe extern "C" fn glBufferSubData(t: u32, o: i64, sz: i64, d: *const c_void) { if let Some(api_) = api() { (api_.glBufferSubData)(t, o, sz, d); } }
+pub unsafe extern "C" fn glCheckFramebufferStatus(t: u32) -> u32 { match api() { Some(api_) => (api_.glCheckFramebufferStatus)(t), None => 0 } }
+pub unsafe extern "C" fn glColorMask(r: u8, g: u8, b: u8, a: u8) { if let Some(api_) = api() { (api_.glColorMask)(r, g, b, a); } }
+pub unsafe extern "C" fn glDeleteBuffers(n: i32, b: *const u32) { if let Some(api_) = api() { (api_.glDeleteBuffers)(n, b); } }
+pub unsafe extern "C" fn glDeleteFramebuffers(n: i32, b: *const u32) { if let Some(api_) = api() { (api_.glDeleteFramebuffers)(n, b); } }
+pub unsafe extern "C" fn glDeleteProgram(p: u32) { if let Some(api_) = api() { (api_.glDeleteProgram)(p); } }
+pub unsafe extern "C" fn glDeleteRenderbuffers(n: i32, b: *const u32) { if let Some(api_) = api() { (api_.glDeleteRenderbuffers)(n, b); } }
+pub unsafe extern "C" fn glDeleteShader(s: u32) { if let Some(api_) = api() { (api_.glDeleteShader)(s); } }
+pub unsafe extern "C" fn glDrawElements(m: u32, c: i32, t: u32, i: *const c_void) { if let Some(api_) = api() { (api_.glDrawElements)(m, c, t, i); } }
+pub unsafe extern "C" fn glFramebufferRenderbuffer(t: u32, a: u32, rt: u32, rb: u32) { if let Some(api_) = api() { (api_.glFramebufferRenderbuffer)(t, a, rt, rb); } }
+pub unsafe extern "C" fn glFramebufferTexture2D(t: u32, a: u32, tt: u32, tex: u32, l: i32) { if let Some(api_) = api() { (api_.glFramebufferTexture2D)(t, a, tt, tex, l); } }
+pub unsafe extern "C" fn glGenBuffers(n: i32, b: *mut u32) { if let Some(api_) = api() { (api_.glGenBuffers)(n, b); } }
+pub unsafe extern "C" fn glGenFramebuffers(n: i32, b: *mut u32) { if let Some(api_) = api() { (api_.glGenFramebuffers)(n, b); } }
+pub unsafe extern "C" fn glGenRenderbuffers(n: i32, b: *mut u32) { if let Some(api_) = api() { (api_.glGenRenderbuffers)(n, b); } }
+pub unsafe extern "C" fn glGenerateMipmap(t: u32) { if let Some(api_) = api() { (api_.glGenerateMipmap)(t); } }
+pub unsafe extern "C" fn glGetBufferParameteriv(t: u32, p: u32, o: *mut i32) { if let Some(api_) = api() { (api_.glGetBufferParameteriv)(t, p, o); } }
+pub unsafe extern "C" fn glGetRenderbufferParameteriv(t: u32, p: u32, o: *mut i32) { if let Some(api_) = api() { (api_.glGetRenderbufferParameteriv)(t, p, o); } }
+pub unsafe extern "C" fn glGetShaderPrecisionFormat(st: u32, pt: u32, r: *mut i32, p: *mut i32) { if let Some(api_) = api() { (api_.glGetShaderPrecisionFormat)(st, pt, r, p); } }
+pub unsafe extern "C" fn glIsTexture(t: u32) -> u8 { match api() { Some(api_) => (api_.glIsTexture)(t), None => 0 } }
+pub unsafe extern "C" fn glRenderbufferStorage(t: u32, i: u32, w: i32, h: i32) { if let Some(api_) = api() { (api_.glRenderbufferStorage)(t, i, w, h); } }
+pub unsafe extern "C" fn glTexParameterf(t: u32, p: u32, v: f32) { if let Some(api_) = api() { (api_.glTexParameterf)(t, p, v); } }
+pub unsafe extern "C" fn glTexParameterfv(t: u32, p: u32, v: *const f32) { if let Some(api_) = api() { (api_.glTexParameterfv)(t, p, v); } }
+pub unsafe extern "C" fn glTexParameteriv(t: u32, p: u32, v: *const i32) { if let Some(api_) = api() { (api_.glTexParameteriv)(t, p, v); } }
+pub unsafe extern "C" fn glTexSubImage2D(t: u32, l: i32, x: i32, y: i32, w: i32, h: i32, f: u32, ty: u32, d: *const c_void) { if let Some(api_) = api() { (api_.glTexSubImage2D)(t, l, x, y, w, h, f, ty, d); } }
+pub unsafe extern "C" fn glUniform1iv(l: i32, c: i32, v: *const i32) { if let Some(api_) = api() { (api_.glUniform1iv)(l, c, v); } }
+pub unsafe extern "C" fn glUniform2i(l: i32, x: i32, y: i32) { if let Some(api_) = api() { (api_.glUniform2i)(l, x, y); } }
+pub unsafe extern "C" fn glUniform2iv(l: i32, c: i32, v: *const i32) { if let Some(api_) = api() { (api_.glUniform2iv)(l, c, v); } }
+pub unsafe extern "C" fn glUniform3i(l: i32, x: i32, y: i32, z: i32) { if let Some(api_) = api() { (api_.glUniform3i)(l, x, y, z); } }
+pub unsafe extern "C" fn glUniform3iv(l: i32, c: i32, v: *const i32) { if let Some(api_) = api() { (api_.glUniform3iv)(l, c, v); } }
+pub unsafe extern "C" fn glUniform4i(l: i32, x: i32, y: i32, z: i32, w: i32) { if let Some(api_) = api() { (api_.glUniform4i)(l, x, y, z, w); } }
+pub unsafe extern "C" fn glUniform4iv(l: i32, c: i32, v: *const i32) { if let Some(api_) = api() { (api_.glUniform4iv)(l, c, v); } }
+pub unsafe extern "C" fn glUniformMatrix2fv(l: i32, c: i32, t: u8, v: *const f32) { if let Some(api_) = api() { (api_.glUniformMatrix2fv)(l, c, t, v); } }
+pub unsafe extern "C" fn glUniformMatrix3fv(l: i32, c: i32, t: u8, v: *const f32) { if let Some(api_) = api() { (api_.glUniformMatrix3fv)(l, c, t, v); } }
+// ---- no-op entry points still imported by libflutter/Impeller (20 names) ----
+macro_rules! gl_noop6 {
+    ($($name:ident),* $(,)?) => {
+        $(#[allow(non_snake_case)] pub unsafe extern "C" fn $name(_a: usize, _b: usize, _c: usize, _d: usize, _e: usize, _f: usize) -> usize { 0 })*
+    };
+}
+gl_noop6!(glBlendColor, glClearStencil, glCompressedTexImage2D, glCompressedTexSubImage2D, glCopyTexSubImage2D,
+    glCullFace, glEGLImageTargetTexture2DOES, glFrontFace, glGetFramebufferAttachmentParameteriv,
+    glLineWidth, glStencilFunc, glStencilFuncSeparate, glStencilMask, glStencilMaskSeparate, glStencilOp,
+    glStencilOpSeparate, glVertexAttrib1f, glVertexAttrib2fv, glVertexAttrib3fv, glVertexAttrib4fv);

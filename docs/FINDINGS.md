@@ -2560,3 +2560,25 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
   vkCmdCopyBuffer, fence, map/readback) → `VULKAN_PROBE ok gpu="NVIDIA A800-SXM4-80GB" devices=5
   queue_family=0 copy=ok data=deadbeef0102030405060708090a0b0c`.  Gate:
   tests/modern_android/vulkan/run.sh -> A6_VULKAN_PASS (run_all.sh 25 items).
+
+
+## A6 P2: real GPU + Flutter — libflutter GLES3 imports completed, abort is engine-internal (2026-12-30)
+
+- libflutter.so imports 58 GLES3 entry points beyond the software gles_impl set (glBindBuffer/
+  glBindFramebuffer/glBindRenderbuffer/glBlendEquation/glBufferData/glBufferSubData/
+  glCheckFramebufferStatus/glColorMask/glDelete*/glDrawElements/glFramebuffer*/glGen*/glGenerateMipmap/
+  glGetBufferParameteriv/glGetRenderbufferParameteriv/glGetShaderPrecisionFormat/glIsTexture/
+  glRenderbufferStorage/glTexParameter*/glTexSubImage2D/glUniform*iv/glUniformMatrix{2,3}fv +
+  glBlendColor/glClearStencil/glCompressedTex*/glCopyTexSubImage2D/glCullFace/
+  glEGLImageTargetTexture2DOES/glFrontFace/glGetFramebufferAttachmentParameteriv/glLineWidth/
+  glStencil*/glVertexAttrib*).  `gles_real` now forwards the 38 real ones to GLESv2 and stubs the
+  20 exotic ones → `ANDRELF_LOADED so=libflutter.so exports=50 unresolved=[]` with ANDR_GL_REAL=1.
+- LocalSend with ANDR_GL_REAL=1: libflutter.so loads (unresolved=[]) → nativeInit → nativeAttach
+  → same `base::RefCounted` abort (0x56901b→0x569032) BEFORE any EGL/GLES call from the engine
+  (gles_real initialises at resolver registration only).  So the first-frame blocker is
+  engine-internal (refcount), not the GL backend.
+- Also fixed `org.json.JSONObject.NULL` (missing static field) in the phase0 Json.kt framework:
+  LocalSend's MainActivity accesses JSONObject.NULL in its startup path.
+- `tests/modern_android/a11/run.sh` now also runs the ANDR_GL_REAL=1 variant and asserts
+  `gles_real] EGL 1.5` + `nativelib] loaded libflutter.so` → A11_FLUTTER_LOAD_PASS (software and
+  real-GPU variants).

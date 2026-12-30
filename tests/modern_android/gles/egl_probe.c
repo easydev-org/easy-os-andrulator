@@ -42,6 +42,7 @@ extern int glGetAttribLocation(unsigned prog, const char *name);
 extern void glUniform3f(int loc, float x, float y, float z);
 extern void glUniform1f(int loc, float x);
 extern void glUniformMatrix4fv(int loc, int count, unsigned char transpose, const float *v);
+extern void glTexParameteri(unsigned target, unsigned pname, int param);
 extern void glUniform4fv(int loc, int count, const float *v);
 extern void glUniform1i(int loc, int x);
 extern void glUniform4f(int loc, float x, float y, float z, float w);

@@ -143,6 +143,11 @@ internal fun jsonWrite(b: StringBuilder, v: Any?) {
 }
 
 open class JSONObject internal constructor(internal val map: LinkedHashMap<String, Any?>) {
+    companion object {
+        /** org.json.JSONObject.NULL sentinel: JSON null marker used by Flutter/Android code. */
+        @JvmField val NULL: Any = JSONObject.Null()
+    }
+    class Null { override fun toString(): String = "null"; override fun equals(other: Any?): Boolean = other is Null }
     constructor() : this(LinkedHashMap())
     constructor(copyFrom: Map<*, *>?) : this(LinkedHashMap()) { if (copyFrom != null) for ((k, v) in copyFrom) if (k != null) map.put(k.toString(), v) }
     constructor(source: String) : this(parseObject(source))

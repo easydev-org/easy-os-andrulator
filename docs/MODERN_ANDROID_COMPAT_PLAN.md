@@ -291,6 +291,10 @@ Annex-B 流按 access unit 切分（H.264 按 VCL nal_unit_type 1..5，HEVC 按 
 JNI `MediaCodec.nativeDecodeVideoFrames/Width/Height` → `Host::media_decode_video_frames` → `videodecode::decode_video_frames`（libvpx 逐帧解码 VP8/IVF/WebM，或 Annex-B H.264/H.265 单帧）。
 `run_codec.sh`/`run.sh` 的 probe.ivf 改为 3 帧不同颜色（YUV (82,104,212)/(150,54,34)/(200,90,200)），`run_codec.sh` → **`A10_MEDIACODEC_PASS`**。
 剩余后续（非独立流）：Flutter/Dart VM 完整渲染、GLSL 更高级特性（纹理过滤/多采样器数组/矩阵乘矩阵）。
+- **A11 评估（2026-12-30，P2 更新）**：`libflutter.so` 有 58 个 GLES3 import（FBO/VBO/`glEGLImageTargetTexture2DOES`/`glGetShaderPrecisionFormat`…）在软件层下无法解析；
+  启用 `ANDR_GL_REAL=1` 后 `andrebionic::gles_real` 补齐这 58 个符号（`ANDRELF_LOADED unresolved=[]`），`apkrun` 真实加载 `libflutter.so` 并进入
+  `nativeInit`/`nativeAttach`；但引擎仍在 `nativeAttach` 内部 `base::RefCounted`（`0x56901b→0x569032`）abort，**在引擎调用任何 EGL/GLES 之前**——
+  即首帧阻塞与 GL 后端无关，是 Flutter 引擎内部对象生命周期/refcount 问题（engine 级）。A11 门禁现同时验证软件层与真实 GPU 层（`A11_FLUTTER_LOAD_PASS`）。
 - **A11 评估（2026-12-30）**：LocalSend 的 `libflutter.so` 已走通 `System.loadLibrary` → `JNI_OnLoad` → `FlutterJNI` 373 个 native 注册 →
   `nativeInit`/`nativeAttach` → `apkrun` 的 `dlopen("libapp.so")` + `dlsym("_kDartVmSnapshotData"/"Instructions"/...)`，
   并进入 Dart VM 数据初始化。**首帧渲染未达成**：Flutter 引擎内部（`dart_vm_data`/snapshot 校验路径，libflutter `0x569037`）

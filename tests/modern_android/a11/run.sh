@@ -34,4 +34,16 @@ grep -a 'nativelib] loaded libflutter.so' "$ALOG" | head -1 | cut -c1-140
 grep -aq 'nativelib] loaded libflutter.so' "$ALOG" || ok=0
 grep -aq 'RegisterNatives desc=.Lio/flutter/embedding/engine/FlutterJNI;.' "$ALOG" || ok=0
 grep -aq 'ALOG p6 flutter' "$ALOG" || ok=0
-if [ "$ok" -eq 1 ]; then echo "A11_FLUTTER_LOAD_PASS (libflutter.so loaded, JNI_OnLoad/FlutterJNI natives reached; full Dart VM/GL render is follow-up)"; else echo "A11_FLUTTER_LOAD_FAIL"; tail -10 "$LOG"; tail -10 "$ALOG"; exit 1; fi
+# Real-GPU variant: ANDR_GL_REAL=1 (andrebionic::gles_real on the NVIDIA A800) so libflutter's 58
+# extra GLES3 entry points resolve; the engine still aborts inside nativeAttach's RefCounted path
+# (engine-level, independent of GL), but the load now reports unresolved=[] with the real GPU layer.
+RLOG="${TMPDIR:-/tmp}/a11_flutter_realgl.log"
+rm -rf "${TMPDIR:-/tmp}/a11_ls_realgl_data"; mkdir -p "${TMPDIR:-/tmp}/a11_ls_realgl_data"
+timeout 180 env ANDR_GL_REAL=1 ANDR_GL_TRACE=1 ANDR_NATIVE_TRACE=1 ANDR_NO_NET=1 ANDR_DISPLAY=360x640 ANDR_MAX_FRAMES=8 ANDR_STEP_LIMIT=20000000 \
+  ANDR_DATA_DIR="${TMPDIR:-/tmp}/a11_ls_realgl_data" \
+  ANDR_EXTRA_DEX="$ROOT/tests/phase2/out/stdlib.dex:$ROOT/tests/phase0/out/overlay.dex" \
+  "$ROOT/target/release/apkrun" "$ROOT/tests/phase0/out/boot.dex" "$APK" > "$RLOG" 2>&1 || true
+grep -a 'gles_real\] EGL' "$RLOG" | head -1 | cut -c1-160
+grep -aq 'gles_real\] EGL 1.5' "$RLOG" || ok=0
+grep -aq 'nativelib\] loaded libflutter.so' "$RLOG" || ok=0
+if [ "$ok" -eq 1 ]; then echo "A11_FLUTTER_LOAD_PASS (libflutter.so loaded, JNI_OnLoad/FlutterJNI natives reached; real EGL/GLES backend active; full Dart VM/GL render is follow-up)"; else echo "A11_FLUTTER_LOAD_FAIL"; tail -10 "$LOG"; tail -10 "$ALOG"; tail -10 "$RLOG"; exit 1; fi
