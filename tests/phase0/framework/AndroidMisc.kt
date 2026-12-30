@@ -154,17 +154,54 @@ open class Handler {
     }
 }
 
-interface IBinder
+interface IBinder {
+    interface DeathRecipient { fun binderDied() }
+    fun linkToDeath(recipient: DeathRecipient?, flags: Int) { }
+    fun unlinkToDeath(recipient: DeathRecipient?, flags: Int): Boolean = false
+    fun isBinderAlive(): Boolean = true
+    fun pingBinder(): Boolean = true
+}
 open class Binder : IBinder {
     private var interfaceValue: android.os.IInterface? = null
     private var descriptorValue: String? = null
     private var pendingCommands: Int = 0
     private var lastTransactionCode: Int = -1
+    private val deathRecipients: ArrayList<IBinder.DeathRecipient?> = ArrayList()
+    private var deathNotified: Boolean = false
+    private var localRefCount: Int = 0
+    private var alive: Boolean = true
     fun attachInterface(owner: android.os.IInterface?, descriptor: String?) { interfaceValue = owner; descriptorValue = descriptor }
     fun getInterfaceDescriptor(): String? = descriptorValue
     fun queryLocalInterface(descriptor: String?): android.os.IInterface? = if (descriptor == descriptorValue) interfaceValue else null
     fun flushPendingCommands() { pendingCommands = 0 }
     fun getLastTransactionCode(): Int = lastTransactionCode
+    /** Local reference counting semantics (as if a kernel binder node were held by the host). */
+    fun addLocalRef() { localRefCount++ }
+    fun releaseLocalRef(): Boolean { if (localRefCount > 0) localRefCount--; return localRefCount == 0 }
+    fun getLocalRefCount(): Int = localRefCount
+    override fun linkToDeath(recipient: IBinder.DeathRecipient?, flags: Int) {
+        if (recipient == null) throw IllegalArgumentException("recipient is null")
+        if (!alive) { recipient.binderDied(); return }
+        if (!deathRecipients.contains(recipient)) deathRecipients.add(recipient)
+    }
+    override fun unlinkToDeath(recipient: IBinder.DeathRecipient?, flags: Int): Boolean {
+        val i = deathRecipients.indexOf(recipient)
+        if (i >= 0) { deathRecipients.removeAt(i); return true }
+        return false
+    }
+    override fun isBinderAlive(): Boolean = alive
+    override fun pingBinder(): Boolean = alive
+    /** Mark the node dead and notify all registered death recipients exactly once. */
+    fun notifyDeath() {
+        if (!alive) return
+        alive = false
+        if (deathNotified) return
+        deathNotified = true
+        val list = ArrayList(deathRecipients)
+        for (r in list) { try { r?.binderDied() } catch (e: Throwable) { } }
+    }
+    fun getDeathRecipientCount(): Int = deathRecipients.size
+    protected fun markDead() = notifyDeath()
     /** Perform a synchronous Binder transaction (marshalled Parcel in, Parcel reply out).
      *  When this binder is a [BinderProxy] with a remote service name the transaction is routed
      *  through the host to a separate OS process (real multi-process Binder-equivalent). */
@@ -193,9 +230,15 @@ open class Binder : IBinder {
 open class BinderProxy(private val service: String) : Binder() {
     override fun transact(code: Int, data: android.os.Parcel?, reply: android.os.Parcel?, flags: Int): Boolean {
         val d = data ?: android.os.Parcel()
-        val out = Binder.nativeBinderTransact(service, code, d.marshall()) ?: return false
-        val r = reply ?: android.os.Parcel()
-        r.unmarshall(out)
+        val out = Binder.nativeBinderTransact(service, code, d.marshall()) ?: run {
+            // Remote endpoint is gone: notify death recipients like a kernel binder death.
+            markDead()
+            return false
+        }
+        if ((flags and FLAG_ONEWAY) == 0) {
+            val r = reply ?: android.os.Parcel()
+            r.unmarshall(out)
+        }
         return true
     }
     fun getServiceName(): String = service

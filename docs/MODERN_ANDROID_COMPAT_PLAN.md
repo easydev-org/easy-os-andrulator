@@ -229,6 +229,9 @@ A3-2 Binder/Parcel 编组：`tests/modern_android/binder/run.sh` → **`A3_BINDE
 执行远端 `Binder.onTransact` 并写回 reply Parcel 字节，父进程 `unmarshall` 后 `readInt/readString`：
 `local ok=true id=42 msg=calc:local:42`、`remote ok=true id=579 msg=calc:remote:579`、
 `[binderproc] pid=3635339 svc=app.binderprobe.RemoteCalc code=7 ok=true req=24 reply=38`。
+**引用计数与死亡通知**：`Binder.addLocalRef()/releaseLocalRef()/getLocalRefCount()`；`IBinder.DeathRecipient` + `linkToDeath/unlinkToDeath/isBinderAlive/pingBinder`；
+`Binder.notifyDeath()` 一次性通知所有 recipient；`BinderProxy.transact` 在远端进程失败时 `markDead()` 通知死亡（门禁输出
+`refcount acq=2 zero1=false zero2=true left=0 linked=1 died=1 aliveBefore=true aliveAfter=false unlinked=true badProxyDead=1 badOk=false ok=true`）。
 不再只记一条调度记录，而是 `Command::new(自身)` 启动子进程（`ANDR_RUN_SERVICE=<pkg>/<cls>`，独立 PID/VM/native libs/数据目录）
 运行 `app.beta.WorkerService` 的 `onCreate`/`onStartCommand`，父进程回收其 `SVC_OK` 与日志，`cross service result=spawned:pid=..:SVC_OK`。
 仍有别于内核级 Binder：没有 Parcel 编组与 Binder 驱动，跨进程数据通过 intent 字符串/环境变量传递。
@@ -247,7 +250,7 @@ MediaPlayer 状态机 + **真实解码**：`crates/apkrun/src/mediadecode.rs` �
 **MediaExtractor**：`nativeSamplePts/Keys/Payloads` → `Host::media_extract_samples` → `videodecode::extract_samples`（IVF/WebM），
 `advance/readSampleData/getSampleTime/getSampleFlags/getSampleSize`；`run_codec.sh` 断言 `MediaExtractor count=1 mime=video/x-vnd.on2.vp8 samples=2 keys=1 total=101 lastPts=1 ok=true`。
 **MediaCodec Java API 面**：`tests/phase0/framework/AndroidMedia.kt` 新增 `MediaFormat`/`MediaCodec`/`MediaCodecInfo`/`MediaExtractor`（`createDecoderByType`/`configure(format with dataSourcePath)`/`start`/`dequeueOutputBuffer` 先 `INFO_OUTPUT_FORMAT_CHANGED` 再 `0`（`BUFFER_FLAG_END_OF_STREAM`）/`getOutputBuffer(0)` 返回 RGBA 或 PCM16）；JNI `MediaCodec.nativeDecodeVideo/Width/Height` → `Host::media_decode_video` → `videodecode.rs`（libvpx）。`tests/modern_android/a10_media/run_codec.sh` → **`A10_MEDIACODEC_PASS`**（`MediaCodec r1=-2 r2=0 w=32 h=32 flags=4 meanRGB=199,30,39 ok=true`）。
-剩余后续（非独立流）：Flutter/Dart VM 完整渲染、其它视频编码（H.264/H.265；容器 IVF+WebM 已支持）、Binder 驱动语义（多线程事务、引用计数/弱引用、死亡通知）。
+剩余后续（非独立流）：Flutter/Dart VM 完整渲染、其它视频编码（H.264/H.265；容器 IVF+WebM 已支持）、Binder 多线程并发事务/弱引用。
 - **A11 评估（2026-12-30）**：LocalSend 的 `libflutter.so` 已走通 `System.loadLibrary` → `JNI_OnLoad` → `FlutterJNI` 373 个 native 注册 →
   `nativeInit`/`nativeAttach` → `apkrun` 的 `dlopen("libapp.so")` + `dlsym("_kDartVmSnapshotData"/"Instructions"/...)`，
   并进入 Dart VM 数据初始化。**首帧渲染未达成**：Flutter 引擎内部（`dart_vm_data`/snapshot 校验路径，libflutter `0x569037`）

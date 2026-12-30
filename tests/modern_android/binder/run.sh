@@ -23,5 +23,7 @@ ok=1
 grep -aq 'local ok=true id=42 msg=calc:local:42' "$LOG" || ok=0
 grep -aq 'remote ok=true id=579 msg=calc:remote:579' "$LOG" || ok=0
 grep -aq 'A3_BINDER_PASS' "$LOG" || ok=0
+# refcount + death notification semantics
+grep -aq 'refcount acq=2 zero1=false zero2=true left=0 linked=1 died=1 aliveBefore=true aliveAfter=false unlinked=true badProxyDead=1 badOk=false ok=true' "$LOG" || ok=0
 grep -aqE '^\[binderproc\] pid=[0-9]+ svc=app.binderprobe.RemoteCalc code=7 ok=true' "$LOG" || ok=0
 if [ "$ok" -eq 1 ]; then echo "A3_BINDER_PASS"; else echo "A3_BINDER_FAIL"; tail -20 "$LOG"; exit 1; fi

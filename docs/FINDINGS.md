@@ -2373,3 +2373,16 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
   EBML/WebM container); `run_codec.sh` now also requires
   `MediaExtractor count=1 mime=video/x-vnd.on2.vp8 samples=2 keys=1 total=101 lastPts=1 ok=true`
   → `A10_MEDIACODEC_PASS`.  run_all.sh 21 items.
+
+
+## A3-2 Binder refcount + death notification semantics (2026-12-30)
+
+- `IBinder` interface now has `DeathRecipient`, `linkToDeath/unlinkToDeath/isBinderAlive/pingBinder`.
+- `Binder`: `addLocalRef()/releaseLocalRef()` (returns true when count drops to 0) + `getLocalRefCount()`,
+  death recipient registry (duplicate link ignored, unlink returns bool), `notifyDeath()` notifies all
+  recipients exactly once and flips `isBinderAlive()` to false.
+- `BinderProxy.transact`: on remote failure (nativeBinderTransact returns null) calls `markDead()` so
+  death recipients fire; `FLAG_ONEWAY` transactions skip the reply Parcel.
+- `tests/modern_android/binder/run.sh` now also asserts
+  `refcount acq=2 zero1=false zero2=true left=0 linked=1 died=1 aliveBefore=true aliveAfter=false unlinked=true badProxyDead=1 badOk=false ok=true`
+  → `A3_BINDER_PASS` (a dead proxy for a missing service triggers binderDied()).

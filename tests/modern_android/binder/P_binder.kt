@@ -46,7 +46,31 @@ class MainActivity : Activity() {
         val rm = rrep.readString() ?: ""
         Log.i("binder", "local ok=" + localOk + " id=" + mid + " msg=" + lm)
         Log.i("binder", "remote ok=" + remoteOk + " id=" + rid + " msg=" + rm)
-        val ok = localOk && mid == 42 && lm == "calc:local:42" && remoteOk && rid == 579 && rm == "calc:remote:579"
+        // 3) refcount + death notification semantics
+        val localSvc = RemoteCalc()
+        localSvc.addLocalRef(); localSvc.addLocalRef()
+        val rcAfterAcquire = localSvc.getLocalRefCount()
+        val zero1 = localSvc.releaseLocalRef()
+        val zero2 = localSvc.releaseLocalRef()
+        val rcAfterRelease = localSvc.getLocalRefCount()
+        var died = 0
+        val rec = object : android.os.IBinder.DeathRecipient { override fun binderDied() { died++ } }
+        localSvc.linkToDeath(rec, 0)
+        val linkedCount = localSvc.getDeathRecipientCount()
+        val aliveBefore = localSvc.isBinderAlive()
+        localSvc.notifyDeath()
+        localSvc.notifyDeath()
+        val aliveAfter = localSvc.isBinderAlive()
+        val unlinked = localSvc.unlinkToDeath(rec, 0)
+        // a dead proxy notifies death recipients when its remote process is gone
+        var proxyDied = 0
+        val badProxy = android.os.BinderProxy("app.binderprobe/.NoSuchService")
+        badProxy.linkToDeath(object : android.os.IBinder.DeathRecipient { override fun binderDied() { proxyDied++ } }, 0)
+        val badOk = badProxy.transact(1, Parcel(), Parcel(), 0)
+        val recOk = rcAfterAcquire == 2 && zero1 == false && zero2 == true && rcAfterRelease == 0 &&
+                    linkedCount == 1 && aliveBefore && died == 1 && !aliveAfter && unlinked && proxyDied == 1
+        Log.i("binder", "refcount acq=" + rcAfterAcquire + " zero1=" + zero1 + " zero2=" + zero2 + " left=" + rcAfterRelease + " linked=" + linkedCount + " died=" + died + " aliveBefore=" + aliveBefore + " aliveAfter=" + aliveAfter + " unlinked=" + unlinked + " badProxyDead=" + proxyDied + " badOk=" + badOk + " ok=" + recOk)
+        val ok = localOk && mid == 42 && lm == "calc:local:42" && remoteOk && rid == 579 && rm == "calc:remote:579" && recOk
         if (ok) Log.i("binder", "A3_BINDER_PASS") else Log.i("binder", "A3_BINDER_FAIL")
     }
 }
