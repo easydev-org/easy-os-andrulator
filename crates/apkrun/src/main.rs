@@ -673,6 +673,28 @@ fn spawn_binder_transact_batch(service: &str, codes: &[i32], datas: &[Vec<u8>]) 
     for h in handles { out.push(h.join().ok().flatten()); }
     Some(out)
 }
+/// Read an APK zip entry (e.g. "assets/flutter_assets/shaders/ink_sparkle.frag") for Flutter's
+/// NDK AAssetManager (APKAssetProvider).
+fn apk_asset_read(name: &str) -> Option<Vec<u8>> {
+    let path = std::env::var("ANDR_ASSET_APK").ok()?;
+    let data = std::fs::read(path).ok()?;
+    let apk = Apk::parse(data).ok()?;
+    // Flutter's APKAssetProvider prefixes the asset directory ("flutter_assets"), so the name
+    // arrives as e.g. "flutter_assets/shaders/ink_sparkle.frag" while the APK stores
+    // "assets/flutter_assets/shaders/ink_sparkle.frag".  Try the common prefixes.
+    let cands = [
+        format!("assets/{}", name),
+        format!("assets/flutter_assets/{}", name),
+        format!("flutter_assets/{}", name),
+        name.to_string(),
+    ];
+    if std::env::var("ANDR_ASSET_TRACE").is_ok() { eprintln!("[asset] open {:?}", name); }
+    for c in cands.iter() {
+        if let Ok(b) = apk.read(c) { if std::env::var("ANDR_ASSET_TRACE").is_ok() { eprintln!("[asset]   -> {} ({} bytes)", c, b.len()); } return Some(b); }
+    }
+    None
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
@@ -775,7 +797,13 @@ fn main() {
     let boot_data = std::fs::read(&args[1]).expect("read boot dex");
     let boot = Dex::parse(&boot_data).expect("parse boot dex");
     let apk_data = std::fs::read(&args[2]).expect("read apk");
+    std::env::set_var("ANDR_ASSET_APK", &args[2]);
     let apk = Apk::parse(apk_data.clone()).expect("parse apk");
+    // NDK AAssetManager backing for Flutter's APKAssetProvider (FragmentProgram assets etc.):
+    // read any zip entry by name from the loaded APK.
+    {
+        andrebionic::libandroid_min::set_asset_reader(apk_asset_read);
+    }
     println!("apk entries: {:?}", apk.entries.iter().map(|e| e.name.clone()).collect::<Vec<_>>());
     if std::env::var("ANDR_APKSIG").is_ok() {
         match apksig::verify(&apk_data) {

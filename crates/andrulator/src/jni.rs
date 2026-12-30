@@ -1769,8 +1769,10 @@ fn mangle(sig: &str) -> String {
 }
 
 /// Short JNI name (no argument signature): `Java_pkg_Cls_method`.
+/// JNI name mangling escapes `_` as `_1` (and `/` as `_`) in the class part too
+/// (e.g. package `dart_lang` -> `dart_1lang`).
 fn short_jni_name(desc: &str, method: &str) -> String {
-    let cls = desc.trim_start_matches('L').trim_end_matches(';').replace('/', "_");
+    let cls = desc.trim_start_matches('L').trim_end_matches(';').replace('_', "_1").replace('/', "_");
     format!("Java_{}_{}", cls, method.replace('_', "_1"))
 }
 
@@ -1794,7 +1796,12 @@ fn resolve_native_symbol(vm: &mut Vm, owner: &str, key: &str) -> Option<usize> {
     let mut cur = Some(String::from(owner));
     while let Some(desc) = cur {
         let short = short_jni_name(&desc, name);
-        if let Some(p) = vm.host.native_lookup_symbol(&short) { return Some(p); }
+        if let Some(p) = vm.host.native_lookup_symbol(&short) {
+            if desc.contains("JniPlugin") || desc.contains("JniFlutter") {
+                vm.debug_log(&format!("[jni] resolve {} in {} -> {:#x}", short, desc, p));
+            }
+            return Some(p);
+        }
         let long = long_jni_name(&desc, name, key);
         if let Some(p) = vm.host.native_lookup_symbol(&long) { return Some(p); }
         cur = vm.superclass_of(&desc);
@@ -1805,7 +1812,16 @@ fn resolve_native_symbol(vm: &mut Vm, owner: &str, key: &str) -> Option<usize> {
 /// Invoke a JNI native function for `owner.key` with VM args.  Returns Ok(None) when no native
 /// symbol exists (caller falls back to stubs / error).
 pub fn dispatch_native(vm: &mut Vm, owner: &str, key: &str, args: &[Val]) -> Result<Option<Val>, VmError> {
-    let Some(addr) = resolve_native_symbol(vm, owner, key) else { return Ok(None); };
+    let addr_opt = resolve_native_symbol(vm, owner, key);
+    if owner.contains("JniPlugin") || owner.contains("JniFlutter") || key.contains("setClassLoader") {
+        vm.debug_log(&format!("[jni] dispatch_native {}.{} -> {:?}", owner, key, addr_opt));
+    }
+    if let Some(a) = addr_opt {
+        if owner.contains("JniPlugin") && key.contains("setClassLoader") {
+            vm.debug_log(&format!("[jni] setClassLoader addr={:#x}", a));
+        }
+    }
+    let Some(addr) = addr_opt else { return Ok(None); };
     let is_static = vm.classes.get(owner).and_then(|c| c.methods.get(key)).map(|m| m.access & 0x0008 != 0).unwrap_or(key.starts_with("Java_"));
     let v = if is_static { call_jni_static(vm, owner, key, addr, args)? } else { call_jni(vm, owner, key, addr, args)? };
     Ok(Some(v))
@@ -1857,6 +1873,9 @@ pub fn call_jni(vm: &mut Vm, owner: &str, key: &str, addr: usize, args: &[Val]) 
         with_vm(|vm| vm.debug_log(&format!("[jni] REPLY id={} pos={} bytes={:02x?}", rid, pos, buf)));
     }
     let out = f(regs[0], regs[1], regs[2], regs[3], regs[4], regs[5]);
+    if key.contains("setClassLoader") || key.contains("setClassLoader") {
+        with_vm(|vm| vm.debug_log(&format!("[jni] call {} returned out={:#x}", key, out)));
+    }
     restore_vm_ptr(prev);
     if let Some(exc) = take_pending_exc() { return Err(VmError::Throw(exc)); }
     Ok(match ret {

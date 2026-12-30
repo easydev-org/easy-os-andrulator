@@ -16,6 +16,7 @@ pub mod tls_runtime;
 pub use tls_runtime::tls_get_addr;
 pub use elf::{Elf64, ElfError, ProgramHeader, Reloc, SectionHeader, Symbol};
 
+#[derive(Clone)]
 pub struct Image {
     pub path: String,
     pub soname: String,

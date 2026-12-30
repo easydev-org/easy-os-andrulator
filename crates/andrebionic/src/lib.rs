@@ -2737,12 +2737,37 @@ fn register_gles(r: &mut Resolver) {
 #[allow(non_snake_case)]
 pub mod libandroid_min {
     use super::*;
-    pub unsafe extern "C" fn AAssetManager_fromJava(_env: *mut u8, _mgr: *mut u8) -> *mut u8 { core::ptr::null_mut() }
-    pub unsafe extern "C" fn AAssetManager_open(_mgr: *mut u8, _name: *const i8, _mode: i32) -> *mut u8 { core::ptr::null_mut() }
-    pub unsafe extern "C" fn AAsset_close(_a: *mut u8) { }
-    pub unsafe extern "C" fn AAsset_getLength(_a: *mut u8) -> i64 { 0 }
-    pub unsafe extern "C" fn AAsset_getBuffer(_a: *mut u8) -> *const u8 { core::ptr::null() }
-    pub unsafe extern "C" fn AAsset_isAllocated(_a: *mut u8) -> i32 { 0 }
+    // ---- AAssetManager backed by the loaded APK's zip entries ----
+    // Flutter's APKAssetProvider opens "assets/flutter_assets/<asset>" via AAssetManager_open; the
+    // apkrun host registers a zip-entry reader (`set_asset_reader`) that returns the file bytes.
+    pub type AssetReader = fn(&str) -> Option<Vec<u8>>;
+    static ASSET_READER: std::sync::OnceLock<AssetReader> = std::sync::OnceLock::new();
+    pub fn set_asset_reader(f: AssetReader) { let _ = ASSET_READER.set(f); }
+    static mut FAKE_ASSET_MGR: u64 = 0x3000;
+    pub struct AAsset { data: Vec<u8> }
+    pub unsafe extern "C" fn AAssetManager_fromJava(_env: *mut u8, _mgr: *mut u8) -> *mut u8 { &raw mut FAKE_ASSET_MGR as *mut u8 }
+    pub unsafe extern "C" fn AAssetManager_open(_mgr: *mut u8, name: *const i8, _mode: i32) -> *mut u8 {
+        if name.is_null() { return core::ptr::null_mut(); }
+        let n = std::ffi::CStr::from_ptr(name).to_string_lossy().into_owned();
+        let bytes = match ASSET_READER.get() { Some(f) => f(&n), None => None };
+        if let Some(b) = bytes {
+            let a = Box::new(AAsset { data: b });
+            return Box::into_raw(a) as *mut u8;
+        }
+        core::ptr::null_mut()
+    }
+    pub unsafe extern "C" fn AAsset_close(a: *mut u8) { if !a.is_null() { drop(Box::from_raw(a as *mut AAsset)); } }
+    pub unsafe extern "C" fn AAsset_getLength(a: *mut u8) -> i64 { if a.is_null() { return 0; } (*(a as *const AAsset)).data.len() as i64 }
+    pub unsafe extern "C" fn AAsset_getBuffer(a: *mut u8) -> *const u8 { if a.is_null() { return core::ptr::null(); } (*(a as *const AAsset)).data.as_ptr() }
+    pub unsafe extern "C" fn AAsset_isAllocated(_a: *mut u8) -> i32 { 1 }
+    pub unsafe extern "C" fn AAsset_read(a: *mut u8, buf: *mut u8, count: usize) -> i32 {
+        if a.is_null() || buf.is_null() { return -1; }
+        let d = &(*(a as *const AAsset)).data;
+        // AAsset_read uses the whole buffer (Flutter uses AAsset_getBuffer + getLength for AASSET_MODE_BUFFER).
+        let n = count.min(d.len());
+        core::ptr::copy_nonoverlapping(d.as_ptr(), buf, n);
+        n as i32
+    }
 
     // ---- real ALooper (needed by fml::MessageLoopAndroid: addFd(timerfd) + pollOnce(-1)) ----
     // A per-thread looper is a heap-allocated `Looper` (returned as *mut u8).  addFd records the
@@ -2904,6 +2929,7 @@ fn register_libandroid(r: &mut Resolver) {
         ("AAsset_getLength", libandroid_min::AAsset_getLength as usize),
         ("AAsset_getBuffer", libandroid_min::AAsset_getBuffer as usize),
         ("AAsset_isAllocated", libandroid_min::AAsset_isAllocated as usize),
+        ("AAsset_read", libandroid_min::AAsset_read as usize),
         ("ALooper_forThread", libandroid_min::ALooper_forThread as usize),
         ("ALooper_prepare", libandroid_min::ALooper_prepare as usize),
         ("ALooper_acquire", libandroid_min::ALooper_acquire as usize),

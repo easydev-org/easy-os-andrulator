@@ -116,7 +116,23 @@ impl NativeLibHost for HostNativeLib {
                             let img = &self.resolver.loaded[idx];
                             eprintln!("[nativelib] loaded {} base={:#x} unresolved={:?}", c, img.base, img.unresolved);
                         }
-                        self.loaded_names.push(c.clone()); return true;
+                        self.loaded_names.push(c.clone());
+                        // Share the loaded image with the dlopen/dlsym registry (Android linker
+                        // semantics: one image per soname).  Without this a later dlopen of the
+                        // same lib (e.g. jnigen's dlopen("libdartjni.so") after
+                        // System.loadLibrary("dartjni")) would load a second copy whose static
+                        // TLS/global state is separate from the one System.loadLibrary initialised.
+                        {
+                            let mut g = dl_libs().lock().unwrap();
+                            let already = g.iter().any(|(nm, _)| nm == c);
+                            if !already {
+                                let mut r = andrelf::Resolver::new();
+                                andrebionic::register(&mut r);
+                                r.loaded.push(self.resolver.loaded[idx].clone());
+                                g.push((c.clone(), r));
+                            }
+                        }
+                        return true;
                     }
                     Err(e) => { if std::env::var("ANDR_NATIVE_TRACE").is_ok() { eprintln!("[nativelib] load {} failed: {}", c, e); } }
                 }
@@ -126,7 +142,12 @@ impl NativeLibHost for HostNativeLib {
     }
 
     fn lookup(&mut self, name: &str) -> Option<usize> {
-        andrelf::dlsym(&self.resolver, name)
+        if let Some(a) = andrelf::dlsym(&self.resolver, name) { return Some(a); }
+        // Also search libs loaded through dlopen (e.g. libdartjni.so loaded by jnigen before
+        // System.loadLibrary, or vice versa).
+        let g = dl_libs().lock().unwrap();
+        for (_, r) in g.iter() { if let Some(a) = andrelf::dlsym(r, name) { return Some(a); } }
+        None
     }
 
     fn is_loaded(&self, name: &str) -> bool {

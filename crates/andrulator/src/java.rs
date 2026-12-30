@@ -2903,6 +2903,9 @@ fn class_for_name_impl(vm: &mut Vm, n: String) -> Result<Val, VmError> {
 }
 fn native_class_for_name(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let n = vm.str_of(args.get(args.len() - 1).map(|v| v.as_ref()).unwrap_or(0)).map(String::from).unwrap_or_default();
+    if n.contains("GeneratedPluginRegistrant") || n.contains("JniPlugin") || n.contains("FlutterEngine") {
+        vm.debug_log(&alloc::format!("[vm] Class.forName({})", n));
+    }
     class_for_name_impl(vm, n)
 }
 fn native_class_for_name2(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
@@ -8001,7 +8004,8 @@ fn native_media_decode_channels(vm: &mut Vm, args: &[Val]) -> Result<Val, VmErro
 fn native_system_load_library(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
     let name = vm.str_of(r).map(String::from).unwrap_or_default();
-    if !name.is_empty() { let _ = crate::jni::load_library(vm, &name); }
+    let ok = if !name.is_empty() { crate::jni::load_library(vm, &name) } else { false };
+    vm.debug_log(&alloc::format!("[vm] System.loadLibrary({:?}) -> {}", name, ok));
     Ok(Val::Int(0))
 }
 fn sys_prop_lookup(vm: &Vm, key: &str) -> Option<&'static str> {

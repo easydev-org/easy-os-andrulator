@@ -1032,6 +1032,10 @@ pub fn register(vm: &mut Vm) {
     vm.reg_method("Ljava/text/SimpleDateFormat;", "<init>", "()V", ACC_PUBLIC, native_df_init);
     vm.reg_method("Ljava/text/SimpleDateFormat;", "<init>", "(Ljava/lang/String;)V", ACC_PUBLIC, native_df_init);
     vm.reg_method("Ljava/text/SimpleDateFormat;", "<init>", "(Ljava/lang/String;Ljava/util/Locale;)V", ACC_PUBLIC, native_df_init);
+    vm.reg_method("Ljava/text/SimpleDateFormat;", "toLocalizedPattern", "()Ljava/lang/String;", ACC_PUBLIC, native_df_get_pattern);
+    vm.reg_method("Ljava/text/SimpleDateFormat;", "toPattern", "()Ljava/lang/String;", ACC_PUBLIC, native_df_get_pattern);
+    vm.reg_method("Ljava/text/SimpleDateFormat;", "applyLocalizedPattern", "(Ljava/lang/String;)V", ACC_PUBLIC, native_df_init);
+    vm.reg_method("Ljava/text/SimpleDateFormat;", "applyPattern", "(Ljava/lang/String;)V", ACC_PUBLIC, native_df_init);
     vm.reg_class("Ljava/util/EmptyEnumeration;", Some("Ljava/lang/Object;"), &["Ljava/util/Enumeration;"], ACC_PUBLIC);
     vm.reg_method("Ljava/util/EmptyEnumeration;", "hasMoreElements", "()Z", ACC_PUBLIC, native_false2);
     vm.reg_method("Ljava/util/EmptyEnumeration;", "nextElement", "()Ljava/lang/Object;", ACC_PUBLIC, native_null_ref);
@@ -6440,6 +6444,11 @@ fn native_pp_get(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 fn native_pp_set(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let i = args.get(1).map(|v| v.as_int()).unwrap_or(0);
     vm.set_instance_field(args[0].as_ref(), "index", Val::Int(i))?; Ok(Val::Int(0))
+}
+fn native_df_get_pattern(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let pat = fmt_pattern(vm, r);
+    let out = vm.alloc_string(&pat); Ok(Val::Ref(out))
 }
 fn native_df_init(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let pat = args.get(1).copied().filter(|v| v.as_ref() != 0).unwrap_or_else(|| { let r = vm.alloc_string(""); Val::Ref(r) });

@@ -2286,6 +2286,9 @@ impl<'h> Vm<'h> {
     // ---- calling --------------------------------------------------------
 
     pub fn invoke_static(&mut self, class: &str, key: &str, args: &[Val]) -> Result<Val, VmError> {
+        if class.contains("GeneratedPluginRegistrant") || class.contains("JniPlugin") || class.contains("JniFlutter") {
+            self.debug_log(&format!("[vm] invoke_static {}.{}", class, key));
+        }
         self.ensure_hierarchy(class)?;
         if key != "<clinit>()V" { self.ensure_clinit(class)?; }
         let owner = match self.find_method(class, key) {
@@ -2840,6 +2843,10 @@ impl<'h> Vm<'h> {
                     let a = aa as usize; let tidx = insns[(pc + 1) as usize] as usize;
                     let td = self.dexs[dex_idx].types.get(tidx).cloned()
                         .ok_or_else(|| VmError::Fatal(String::from("bad type idx")))?;
+                    if td.contains("JniPlugin") || td.contains("JniFlutter") {
+                        self.debug_log(&format!("[vm] new-instance {}", td));
+                        self.ensure_clinit(&td)?;
+                    }
                     let r = self.alloc_obj(&td)?;
                     fr.regs[a] = Val::Ref(r); fr.pc = next(2);
                 }
