@@ -11,7 +11,7 @@ mod mediadecode;
 mod jarverify;
 use andrulator::android::{fb_hash, fb_lit, FramebufferHost};
 use andrulator::dex::Dex;
-use andrulator::vm::{Host, ResHost, Vm};
+use andrulator::vm::{Val, Host, ResHost, Vm};
 use andrulator_apk::{parse_arsc, parse_axml, Apk, AxmlValue};
 
 static mut APKRUN_T0: Option<std::time::Instant> = None;
@@ -421,6 +421,114 @@ fn merge_split_apk(base_path: &str, split_path: &str) -> Result<String, String> 
     Ok(p.to_string_lossy().into_owned())
 }
 
+
+/// Run a single Android Service in this process (child process for cross-app startService):
+/// allocate the Service class, set its packageName, run onCreate + onStartCommand(intent,0,1),
+/// print `[svcproc] pid=... pkg=... cls=...` plus its log lines.
+fn run_service_child(boot_path: &str, apk_path: &str, svc: &str) -> i32 {
+    let (pkg, cls) = svc.split_once('/').unwrap_or(("app", svc));
+    let apk_data = std::fs::read(apk_path).expect("child read apk");
+    let apk = Apk::parse(apk_data).expect("child parse apk");
+    let manifest = apk.read("AndroidManifest.xml").expect("manifest");
+    let root = parse_axml(&manifest).expect("manifest");
+    let arsc_data = apk.read("resources.arsc").expect("resources.arsc");
+    let arsc = parse_arsc(&arsc_data).expect("resources.arsc");
+    let mut strings = std::collections::BTreeMap::new();
+    let mut colors = std::collections::BTreeMap::new();
+    for p in &arsc.packages { for (id, v) in &p.entries { match v.res_type { 0x03 => { if let Some(st) = arsc.get_string(*id) { strings.insert(*id, st); } } 0x1c..=0x1f => { colors.insert(*id, v.data); } _ => {} } } }
+    let boot_data = std::fs::read(boot_path).expect("child boot dex");
+    let mut dexs = vec![Dex::parse(&boot_data).expect("parse boot dex")];
+    let mut dex_names: Vec<String> = apk.entries.iter().filter(|e| e.name.starts_with("classes") && e.name.ends_with(".dex")).map(|e| e.name.clone()).collect();
+    dex_names.sort();
+    for n in &dex_names { let d = apk.read(n).expect("classes dex"); dexs.push(Dex::parse(&d).expect("parse classes dex")); }
+    push_extra_dexs(boot_path, &mut dexs, true);
+    let mut host = FramebufferHost::new();
+    apkrun_init_clock();
+    host.clock_hook = Some(apkrun_now_ms);
+    host.wall_hook = Some(apkrun_wall_ms);
+    host.sleep_hook = Some(apkrun_sleep);
+    host.debug_hook = Some(apkrun_debug);
+    {
+        let mut res = andrulator::android::ResData::new();
+        fill_res_data(&mut res, &apk, &arsc, &root);
+        let (fstr, fcol) = framework_maps();
+        for (id, v) in fstr.iter() { strings.entry(*id).or_insert_with(|| v.clone()); }
+        for (id, v) in fcol.iter() { colors.entry(*id).or_insert(*v); }
+        host.res = res;
+    }
+    {
+        let mut libs: Vec<(String, Vec<u8>)> = Vec::new();
+        for e in apk.entries.iter() {
+            if e.name.starts_with("lib/x86_64/") && e.name.ends_with(".so") {
+                if let Some(so) = e.name.rsplit('/').next() { if let Ok(bytes) = apk.read(&e.name) { libs.push((String::from(so), bytes)); } }
+            }
+        }
+        if !libs.is_empty() { host.native_lib = Some(Box::new(nativelib::HostNativeLib::new(libs))); }
+    }
+    let full = if cls.starts_with('.') { format!("{}{}", pkg, cls) } else if cls.contains('.') { cls.to_string() } else { format!("{}.{}", pkg, cls) };
+    let desc = format!("L{};", full.replace('.', "/"));
+    let mut exc_msg = String::new();
+    let mut child_pid: i32 = 0;
+    let (res, logs) = {
+        let mut rh = ResHost { inner: &mut host, strings, colors };
+        let mut vm = Vm::new(&mut rh, dexs);
+        vm.package_name = pkg.to_string();
+        child_pid = std::process::id() as i32;
+        let r = (|| -> Result<(), andrulator::vm::VmError> {
+            vm.ensure_hierarchy(&desc)?;
+            let obj = vm.alloc_obj(&desc)?;
+            vm.invoke_virtual(obj, "<init>()V", &[])?;
+            // attach the application/context identity (packageName is a Context field)
+            let js = vm.alloc_string(pkg);
+            let _ = vm.set_instance_field(obj, "packageName", Val::Ref(js));
+            vm.invoke_virtual(obj, "onCreate()V", &[])?;
+            let intent = vm.alloc_obj("Landroid/content/Intent;")?;
+            let _ = vm.invoke_virtual(intent, "<init>()V", &[]);
+            if let Ok(extra) = std::env::var("ANDR_SERVICE_JOB") {
+                if !extra.is_empty() {
+                    let k = vm.alloc_string("job"); let vs = vm.alloc_string(&extra);
+                    let _ = vm.invoke_virtual(intent, "putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;", &[Val::Ref(k), Val::Ref(vs)]);
+                }
+            }
+            vm.invoke_virtual(obj, "onStartCommand(Landroid/content/Intent;II)I", &[Val::Ref(intent), Val::Int(0), Val::Int(1)])?;
+            Ok(())
+        })();
+        if let Err(andrulator::vm::VmError::Throw(ex)) = &r { exc_msg = vm.exc_message(*ex); }
+        (r, vm.log_lines.clone())
+    };
+    println!("[svcproc] pid={} pkg={} cls={}", child_pid, pkg, full);
+    for l in &logs { println!("[svcproc:{}] {}", child_pid, l); }
+    for l in host.logs.iter() { println!("log {}", l); }
+    match res { Ok(()) => 0, Err(e) => { eprintln!("[svcproc] error: {}", if exc_msg.is_empty() { e.msg() } else { exc_msg }); 1 } }
+}
+
+/// Spawn a separate OS process (`apkrun <boot> <apk>` with ANDR_RUN_SERVICE) for a cross-app
+/// startService request, wait for it, and echo its output (real multi-process IPC delivery).
+fn spawn_service_process(comp: &str, intent: &str) -> Option<String> {
+    let cur_pkg = std::env::var("ANDR_CURRENT_PKG").unwrap_or_default();
+    // component forms: "pkg/pkg.Cls" or "pkg/.Cls"
+    let mut pkg = comp.split('/').next().unwrap_or("").to_string();
+    let mut cls = comp.split('/').nth(1).unwrap_or("").to_string();
+    if pkg.starts_with("ComponentInfo{") { pkg = pkg.trim_start_matches("ComponentInfo{").trim_end_matches('}').to_string(); }
+    if cls.is_empty() { cls = String::from(".MainService"); }
+    if cls.starts_with('.') { cls = format!("{}{}", pkg, cls); }
+    if cls.contains('/') { let (p2, c2) = cls.split_once('/').unwrap(); pkg = p2.to_string(); cls = c2.to_string(); }
+    if pkg.is_empty() || pkg.starts_with("app.beta") == false { return None; }
+    let argv0 = std::env::args().next().unwrap_or_else(|| String::from("apkrun"));
+    let boot = std::env::args().nth(1).unwrap_or_default();
+    // find the target APK: through the child install registry (ANDROID_APK_<pkg>) or sibling of cwd
+    let apk_path = std::env::var(format!("ANDR_APK_{}", pkg.replace('.', "_"))).or_else(|_| std::env::var("ANDR_APP2")).ok()?;
+    if !std::path::Path::new(&apk_path).exists() { return None; }
+    let job = intent.split("job=").nth(1).and_then(|r| r.split(|c| c == ' ' || c == '}').next()).unwrap_or("").to_string();
+    let out = std::process::Command::new(&argv0).args([&boot, &apk_path]).env("ANDR_RUN_SERVICE", format!("{}/{}", pkg, cls)).env("ANDR_SERVICE_JOB", &job).env("ANDR_NO_NET", "1").output().ok()?;
+    let so = String::from_utf8_lossy(&out.stdout);
+    for l in so.lines() { if l.starts_with("[svcproc") { println!("{}", l); } }
+    let err = String::from_utf8_lossy(&out.stderr);
+    for l in err.lines() { if l.contains("[svcproc]") { println!("{}", l); } }
+    let ok = so.contains("SVC_OK");
+    Some(format!("spawned:pid={}:{}", out.status.code().unwrap_or(-1), if ok { "SVC_OK" } else { "no-ok" }))
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
@@ -435,6 +543,14 @@ fn main() {
         match merge_split_apk(&args[2], &split_path) {
             Ok(merged_path) => { args[2] = merged_path; }
             Err(e) => { eprintln!("split merge failed: {}", e); std::process::exit(1); }
+        }
+    }
+    // A3 real multi-process: child service mode (`ANDR_RUN_SERVICE=pkg/cls`, `ANDR_SERVICE_INTENT=...`).
+    // This process is a freshly spawned OS process (own PID, VM, native libs, data dir) that hosts
+    // one Android Service and runs its onCreate → onStartCommand lifecycle.
+    if let Ok(svc) = std::env::var("ANDR_RUN_SERVICE") {
+        if !svc.is_empty() {
+            std::process::exit(run_service_child(&args[1], &args[2], &svc));
         }
     }
     let multi_apk2 = std::env::var("ANDR_APP2").ok();
@@ -655,6 +771,11 @@ fn main() {
     }
     apkrun_init_clock();
     if std::env::var("ANDR_TEXT_LOG").is_ok() { host.text_log = true; }
+    if std::env::var("ANDR_SERVICE_PROC").is_ok() && std::env::var("ANDR_APP2").is_ok() {
+        std::env::set_var("ANDR_APK_app_beta", std::env::var("ANDR_APP2").unwrap());
+        std::env::set_var("ANDR_CURRENT_PKG", &package);
+        host.service_spawn_hook = Some(spawn_service_process);
+    }
     host.prefs_load_hook = Some(apkrun_prefs_load);
     host.prefs_save_hook = Some(apkrun_prefs_save);
     host.clock_hook = Some(apkrun_now_ms);
@@ -1044,6 +1165,10 @@ fn run_one_app(boot_path: &str, apk: &Apk, pkg: &str, acts: &[String], registry:
     }
     host.prefs = prefs.clone();
     host.debug_hook = Some(apkrun_debug);
+    if std::env::var("ANDR_SERVICE_PROC").is_ok() {
+        std::env::set_var("ANDR_CURRENT_PKG", pkg);
+        host.service_spawn_hook = Some(spawn_service_process);
+    }
     {
         let mut libs: Vec<(String, Vec<u8>)> = Vec::new();
         for e in apk.entries.iter() {

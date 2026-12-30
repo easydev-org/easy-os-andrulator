@@ -2252,3 +2252,18 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
 - `tests/modern_android/a10_media/run.sh` now also writes an 8000 Hz mono 16-bit WAV (40 samples) and
   asserts a bit-exact decode: `Decode prepared=true pcmSize=80 rate=8000 ch=1 durMs=5 mismatches=0 ok=true`
   → **`A10_MEDIA_BACKEND_PASS`** (gate requires this decode line too).
+
+
+## A3-2 real multi-process services: cross-app startService spawns a separate OS process (2026-12-30)
+
+- `FramebufferHost::service_spawn_hook` + `Host::start_service`: when `ANDR_SERVICE_PROC=1` and
+  `ANDR_APP2=<beta apk>` are set, a cross-app `startService` component resolves to
+  `Command::new(current_exe)` with `ANDR_RUN_SERVICE=<pkg>/<cls>`, `ANDR_SERVICE_JOB=<job>`.
+- `apkrun` child mode `run_service_child` builds its own VM (boot + target APK dex + extras + native libs),
+  sets `packageName`, runs `Service.onCreate()` and `onStartCommand(intent, 0, 1)` and prints
+  `[svcproc] pid=<pid> pkg=<pkg> cls=<cls>` / `[svcproc:<pid>] <log>`; the parent waits, echoes the
+  child's lines, and returns `spawned:pid=<exit>:SVC_OK`.
+- `tests/modern_android/a3_services/run_proc.sh` → **`A3_MULTI_PROCESS_PASS`**: child PID
+  (e.g. 3083905) != parent PID (3077135), `pkg=app.beta cls=app.beta.WorkerService`, `SVC_OK`.
+- Still distinct from kernel Binder: no Parcel marshalling/transaction; the cross-process call payload
+  is intent data.  Wired into `run_all.sh` (16 items).

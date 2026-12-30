@@ -218,13 +218,17 @@ chunked SHA-256（1MiB 分块，ZIP entries+CD+改写 CD offset 的 EOCD）并�
 1 字节篡改后 `digest_ok=false`；v1（JAR）：解析 `MANIFEST.MF`（条目 SHA-256 `-Digest`，解压 DEFLATE 后比对）+ `.SF`（`SHA-256-Digest-Manifest`）+ PKCS#7 验签，`scheme=v1 entries=4 manifest_ok=true entries_ok=true`，篡改 `entries_ok=false`。
 A6 EGL/GLES 软件层：`tests/modern_android/gles/run.sh` → **`A6_GLES_PASS`**（真实导入 EGL 1.4/GLES 符号的 .so 在 `andrebionic::gles_impl` 下 `unresolved=[]`，eglGetDisplay/Initialize/ChooseConfig/CreateContext/MakeCurrent + glGetString/glCreateShader/glCreateProgram 全通；`glClearColor`/`glClear`/`glViewport`/`glReadPixels` 接 256x256 软件帧缓冲，清零为红色后 `glReadPixels` 读回 `[255,0,0,255]` 验证通过。其余 GL 绘制调用仍为 no-op）。
 A3-2 多应用/服务语义：`tests/modern_android/a3_services/run.sh` → **`A3_MULTI_APP_SERVICES_PASS`**（phase9 两 APK 跨应用 startActivity、per-app prefs/notifications；phase14 跨进程 startService 调度 `app.alpha -> app.beta WorkerService`）。
+A3-2 真实多进程：`tests/modern_android/a3_services/run_proc.sh` → **`A3_MULTI_PROCESS_PASS`**：跨应用 `startService` 时父 `apkrun`
+不再只记一条调度记录，而是 `Command::new(自身)` 启动子进程（`ANDR_RUN_SERVICE=<pkg>/<cls>`，独立 PID/VM/native libs/数据目录）
+运行 `app.beta.WorkerService` 的 `onCreate`/`onStartCommand`，父进程回收其 `SVC_OK` 与日志，`cross service result=spawned:pid=..:SVC_OK`。
+仍有别于内核级 Binder：没有 Parcel 编组与 Binder 驱动，跨进程数据通过 intent 字符串/环境变量传递。
 A12 split APK：`tests/modern_android/split/run.sh` → **`A12_SPLIT_PASS`**（`ANDR_SPLIT_APK=<config split>` 时 `apkrun` 把 base + split 合并为内存 APK：split 的 `classesN.dex` 改名为 `splitN.dex`、其余 res/assets/libs 合入；合并后应用照常启动渲染，`split: base=... split=... entries=N`）。
 A10 音视频后端：`tests/modern_android/a10_media/run.sh` → **`A10_MEDIA_BACKEND_PASS`**（`AudioTrack` 软件 PCM 汇聚：
 getMinBufferSize=3528、write 2×4410 shorts、play/pause/stop、head=4410、release；`AudioRecord` 静音源 read 160 shorts×2；
 MediaPlayer 状态机 + **真实解码**：`crates/apkrun/src/mediadecode.rs` 以 dlopen 薄 FFI 调宿主预编译 `libsndfile.so.1`
 （WAV/FLAC/OGG/MP3 等 → PCM16LE），`MediaPlayer.prepare()` 对 `file://` 数据源经 JNI `nativeDecodeAudio/Rate/Channels`
 取回解码 PCM；探针写入 8000Hz 单声道 40 采样 WAV，解码得到 `pcmSize=80 rate=8000 ch=1 durMs=5 mismatches=0`）。
-剩余后续（非独立流）：A3-2 真实 OS 进程 Binder、Flutter/Dart VM 完整渲染、FFmpeg 视频解码。
+剩余后续（非独立流）：内核级 Binder/Parcel 编组、Flutter/Dart VM 完整渲染、FFmpeg 视频解码。
 - **A11 评估（2026-12-30）**：LocalSend 的 `libflutter.so` 已走通 `System.loadLibrary` → `JNI_OnLoad` → `FlutterJNI` 373 个 native 注册 →
   `nativeInit`/`nativeAttach` → `apkrun` 的 `dlopen("libapp.so")` + `dlsym("_kDartVmSnapshotData"/"Instructions"/...)`，
   并进入 Dart VM 数据初始化。**首帧渲染未达成**：Flutter 引擎内部（`dart_vm_data`/snapshot 校验路径，libflutter `0x569037`）

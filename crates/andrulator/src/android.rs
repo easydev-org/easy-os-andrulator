@@ -61,6 +61,9 @@ pub struct FramebufferHost {
     pub shape_hook: Option<fn(&str, f32) -> f32>,
     /// Optional audio decode hook (path) -> (sample_rate, channels, pcm16_le) via host decoder.
     pub media_decode_hook: Option<fn(&str) -> Option<(i32, i32, Vec<u8>)>>,
+    /// Optional cross-process service hook: spawns a separate OS process running the target
+    /// service (returns a status string) when set.
+    pub service_spawn_hook: Option<fn(&str, &str) -> Option<String>>,
     /// Queued touch inputs (phase: 0=down, 1=up, 2=move; x; y).
     pub inputs: Vec<(i32, f32, f32)>,
     /// Persistent SharedPreferences blobs keyed by (package, name).
@@ -112,6 +115,7 @@ impl FramebufferHost {
             sleep_hook: None,
             shape_hook: None,
             media_decode_hook: None,
+            service_spawn_hook: None,
             inputs: Vec::new(),
             prefs: Vec::new(),
             notifications: Vec::new(),
@@ -305,6 +309,9 @@ impl Host for FramebufferHost {
     }
     fn start_service(&mut self, comp: &str, intent: &str) -> Option<String> {
         self.service_requests.push((alloc::string::String::from(comp), alloc::string::String::from(intent)));
+        if let Some(h) = self.service_spawn_hook {
+            if let Some(r) = h(comp, intent) { return Some(r); }
+        }
         Some(alloc::format!("started:{}", comp))
     }
     fn stop_service(&mut self, comp: &str) -> Option<String> {
