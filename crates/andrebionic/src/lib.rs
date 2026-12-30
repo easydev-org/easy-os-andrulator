@@ -216,6 +216,8 @@ pub fn register(r: &mut Resolver) {
     r.add_host("open", host_extra::open as usize);
     r.add_host("poll", host_extra::poll as usize);
     r.add_host("sched_yield", host_extra::sched_yield as usize);
+    r.add_host("sched_getaffinity", bionic_sched_getaffinity as usize);
+    r.add_host("waitpid", bionic_waitpid as usize);
     r.add_host("getauxval", host_extra::getauxval as usize);
     r.add_host("sysconf", host_extra::sysconf as usize);
     r.add_host("mmap", host_extra::mmap as usize);
@@ -903,6 +905,15 @@ thread_local! { static KEY_VALUES: std::cell::RefCell<HashMap<u32, usize>> = std
 }
 #[no_mangle] pub extern "C" fn bionic_gettid() -> i32 { bionic_pthread_self() as i32 }
 #[no_mangle] pub extern "C" fn bionic_getpid() -> i32 { std::process::id() as i32 }
+/// `sched_getaffinity(pid, cpusetsize, mask)`: report all CPUs in the mask (host has 1..N cores).
+#[no_mangle] pub extern "C" fn bionic_sched_getaffinity(_pid: i32, cpusetsize: usize, mask: *mut u8) -> i32 {
+    if mask.is_null() || cpusetsize == 0 { return -1; }
+    let n = cpusetsize.min(8);
+    unsafe { core::ptr::write_bytes(mask, 0, cpusetsize); *mask = 0xff; for i in 1..n { *mask.add(i) = 0; } }
+    0
+}
+/// `waitpid(pid, status, options)`: no child processes to reap in this runtime -> ECHILD (-1).
+#[no_mangle] pub extern "C" fn bionic_waitpid(_pid: i32, _status: *mut i32, _options: i32) -> i32 { -1 }
 
 #[allow(dead_code)]
 fn _use(p: *mut u8) -> usize { h_addr(p) }
