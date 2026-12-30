@@ -42,6 +42,9 @@ extern int glGetAttribLocation(unsigned prog, const char *name);
 extern void glUniform3f(int loc, float x, float y, float z);
 extern void glUniform1f(int loc, float x);
 extern void glUniformMatrix4fv(int loc, int count, unsigned char transpose, const float *v);
+extern void glUniform4fv(int loc, int count, const float *v);
+extern void glUniform1i(int loc, int x);
+extern void glUniform4f(int loc, float x, float y, float z, float w);
 extern unsigned int glCreateShader(unsigned int type);
 extern unsigned int glCreateProgram(void);
 
@@ -312,6 +315,84 @@ int gles_func_probe(void) {
     if (!(px[0] >= 198 && px[0] <= 210 && px[1] >= 96 && px[1] <= 108 && px[2] >= 249 && px[2] <= 255)) return 20 + (px[0] >> 6) + (px[1] >> 6) * 3 + (px[2] >> 6) * 9;
     glReadPixels(2, 2, 1, 1, 0x1908, 0x1401, px);
     if (!(px[0] == 0 && px[1] == 0 && px[2] == 0)) return 40 + (px[0] >> 6);
+    glUseProgram(0);
+    return 0;
+}
+
+/* GLSL arrays / struct / sampler2D probe:
+     - uniform vec4 u_colors[3] (set with glUniform4fv(loc,3,...)), indexed by a loop variable;
+     - struct Color { vec4 c; vec4 d; }; local struct variable c with field assignment;
+     - uniform sampler2D s_tex bound to texture unit 1 (glActiveTexture(TEXTURE1), glUniform1i(loc,1)),
+       sampled via texture2D(s_tex, v_uv). */
+int gles_array_probe(void) {
+    EGLDisplay d = eglGetDisplay(0); EGLint maj = 0, min = 0;
+    if (!d || !eglInitialize(d, &maj, &min)) return 1;
+    EGLConfig cfg = 0; EGLint num = 0;
+    if (!eglChooseConfig(d, 0, &cfg, 1, &num) || num != 1) return 2;
+    EGLContext ctx = eglCreateContext(d, cfg, 0, 0);
+    if (!ctx || !eglMakeCurrent(d, 0, 0, ctx)) return 3;
+    glViewport(0, 0, 32, 32);
+    glClearColor(0, 0, 0, 1); glClear(0x4000);
+    /* texture on unit 1: 2x2 (red, green, blue, white) */
+    const unsigned char tex[16] = {255,0,0,255,  0,255,0,255,  0,0,255,255,  255,255,255,255};
+    glActiveTexture(0x84C1);
+    glBindTexture(0x0DE1, 1);
+    glTexImage2D(0x0DE1, 0, 0x1908, 2, 2, 0, 0x1908, 0x1401, tex);
+    const char *vs_src =
+        "#version 100\n"
+        "attribute vec2 a_position;\n"
+        "attribute vec2 a_texcoord;\n"
+        "varying vec2 v_uv;\n"
+        "void main() {\n"
+        "  v_uv = a_texcoord;\n"
+        "  gl_Position = vec4(a_position, 0.0, 1.0);\n"
+        "}\n";
+    const char *fs_src =
+        "#version 100\n"
+        "precision mediump float;\n"
+        "varying vec2 v_uv;\n"
+        "uniform vec4 u_colors[3];\n"
+        "uniform sampler2D s_tex;\n"
+        "struct Color { vec4 c; vec4 d; };\n"
+        "void main() {\n"
+        "  Color col;\n"
+        "  col.c = u_colors[0];\n"
+        "  col.d = u_colors[1];\n"
+        "  vec4 sum = vec4(0.0, 0.0, 0.0, 0.0);\n"
+        "  for (int i = 0; i < 3; i++) { sum = sum + u_colors[i]; }\n"
+        "  vec4 tx = texture2D(s_tex, v_uv);\n"
+        "  gl_FragColor = vec4((sum.xyz / 3.0) * 0.5 + col.c.xyz * 0.5 + tx.xyz * 0.25, 1.0);\n"
+        "}\n";
+    unsigned vs = glCreateShader(0x8B31); glShaderSource(vs, 1, &vs_src, 0); glCompileShader(vs);
+    unsigned fs = glCreateShader(0x8B30); glShaderSource(fs, 1, &fs_src, 0); glCompileShader(fs);
+    unsigned prog = glCreateProgram();
+    glAttachShader(prog, vs); glAttachShader(prog, fs);
+    glBindAttribLocation(prog, 0, "a_position"); glBindAttribLocation(prog, 1, "a_texcoord");
+    glLinkProgram(prog);
+    int ok = 0; glGetProgramiv(prog, 0x8B82, &ok);
+    if (!ok) return 10;
+    glUseProgram(prog);
+    int locColors = glGetUniformLocation(prog, "u_colors");
+    int locTex = glGetUniformLocation(prog, "s_tex");
+    if (locColors < 0 || locTex < 0) return 11;
+    /* u_colors = [ (0.4,0.0,0.0,1), (0.0,0.4,0.0,1), (0.0,0.0,0.4,1) ] -> avg (0.1333,0.1333,0.1333) */
+    const float cols[12] = {0.4f,0.0f,0.0f,1.0f,  0.0f,0.4f,0.0f,1.0f,  0.0f,0.0f,0.4f,1.0f};
+    glUniform4fv(locColors, 3, cols);
+    glUniform1i(locTex, 1);  /* sampler uses texture unit 1 */
+    /* quad with uv */
+    const float pos[12] = { -1,-1,  1,-1,  -1,1,   1,-1,  1,1,  -1,1 };
+    const float uv[12]  = {  0,0,   1,0,   0,1,   1,0,   1,1,   0,1 };
+    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 2, 0x1406, 0, 0, pos);
+    glEnableVertexAttribArray(1); glVertexAttribPointer(1, 2, 0x1406, 0, 0, uv);
+    glDrawArrays(4, 0, 6);
+    unsigned char px[4];
+    /* sanity: verify the texture unit 1 sample and the array-derived colour separately by
+       reading the bottom-left pixel, which should be dominated by red (texel 0) + red col.c */
+    glReadPixels(4, 28, 1, 1, 0x1908, 0x1401, px);
+    if (!(px[0] >= 100 && px[0] <= 180 && px[1] >= 5 && px[1] <= 40 && px[2] >= 5 && px[2] <= 40)) return -1 - (px[0] << 16) - (px[1] << 8) - px[2];
+    /* bottom-right pixel: texel(1,0)=green -> green channel must exceed red there, and be > blue */
+    glReadPixels(28, 28, 1, 1, 0x1908, 0x1401, px);
+    if (!(px[1] > px[0] && px[1] > px[2] && px[1] >= 25)) return -2 - (px[0] << 16) - (px[1] << 8) - px[2];
     glUseProgram(0);
     return 0;
 }

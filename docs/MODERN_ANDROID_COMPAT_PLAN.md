@@ -229,7 +229,10 @@ GLSL 子集（`uniform` 声明、向量/标量算术、`.xyzw` 分量、`vec2/3/
 `gles_shader_probe` 用真实 GLSL 源码 + `glBindAttribLocation("a_position")→0` + `glGetUniformLocation("u_color"/"u_scale")` 画 Quad 并读像素验证
 （中心 ≈ (77,115,128)，缩放外保持清屏黑）→ `GLES_SHADER_PROBE=0`。
 **GLSL 扩展**：语句级解释器（局部变量、赋值/`+=`、`if/else`、`for/while` 含 `i++`、`break/continue/return`）、自定义函数（`vec4 toHom(vec2 p) {…}` 递归下降解析+调用）、`mat4` uniform（`glUniformMatrix4fv` + `u_mvp * vec4`/`vec4 * u_mvp`）；
-`gles_func_probe` 用带函数/循环/mat4 的真实 GLSL 着色器画 quad（片元循环 4 次累加 `u_color*0.25` → (204,102,255)，顶点 `toHom`+`u_mvp` 缩放，角落黑）→ `GLES_FUNC_PROBE=0`。数组/纹理采样器实例/struct 未实现。
+`gles_func_probe` 用带函数/循环/mat4 的真实 GLSL 着色器画 quad（片元循环 4 次累加 `u_color*0.25` → (204,102,255)，顶点 `toHom`+`u_mvp` 缩放，角落黑）→ `GLES_FUNC_PROBE=0`。
+**GLSL 数组/struct/采样器实例**：`uniform vec4 u_colors[3]`（`glUniform4fv(loc,3,data)`，索引 loc=3000+idx）、`struct Color { vec4 c; vec4 d; };` 局部结构体变量与字段赋值/读取（`col.c = u_colors[0]`、`col.c.xyz`）、
+`uniform sampler2D s_tex`（`glActiveTexture(GL_TEXTURE1)`+`glTexImage2D` 绑定 4 个纹理单元 `TEX_UNITS`、`glUniform1i(loc,1)` 选择单元、`texture2D(s_tex, v_uv)` 用 `tex_sample_unit` 采样）；
+`varying` 输出（`v_uv`）自动从顶点阶段插值到片元阶段；`gles_array_probe` 用 3 色 uniform 数组 + struct 字段 + 单元 1 的 2×2 红/绿/蓝/白纹理验证（左下红、右下绿）→ `GLES_ARRAY_PROBE=0`（共 7 个 GLES 探针全 0）。
 A3-2 多应用/服务语义：`tests/modern_android/a3_services/run.sh` → **`A3_MULTI_APP_SERVICES_PASS`**（phase9 两 APK 跨应用 startActivity、per-app prefs/notifications；phase14 跨进程 startService 调度 `app.alpha -> app.beta WorkerService`）。
 A3-2 真实多进程：`tests/modern_android/a3_services/run_proc.sh` → **`A3_MULTI_PROCESS_PASS`**：跨应用 `startService` 时父 `apkrun`
 A3-2 Binder/Parcel 编组：`tests/modern_android/binder/run.sh` → **`A3_BINDER_PASS`**：`Parcel` 增加 `marshall()/unmarshall()/appendFrom`；
@@ -278,7 +281,7 @@ Annex-B 流按 access unit 切分（H.264 按 VCL nal_unit_type 1..5，HEVC 按 
 **MediaCodec Java API 面（多帧流式）**：`tests/phase0/framework/AndroidMedia.kt` 新增 `MediaFormat`/`MediaCodec`/`MediaCodecInfo`/`MediaExtractor`（`createDecoderByType`/`configure(format with dataSourcePath)`/`start` 解码全部帧入队/`dequeueOutputBuffer` 先 `INFO_OUTPUT_FORMAT_CHANGED` 再逐帧 `0`、最后一帧带 `BUFFER_FLAG_END_OF_STREAM`/`getOutputBuffer(i)` 返回第 i 帧 RGBA 或 PCM16/`getOutputFlags(i)`/`probeFrameCount()/probeFrame(i)`）；
 JNI `MediaCodec.nativeDecodeVideoFrames/Width/Height` → `Host::media_decode_video_frames` → `videodecode::decode_video_frames`（libvpx 逐帧解码 VP8/IVF/WebM，或 Annex-B H.264/H.265 单帧）。
 `run_codec.sh`/`run.sh` 的 probe.ivf 改为 3 帧不同颜色（YUV (82,104,212)/(150,54,34)/(200,90,200)），`run_codec.sh` → **`A10_MEDIACODEC_PASS`**。
-剩余后续（非独立流）：Flutter/Dart VM 完整渲染、GLSL 数组/采样器实例/struct。
+剩余后续（非独立流）：Flutter/Dart VM 完整渲染、GLSL 更高级特性（纹理过滤/多采样器数组/矩阵乘矩阵）。
 - **A11 评估（2026-12-30）**：LocalSend 的 `libflutter.so` 已走通 `System.loadLibrary` → `JNI_OnLoad` → `FlutterJNI` 373 个 native 注册 →
   `nativeInit`/`nativeAttach` → `apkrun` 的 `dlopen("libapp.so")` + `dlsym("_kDartVmSnapshotData"/"Instructions"/...)`，
   并进入 Dart VM 数据初始化。**首帧渲染未达成**：Flutter 引擎内部（`dart_vm_data`/snapshot 校验路径，libflutter `0x569037`）

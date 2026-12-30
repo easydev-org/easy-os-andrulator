@@ -2516,3 +2516,20 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
   `run_codec.sh` asserts `MediaCodec r1=-2 r2=0 r3=0 r4=0 w=32 h=32 frames=3 means=[199,30,39,
   18,242,18, 255,161,132] ok=true` and `MediaExtractor ... samples=3 keys=1 total=142 lastPts=2`
   → `A10_MEDIACODEC_PASS` / `A10_MEDIA_BACKEND_PASS`.
+
+
+## A6 GLSL arrays, structs, sampler instances + varyings (2026-12-30)
+
+- `andrebionic::gles_impl`: Expr `Field`/`Index`/`AssignIdx`/`AssignField`; Interp gains
+  `arrs: Vec<(name, Vec<Val>)>`, `structs: Vec<(name, Vec<(field, Val)>)>`, `samplers`;
+  `Stmt::DeclArr`/`DeclStruct`; `scan_structs` parses `struct Name { type f; ... };`;
+  `uniform vec4 name[N]` gets a location `3000+idx` and `glUniform4fv(loc, count, data)` fills it;
+  `uniform sampler2D name` gets `2000+idx` and `glUniform1i(loc, unit)` stores the texture unit;
+  4 texture units `TEX_UNITS[0..3]` set by `glActiveTexture(GL_TEXTURE0+k)` + `glTexImage2D` are
+  sampled by `tex_sample_unit(unit, u, v)` from `texture2D(sampler, uv)`.
+- Vertex stage now returns `v_*` varyings which are interpolated (barycentric) into the fragment
+  stage seeds (`v_uv`, `v_color`, …) — previously the fragment stage only had fixed defaults.
+- `gles_array_probe`: `uniform vec4 u_colors[3]` + `struct Color { vec4 c; vec4 d; };` + `uniform
+  sampler2D s_tex` (unit 1, 2x2 red/green/blue/white texture) + `varying vec2 v_uv`;
+  checks bottom-left (red-dominant) and bottom-right (green-dominant) pixels →
+  `GLES_ARRAY_PROBE=0`; gate requires all 7 GLES probes = 0 → `A6_GLES_PASS`.

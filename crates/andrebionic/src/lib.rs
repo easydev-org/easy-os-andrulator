@@ -1078,6 +1078,8 @@ mod gles_impl {
     static mut TEX_DATA: Option<Vec<u8>> = None;
     static mut TEX_BOUND: u32 = 0;
     static mut TEX_ACTIVE: u32 = 0;
+    // Texture objects (units 0..3 hold one texture each; sampler uniform value selects the unit).
+    static mut TEX_UNITS: [Option<(usize, usize, Vec<u8>)>; 4] = [None, None, None, None];
     fn fb() -> &'static mut Vec<u8> {
         unsafe { if FB.is_none() { FB = Some(vec![0u8; FB_W * FB_H * 4]); } let p = &raw mut FB; (&mut *p).as_mut().unwrap() }
     }
@@ -1113,7 +1115,23 @@ mod gles_impl {
             rgba[d] = r; rgba[d + 1] = g; rgba[d + 2] = b; rgba[d + 3] = a;
         }
         let _ = ty;
-        TEX_W = w; TEX_H = h; TEX_DATA = Some(rgba);
+        TEX_W = w; TEX_H = h; TEX_DATA = Some(rgba.clone());
+        // Current texture unit = TEX_ACTIVE - GL_TEXTURE0 (0x84C0)
+        let u = TEX_ACTIVE.saturating_sub(0x84C0) as usize;
+        if u < 4 { TEX_UNITS[u] = Some((w, h, rgba)); }
+    }
+    /// Sample texture unit `unit` (0..3) at (u,v); unit None => current single texture (legacy path).
+    fn tex_sample_unit(unit: usize, u: f32, v: f32) -> [f32; 4] {
+        unsafe {
+            let (w, h, data) = match TEX_UNITS.get(unit).and_then(|t| t.as_ref()) {
+                Some((w, h, d)) => (*w, *h, d),
+                None => return tex_sample(u, v),
+            };
+            let x = ((u * w as f32).floor() as i32).rem_euclid(w as i32) as usize;
+            let y = ((v * h as f32).floor() as i32).rem_euclid(h as i32) as usize;
+            let o = (y * w + x) * 4;
+            [data[o] as f32 / 255.0, data[o + 1] as f32 / 255.0, data[o + 2] as f32 / 255.0, data[o + 3] as f32 / 255.0]
+        }
     }
     fn tex_sample(u: f32, v: f32) -> [f32; 4] {
         unsafe {
@@ -1178,11 +1196,19 @@ mod gles_impl {
         let w = FB_W as i32; let h = FB_H as i32;
         let mut t = 0usize;
         while t + 3 <= count as usize {
+            let prog_opt: Option<Prog> = { let p = &raw const PROGS; if CUR_PROG != 0 { unsafe { (&*p).as_ref().and_then(|ps| ps.iter().find(|pr| pr.id == CUR_PROG && pr.linked).cloned()) } } else { None } };
             let mut v = [[0.0f32; 4]; 3];
             for k in 0..3 { v[k] = read_attr(pos, first as usize + t + k, pos.size.max(2) as usize); }
+            // Per-vertex UV attribute (attribute 2 unless the program binds a_texcoord to another index).
+            let mut vtx_uv = [[0.0f32; 2]; 3];
+            {
+                let uv_idx = prog_opt.as_ref().and_then(|pr| pr.attribs.iter().find(|(n, _)| n == "a_texcoord" || n == "a_uv" || n == "texcoord").map(|(_, i)| *i as usize)).unwrap_or(2).min(3);
+                for k in 0..3 { let tuv = read_attr(&ATTRS[uv_idx], first as usize + t + k, 2); vtx_uv[k] = [tuv[0], tuv[1]]; }
+            }
             // Programmable path: if a linked GLSL program is current, run its vertex body (statements,
             // functions, loops, mat4 uniforms) seeded with attributes/uniforms, yielding gl_Position.
-            let prog_opt: Option<Prog> = { let p = &raw const PROGS; if CUR_PROG != 0 { unsafe { (&*p).as_ref().and_then(|ps| ps.iter().find(|pr| pr.id == CUR_PROG && pr.linked).cloned()) } } else { None } };
+            // varyings produced by the vertex stage (name -> [v0, v1, v2]) for fragment interpolation
+            let mut varyings: Vec<(String, [Val; 3])> = Vec::new();
             if let Some(pr) = &prog_opt {
                 if !pr.vs_body.trim().is_empty() && pr.pos.is_some() {
                     for k in 0..3 {
@@ -1194,17 +1220,23 @@ mod gles_impl {
                             let vals = read_attr(a, vi, a.size.max(2) as usize);
                             seeds.push((nm.clone(), Val::of(vals, a.size.max(1) as u8)));
                         }
-                        // conventional attribute names used by simple shaders
-                        seeds.push((String::from("a_position"), Val::of(v[k], 2)));
-                        seeds.push((String::from("position"), Val::of(v[k], 2)));
-                        let tuv = read_attr(&ATTRS[2], vi, 2);
-                        seeds.push((String::from("a_texcoord"), Val::of([tuv[0], tuv[1], 0.0, 1.0], 2)));
-                        let tc = read_attr(&ATTRS[1], vi, 4);
-                        seeds.push((String::from("a_color"), Val::of([tc[0], tc[1], tc[2], tc[3]], 4)));
+                        // conventional attribute names used by simple shaders (only if not bound by name)
+                        let has = |nm: &str| pr.attribs.iter().any(|(a, _)| a == nm);
+                        if !has("a_position") { seeds.push((String::from("a_position"), Val::of(v[k], 2))); }
+                        if !has("position") { seeds.push((String::from("position"), Val::of(v[k], 2))); }
+                        if !has("a_texcoord") { seeds.push((String::from("a_texcoord"), Val::of([vtx_uv[k][0], vtx_uv[k][1], 0.0, 1.0], 2))); }
+                        if !has("a_color") { let tc = read_attr(&ATTRS[1], vi, 4); seeds.push((String::from("a_color"), Val::of([tc[0], tc[1], tc[2], tc[3]], 4))); }
                         let out = run_stage(pr, &pr.vs_body, seeds);
-                        if let Some((_, pv)) = out.iter().rev().find(|(n, _)| n == "gl_Position") {
+                        if let Some((_, pv)) = out.0.iter().rev().find(|(n, _)| n == "gl_Position") {
                             let vv = pv.v;
                             v[k] = [vv[0], vv[1], if pv.n >= 3 { vv[2] } else { 0.0 }, 1.0];
+                        }
+                        // collect varying outputs (names starting with "v_" and declared non-uniform)
+                        for (nm, val) in out.0.iter() {
+                            if nm.starts_with("v_") && !pr.uniforms.iter().any(|(u, _)| u == nm) {
+                                if let Some((_, arr)) = varyings.iter_mut().find(|(n, _)| n == nm) { arr[k] = *val; }
+                                else { let mut arr = [Val::s(0.0); 3]; arr[k] = *val; varyings.push((nm.clone(), arr)); }
+                            }
                         }
                     }
                 }
@@ -1267,16 +1299,37 @@ mod gles_impl {
                                 let mut seeds: Vec<(String, Val)> = Vec::new();
                                 for (nm, uv4) in uniforms.iter() { seeds.push((nm.clone(), Val::of(*uv4, 4))); }
                                 seeds.push((String::from("gl_FragCoord"), Val::of([x as f32, y as f32, 0.0, 1.0], 4)));
-                                seeds.push((String::from("v_color"), Val::of(col_v, 4)));
-                                seeds.push((String::from("v_uv"), Val::of([uu, vv, 0.0, 1.0], 4)));
+                                // interpolated varyings from the vertex stage
+                                let mut have_uv = false; let mut have_col = false;
+                                for (nm, arr) in varyings.iter() {
+                                    let i0 = arr[0].v; let i1 = arr[1].v; let i2 = arr[2].v;
+                                    let mut out = [0.0f32; 4];
+                                    for c in 0..4 { out[c] = w0 * i0[c] + w1 * i1[c] + w2 * i2[c]; }
+                                    seeds.push((nm.clone(), Val::of(out, arr[0].n)));
+                                    if nm == "v_uv" { have_uv = true; }
+                                    if nm == "v_color" { have_col = true; }
+                                }
+                                let mut uu2 = uu; let mut vv2 = vv;
+                                if have_uv {
+                                    for (nm, arr) in varyings.iter() {
+                                        if nm == "v_uv" {
+                                            let i0 = arr[0].v; let i1 = arr[1].v; let i2 = arr[2].v;
+                                            uu2 = w0 * i0[0] + w1 * i1[0] + w2 * i2[0];
+                                            vv2 = w0 * i0[1] + w1 * i1[1] + w2 * i2[1];
+                                        }
+                                    }
+                                } else { seeds.push((String::from("v_uv"), Val::of([uu, vv, 0.0, 1.0], 4))); }
+                                if !have_col { seeds.push((String::from("v_color"), Val::of(col_v, 4))); }
+                                // texture2D default uv uses the interpolated varying in the eval fallback
+                                let uu = uu2; let vv = vv2;
                                 // attributes are also accessible in the fragment stage in this simple model
                                 seeds.push((String::from("a_color"), Val::of(col_v, 4)));
                                 seeds.push((String::from("a_texcoord"), Val::of([uu, vv, 0.0, 1.0], 2)));
                                 let out = run_stage(pr, &pr.fs_body, seeds);
-                                let chosen = out.iter().rev().find(|(n, _)| n == "gl_FragColor").or_else(|| out.iter().rev().find(|(n, _)| n == "fragColor"));
+                                let chosen = out.0.iter().rev().find(|(n, _)| n == "gl_FragColor").or_else(|| out.0.iter().rev().find(|(n, _)| n == "fragColor"));
                                 if let Some((_, ov)) = chosen {
                                     rgba = [ov.v[0], ov.v[1], ov.v[2], if ov.n >= 4 { ov.v[3] } else { 1.0 }];
-                                }
+                                                                    }
                             } else if let Some(fe) = &pr.frag {
                                 let uniforms = pr.uniforms.clone();
                                 let col_v = [col0[0], col0[1], col0[2], col0[3]];
@@ -1317,8 +1370,8 @@ mod gles_impl {
         }
     }
     // ---- minimal GLSL subset: uniform declarations + gl_FragColor / gl_Position expressions ----
-    #[derive(Clone)]
-    enum Expr { Num(f32), Ident(String), Swz(Box<Expr>, u8), Call(String, Vec<Expr>), Bin(char, Box<Expr>, Box<Expr>), Cmp(&'static str, Box<Expr>, Box<Expr>), Neg(Box<Expr>), Assign(String, Box<Expr>) }
+    #[derive(Clone, Debug)]
+    enum Expr { Num(f32), Ident(String), Swz(Box<Expr>, u8), Field(Box<Expr>, String), Index(Box<Expr>, Box<Expr>), Call(String, Vec<Expr>), Bin(char, Box<Expr>, Box<Expr>), Cmp(&'static str, Box<Expr>, Box<Expr>), Neg(Box<Expr>), Assign(String, Box<Expr>), AssignIdx(String, Box<Expr>, Box<Expr>), AssignField(String, String, Box<Expr>) }
     #[derive(Clone, Debug)]
     struct GlslFn { name: String, ret: String, params: Vec<(String, String)>, body: String }
     #[derive(Clone)]
@@ -1336,10 +1389,40 @@ mod gles_impl {
         id: u32, vs: u32, fs: u32, linked: bool,
         uniforms: Vec<(String, [f32; 4])>,
         mats: Vec<(String, [f32; 16])>,
+        samplers: Vec<String>,
+        uniform_arrays: Vec<(String, Vec<Val>)>,
         attribs: Vec<(String, u32)>,
         frag: Option<Expr>, pos: Option<Expr>,
         vs_body: String, fs_body: String,
         funcs: Vec<GlslFn>,
+    }
+    static mut STRUCT_DEFS: Option<Vec<(String, Vec<(String, String)>)>> = None;
+    fn struct_defs() -> &'static mut Vec<(String, Vec<(String, String)>)> { unsafe { if STRUCT_DEFS.is_none() { STRUCT_DEFS = Some(Vec::new()); } let p = &raw mut STRUCT_DEFS; (&mut *p).as_mut().unwrap() } }
+    /// Parse `struct Name { type field; type field; };` definitions from a shader source.
+    fn scan_structs(src: &str) {
+        let b = src.as_bytes();
+        let mut i = 0;
+        while let Some(pos) = src[i..].find("struct ") {
+            let start = i + pos + 7;
+            let mut j = start;
+            while j < b.len() && is_ident(b[j]) { j += 1; }
+            let name = src[start..j].trim().to_string();
+            let k = skip_ws(b, j);
+            if k < b.len() && b[k] == b'{' {
+                let mut depth = 1; let mut m = k + 1;
+                while m < b.len() && depth > 0 { if b[m] == b'{' { depth += 1; } else if b[m] == b'}' { depth -= 1; } m += 1; }
+                let body = &src[k+1..m.saturating_sub(1)];
+                let mut fields = Vec::new();
+                for decl in body.split(';') {
+                    let toks: Vec<&str> = decl.split_whitespace().collect();
+                    if toks.len() >= 2 { fields.push((toks[..toks.len()-1].join(" "), toks[toks.len()-1].to_string())); }
+                }
+                if !struct_defs().iter().any(|(n, _)| *n == name) { struct_defs().push((name, fields)); }
+                i = m;
+                continue;
+            }
+            i = start;
+        }
     }
     static mut SHADERS: Option<Vec<Shader>> = None;
     static mut PROGS: Option<Vec<Prog>> = None;
@@ -1389,21 +1472,36 @@ mod gles_impl {
     }
     fn parse_assign(src: &[u8], i: usize) -> Option<(Expr, usize)> {
         let i = skip_ws(src, i);
-        // `name = expr` or `name += expr`
+        // `name = expr`, `name[expr] = expr`, `name.field = expr`, or compound forms.
         let mut j = i;
         if j < src.len() && (src[j].is_ascii_alphabetic() || src[j] == b'_') {
             while j < src.len() && is_ident(src[j]) { j += 1; }
             let name = core::str::from_utf8(&src[i..j]).ok()?.to_string();
-            let k = skip_ws(src, j);
-            if k < src.len() && src[k] == b'=' && (k + 1 >= src.len() || src[k+1] != b'=') {
-                let (e, m) = parse_expr(src, k + 1)?;
-                return Some((Expr::Assign(name, Box::new(e)), m));
+            let mut k = skip_ws(src, j);
+            // index / field suffix
+            let mut idx: Option<Expr> = None;
+            let mut field: Option<String> = None;
+            if k < src.len() && src[k] == b'[' {
+                let mut m = k + 1; let mut depth = 1;
+                while m < src.len() && depth > 0 { if src[m] == b'[' { depth += 1; } else if src[m] == b']' { depth -= 1; } m += 1; }
+                let inner = core::str::from_utf8(&src[k+1..m.saturating_sub(1)]).unwrap_or("");
+                idx = parse_expr(inner.as_bytes(), 0).map(|(e, _)| e);
+                k = skip_ws(src, m);
+                // optional field after index: arr[i].x
+                if k < src.len() && src[k] == b'.' { let mut m2 = k + 1; while m2 < src.len() && is_ident(src[m2]) { m2 += 1; } field = Some(core::str::from_utf8(&src[k+1..m2]).unwrap_or("").to_string()); k = skip_ws(src, m2); }
+            } else if k < src.len() && src[k] == b'.' {
+                let mut m2 = k + 1; while m2 < src.len() && is_ident(src[m2]) { m2 += 1; }
+                field = Some(core::str::from_utf8(&src[k+1..m2]).unwrap_or("").to_string()); k = skip_ws(src, m2);
             }
-            if k + 1 < src.len() && (src[k] == b'+' || src[k] == b'-' || src[k] == b'*' || src[k] == b'/') && src[k+1] == b'=' {
-                let op = src[k] as char;
-                let (e, m) = parse_expr(src, k + 2)?;
-                let cur = Expr::Ident(name.clone());
-                return Some((Expr::Assign(name, Box::new(Expr::Bin(op, Box::new(cur), Box::new(e)))), m));
+            let (op, rhs_at): (Option<char>, usize) = if k < src.len() && src[k] == b'=' && (k + 1 >= src.len() || src[k+1] != b'=') { (None, k + 1) }
+                else if k + 1 < src.len() && (src[k] == b'+' || src[k] == b'-' || src[k] == b'*' || src[k] == b'/') && src[k+1] == b'=' { (Some(src[k] as char), k + 2) }
+                else { (None, usize::MAX) };
+            if rhs_at != usize::MAX {
+                let (e, m) = parse_expr(src, rhs_at)?;
+                let rhs = match op { Some(o) => { let cur = Expr::Ident(name.clone()); Box::new(Expr::Bin(o, Box::new(cur), Box::new(e))) } None => Box::new(e) };
+                if let Some(ix) = idx { return Some((Expr::AssignIdx(name, Box::new(ix), rhs), m)); }
+                if let Some(f) = field { return Some((Expr::AssignField(name, f, rhs), m)); }
+                return Some((Expr::Assign(name, rhs), m));
             }
         }
         parse_expr(src, i)
@@ -1449,15 +1547,19 @@ mod gles_impl {
                 return Some((Expr::Call(name, args), p));
             }
             let mut e = Expr::Ident(name);
-            // swizzle: .xyzw / .rgba (one to four letters)
+            // postfix: `.field`/`.swizzle` and `[index]` (one or more, left to right)
             loop {
                 let k2 = skip_ws(src, k);
-                if k2 < src.len() && src[k2] == b'.' && k2 + 1 < src.len() && b"xyzwrgba".contains(&src[k2+1]) {
-                    let mut m = k2 + 1; let mut mask = 0u32;
-                    while m < src.len() && b"xyzwrgba".contains(&src[m]) { let idx = match src[m] { b'x'|b'r' => 0, b'y'|b'g' => 1, b'z'|b'b' => 2, _ => 3 }; mask |= idx << (2 * (m - k2 - 1)); m += 1; }
-                    let cnt = (m - k2 - 1) as u8;
-                    let code = (mask as u8) | (cnt << 6);
-                    e = Expr::Swz(Box::new(e), code); k = m;
+                if k2 < src.len() && src[k2] == b'.' && k2 + 1 < src.len() && is_ident(src[k2+1]) {
+                    let mut m = k2 + 1; while m < src.len() && is_ident(src[m]) { m += 1; }
+                    let nm = core::str::from_utf8(&src[k2+1..m]).unwrap_or("").to_string();
+                    e = Expr::Field(Box::new(e), nm); k = m;
+                } else if k2 < src.len() && src[k2] == b'[' {
+                    let mut m = k2 + 1; let mut depth = 1;
+                    while m < src.len() && depth > 0 { if src[m] == b'[' { depth += 1; } else if src[m] == b']' { depth -= 1; } m += 1; }
+                    let inner = core::str::from_utf8(&src[k2+1..m.saturating_sub(1)]).unwrap_or("");
+                    let (ix, _) = parse_expr(inner.as_bytes(), 0)?;
+                    e = Expr::Index(Box::new(e), Box::new(ix)); k = m;
                 } else { break; }
             }
             return Some((e, k));
@@ -1529,6 +1631,10 @@ mod gles_impl {
             Expr::Neg(a) => { let v = eval(a, env); Val::of([-v.v[0], -v.v[1], -v.v[2], -v.v[3]], v.n) }
             Expr::Cmp(op, l, r) => { let a = eval(l, env); let b = eval(r, env); let x = a.v[0]; let y = b.v[0]; let t = match *op { "<" => x < y, "<=" => x <= y, ">" => x > y, ">=" => x >= y, "==" => x == y, _ => x != y }; Val::s(if t { 1.0 } else { 0.0 }) }
             Expr::Assign(name, e) => { let v = eval(e, env); let _ = name; v }
+            Expr::AssignIdx(name, i, e) => { let _ = (name, eval(i, env)); eval(e, env) }
+            Expr::AssignField(name, f, e) => { let _ = (name, f); eval(e, env) }
+            Expr::Field(inner, f) => { let v = eval(inner, env); let mut out = [0.0f32; 4]; let mut cnt = 0u8; for (k, ch) in f.chars().enumerate() { let i = match ch { 'x'|'r' => 0, 'y'|'g' => 1, 'z'|'b' => 2, _ => 3 }; if k < 4 && f.len() <= 4 && f.chars().all(|c| b"xyzwrgba".contains(&(c as u8))) { out[k] = v.v[i]; cnt += 1; } } if cnt > 0 { Val::of(out, cnt) } else { v } }
+            Expr::Index(inner, i) => { let v = eval(inner, env); let idx = eval(i, env).v[0].max(0.0) as usize; Val::of([v.v[idx & 3], 0.0, 0.0, 0.0], 1) }
             Expr::Bin(op, l, r) => {
                 let a = eval(l, env); let b = eval(r, env);
                 let n = a.n.max(b.n);
@@ -1541,16 +1647,33 @@ mod gles_impl {
 
 
     // ---- statement interpreter: multi-statement shader bodies with local vars, if/else, for/while, user functions ----
-    #[derive(Clone)]
-    enum Stmt { Decl(String, Option<Expr>), Expr(Expr), If(Expr, Vec<Stmt>, Vec<Stmt>), For(Option<Expr>, Option<Expr>, Option<Expr>, Vec<Stmt>), While(Expr, Vec<Stmt>), Return(Option<Expr>), Break, Continue }
+    #[derive(Clone, Debug)]
+    enum Stmt { Decl(String, Option<Expr>), DeclArr(String, i32, Option<Expr>), DeclStruct(String, String), Expr(Expr), If(Expr, Vec<Stmt>, Vec<Stmt>), For(Option<Expr>, Option<Expr>, Option<Expr>, Vec<Stmt>), While(Expr, Vec<Stmt>), Return(Option<Expr>), Break, Continue }
     struct Interp<'a> {
         funcs: &'a [GlslFn],
         mats: &'a [(String, [f32; 16])],
         vars: Vec<(String, Val)>,
+        arrs: Vec<(String, Vec<Val>)>,
+        structs: Vec<(String, Vec<(String, Val)>)>,
+        uniforms: &'a [(String, [f32; 4])],
+        samplers: &'a [String],
         depth: usize,
         break_flag: bool, continue_flag: bool, return_flag: bool, ret_val: Option<Val>,
     }
     impl<'a> Interp<'a> {
+        /// Evaluate an array constructor expression `vec4[N](a, b, c)` or `T[N](...)` to its elements.
+        fn eval_array(&mut self, e: &Expr) -> Option<(usize, Vec<Val>)> {
+            if let Expr::Call(name, args) = e {
+                if let Some(bracket) = name.find('[') {
+                    let n: usize = name[bracket+1..].trim_end_matches(']').parse().ok()?;
+                    let mut vals: Vec<Val> = args.iter().map(|a| self.eval_expr(a)).collect();
+                    while vals.len() < n { vals.push(Val::s(0.0)); }
+                    vals.truncate(n);
+                    return Some((n, vals));
+                }
+            }
+            None
+        }
         fn get(&self, n: &str) -> Option<Val> {
             if let Some((_, v)) = self.vars.iter().rev().find(|(k, _)| k == n) { return Some(*v); }
             None
@@ -1562,6 +1685,52 @@ mod gles_impl {
                 let v = self.eval_expr(rhs);
                 self.set(name, v);
                 return v;
+            }
+            if let Expr::AssignIdx(name, idx, rhs) = e {
+                let i = self.eval_expr(idx).v[0].max(0.0) as usize;
+                let v = self.eval_expr(rhs);
+                if let Some((_, a)) = self.arrs.iter_mut().rev().find(|(k, _)| k == name) {
+                    if i < a.len() { a[i] = v; }
+                }
+                // GLSL array assignment expressions are void; returning the value is convenient.
+                return v;
+            }
+            if let Expr::AssignField(name, field, rhs) = e {
+                let v = self.eval_expr(rhs);
+                let mut hit = false;
+                if let Some((_, f)) = self.structs.iter_mut().rev().find(|(k, _)| k == name) {
+                    if let Some((_, slot)) = f.iter_mut().find(|(fnm, _)| fnm == field) { *slot = v; hit = true; }
+                }
+                
+                return v;
+            }
+            if let Expr::Field(inner, field) = e {
+                // struct field access: ident.field ; swizzle on vectors
+                if let Expr::Ident(n) = inner.as_ref() {
+                    if let Some((_, f)) = self.structs.iter().rev().find(|(k, _)| k == n) {
+                        if let Some((_, v)) = f.iter().find(|(fnm, _)| fnm == field) {
+                            
+                            return *v;
+                        }
+                    }
+                    
+                }
+                // vector swizzle
+                let v = self.eval_expr(inner);
+                if field.chars().all(|c| b"xyzwrgba".contains(&(c as u8))) && field.len() <= 4 {
+                    let mut out = [0.0f32; 4]; let mut cnt = 0u8;
+                    for (k, ch) in field.chars().enumerate() { let i = match ch { 'x'|'r' => 0, 'y'|'g' => 1, 'z'|'b' => 2, _ => 3 }; if k < 4 { out[k] = v.v[i]; } cnt += 1; }
+                    
+                    return Val::of(out, cnt.max(1));
+                }
+                return v;
+            }
+            if let Expr::Index(inner, idx) = e {
+                let i = self.eval_expr(idx).v[0].max(0.0) as usize;
+                if let Expr::Ident(n) = inner.as_ref() {
+                    if let Some((_, a)) = self.arrs.iter().rev().find(|(k, _)| k == n) { return a.get(i).copied().unwrap_or(Val::s(0.0)); }
+                }
+                let v = self.eval_expr(inner); return Val::of([v.v[i & 3], 0.0, 0.0, 0.0], 1);
             }
             // Function calls to user functions need &mut self; handle Call/Ident directly below.
             match e {
@@ -1585,7 +1754,11 @@ mod gles_impl {
                     let a = self.eval_expr(l); let b = self.eval_expr(r); let n = a.n.max(b.n);
                     Val::of([a.v[0]*b.v[0], a.v[1]*b.v[1], a.v[2]*b.v[2], a.v[3]*b.v[3]], n)
                 }
-                Expr::Bin(op, l, r) => { let a = self.eval_expr(l); let b = self.eval_expr(r); let n = a.n.max(b.n); let f = |x: f32, y: f32| match op { '+' => x + y, '-' => x - y, '*' => x * y, _ => if y != 0.0 { x / y } else { 0.0 } }; Val::of([f(a.v[0], b.v[0]), f(a.v[1], b.v[1]), f(a.v[2], b.v[2]), f(a.v[3], b.v[3])], n) }
+                Expr::Bin(op, l, r) => {
+                    let a = self.eval_expr(l); let b = self.eval_expr(r); let n = a.n.max(b.n);
+                    let f = |x: f32, y: f32| match op { '+' => x + y, '-' => x - y, '*' => x * y, _ => if y != 0.0 { x / y } else { 0.0 } };
+                    Val::of([f(a.v[0], b.v[0]), f(a.v[1], b.v[1]), f(a.v[2], b.v[2]), f(a.v[3], b.v[3])], n)
+                }
                 Expr::Neg(a) => { let v = self.eval_expr(a); Val::of([-v.v[0], -v.v[1], -v.v[2], -v.v[3]], v.n) }
                 Expr::Cmp(op, l, r) => { let a = self.eval_expr(l); let b = self.eval_expr(r); let x = a.v[0]; let y = b.v[0]; let t = match *op { "<" => x < y, "<=" => x <= y, ">" => x > y, ">=" => x >= y, "==" => x == y, _ => x != y }; Val::s(if t { 1.0 } else { 0.0 }) }
                 Expr::Swz(inner, code) => { let v = self.eval_expr(inner); let c = *code; let cnt = (c >> 6) as u8; let mask = c & 0x3f; let mut out = [0.0f32; 4]; for k in 0..cnt.min(4) as usize { out[k] = v.v[((mask >> (2 * k)) & 3) as usize]; } Val::of(out, cnt.max(1)) }
@@ -1594,15 +1767,49 @@ mod gles_impl {
                 Expr::Call(name, args) => {
                     if let Some(f) = self.funcs.iter().find(|f| &f.name == name).cloned() {
                         let mut vals: Vec<Val> = args.iter().map(|a| self.eval_expr(a)).collect();
-                        let mut child = Interp { funcs: self.funcs, mats: self.mats, vars: Vec::new(), depth: self.depth + 1, break_flag: false, continue_flag: false, return_flag: false, ret_val: None };
+                        let mut child = Interp { funcs: self.funcs, mats: self.mats, vars: Vec::new(), arrs: Vec::new(), structs: Vec::new(), uniforms: self.uniforms, samplers: self.samplers, depth: self.depth + 1, break_flag: false, continue_flag: false, return_flag: false, ret_val: None };
                         for (i, (pname, _pty)) in f.params.iter().enumerate() { let v = vals.get(i).copied().unwrap_or(Val::s(0.0)); child.vars.push((pname.clone(), v)); }
                         let stmts = parse_stmts(&f.body);
                         child.exec(&stmts);
                         let out = child.ret_val.unwrap_or(Val::s(0.0));
                         return out;
                     }
+                    // texture2D(sampler_unit, uv): sampler argument is an identifier declared as a
+                    // sampler uniform; its uniform value (set with glUniform1i) selects the texture unit.
+                    if name == "texture2D" || name == "texture" {
+                        let unit = if let Some(Expr::Ident(sn)) = args.get(0) {
+                            let sn = sn.clone();
+                            // glUniform1i(sampler_loc, unit) stores the raw unit number in the sampler's
+                            // uniform slot; fall back to 100+idx (old convention) if unset.
+                            let u = self.get(&sn).map(|v| v.v[0] as usize).unwrap_or(100);
+                            if u >= 100 { let idx = self.samplers.iter().position(|s| *s == sn).unwrap_or(0); idx } else { u.min(3) }
+                        } else { 0 };
+                        let uv = args.get(1).map(|a| self.eval_expr(a)).unwrap_or(Val::s(0.0));
+                        let t = tex_sample_unit(unit, uv.v[0], uv.v[1]);
+                        return Val::of(t, 4);
+                    }
+                    // Built-in constructors and math functions are evaluated from the already
+                    // self.eval_expr'd argument values (the pure `eval` cannot see struct fields /
+                    // array elements / locals that live in the Interp state).
                     let vals: Vec<Val> = args.iter().map(|a| self.eval_expr(a)).collect();
-                    eval(&Expr::Call(name.clone(), args.clone()), &|n| { if let Some(i) = args.iter().position(|a| matches!(a, Expr::Ident(k) if k == n)) { vals.get(i).copied() } else { self.get(n) } })
+                    let comps: usize = match name.as_str() { "vec2"|"ivec2"|"bvec2" => 2, "vec3"|"ivec3"|"bvec3" => 3, "vec4"|"ivec4"|"bvec4" => 4, _ => 0 };
+                    if comps > 0 {
+                        let mut out = [0.0f32; 4]; let mut k = 0usize;
+                        for v in vals.iter() { for c in 0..v.n as usize { if k < comps && k < 4 { out[k] = v.v[c]; } k += 1; } }
+                        // vecN(scalar) splat: a single 1-component arg fills all components
+                        if vals.len() == 1 && vals[0].n == 1 { for c in 0..comps { out[c] = vals[0].v[0]; } }
+                        return Val::of(out, comps as u8);
+                    }
+                    if name == "abs" { let a = vals.get(0).copied().unwrap_or(Val::s(0.0)); return Val::of([a.v[0].abs(), a.v[1].abs(), a.v[2].abs(), a.v[3].abs()], a.n); }
+                    if name == "clamp" {
+                        let a = vals.get(0).copied().unwrap_or(Val::s(0.0)); let lo = vals.get(1).copied().unwrap_or(Val::s(0.0)); let hi = vals.get(2).copied().unwrap_or(Val::s(1.0));
+                        return Val::of([a.v[0].clamp(lo.v[0], hi.v[0]), a.v[1].clamp(lo.v[1], hi.v[1]), a.v[2].clamp(lo.v[2], hi.v[2]), a.v[3].clamp(lo.v[3], hi.v[3])], a.n);
+                    }
+                    if name == "mix" { let a = vals.get(0).copied().unwrap_or(Val::s(0.0)); let b = vals.get(1).copied().unwrap_or(Val::s(0.0)); let t = vals.get(2).map(|v| v.v[0]).unwrap_or(0.0); return Val::of([a.v[0]*(1.0-t)+b.v[0]*t, a.v[1]*(1.0-t)+b.v[1]*t, a.v[2]*(1.0-t)+b.v[2]*t, a.v[3]*(1.0-t)+b.v[3]*t], a.n); }
+                    if name == "dot" { let a = vals.get(0).copied().unwrap_or(Val::s(0.0)); let b = vals.get(1).copied().unwrap_or(Val::s(0.0)); return Val::s((0..a.n.min(b.n) as usize).map(|i| a.v[i]*b.v[i]).sum()); }
+                    if name == "length" { let a = vals.get(0).copied().unwrap_or(Val::s(0.0)); let s: f32 = (0..a.n as usize).map(|i| a.v[i]*a.v[i]).sum(); return Val::s(s.sqrt()); }
+                    if name == "normalize" { let a = vals.get(0).copied().unwrap_or(Val::s(0.0)); let s: f32 = (0..a.n as usize).map(|i| a.v[i]*a.v[i]).sum::<f32>().sqrt(); let inv = if s > 0.0 { 1.0/s } else { 0.0 }; return Val::of([a.v[0]*inv, a.v[1]*inv, a.v[2]*inv, a.v[3]*inv], a.n); }
+                    vals.get(0).copied().unwrap_or(Val::s(0.0))
                 }
                 _ => { let env = |n: &str| self.get(n); eval(e, &env) }
             }
@@ -1612,6 +1819,12 @@ mod gles_impl {
                 if self.return_flag || self.break_flag || self.continue_flag { break; }
                 match st {
                     Stmt::Decl(n, init) => { let v = init.as_ref().map(|e| self.eval_expr(e)).unwrap_or(Val::s(0.0)); self.vars.push((n.clone(), v)); }
+                    Stmt::DeclArr(n, size, init) => {
+                        let mut a = vec![Val::s(0.0); (*size).max(1) as usize];
+                        if let Some(e) = init { if let Some((_, vals)) = self.eval_array(e) { for (i, v) in vals.into_iter().enumerate() { if i < a.len() { a[i] = v; } } } }
+                        self.arrs.push((n.clone(), a));
+                    }
+                    Stmt::DeclStruct(n, ty) => { let fields = struct_defs().iter().find(|(s, _)| s == ty).map(|(_, f)| f.clone()).unwrap_or_default(); let pairs: Vec<(String, Val)> = fields.iter().map(|(_, fname)| (fname.clone(), Val::s(0.0))).collect();  self.structs.push((n.clone(), pairs)); }
                     Stmt::Expr(e) => { self.eval_expr(e); }
                     Stmt::If(cond, a, b) => { let c = self.eval_expr(cond); if c.v[0] != 0.0 || (c.n > 1 && (c.v[0] != 0.0 || c.v[1] != 0.0 || c.v[2] != 0.0 || c.v[3] != 0.0)) { self.exec(a); } else { self.exec(b); } }
                     Stmt::For(init, cond, step, body) => {
@@ -1648,11 +1861,14 @@ mod gles_impl {
 
     /// Run a shader stage body through the statement interpreter with seeded variables
     /// (uniforms, attributes, varyings, gl_FragCoord) and return the resulting variables.
-    fn run_stage(prog: &Prog, body: &str, seeds: Vec<(String, Val)>) -> Vec<(String, Val)> {
-        let mut it = Interp { funcs: &prog.funcs, mats: &prog.mats, vars: seeds, depth: 0, break_flag: false, continue_flag: false, return_flag: false, ret_val: None };
+    fn run_stage(prog: &Prog, body: &str, seeds: Vec<(String, Val)>) -> (Vec<(String, Val)>, Vec<(String, Vec<Val>)>, Vec<(String, Vec<(String, Val)>)>) {
+        let mut it = Interp { funcs: &prog.funcs, mats: &prog.mats, vars: seeds, arrs: Vec::new(), structs: Vec::new(), uniforms: &prog.uniforms, samplers: &prog.samplers, depth: 0, break_flag: false, continue_flag: false, return_flag: false, ret_val: None };
         let stmts = parse_stmts(body);
+        
+        // seed uniform arrays declared as `uniform vec4 name[N]` from prog.uniform_arrays
+        for (nm, vals) in prog.uniform_arrays.iter() { it.arrs.push((nm.clone(), vals.clone())); }
         it.exec(&stmts);
-        it.vars
+        (it.vars, it.arrs, it.structs)
     }
     /// Split source into statements/brace blocks and parse to Stmt trees.
     fn parse_stmts(src: &str) -> Vec<Stmt> {
@@ -1771,7 +1987,28 @@ mod gles_impl {
         if text.is_empty() { return Vec::new(); }
         // declaration: `<type> <name> [= expr]` where type is float/int/vecN/matN/bool
         let toks: Vec<&str> = text.split_whitespace().collect();
-        let is_type = |t: &str| matches!(t, "float"|"int"|"bool"|"vec2"|"vec3"|"vec4"|"ivec2"|"ivec3"|"ivec4"|"mat2"|"mat3"|"mat4"|"mediump"|"highp"|"lowp"|"const"|"precision"|"uniform"|"varying"|"attribute");
+        let is_type = |t: &str| matches!(t, "float"|"int"|"bool"|"vec2"|"vec3"|"vec4"|"ivec2"|"ivec3"|"ivec4"|"mat2"|"mat3"|"mat4"|"mediump"|"highp"|"lowp"|"const"|"precision"|"uniform"|"varying"|"attribute"|"sampler2D"|"samplerCube");
+        // struct definition (should have been stripped by extract_funcs/scan; ignore defensively)
+        if text.starts_with("struct ") { return Vec::new(); }
+        // array declaration: `vec4 colors[4] = vec4[4](...)` / `float w[3]`
+        if toks.len() >= 2 && is_type(toks[0]) {
+            let head = text.split('=').next().unwrap_or(text).trim();
+            let eq = text.find('=');
+            let rhs = eq.map(|i| text[i+1..].trim());
+            if let Some(lb) = head.find('[') {
+                if let Some(rb) = head[lb..].find(']') {
+                    let nm = head[..lb].split_whitespace().last().unwrap_or("").to_string();
+                    let n: i32 = head[lb+1..lb+rb].trim().parse().unwrap_or(0);
+                    let init = rhs.and_then(|r| parse_assign(r.as_bytes(), 0)).map(|(e, _)| e);
+                    if !nm.is_empty() && n > 0 { return vec![Stmt::DeclArr(nm, n, init)]; }
+                }
+            }
+        }
+        // struct-typed local variable: `<StructName> <name>`
+        if toks.len() == 2 && struct_defs().iter().any(|(sn, _)| sn == toks[0]) {
+            let nm = toks[1].trim_matches(|c| c == ';' || c == ',').to_string();
+            if !nm.is_empty() { return vec![Stmt::DeclStruct(nm, toks[0].to_string())]; }
+        }
         if toks.iter().any(|t| is_type(t)) && (toks.len() >= 2) {
             // skip declarations like `precision mediump float` / `uniform ...`
             let is_decl = toks.len() >= 2 && is_type(toks[0]) && !toks[1].starts_with('(');
@@ -1855,7 +2092,7 @@ mod gles_impl {
         *out = match pname { 0x8B81 /* COMPILE_STATUS */ => if sh.map(|s| s.compiled).unwrap_or(false) { 1 } else { 0 }, 0x8B84 /* INFO_LOG_LENGTH */ => 1, _ => 0 };
     }
     pub unsafe extern "C" fn glGetShaderInfoLog(_shader: u32, _bufsize: i32, _length: *mut i32, info: *mut i8) { if !info.is_null() { *info = 0; } }
-    pub unsafe extern "C" fn glCreateProgram() -> u32 { let id = (progs().len() + 1) as u32; progs().push(Prog { id, vs: 0, fs: 0, linked: false, uniforms: Vec::new(), mats: Vec::new(), attribs: Vec::new(), frag: None, pos: None, vs_body: String::new(), fs_body: String::new(), funcs: Vec::new() }); id }
+    pub unsafe extern "C" fn glCreateProgram() -> u32 { let id = (progs().len() + 1) as u32; progs().push(Prog { id, vs: 0, fs: 0, linked: false, uniforms: Vec::new(), mats: Vec::new(), samplers: Vec::new(), uniform_arrays: Vec::new(), attribs: Vec::new(), frag: None, pos: None, vs_body: String::new(), fs_body: String::new(), funcs: Vec::new() }); id }
     pub unsafe extern "C" fn glAttachShader(prog: u32, shader: u32) {
         let ty = shaders().iter().find(|s| s.id == shader).map(|s| s.ty).unwrap_or(0);
         if let Some(p) = progs().iter_mut().find(|p| p.id == prog) { if ty == 0x8B31 { p.vs = shader; } else if ty == 0x8B30 { p.fs = shader; } }
@@ -1888,6 +2125,7 @@ mod gles_impl {
              shaders().iter().find(|s| s.id == p.fs).map(|s| s.src.clone()).unwrap_or_default())
         };
         let vs_c = strip_comments(&vs_src); let fs_c = strip_comments(&fs_src);
+        scan_structs(&vs_c); scan_structs(&fs_c);
         let (mut vfuncs, vmain, _) = extract_funcs(&vs_c, true);
         let (ffuncs, fmain, _) = extract_funcs(&fs_c, false);
         vfuncs.extend(ffuncs);
@@ -1901,10 +2139,42 @@ mod gles_impl {
                 else if !uniforms.iter().any(|(u, _)| *u == name) { uniforms.push((name, [0.0f32, 0.0, 0.0, 1.0])); }
             }
         }
+        // sampler uniforms: `uniform sampler2D name;` (in declaration order)
+        let mut samplers: Vec<String> = Vec::new();
+        for src in [&fs_c, &vs_c] {
+            for line in src.split(|c| c == ';' || c == '\n') {
+                let l = line.trim();
+                if !l.starts_with("uniform") { continue; }
+                let toks: Vec<&str> = l.split_whitespace().collect();
+                if toks.len() < 3 { continue; }
+                if toks[1].starts_with("sampler") {
+                    let name = toks[toks.len()-1].trim_matches(|c| c == ';' || c == ' ').to_string();
+                    if !name.is_empty() && !samplers.contains(&name) { samplers.push(name); }
+                }
+            }
+        }
+        // uniform arrays: `uniform vec4 name[N];` with default zero values (set via glUniform4fv with count)
+        let mut uniform_arrays: Vec<(String, Vec<Val>)> = Vec::new();
+        for src in [&fs_c, &vs_c] {
+            for line in src.split(|c| c == ';' || c == '\n') {
+                let l = line.trim();
+                if !l.starts_with("uniform") { continue; }
+                if let Some(lb) = l.find('[') {
+                    if let Some(rb) = l[lb..].find(']') {
+                        let n: usize = l[lb+1..lb+rb].trim().parse().unwrap_or(0);
+                        let head = &l[..lb];
+                        let name = head.split_whitespace().last().unwrap_or("").to_string();
+                        if n > 0 && !name.is_empty() && !uniform_arrays.iter().any(|(nm, _)| *nm == name) {
+                            uniform_arrays.push((name, vec![Val::s(0.0); n]));
+                        }
+                    }
+                }
+            }
+        }
         let frag = find_assign(&fs_c, "gl_FragColor").or_else(|| find_assign(&fs_c, "fragColor"));
         let pos = find_assign(&vs_c, "gl_Position");
         if let Some(p) = progs().iter_mut().find(|p| p.id == prog) {
-            p.linked = true; p.uniforms = uniforms; p.mats = mats; p.frag = frag; p.pos = pos;
+            p.linked = true; p.uniforms = uniforms; p.mats = mats; p.samplers = samplers; p.uniform_arrays = uniform_arrays; p.frag = frag; p.pos = pos;
             p.vs_body = vmain; p.fs_body = fmain; p.funcs = vfuncs;
         }
     }
@@ -1927,6 +2197,8 @@ mod gles_impl {
         if let Some(p) = progs().iter().find(|p| p.id == prog) {
             if let Some(i) = p.uniforms.iter().position(|(u, _)| *u == base) { return i as i32; }
             if let Some(i) = p.mats.iter().position(|(u, _)| *u == base) { return 1000 + i as i32; }
+            if let Some(i) = p.samplers.iter().position(|s| *s == base) { return 2000 + i as i32; }
+            if let Some(i) = p.uniform_arrays.iter().position(|(u, _)| *u == base) { return 3000 + i as i32; }
         }
         -1
     }
@@ -1946,13 +2218,57 @@ mod gles_impl {
         }
     }
     pub unsafe extern "C" fn glUniform1f(loc: i32, x: f32) { set_uniform(loc, [x, x, x, x], 1); }
-    pub unsafe extern "C" fn glUniform1i(loc: i32, x: i32) { set_uniform(loc, [x as f32, x as f32, x as f32, x as f32], 1); }
+    pub unsafe extern "C" fn glUniform1i(loc: i32, x: i32) {
+        // sampler uniform: glUniform1i(sampler_loc, unit) -> store unit as value
+        unsafe {
+            if CUR_PROG != 0 {
+                let p = &raw mut PROGS;
+                if let Some(ps) = (&mut *p).as_mut() {
+                    if let Some(pr) = ps.iter_mut().find(|pr| pr.id == CUR_PROG) {
+                        if loc >= 2000 {
+                            let idx = (loc - 2000) as usize;
+                            if let Some(sn) = pr.samplers.get(idx).cloned() {
+                                // store the texture unit in the uniforms vector under the sampler name
+                                if let Some((_, slot)) = pr.uniforms.iter_mut().find(|(u, _)| *u == sn) { *slot = [x as f32, 0.0, 0.0, 1.0]; }
+                                else { pr.uniforms.push((sn, [x as f32, 0.0, 0.0, 1.0])); }
+                            }
+                            return;
+                        }
+                        if loc >= 3000 { let _ = (loc, x); return; }
+                    }
+                }
+            }
+        }
+        set_uniform(loc, [x as f32, x as f32, x as f32, x as f32], 1);
+    }
     pub unsafe extern "C" fn glUniform2f(loc: i32, x: f32, y: f32) { set_uniform(loc, [x, y, 0.0, 1.0], 2); }
     pub unsafe extern "C" fn glUniform3f(loc: i32, x: f32, y: f32, z: f32) { set_uniform(loc, [x, y, z, 1.0], 3); }
     pub unsafe extern "C" fn glUniform2fv(loc: i32, v: *const f32) { if !v.is_null() { set_uniform(loc, [*v, *v.add(1), 0.0, 1.0], 2); } }
     pub unsafe extern "C" fn glUniform3fv(loc: i32, v: *const f32) { if !v.is_null() { set_uniform(loc, [*v, *v.add(1), *v.add(2), 1.0], 3); } }
     pub unsafe extern "C" fn glUniform1fv(loc: i32, v: *const f32) { if !v.is_null() { set_uniform(loc, [*v, *v, *v, *v], 1); } }
-    pub unsafe extern "C" fn glUniform4fv(loc: i32, v: *const f32) { if !v.is_null() { set_uniform(loc, [*v, *v.add(1), *v.add(2), *v.add(3)], 4); } }
+    pub unsafe extern "C" fn glUniform4fv(loc: i32, count: i32, v: *const f32) {
+        if v.is_null() { return; }
+        unsafe {
+            if CUR_PROG != 0 {
+                let p = &raw mut PROGS;
+                if let Some(ps) = (&mut *p).as_mut() {
+                    if let Some(pr) = ps.iter_mut().find(|pr| pr.id == CUR_PROG) {
+                        if loc >= 3000 {
+                            let idx = (loc - 3000) as usize;
+                            if let Some((_, arr)) = pr.uniform_arrays.get_mut(idx) {
+                                for k in 0..count.max(0).min(arr.len() as i32) as usize {
+                                    let o = k * 4;
+                                    arr[k] = Val::of([*v.add(o), *v.add(o+1), *v.add(o+2), *v.add(o+3)], 4);
+                                }
+                            }
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+        set_uniform(loc, [*v, *v.add(1), *v.add(2), *v.add(3)], 4);
+    }
     pub unsafe extern "C" fn glUniformMatrix4fv(loc: i32, _count: i32, _transpose: u8, v: *const f32) {
         if v.is_null() { return; }
         unsafe {
