@@ -752,9 +752,14 @@ open class ScrollView : FrameLayout {
         var contentH = 0
         for (i in 0 until getChildCount()) {
             val c = getChildAt(i) ?: continue
-            // Android measures ScrollView children with an UNSPECIFIED height so
-            // tall content is laid out at its full measured height (scrollable).
-            c.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+            // Android ScrollView: measure the content with an UNSPECIFIED height so
+            // tall content gets its full measured height (scrollable), and with
+            // getChildMeasureSpec for the width so a MATCH_PARENT child of an
+            // EXACTLY-sized ScrollView receives EXACTLY (its children like
+            // TextInputLayout/EditText then fill the width instead of wrapping 0).
+            val lp = c.getLayoutParams()
+            val wSpec = getChildMeasureSpec(widthMeasureSpec, mPaddingLeft + mPaddingRight, lp?.width ?: ViewGroup.LayoutParams.MATCH_PARENT)
+            c.measure(wSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
             if (c.measuredHeight > contentH) contentH = c.measuredHeight
         }
         setMeasuredDimension(if (fixedWidth > 0) fixedWidth else w, if (fixedHeight > 0) fixedHeight else h)

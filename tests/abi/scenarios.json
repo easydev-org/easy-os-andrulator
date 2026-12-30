@@ -93,9 +93,10 @@
       "step_limit": 60000000
     },
     "type_login": {
-      "frames": 35,
+      "frames": 45,
       "step_limit": 60000000,
-      "texts": "8:2131362504:alice"
+      "taps": "8:37,545;18:235,570",
+      "texts": "12:2131362504:https://cloud.example.com"
     }
   },
   "com.termux.api.apk": {

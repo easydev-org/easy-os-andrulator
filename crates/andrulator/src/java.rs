@@ -1468,7 +1468,9 @@ pub fn register_builtins(vm: &mut Vm) {
         vm.reg_method(cls, "<init>", "(I)V", ACC_PUBLIC, native_al_new);
         vm.reg_method(cls, "add", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_al_add);
         vm.reg_method(cls, "offer", "(Ljava/lang/Object;)Z", ACC_PUBLIC, native_al_add);
-        vm.reg_method(cls, "put", "(Ljava/lang/Object;)V", ACC_PUBLIC, native_noop);
+        // BlockingQueue.put must actually enqueue: OkHttp's FastFallbackExchangeFinder
+        // publishes connect results with connectResults.put(...) and then polls them.
+        vm.reg_method(cls, "put", "(Ljava/lang/Object;)V", ACC_PUBLIC, native_al_add_void);
         vm.reg_method(cls, "poll", "()Ljava/lang/Object;", ACC_PUBLIC, native_al_poll);
         vm.reg_method(cls, "peek", "()Ljava/lang/Object;", ACC_PUBLIC, native_al_peek);
         vm.reg_method(cls, "take", "()Ljava/lang/Object;", ACC_PUBLIC, native_queue_take);
@@ -5064,12 +5066,18 @@ fn native_execute(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
         let res = vm.invoke_virtual(task, "run()V", &[]);
         if let Err(e) = res {
             // The coordinator loop was aborted while parked in coordinatorWait;
-            // its Java `finally` did not run, so clear coordinatorWaiting or
-            // future kickCoordinator calls will only notify and never start a
-            // worker (leaving connect tasks queued forever).
+            // its Java `finally` did not run, so repair the TaskRunner state:
+            //  - coordinatorWaiting=false, or future kickCoordinator calls will
+            //    only notify and never start a worker;
+            //  - runCallCount/executeCallCount=0, because startAnotherThread
+            //    refuses to start a worker while executeCallCount > runCallCount
+            //    (leaving connect tasks queued forever, making
+            //    FastFallbackExchangeFinder.awaitTcpConnect spin).
             if let Ok(Val::Ref(tr)) = vm.get_instance_field(task, "this$0") {
                 if tr != 0 {
                     let _ = vm.set_instance_field(tr, "coordinatorWaiting", Val::Int(0));
+                    let _ = vm.set_instance_field(tr, "runCallCount", Val::Int(0));
+                    let _ = vm.set_instance_field(tr, "executeCallCount", Val::Int(0));
                 }
             }
             if vm.throw_trace {

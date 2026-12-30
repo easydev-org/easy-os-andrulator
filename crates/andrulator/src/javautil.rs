@@ -3971,19 +3971,41 @@ fn native_thread_start(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     // is driven by the main/blocking path or frame pump instead.
     let daemon = matches!(vm.get_instance_field(r, "daemon"), Ok(Val::Int(v)) if v != 0);
     if daemon {
-        if !vm.daemon_threads.contains(&r) { vm.daemon_threads.push(r); }
-        return Ok(Val::Int(0));
+        // Daemon threads split into two kinds in real apps:
+        //  - endless event-loop workers (kotlinx.coroutines DefaultExecutor /
+        //    CoroutineScheduler, HandlerThread, Timer, render threads): running
+        //    them inline would never return, so just record and skip;
+        //  - short-lived helper threads (e.g. Apache HttpClient's
+        //    TimeoutController "Timeout guard" around a socket connect): they
+        //    do work and finish, and the caller (Thread.join + isAlive) needs
+        //    their side effects, so run them inline with a bounded budget.
+        let mut endless = false;
+        let tcls = vm.class_of(r).map(String::from).unwrap_or_default();
+        let tgt = match vm.get_instance_field(r, "target") { Ok(Val::Ref(t)) if t != 0 => t, _ => 0 };
+        let tgt_cls = if tgt != 0 { vm.class_of(tgt).map(String::from).unwrap_or_default() } else { String::new() };
+        for c in [tcls.as_str(), tgt_cls.as_str()] {
+            if c.contains("kotlinx/coroutines") || c.contains("HandlerThread") || c.contains("DefaultExecutor")
+                || c.contains("CoroutineScheduler") || c.contains("Timer") || c.contains("RenderThread")
+                || c.contains("Finalizer") || c.contains("ReferenceQueue") {
+                endless = true;
+            }
+        }
+        if endless {
+            if !vm.daemon_threads.contains(&r) { vm.daemon_threads.push(r); }
+            return Ok(Val::Int(0));
+        }
     }
     let prev = vm.current_thread;
     vm.current_thread = Some(r);
-    // Single-threaded VM: a non-daemon Thread that runs an endless loop (e.g.
+    // Single-threaded VM: a Thread that runs an endless loop (e.g.
     // a SurfaceView render thread cycling lockCanvas/unlockCanvasAndPost) must
     // not block the main loop forever. Run it with a bounded step budget and
     // abandon the thread when it is exhausted.
     let prev_deadline = vm.thread_step_deadline;
     let prev_sleeps = vm.thread_sleep_count;
     if prev_deadline == 0 {
-        vm.thread_step_deadline = vm.steps.saturating_add(5_000_000);
+        let budget: u64 = if daemon { 600_000 } else { 5_000_000 };
+        vm.thread_step_deadline = vm.steps.saturating_add(budget);
         vm.thread_sleep_count = 0;
     }
     let res = vm.invoke_virtual(r, "run()V", &[]);
