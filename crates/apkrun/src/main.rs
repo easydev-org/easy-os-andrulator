@@ -7,6 +7,7 @@ mod hostnet;
 mod nativelib;
 mod apksig;
 mod harfbuzz;
+mod mediadecode;
 mod jarverify;
 use andrulator::android::{fb_hash, fb_lit, FramebufferHost};
 use andrulator::dex::Dex;
@@ -665,6 +666,7 @@ fn main() {
     if std::env::var("ANDR_HARFBUZZ").is_ok() && harfbuzz::init(andrulator::font::DEFAULT_TTF) {
         host.shape_hook = Some(harfbuzz::shape_measure);
     }
+    if mediadecode::init() { host.media_decode_hook = Some(mediadecode::decode_audio); }
     {
         let data_root = std::env::var("ANDR_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from("/tmp/andr_data"));
         let fs = hostfs::HostFsSqlite::new(data_root);

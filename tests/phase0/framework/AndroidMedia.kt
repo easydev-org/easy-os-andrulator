@@ -130,11 +130,36 @@ open class MediaPlayer {
     private var onBufferingUpdateListener: OnBufferingUpdateListener? = null
     private var onSeekCompleteListener: OnSeekCompleteListener? = null
     private var onVideoSizeChangedListener: OnVideoSizeChangedListener? = null
+    private var decodedPcm: ByteArray? = null
+    private var decodedRate: Int = 0
+    private var decodedChannels: Int = 0
+    external fun nativeDecodeAudio(path: String): ByteArray?
+    external fun nativeDecodeAudioRate(path: String): Int
+    external fun nativeDecodeAudioChannels(path: String): Int
     constructor()
     open fun setDataSource(path: String?) { dataSource = path }
     open fun setDataSource(context: android.content.Context?, uri: android.net.Uri?) { dataSource = uri?.toString() }
     open fun setDataSource(fd: java.io.FileDescriptor?, offset: Long, length: Long) { dataSource = "fd" }
-    open fun prepare() { prepared = true; try { onPreparedListener?.onPrepared(this) } catch (e: Throwable) { } }
+    open fun prepare() {
+        val p = dataSource
+        if (p != null && p.startsWith("file://")) {
+            val path = p.removePrefix("file://")
+            try {
+                val pcm = nativeDecodeAudio(path)
+                if (pcm != null) {
+                    decodedPcm = pcm; decodedRate = nativeDecodeAudioRate(path); decodedChannels = nativeDecodeAudioChannels(path)
+                    val rate = if (decodedRate > 0) decodedRate else 44100
+                    durationMs = if (decodedChannels > 0) ((pcm.size / (2 * decodedChannels)).toLong() * 1000 / rate).toInt() else 0
+                }
+            } catch (e: Throwable) { }
+        }
+        prepared = true; try { onPreparedListener?.onPrepared(this) } catch (e: Throwable) { }
+    }
+    /** Probe: decoded PCM (16-bit LE) from prepare() of a local audio file, or null. */
+    fun probeDecodedPcm(): ByteArray? = decodedPcm
+    fun probeDecodedSampleRate(): Int = decodedRate
+    fun probeDecodedChannels(): Int = decodedChannels
+    fun probeDurationMs(): Int = durationMs
     open fun prepareAsync() { prepare() }
     open fun start() { playing = true }
     open fun pause() { playing = false }

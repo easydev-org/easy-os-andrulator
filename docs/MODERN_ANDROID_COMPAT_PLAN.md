@@ -221,8 +221,10 @@ A3-2 多应用/服务语义：`tests/modern_android/a3_services/run.sh` → **`A
 A12 split APK：`tests/modern_android/split/run.sh` → **`A12_SPLIT_PASS`**（`ANDR_SPLIT_APK=<config split>` 时 `apkrun` 把 base + split 合并为内存 APK：split 的 `classesN.dex` 改名为 `splitN.dex`、其余 res/assets/libs 合入；合并后应用照常启动渲染，`split: base=... split=... entries=N`）。
 A10 音视频后端：`tests/modern_android/a10_media/run.sh` → **`A10_MEDIA_BACKEND_PASS`**（`AudioTrack` 软件 PCM 汇聚：
 getMinBufferSize=3528、write 2×4410 shorts、play/pause/stop、head=4410、release；`AudioRecord` 静音源 read 160 shorts×2；
-MediaPlayer 状态机）。
-剩余后续（非独立流）：A3-2 真实 OS 进程 Binder、Flutter/Dart VM 完整渲染、FFmpeg 硬件解码。
+MediaPlayer 状态机 + **真实解码**：`crates/apkrun/src/mediadecode.rs` 以 dlopen 薄 FFI 调宿主预编译 `libsndfile.so.1`
+（WAV/FLAC/OGG/MP3 等 → PCM16LE），`MediaPlayer.prepare()` 对 `file://` 数据源经 JNI `nativeDecodeAudio/Rate/Channels`
+取回解码 PCM；探针写入 8000Hz 单声道 40 采样 WAV，解码得到 `pcmSize=80 rate=8000 ch=1 durMs=5 mismatches=0`）。
+剩余后续（非独立流）：A3-2 真实 OS 进程 Binder、Flutter/Dart VM 完整渲染、FFmpeg 视频解码。
 - **A11 评估（2026-12-30）**：LocalSend 的 `libflutter.so` 已走通 `System.loadLibrary` → `JNI_OnLoad` → `FlutterJNI` 373 个 native 注册 →
   `nativeInit`/`nativeAttach` → `apkrun` 的 `dlopen("libapp.so")` + `dlsym("_kDartVmSnapshotData"/"Instructions"/...)`，
   并进入 Dart VM 数据初始化。**首帧渲染未达成**：Flutter 引擎内部（`dart_vm_data`/snapshot 校验路径，libflutter `0x569037`）

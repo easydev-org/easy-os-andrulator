@@ -57,7 +57,48 @@ class MainActivity : Activity() {
         mp.stop(); mp.release()
         Log.i("a10", "MediaPlayer ok=" + mpOk)
 
-        val all = trackOk && recOk && mpOk
+        // ---- A10 real decode: write a 8000Hz mono 16-bit WAV (40 samples) and decode via MediaPlayer ----
+        val samples = ShortArray(40) { i -> ((i * 1000) - 20000).toShort() }
+        val wav = makeWav(samples, 8000, 1)
+        val file = java.io.File(getFilesDirPath(), "probe.wav")
+        file.parentFile?.mkdirs()
+        val fos = java.io.FileOutputStream(file)
+        fos.write(wav); fos.close()
+        val mp2 = MediaPlayer()
+        var prepared2 = false
+        mp2.setOnPreparedListener(object : MediaPlayer.OnPreparedListener { override fun onPrepared(m: MediaPlayer?) { prepared2 = true } })
+        mp2.setDataSource("file://" + file.getAbsolutePath())
+        mp2.prepare()
+        val pcmDec = mp2.probeDecodedPcm()
+        var decodeOk = false
+        var mismatches = 0
+        if (pcmDec != null && pcmDec.size == samples.size * 2) {
+            for (i in samples.indices) {
+                val lo = pcmDec[i * 2].toInt() and 0xFF
+                val hi = pcmDec[i * 2 + 1].toInt()
+                val v = ((hi shl 8) or lo).toShort()
+                if (v != samples[i]) mismatches++
+            }
+            decodeOk = mismatches == 0 && mp2.probeDecodedSampleRate() == 8000 && mp2.probeDecodedChannels() == 1 && mp2.probeDurationMs() > 0
+        }
+        Log.i("a10", "Decode prepared=" + prepared2 + " pcmSize=" + (pcmDec?.size ?: -1) + " rate=" + mp2.probeDecodedSampleRate() + " ch=" + mp2.probeDecodedChannels() + " durMs=" + mp2.probeDurationMs() + " mismatches=" + mismatches + " ok=" + decodeOk)
+        mp2.stop(); mp2.release()
+
+        val all = trackOk && recOk && mpOk && decodeOk
         if (all) Log.i("a10", "A10_MEDIA_BACKEND_PASS") else Log.i("a10", "A10_MEDIA_BACKEND_FAIL")
+    }
+
+    /** 16-bit PCM mono/stereo RIFF WAV. */
+    private fun makeWav(samples: ShortArray, rate: Int, channels: Int): ByteArray {
+        val dataSize = samples.size * 2
+        val o = java.io.ByteArrayOutputStream()
+        fun le32(v: Int) { o.write(v and 0xFF); o.write((v ushr 8) and 0xFF); o.write((v ushr 16) and 0xFF); o.write((v ushr 24) and 0xFF) }
+        fun le16(v: Int) { o.write(v and 0xFF); o.write((v ushr 8) and 0xFF) }
+        o.write("RIFF".toByteArray()); le32(36 + dataSize); o.write("WAVE".toByteArray())
+        o.write("fmt ".toByteArray()); le32(16); le16(1); le16(channels); le32(rate)
+        le32(rate * channels * 2); le16(channels * 2); le16(16)
+        o.write("data".toByteArray()); le32(dataSize)
+        for (s in samples) le16(s.toInt())
+        return o.toByteArray()
     }
 }

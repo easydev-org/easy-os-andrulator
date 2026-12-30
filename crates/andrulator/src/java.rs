@@ -7433,6 +7433,9 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/os/Looper;", "nativeRestoreThread", "(Ljava/lang/Thread;)V", native_looper_restore_thread);
     vm.register_native("Landroid/os/Looper$Companion;", "nativeRestoreThread", "(Ljava/lang/Thread;)V", native_looper_restore_thread);
     vm.register_native("Landroid/content/Context;", "nativeRequestPermission", "(Ljava/lang/String;Ljava/lang/String;)Z", native_request_permission);
+    vm.register_native("Landroid/media/MediaPlayer;", "nativeDecodeAudio", "(Ljava/lang/String;)[B", native_media_decode);
+    vm.register_native("Landroid/media/MediaPlayer;", "nativeDecodeAudioRate", "(Ljava/lang/String;)I", native_media_decode_rate);
+    vm.register_native("Landroid/media/MediaPlayer;", "nativeDecodeAudioChannels", "(Ljava/lang/String;)I", native_media_decode_channels);
     vm.register_native("Landroid/content/SharedPreferences;", "nativeLoad", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", native_prefs_load);
     vm.register_native("Landroid/content/SharedPreferences;", "nativeSave", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z", native_prefs_save);
     vm.register_native("Landroid/app/NotificationManager;", "nativeNotify", "(Ljava/lang/String;Ljava/lang/String;)Z", native_notify);
@@ -7820,6 +7823,33 @@ fn native_do_privileged(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_get_security_manager(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(0)) }
 fn native_system_getenv(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { let r = vm.alloc_string(""); Ok(Val::Ref(r)) }
+fn native_media_decode(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let path = vm.str_of(r).map(String::from).unwrap_or_default();
+    let path = String::from(path.trim_start_matches("file://"));
+    match vm.host.media_decode_audio(&path) {
+        Some((_rate, _ch, pcm)) => {
+            let arr = vm.alloc_array("[B", pcm.len(), Val::Int(0))?;
+            if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data {
+                for (i, b) in pcm.iter().enumerate() { a[i] = Val::Int(*b as i8 as i32); }
+            }
+            Ok(Val::Ref(arr))
+        }
+        None => Ok(Val::Ref(0)),
+    }
+}
+fn native_media_decode_rate(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let path = vm.str_of(r).map(String::from).unwrap_or_default();
+    let path = String::from(path.trim_start_matches("file://"));
+    Ok(Val::Int(vm.host.media_decode_audio(&path).map(|(rate, _, _)| rate).unwrap_or(0)))
+}
+fn native_media_decode_channels(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let path = vm.str_of(r).map(String::from).unwrap_or_default();
+    let path = String::from(path.trim_start_matches("file://"));
+    Ok(Val::Int(vm.host.media_decode_audio(&path).map(|(_, ch, _)| ch).unwrap_or(0)))
+}
 fn native_system_load_library(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
     let name = vm.str_of(r).map(String::from).unwrap_or_default();

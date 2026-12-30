@@ -59,6 +59,8 @@ pub struct FramebufferHost {
     pub sleep_hook: Option<fn(i64)>,
     /// Optional text shaping hook (text, size) -> advance width in px (e.g. HarfBuzz via FFI).
     pub shape_hook: Option<fn(&str, f32) -> f32>,
+    /// Optional audio decode hook (path) -> (sample_rate, channels, pcm16_le) via host decoder.
+    pub media_decode_hook: Option<fn(&str) -> Option<(i32, i32, Vec<u8>)>>,
     /// Queued touch inputs (phase: 0=down, 1=up, 2=move; x; y).
     pub inputs: Vec<(i32, f32, f32)>,
     /// Persistent SharedPreferences blobs keyed by (package, name).
@@ -109,6 +111,7 @@ impl FramebufferHost {
             wall_hook: None,
             sleep_hook: None,
             shape_hook: None,
+            media_decode_hook: None,
             inputs: Vec::new(),
             prefs: Vec::new(),
             notifications: Vec::new(),
@@ -513,6 +516,9 @@ impl Host for FramebufferHost {
         if let Some(n) = self.native_lib.as_mut() { n.lookup(name) } else { None }
     }
     fn debug_log(&mut self, msg: &str) { if let Some(h) = self.debug_hook { h(msg); } }
+    fn media_decode_audio(&mut self, path: &str) -> Option<(i32, i32, Vec<u8>)> {
+        if let Some(h) = self.media_decode_hook { h(path) } else { None }
+    }
 }
 
 /// 5x7 bitmap font for printable ASCII (rows top to bottom, bit 4 = leftmost).

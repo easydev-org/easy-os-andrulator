@@ -15,5 +15,9 @@ ANDR_NO_NET=1 ANDR_DISPLAY=360x640 ANDR_MAX_FRAMES=25 ANDR_STEP_LIMIT=20000000 \
   ANDR_DATA_DIR="$DATA" \
   ANDR_EXTRA_DEX="$ROOT/tests/phase2/out/stdlib.dex:$ROOT/tests/phase0/out/overlay.dex" \
   timeout 120 "$ROOT/target/release/apkrun" "$ROOT/tests/phase0/out/boot.dex" "$HERE/out/app-unsigned.apk" > "$LOG" 2>&1 || true
-grep -a 'a10' "$LOG" | sed 's/^log a10://' | head -6 || true
-if grep -aq 'A10_MEDIA_BACKEND_PASS' "$LOG"; then echo "A10_MEDIA_BACKEND_PASS"; else echo "A10_MEDIA_BACKEND_FAIL"; tail -20 "$LOG"; exit 1; fi
+grep -a 'a10' "$LOG" | sed 's/^log a10://' | head -8 || true
+ok=1
+grep -aq 'A10_MEDIA_BACKEND_PASS' "$LOG" || ok=0
+# require the real libsndfile decode path (WAV -> PCM16 with zero sample mismatches)
+grep -aq 'Decode prepared=true pcmSize=80 rate=8000 ch=1 durMs=5 mismatches=0 ok=true' "$LOG" || ok=0
+if [ "$ok" -eq 1 ]; then echo "A10_MEDIA_BACKEND_PASS"; else echo "A10_MEDIA_BACKEND_FAIL"; tail -20 "$LOG"; exit 1; fi

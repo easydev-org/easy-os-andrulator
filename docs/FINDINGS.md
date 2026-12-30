@@ -2239,3 +2239,16 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
   `glClearColor(r,g,b,a)` + `glClear(mask)` fills it; `glReadPixels(x,y,w,h,fmt,type,data)` copies
   out the buffer.  `tests/modern_android/gles/egl_probe.c` does glViewport(64x32) → glClearColor(red)
   → glClear → glReadPixels(1x1) and requires `[255,0,0,255]` → **`A6_GLES_PASS`** (GLES_PROBE=0).
+
+
+## A10 real audio decode backend: libsndfile via dlopen FFI (2026-12-30)
+
+- `crates/apkrun/src/mediadecode.rs` loads prebuilt `libsndfile.so.1` with dlopen (thin FFI, no C source)
+  and decodes audio files (WAV/FLAC/OGG/MP3/...) to interleaved PCM16 LE + rate + channels. Guest
+  `/data/...` paths are mapped under `ANDR_DATA_DIR` like the host FS.
+- `FramebufferHost::media_decode_hook` + `Host::media_decode_audio`; `MediaPlayer.prepare()` calls JNI
+  `nativeDecodeAudio/nativeDecodeAudioRate/nativeDecodeAudioChannels` for `file://` sources; instance
+  native args start at `args[1]` (args[0]=this). `probeDecodedPcm()/probeDecodedSampleRate()/...`.
+- `tests/modern_android/a10_media/run.sh` now also writes an 8000 Hz mono 16-bit WAV (40 samples) and
+  asserts a bit-exact decode: `Decode prepared=true pcmSize=80 rate=8000 ch=1 durMs=5 mismatches=0 ok=true`
+  → **`A10_MEDIA_BACKEND_PASS`** (gate requires this decode line too).

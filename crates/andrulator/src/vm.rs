@@ -285,6 +285,9 @@ pub trait Host {
     fn native_lookup_symbol(&mut self, _name: &str) -> Option<usize> { None }
     /// Debug output (stderr) for diagnostics that must be visible even if the process aborts.
     fn debug_log(&mut self, _msg: &str) {}
+    /// Decode an audio file through the host's decoder backend (e.g. libsndfile):
+    /// returns (sample_rate, channels, pcm16_le) or None when unavailable.
+    fn media_decode_audio(&mut self, _path: &str) -> Option<(i32, i32, Vec<u8>)> { None }
 }
 
 /// Host-side native shared-object provider for `System.loadLibrary` (JNI `.so` files).
@@ -511,6 +514,7 @@ impl<'a> Host for ResHost<'a> {
     fn native_load_library(&mut self, name: &str) -> bool { self.inner.native_load_library(name) }
     fn native_lookup_symbol(&mut self, name: &str) -> Option<usize> { self.inner.native_lookup_symbol(name) }
     fn debug_log(&mut self, msg: &str) { self.inner.debug_log(msg) }
+    fn media_decode_audio(&mut self, path: &str) -> Option<(i32, i32, Vec<u8>)> { self.inner.media_decode_audio(path) }
 }
 
 /// Sentinel returned by `find_method` for native-fallback methods (see `Vm::native_methods`).
