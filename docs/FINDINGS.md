@@ -2267,3 +2267,19 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
   (e.g. 3083905) != parent PID (3077135), `pkg=app.beta cls=app.beta.WorkerService`, `SVC_OK`.
 - Still distinct from kernel Binder: no Parcel marshalling/transaction; the cross-process call payload
   is intent data.  Wired into `run_all.sh` (16 items).
+
+
+## A7 HarfBuzz shaping calibrated (2026-12-30)
+
+- Root cause of the earlier bogus HarfBuzz metrics (`Hi == Hello == 12.03`, `breakText n=1`): the
+  FFI `hb_glyph_position_t` layout was 16 bytes, but HarfBuzz >= 8.3 (host has 12.3.2) adds a trailing
+  `hb_var_int_t var` making it 20 bytes — every glyph position after the first was read from the wrong
+  offset.  Fixed by declaring the 4+1 i32 struct.
+- Also `hb_ft_font_changed` after `FT_Set_Char_Size` is not needed and `hb_font_set_scale` must not be
+  used on an `hb_ft_font` (its advances already come from FT at the current size).
+- `tests/modern_android/text_hb/run.sh` (Phase 10 probe with ANDR_HARFBUZZ=1) → **`A7_HARFBUZZ_PASS`**:
+  `Hi=16.484375 W=15.828125 i=4.453125 Hello=40.578125`, `breakText n=5`, `proportional=true n=5 layoutOk=true`.
+- Default apkrun runs still use the built-in TrueType metrics because the recorded scenario baselines
+  (17 APKs) were generated with them; enabling HarfBuzz by default changes fb_hash/text splits
+  (e.g. K-9 Mail title wrap) and requires regenerating the scenario baseline (left as a follow-up).
+  Wired as a 17th item in run_all.sh.

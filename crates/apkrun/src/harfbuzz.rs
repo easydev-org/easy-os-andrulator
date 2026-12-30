@@ -11,9 +11,11 @@ extern "C" {
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
 }
 
+/// `hb_glyph_position_t` in HarfBuzz >= 8.3 carries a trailing `hb_var_int_t var`, making
+/// the struct 20 bytes (not 16); using 16-byte layout shifted every position after the first.
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct HbGlyphPos { x_advance: i32, y_advance: i32, x_offset: i32, y_offset: i32 }
+struct HbGlyphPos { x_advance: i32, y_advance: i32, x_offset: i32, y_offset: i32, _var: i32 }
 
 struct Api {
     ft_face: *mut c_void,
@@ -24,6 +26,7 @@ struct Api {
     hb_buffer_guess_segment_properties: unsafe extern "C" fn(*mut c_void),
     hb_buffer_get_glyph_positions: unsafe extern "C" fn(*mut c_void, *mut c_int) -> *const HbGlyphPos,
     hb_shape: unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_void, c_int),
+    hb_ft_font_changed: Option<unsafe extern "C" fn(*mut c_void)>,
     hb_font: *mut c_void,
 }
 
@@ -78,7 +81,7 @@ pub fn init(ttf: &'static [u8]) -> bool {
             ) else { return; };
             API = Some(Api { ft_face: face, ft_set_char_size, hb_buffer_create: buffer_create, hb_buffer_destroy: buffer_destroy,
                 hb_buffer_add_utf8: add_utf8, hb_buffer_guess_segment_properties: guess, hb_buffer_get_glyph_positions: get_pos,
-                hb_shape: shape, hb_font: font });
+                hb_shape: shape, hb_ft_font_changed: sym::<unsafe extern "C" fn(*mut c_void)>(hb, b"hb_ft_font_changed\0"), hb_font: font });
             ok = true;
         });
         API.is_some() || ok
