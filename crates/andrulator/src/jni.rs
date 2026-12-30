@@ -788,7 +788,7 @@ fill_unimpl!(t;
         set!(JNI_ISSAMEOBJECT, jni_is_same_object);
         set!(JNI_NEWLOCALREF, jni_new_local_ref);
         set!(JNI_ALLOCOBJECT, jni_alloc_object);
-        set!(JNI_NEWOBJECT, jni_new_object);
+        set!(JNI_NEWOBJECT, andr_jni_new_object_bridge);
         set!(JNI_NEWOBJECTV, jni_new_object_v);
         set!(JNI_NEWOBJECTA, jni_new_object_a);
         set!(JNI_GETOBJECTCLASS, jni_get_object_class);
@@ -1076,6 +1076,35 @@ unsafe extern "C" fn jni_alloc_object(_env: *mut *const JniNativeInterface, claz
         vm.alloc_obj(&desc).map(to_obj).unwrap_or(core::ptr::null_mut())
     }).unwrap_or(core::ptr::null_mut())
 }
+unsafe fn new_object_varargs(clazz: *mut u8, mid: *mut u8, gp: [u64; 3], fp: [u64; 4]) -> *mut u8 {
+    let c = to_ref(clazz);
+    let ctor = CStr::from_ptr(mid as *const i8).to_string_lossy().into_owned();
+    let sig = jni_sig_of(&ctor);
+    let params = crate::vm::parse_param_descs(params_of(&sig));
+    let mut av: Vec<Val> = Vec::new();
+    let (mut gi, mut fi) = (0usize, 0usize);
+    for p in params.iter() {
+        match p.as_str() {
+            "F" => { let bits = if fi < fp.len() { fp[fi] } else { 0 }; fi += 1; av.push(Val::Float(f32::from_bits(bits as u32))); }
+            "D" => { let bits = if fi < fp.len() { fp[fi] } else { 0 }; fi += 1; av.push(Val::Double(f64::from_bits(bits))); }
+            "J" => { let v = if gi < gp.len() { gp[gi] } else { 0 }; gi += 1; av.push(Val::Long(v as i64)); }
+            "Z" | "B" | "C" | "S" | "I" => { let v = if gi < gp.len() { gp[gi] } else { 0 }; gi += 1; av.push(Val::Int(v as i32)); }
+            _ => { let v = if gi < gp.len() { gp[gi] } else { 0 }; gi += 1; av.push(Val::Ref(v as u32)); }
+        }
+    }
+    with_vm(|vm| {
+        let desc = vm.class_obj_desc(c).unwrap_or_default();
+        if desc.is_empty() { return core::ptr::null_mut(); }
+        let _ = vm.ensure_class(&desc);
+        let obj = match vm.alloc_obj(&desc) { Ok(o) => o, Err(_) => return core::ptr::null_mut() };
+        match vm.invoke_virtual(obj, &ctor, &av) {
+            Ok(_) => to_obj(obj),
+            Err(VmError::Throw(e)) => { set_pending_exc(e); core::ptr::null_mut() }
+            Err(_) => core::ptr::null_mut(),
+        }
+    }).unwrap_or(core::ptr::null_mut())
+}
+
 unsafe fn new_object_impl(clazz: *mut u8, mid: *mut u8, args: *const u64) -> *mut u8 {
     let c = to_ref(clazz);
     let ctor = CStr::from_ptr(mid as *const i8).to_string_lossy().into_owned();
@@ -1095,11 +1124,53 @@ unsafe fn new_object_impl(clazz: *mut u8, mid: *mut u8, args: *const u64) -> *mu
         }
     }).unwrap_or(core::ptr::null_mut())
 }
-unsafe extern "C" fn jni_new_object(_env: *mut *const JniNativeInterface, clazz: *mut u8, mid: *mut u8, args: *const u64) -> *mut u8 {
-    let key = if mid.is_null() { String::new() } else { CStr::from_ptr(mid as *const i8).to_string_lossy().into_owned() };
-    jni_trace(&format!("jni_new_object key={} args={:?}", key, args));
-    new_object_impl(clazz, mid, args)
+/// JNI `NewObject` is a C variadic function: `jobject NewObject(JNIEnv*, jclass, jmethodID, ...)`.
+/// After env (rdi), clazz (rsi) and mid (rdx), the constructor arguments arrive directly in
+/// rcx/r8/r9 (GP) and xmm0..3 (FP) — NOT as a jvalue* array.  This asm function is installed
+/// directly as the JNI table slot for NewObject.
+#[repr(C)]
+pub struct NewObjectArgs {
+    pub gp: [u64; 3],
+    pub fp: [u64; 4],
+    pub clazz: usize,
+    pub mid: usize,
 }
+core::arch::global_asm!(
+    ".text",
+    ".globl andr_jni_new_object_bridge",
+    ".type andr_jni_new_object_bridge,@function",
+    "andr_jni_new_object_bridge:",
+    "push rbp",
+    "mov rbp, rsp",
+    "sub rsp, 80",
+    // struct NewObjectArgs: gp[3]@0x00, fp[4]@0x18, clazz@0x38, mid@0x40
+    "mov [rsp + 0x00], rcx",
+    "mov [rsp + 0x08], r8",
+    "mov [rsp + 0x10], r9",
+    "movq [rsp + 0x18], xmm0",
+    "movq [rsp + 0x20], xmm1",
+    "movq [rsp + 0x28], xmm2",
+    "movq [rsp + 0x30], xmm3",
+    "mov [rsp + 0x38], rsi",
+    "mov [rsp + 0x40], rdx",
+    "mov rdi, rsp",
+    "call andr_jni_new_object_dispatch",
+    "leave",
+    "ret",
+);
+extern "C" { fn andr_jni_new_object_bridge(); }
+#[no_mangle]
+extern "C" fn andr_jni_new_object_dispatch(a: *const NewObjectArgs) -> *mut u8 {
+    let a = unsafe { &*a };
+    unsafe { new_object_varargs(a.clazz as *mut u8, a.mid as *mut u8, a.gp, a.fp) }
+}
+
+/// `NewObject` table slot: the asm trampoline captures the variadic register args.
+unsafe extern "C" fn jni_new_object(_env: *mut *const JniNativeInterface, clazz: *mut u8, mid: *mut u8) -> *mut u8 {
+    // Should not be reached (slot points to the asm bridge); fall back to no-arg construction.
+    new_object_varargs(clazz, mid, [0; 3], [0; 4])
+}
+
 unsafe extern "C" fn jni_new_object_v(_env: *mut *const JniNativeInterface, clazz: *mut u8, mid: *mut u8, _args: *mut u8) -> *mut u8 {
     new_object_impl(clazz, mid, core::ptr::null())
 }
