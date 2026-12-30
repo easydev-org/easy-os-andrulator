@@ -2145,3 +2145,18 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
   name is actually needed.  `PHASE17_HOST_PASS` restored; `A11_FLUTTER_LOAD_PASS` unaffected.
 - Also made `tests/phase17_net/run_host.sh`'s python server robust: file-based script + `serve_forever`,
   wait for both ports to accept before running `apkrun`, kill the server instead of `wait`.
+
+
+## A12: APK Signature Scheme v2/v3 digest verification (2026-12-30)
+
+- New `crates/apkrun/src/apksig.rs`: locates the APK Signing Block via the EOCD and `"APK Sig Block 42"`
+  magic, parses the v2 (0x7109871a) / v3 (0xf05368c0) ID-value pair (signers → signed data → digests +
+  certificates), and verifies the Android chunked SHA-256 (1 MiB chunks, `0xa5 || len || chunk`,
+  sections = ZIP entries before the signing block + central directory + EOCD with CD offset rewritten
+  to the signing block start, top-level `0x5a || count || chunk-digests`).  Algorithm IDs
+  0x0103 (RSA-SHA256) / 0x0201 (ECDSA-SHA256) accepted.  RSA/ECDSA signature-over-signed-data check is
+  attempted with OpenSSL via `jarverify::verify_apk_sig` when libcrypto loads.
+- `ANDR_APKSIG=1 apkrun ...` prints `APKSIG scheme=v2 signers=1 digest_ok=true certs=1`.
+- `tests/modern_android/signing/run.sh` → **`A12_SIGNING_PASS`**: apksigner v2 output verifies
+  (`digest_ok=true`), a 1-byte tampered copy reports `digest_ok=false`; v3 (v2+v3 dual signed) also
+  parses as v2.

@@ -27,5 +27,6 @@ run "A7 text (TrueType)"     "tests/phase10_text/run_host.sh"
 run "A5/A6/A10 framework"    "$HERE/framework/run.sh"
 run "A8 net/TLS"             "tests/phase17_net/run_host.sh"
 run "A11 Flutter/RN load"    "$HERE/a11/run.sh"
-echo "--- pending streams (framework exists, no dedicated gate yet): A6 EGL/GLES render, A10 audio/video decode, A12 signing/split APK, A3-2 Binder/multi-process"
+run "A12 APK v2 signature"   "$HERE/signing/run.sh"
+echo "--- pending streams (framework exists, no dedicated gate yet): A6 EGL/GLES render, A10 audio/video decode, A12 split APK install, A3-2 Binder/multi-process"
 if [ "$fail" -eq 0 ]; then echo "MODERN_ANDROID_STREAMS_PASS"; else echo "MODERN_ANDROID_STREAMS_FAIL"; exit 1; fi

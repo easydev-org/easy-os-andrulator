@@ -5,6 +5,7 @@
 mod hostfs;
 mod hostnet;
 mod nativelib;
+mod apksig;
 mod jarverify;
 use andrulator::android::{fb_hash, fb_lit, FramebufferHost};
 use andrulator::dex::Dex;
@@ -366,8 +367,15 @@ fn main() {
     let boot_data = std::fs::read(&args[1]).expect("read boot dex");
     let boot = Dex::parse(&boot_data).expect("parse boot dex");
     let apk_data = std::fs::read(&args[2]).expect("read apk");
-    let apk = Apk::parse(apk_data).expect("parse apk");
+    let apk = Apk::parse(apk_data.clone()).expect("parse apk");
     println!("apk entries: {:?}", apk.entries.iter().map(|e| e.name.clone()).collect::<Vec<_>>());
+    if std::env::var("ANDR_APKSIG").is_ok() {
+        match apksig::verify(&apk_data) {
+            None => println!("APKSIG unsigned"),
+            Some(Err(e)) => println!("APKSIG invalid: {}", e),
+            Some(Ok(s)) => println!("APKSIG scheme={} signers={} digest_ok={} certs={}", s.scheme, s.signers, s.digest_ok, s.cert_der.len()),
+        }
+    }
 
     // 1. manifest
     let manifest = apk.read("AndroidManifest.xml").expect("AndroidManifest.xml");

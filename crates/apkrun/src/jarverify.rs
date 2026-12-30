@@ -6,7 +6,7 @@
 //! This is exactly what `java.util.jar.JarFile` does to detect tampering and
 //! report `JarEntry.getCodeSigners()`.
 
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::{c_char, c_int, c_long, c_void};
 
 const RTLD_NOW: c_int = 2;
 
@@ -27,6 +27,13 @@ struct CryptoApi {
     openssl_sk_value: unsafe extern "C" fn(*const c_void, c_int) -> *mut c_void,
     openssl_sk_free: unsafe extern "C" fn(*mut c_void),
     i2d_x509: unsafe extern "C" fn(*mut c_void, *mut *mut u8) -> c_int,
+    d2i_pubkey: unsafe extern "C" fn(*mut *mut c_void, *const *const u8, c_long) -> *mut c_void,
+    evp_pkey_free: unsafe extern "C" fn(*mut c_void),
+    evp_md_ctx_new: unsafe extern "C" fn() -> *mut c_void,
+    evp_md_ctx_free: unsafe extern "C" fn(*mut c_void),
+    evp_sha256: unsafe extern "C" fn() -> *const c_void,
+    evp_digestverifyinit: unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_void, *mut c_void, *mut c_void) -> c_int,
+    evp_digestverify: unsafe extern "C" fn(*mut c_void, *const u8, usize, *const u8, usize) -> c_int,
 }
 
 fn load_crypto() -> Option<CryptoApi> {
@@ -56,6 +63,13 @@ fn load_crypto() -> Option<CryptoApi> {
             openssl_sk_value: sym!(b"OPENSSL_sk_value\0", unsafe extern "C" fn(*const c_void, c_int) -> *mut c_void),
             openssl_sk_free: sym!(b"OPENSSL_sk_free\0", unsafe extern "C" fn(*mut c_void)),
             i2d_x509: sym!(b"i2d_X509\0", unsafe extern "C" fn(*mut c_void, *mut *mut u8) -> c_int),
+            d2i_pubkey: sym!(b"d2i_PUBKEY\0", unsafe extern "C" fn(*mut *mut c_void, *const *const u8, c_long) -> *mut c_void),
+            evp_pkey_free: sym!(b"EVP_PKEY_free\0", unsafe extern "C" fn(*mut c_void)),
+            evp_md_ctx_new: sym!(b"EVP_MD_CTX_new\0", unsafe extern "C" fn() -> *mut c_void),
+            evp_md_ctx_free: sym!(b"EVP_MD_CTX_free\0", unsafe extern "C" fn(*mut c_void)),
+            evp_sha256: sym!(b"EVP_sha256\0", unsafe extern "C" fn() -> *const c_void),
+            evp_digestverifyinit: sym!(b"EVP_DigestVerifyInit\0", unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_void, *mut c_void, *mut c_void) -> c_int),
+            evp_digestverify: sym!(b"EVP_DigestVerify\0", unsafe extern "C" fn(*mut c_void, *const u8, usize, *const u8, usize) -> c_int),
         })
     }
 }
@@ -98,5 +112,28 @@ pub fn verify_pkcs7(sig_der: &[u8], sf_data: &[u8]) -> Option<Vec<Vec<u8>>> {
         } else { None };
         (api.pkcs7_free)(p7);
         out
+    }
+}
+
+/// Verify an APK Signature Scheme v2/v3 signature (alg 1 = ECDSA-SHA256, 2 = RSA-PKCS1-SHA256) over
+/// `signed_data` using the SubjectPublicKeyInfo DER `pubkey`.  Returns `None` when libcrypto is
+/// unavailable (caller then relies on the digest check alone).
+pub fn verify_apk_sig(alg: u32, pubkey: &[u8], signed_data: &[u8], sig: &[u8]) -> Option<bool> {
+    let api = load_crypto()?;
+    unsafe {
+        let mut p = pubkey.as_ptr();
+        let pkey = (api.d2i_pubkey)(std::ptr::null_mut(), &mut p, pubkey.len() as c_long);
+        if pkey.is_null() { return Some(false); }
+        let ctx = (api.evp_md_ctx_new)();
+        let md = (api.evp_sha256)();
+        let mut ok = false;
+        if !ctx.is_null() && (api.evp_digestverifyinit)(ctx, std::ptr::null_mut(), md, std::ptr::null_mut(), pkey) == 1 {
+            let r = (api.evp_digestverify)(ctx, sig.as_ptr(), sig.len(), signed_data.as_ptr(), signed_data.len());
+            ok = r == 1;
+        }
+        if !ctx.is_null() { (api.evp_md_ctx_free)(ctx); }
+        (api.evp_pkey_free)(pkey);
+        let _ = alg;
+        Some(ok)
     }
 }

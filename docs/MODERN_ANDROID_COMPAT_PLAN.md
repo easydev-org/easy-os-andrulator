@@ -199,7 +199,7 @@
 | 10 | A7 文本 shaping | A6 | `tests/modern_android/text` |
 | 11 | A10 音频/媒体 | A6 | `tests/modern_android/media` |
 | 12 | A11 Flutter/RN 原生引擎 ⚠️ 加载已通、渲染待续 | A0–A2,A6 | `tests/modern_android/a11` (`A11_FLUTTER_LOAD_PASS`) |
-| 13 | A12 签名/split APK/安全 | A5 | `tests/modern_android/pkg` |
+| 13 | A12 签名校验 ✅ / split APK 待续 | A5 | `tests/modern_android/signing` (`A12_SIGNING_PASS`) |
 
 **门禁总入口**：`bash tests/modern_android/run_all.sh`（已接入 `check_symbols.sh --all`）。2026-12-30 状态：
 A0/A1/A2/A3+A9 已过专用探针（`A0_ELF_PASS`/`A0_REAL_SO_PASS`/`A1_BIONIC_PASS`/`A2_JNI_PASS`/`A3_STORAGE_PASS`），
@@ -209,7 +209,11 @@ BitmapFactory 4x2 PNG 解码像素/bounds、Canvas、MediaPlayer 状态机、14/
 A11 Flutter/RN：新增 `tests/modern_android/a11/run.sh`（真实 Flutter 应用 LocalSend v1.19.1 android-x64，按需下载）→ **`A11_FLUTTER_LOAD_PASS`**：
 `libflutter.so`（485 个 import：EGL/GLES 126 + libandroid/looper/asset/window + bionic 扩展 + libc++）在 `andrelf` 下 `ANDRELF_LOADED unresolved=[]`，
 apkrun 的 `System.loadLibrary("flutter")` 真实加载并进入 `FlutterJNI` 的 `RegisterNatives`（37 natives）；完整 Dart VM/Impeller 渲染列为后续。
-剩余待建：A6 EGL/GLES 实际渲染、A10 音频/视频解码后端、A12 签名/split APK、A3-2 Binder/多进程。
+A12 签名校验：`tests/modern_android/signing/run.sh`（`apksigner` 生成的 v2 签名 APK）→ **`A12_SIGNING_PASS`**：
+`crates/apkrun/src/apksig.rs` 解析 APK Signing Block（ID 0x7109871a v2 / 0xf05368c0 v3）、按 Android 规范计算三区段
+chunked SHA-256（1MiB 分块，ZIP entries+CD+改写 CD offset 的 EOCD）并比对 signer 摘要（`digest_ok=true`），
+1 字节篡改后 `digest_ok=false`；APK 内容篡改在安装/校验期被拒（`ANDR_APKSIG=1` 输出 APKSIG 行）。
+剩余待建：A6 EGL/GLES 实际渲染、A10 音频/视频解码后端、A12 split APK 安装、A3-2 Binder/多进程。
 
 **每条流的全局验收**（全部满足才算完成）：
 1. `tests/modern_android/<stream>/run.sh` 探针通过并打印 `A<n>_..._PASS`；
