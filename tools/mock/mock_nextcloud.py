@@ -15,6 +15,9 @@ def log(msg):
         f.write(line + '\n')
 
 class H(http.server.BaseHTTPRequestHandler):
+    # HTTP/1.1 keep-alive: OkHttp pools connections; an HTTP/1.0 server closes
+    # them after every response and the client's next reuse fails with EOF.
+    protocol_version = "HTTP/1.1"
     def log_message(self, fmt, *a):
         pass
     def _send(self, code, body='', ctype='application/json'):

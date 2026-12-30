@@ -599,6 +599,12 @@ pub struct Vm<'h> {
     /// (e.g. OkHttp TaskRunner). When it reaches zero the loop is aborted so
     /// the single-threaded VM can return to the caller.
     pub idle_wait_budget: u32,
+    /// Re-entrancy depth for inline OkHttp TaskRunner coordinator execution:
+    /// `startAnotherThread()` calls `ThreadPoolExecutor.execute(runnable)`
+    /// while the coordinator is already running on the VM stack; executing it
+    /// re-entrantly (instead of only letting the outer loop drain ready
+    /// tasks) corrupts the coordinator state and leaves connect tasks queued.
+    pub taskrunner_depth: u32,
     /// Step deadline for an inline Thread.run() started by Thread.start()
     /// (0 = none). Single-threaded VM: an endless render loop in a worker
     /// thread is aborted after this budget so the main loop can proceed.
@@ -920,6 +926,7 @@ impl<'h> Vm<'h> {
             trace_from: 0,
             stat_every: 50000,
             idle_wait_budget: 0,
+            taskrunner_depth: 0,
             thread_step_deadline: 0,
             thread_sleep_count: 0,
             main_thread: None,

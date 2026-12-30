@@ -4137,7 +4137,13 @@ fn native_queue_take(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_al_poll(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
-    let (size, data) = al_state(vm, r);
+    let (mut size, mut data) = al_state(vm, r);
+    if size <= 0 && args.len() >= 3 {
+        // BlockingQueue.poll(timeout, unit) is a blocking wait on a real JVM.
+        blocking_queue_wait(vm, r, args);
+        let (s2, d2) = al_state(vm, r);
+        size = s2; data = d2;
+    }
     if size <= 0 || data == 0 { return Ok(Val::Ref(0)); }
     let first = match vm.obj(data)?.data { crate::vm::ObjData::Array(ref a) => a.first().copied().unwrap_or(Val::Ref(0)), _ => Val::Ref(0) };
     if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(data)?.data {
@@ -5054,6 +5060,15 @@ fn native_execute(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     // times, abort the loop so the caller regains control.
     let cls = vm.class_of(task).map(String::from).unwrap_or_default();
     if cls == "Lokhttp3/internal/concurrent/TaskRunner$runnable$1;" {
+        // On a real JVM each execute() starts a new coordinator thread; the
+        // coordinator keeps looping and picks up ready tasks. Here the VM is
+        // single-threaded: a nested execute() (from kickCoordinator while the
+        // coordinator itself is running a task) must not run re-entrantly —
+        // just ignore it, the outer loop drains ready tasks after each task.
+        if vm.taskrunner_depth > 0 {
+            return Ok(Val::Int(0));
+        }
+        vm.taskrunner_depth += 1;
         let prev = vm.idle_wait_budget;
         vm.idle_wait_budget = 16;
         let prev_cur = vm.current_thread;
@@ -5064,22 +5079,24 @@ fn native_execute(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
             vm.current_thread = Some(t);
         }
         let res = vm.invoke_virtual(task, "run()V", &[]);
-        if let Err(e) = res {
-            // The coordinator loop was aborted while parked in coordinatorWait;
-            // its Java `finally` did not run, so repair the TaskRunner state:
-            //  - coordinatorWaiting=false, or future kickCoordinator calls will
-            //    only notify and never start a worker;
-            //  - runCallCount/executeCallCount=0, because startAnotherThread
-            //    refuses to start a worker while executeCallCount > runCallCount
-            //    (leaving connect tasks queued forever, making
-            //    FastFallbackExchangeFinder.awaitTcpConnect spin).
-            if let Ok(Val::Ref(tr)) = vm.get_instance_field(task, "this$0") {
-                if tr != 0 {
-                    let _ = vm.set_instance_field(tr, "coordinatorWaiting", Val::Int(0));
-                    let _ = vm.set_instance_field(tr, "runCallCount", Val::Int(0));
-                    let _ = vm.set_instance_field(tr, "executeCallCount", Val::Int(0));
-                }
+        // The inline runnable returns when idle (awaitTaskToRun() == null) or
+        // unwinds from coordinatorWait (idle budget). In both cases the real
+        // thread would keep running (or a new one be started later). Restore
+        // the TaskRunner bookkeeping so a future kickCoordinator ->
+        // startAnotherThread() can start a worker again:
+        //  - coordinatorWaiting=false, or kickCoordinator only notifies;
+        //  - executeCallCount=0, runCallCount=1 so startAnotherThread's guard
+        //    (`executeCallCount >= runCallCount`) lets the next start through.
+        // Without this, queued connect tasks never run and
+        // FastFallbackExchangeFinder.awaitTcpConnect spins until the step limit.
+        if let Ok(Val::Ref(tr)) = vm.get_instance_field(task, "this$0") {
+            if tr != 0 {
+                let _ = vm.set_instance_field(tr, "coordinatorWaiting", Val::Int(0));
+                let _ = vm.set_instance_field(tr, "runCallCount", Val::Int(1));
+                let _ = vm.set_instance_field(tr, "executeCallCount", Val::Int(0));
             }
+        }
+        if let Err(e) = res {
             if vm.throw_trace {
                 let msg = match &e { VmError::Throw(r) => vm.exc_message(*r), VmError::Fatal(s) => s.clone() };
                 vm.log_lines.push(alloc::format!("[executor-throw] {}", msg));
@@ -5087,6 +5104,7 @@ fn native_execute(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
         }
         vm.current_thread = prev_cur;
         vm.idle_wait_budget = prev;
+        vm.taskrunner_depth -= 1;
         return Ok(Val::Int(0));
     }
     run_on_worker_thread(vm, task);
@@ -5296,9 +5314,71 @@ fn native_ad_remove_last(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_ad_poll(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();
-    let (size, _) = al_state(vm, r);
-    if size <= 0 { return Ok(Val::Ref(0)); }
+    let (mut size, _) = al_state(vm, r);
+    if size <= 0 {
+        if args.len() >= 3 {
+            blocking_queue_wait(vm, r, args);
+            let (s2, _) = al_state(vm, r);
+            size = s2;
+        }
+        if size <= 0 { return Ok(Val::Ref(0)); }
+    }
     native_al_remove_at(vm, &[Val::Ref(r), Val::Int(0)])
+}
+/// Blocking wait used by `poll(timeout, unit)` on blocking queues/deques.
+/// On a real JVM the caller parks until an item arrives or the timeout
+/// expires, while other threads (OkHttp's TaskRunner coordinator, background
+/// workers) run. This VM is single-threaded, so while waiting we cooperatively
+/// run the OkHttp TaskRunner coordinator and queued background tasks and let
+/// real time elapse. Without this, callers like FastFallbackExchangeFinder spin
+/// until the step limit waiting for a TCP connect result that never arrives.
+fn blocking_queue_wait(vm: &mut Vm, r: u32, args: &[Val]) {
+    let unit = args[2].as_ref();
+    let timeout_ns = args[1].as_long().max(0).saturating_mul(timeunit_nanos(vm, unit).max(1));
+    let timeout_ms = (timeout_ns / 1_000_000).clamp(1, 20);
+    // Bounded real-time wait: OkHttp calls poll(250ms) in a loop while a
+    // connect is in flight; cooperative pumping runs the TaskRunner
+    // coordinator, and a short real sleep lets host I/O threads finish.
+    let limit_steps = 6;
+    let mut rounds = 0;
+    while rounds < limit_steps {
+        let (s2, _) = al_state(vm, r);
+        if s2 > 0 { break; }
+        pump_okhttp_taskrunner(vm);
+        let _ = vm.pump_background_tasks(64) + vm.pump_daemon_threads(64);
+        let (s3, _) = al_state(vm, r);
+        if s3 > 0 { break; }
+        let step = (timeout_ms / limit_steps).max(1);
+        vm.host.sleep_ms(step);
+        rounds += 1;
+    }
+}
+/// Cooperatively run OkHttp's TaskRunner coordinator (the daemon thread that
+/// executes queued connect/cleanup tasks) while another thread is parked.
+fn pump_okhttp_taskrunner(vm: &mut Vm) {
+    if vm.taskrunner_depth > 0 { return; }
+    let tr = match vm.get_static_field("Lokhttp3/internal/concurrent/TaskRunner;", "INSTANCE") {
+        Ok(Val::Ref(t)) if t != 0 => t,
+        _ => return,
+    };
+    let runnable = match vm.get_instance_field(tr, "runnable") { Ok(Val::Ref(x)) if x != 0 => x, _ => return };
+    vm.taskrunner_depth += 1;
+    let prev = vm.idle_wait_budget;
+    vm.idle_wait_budget = 8;
+    let prev_cur = vm.current_thread;
+    let t = vm.alloc_obj("Ljava/lang/Thread;").unwrap_or(0);
+    if t != 0 {
+        let n = vm.alloc_string("OkHttp TaskRunner");
+        let _ = vm.set_instance_field(t, "name", Val::Ref(n));
+        vm.current_thread = Some(t);
+    }
+    let _ = vm.invoke_virtual(runnable, "run()V", &[]);
+    let _ = vm.set_instance_field(tr, "coordinatorWaiting", Val::Int(0));
+    let _ = vm.set_instance_field(tr, "runCallCount", Val::Int(1));
+    let _ = vm.set_instance_field(tr, "executeCallCount", Val::Int(0));
+    vm.current_thread = prev_cur;
+    vm.idle_wait_budget = prev;
+    vm.taskrunner_depth -= 1;
 }
 fn native_ad_peek(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();

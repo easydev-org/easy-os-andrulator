@@ -6,6 +6,7 @@
 #   bash tools/abi/check_symbols.sh --dump FILE   # + runtime gap gate against baseline
 #   bash tools/abi/check_symbols.sh --corpus DIR  # + run every APK in DIR and gate runtime gaps
 #   bash tools/abi/check_symbols.sh --stability APK... # repeated restart stability gate
+#   bash tools/abi/check_symbols.sh --mock-login [PORT] # Nextcloud mock login E2E
 #   bash tools/abi/check_symbols.sh --regen       # rewrite tests/abi/symbol_baseline.json.gz
 #
 # The 14-APK corpus directory defaults to /tmp/corpus10 and can be overridden
@@ -36,6 +37,11 @@ if [ "${1:-}" = "--behavior" ]; then
   python3 tools/abi/behavior_report.py check "$DIR"
   exit $?
 fi
+if [ "${1:-}" = "--mock-login" ]; then
+  shift
+  ANDR_CORPUS="$CORPUS" bash tools/mock/run_mock_login.sh "${1:-18090}"
+  exit $?
+fi
 if [ "${1:-}" = "--stability" ]; then
   shift
   if [ $# -eq 0 ]; then set -- "$CORPUS"/*.apk; fi
@@ -57,6 +63,7 @@ if [ "${1:-}" = "--all" ]; then
     python3 tools/abi/perf_baseline.py check "$CORPUS"/*.apk
   fi
   bash tools/abi/check_symbols.sh --scenario "$CORPUS/com.fsck.k9.apk" "$CORPUS/com.ichi2.anki.apk" "$CORPUS/org.wikipedia.apk" "$CORPUS/org.schabi.newpipe.apk" "$CORPUS/com.kunzisoft.keepass.libre.apk" "$CORPUS/de.danoeh.antennapod.apk" "$CORPUS/me.zhanghai.android.files.apk" "$CORPUS/org.videolan.vlc.apk" "$CORPUS/com.termux.tasker.apk" "$CORPUS/io.github.domi04151309.home.apk" "$CORPUS/org.fdroid.fdroid.apk" "$CORPUS/org.fossify.clock.apk" "$CORPUS/org.fossify.notes.apk" "$CORPUS/org.fossify.calendar.apk" "$CORPUS/com.termux.api.apk"
+  bash tools/abi/check_symbols.sh --mock-login 18095
   bash tools/abi/check_symbols.sh --stability "$CORPUS/com.nextcloud.client.apk" "$CORPUS/de.danoeh.antennapod.apk" "$CORPUS/org.fossify.clock.apk" "$CORPUS/org.fossify.calendar.apk" "$CORPUS/org.fossify.notes.apk" "$CORPUS/com.termux.api.apk" "$CORPUS/com.fsck.k9.apk" "$CORPUS/org.schabi.newpipe.apk"
   exit $?
 fi
