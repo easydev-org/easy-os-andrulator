@@ -176,7 +176,59 @@ pub fn gc_jni_roots(out: &mut Vec<Ref>) {
 fn with_vm<R>(f: impl FnOnce(&mut Vm<'static>) -> R) -> Option<R> {
     let p = unsafe { VM_PTR };
     if p == 0 { return None; }
-    Some(f(unsafe { &mut *(p as *mut Vm<'static>) }))
+    vm_gate_enter();
+    let r = f(unsafe { &mut *(p as *mut Vm<'static>) });
+    vm_gate_leave();
+    Some(r)
+}
+
+/// Re-entrant process-wide gate serialising access to the VM arena.  The VM is single-threaded,
+/// but Flutter's platform/raster/IO task runners are real OS threads that call back into the VM
+/// through JNI (`with_vm`).  The main thread holds the gate while executing Java bytecode and
+/// releases it around every native call (JNI or host native) so those threads can make progress.
+/// NOTE: the gate must be released at *every* VM->native boundary, otherwise Dart's safepoint
+/// (which waits for mutator threads that may be blocked on this gate) deadlocks.
+extern "C" { fn pthread_self() -> usize; fn sched_yield(); fn usleep(usec: u32) -> i32; }
+static GATE_OWNER: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+static GATE_DEPTH: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+fn gate_tid() -> usize { unsafe { let t = pthread_self(); if t == 0 { 1 } else { t } } }
+pub fn vm_gate_enter() {
+    use core::sync::atomic::Ordering;
+    let me = gate_tid();
+    loop {
+        if GATE_OWNER.compare_exchange(0, me, Ordering::Acquire, Ordering::Relaxed).is_ok() { GATE_DEPTH.store(1, Ordering::Release); return; }
+        if GATE_OWNER.load(Ordering::Relaxed) == me { GATE_DEPTH.fetch_add(1, Ordering::AcqRel); return; }
+        unsafe { sched_yield(); usleep(50); }
+    }
+}
+pub fn vm_gate_leave() {
+    use core::sync::atomic::Ordering;
+    let me = gate_tid();
+    if GATE_OWNER.load(Ordering::Relaxed) != me { return; }
+    let d = GATE_DEPTH.load(Ordering::Acquire);
+    if d <= 1 { GATE_DEPTH.store(0, Ordering::Release); GATE_OWNER.store(0, Ordering::Release); }
+    else { GATE_DEPTH.store(d - 1, Ordering::Release); }
+}
+/// Release the gate (all recursion levels) before entering native code.  Returns the depth to
+/// restore with `vm_gate_resume`.
+pub fn vm_gate_suspend() -> usize {
+    use core::sync::atomic::Ordering;
+    let me = gate_tid();
+    if GATE_OWNER.load(Ordering::Relaxed) != me { return 0; }
+    let d = GATE_DEPTH.load(Ordering::Acquire);
+    GATE_DEPTH.store(0, Ordering::Release);
+    GATE_OWNER.store(0, Ordering::Release);
+    d
+}
+pub fn vm_gate_resume(saved: usize) {
+    use core::sync::atomic::Ordering;
+    if saved == 0 { return; }
+    let me = gate_tid();
+    loop {
+        if GATE_OWNER.compare_exchange(0, me, Ordering::Acquire, Ordering::Relaxed).is_ok() { GATE_DEPTH.store(saved, Ordering::Release); return; }
+        if GATE_OWNER.load(Ordering::Relaxed) == me { GATE_DEPTH.fetch_add(saved, Ordering::AcqRel); return; }
+        unsafe { sched_yield(); usleep(50); }
+    }
 }
 
 /// JNI signature for a VM method key `name(params)ret` -> `(params)ret` in JNI syntax
@@ -1951,7 +2003,9 @@ pub fn call_jni(vm: &mut Vm, owner: &str, key: &str, addr: usize, args: &[Val]) 
     let prev = set_vm_ptr(vm);
     set_pending_exc(0);
     with_vm(|vm| vm.debug_log(&format!("[jni] ENTER {}.{} addr={:#x} args={:?} gp={:x?} fp={:x?} stk={:x?}", owner, key, addr, args.len(), &gp_arr, &xmm_arr[..fp.len().min(8)], &stack)));
+    let gate_depth = vm_gate_suspend();
     unsafe { andr_jni_call_bridge(&mut ctx as *mut JniCallCtx); }
+    vm_gate_resume(gate_depth);
     let out = ctx.ret_rax;
     if key.contains("setClassLoader") {
         with_vm(|vm| vm.debug_log(&format!("[jni] call {} returned out={:#x}", key, out)));
@@ -1985,7 +2039,9 @@ pub fn call_jni_on_load(vm: &mut Vm, addr: usize) -> Option<i32> {
     let (_env, jvm) = init_env();
     let f: extern "C" fn(*mut JavaVmHandle, *mut u8) -> i32 = unsafe { core::mem::transmute(addr) };
     let prev = set_vm_ptr(vm);
+    let gate_depth = vm_gate_suspend();
     let v = f(jvm, core::ptr::null_mut());
+    vm_gate_resume(gate_depth);
     restore_vm_ptr(prev);
     Some(v)
 }

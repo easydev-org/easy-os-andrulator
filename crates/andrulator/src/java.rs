@@ -2247,7 +2247,13 @@ pub fn call_native(vm: &mut Vm, id: u32, args: &[Val]) -> Result<Val, VmError> {
         Some(f) => *f,
         None => return Err(VmError::Fatal(alloc::format!("bad native id {}", id))),
     };
-    f(vm, args)
+    // Host native entry points (e.g. nativePumpPlatformLooper, nativePumpBackgroundTasks) may
+    // enter libflutter/Dart, which synchronises with its own threads; release the VM gate around
+    // the call so those threads' JNI callbacks can run.
+    let gate_depth = crate::jni::vm_gate_suspend();
+    let r = f(vm, args);
+    crate::jni::vm_gate_resume(gate_depth);
+    r
 }
 
 fn native_display_width(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Int(vm.host.display_width())) }

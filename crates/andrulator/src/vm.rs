@@ -4135,6 +4135,13 @@ pub fn run_app(dexs: Vec<Dex>, host: &mut dyn Host, main_class: &str) -> Result<
 
 impl<'h> Vm<'h> {
     pub fn run_main_class(&mut self, main_class: &str) -> Result<(), VmError> {
+        crate::jni::vm_gate_enter();
+        let r = self.run_main_class_inner(main_class);
+        crate::jni::vm_gate_leave();
+        r
+    }
+
+    fn run_main_class_inner(&mut self, main_class: &str) -> Result<(), VmError> {
         self.ensure_hierarchy(main_class)?;
         let obj = self.alloc_obj(main_class)?;
         self.invoke_virtual(obj, "<init>()V", &[])?;
