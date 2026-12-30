@@ -21,6 +21,19 @@ fn dl_libs() -> &'static std::sync::Mutex<Vec<(String, andrelf::Resolver)>> { DL
     let base = n.rsplit('/').next().unwrap_or(&n).to_string();
     let mut cands = vec![n.clone(), base.clone()];
     if !base.starts_with("lib") { cands.push(format!("lib{}.so", base)); }
+    // dlopen of an already-loaded library returns the SAME image (refcounted handle), like
+    // Android's linker.  Flutter calls dlopen("libapp.so") 4 times for the four Dart snapshot
+    // symbols; each copy must resolve to one single load of libapp.so, otherwise code pointers
+    // embedded in the Dart snapshot point into a different (unmapped/other) copy.
+    {
+        let g = dl_libs().lock().unwrap();
+        for (i, (nm, _)) in g.iter().enumerate() {
+            if cands.iter().any(|c| c == nm) {
+                if std::env::var("ANDR_DL_TRACE").is_ok() { eprintln!("[apkrun-dl] dlopen({:?}) -> cached handle {}", n, i + 1); }
+                return (i + 1) as *mut u8;
+            }
+        }
+    }
     for c in cands {
         if let Some(bytes) = r.memory_libs.get(&c).cloned() {
             if andrelf::load_bytes(&mut r, &c, &bytes).is_ok() {
