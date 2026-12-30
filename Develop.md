@@ -135,6 +135,13 @@ bash tools/abi/check_symbols.sh --regen      # 重写 symbol/surface 基线
 | `tools/abi/run_clients.sh` | ABI 客户端编译/d8/VM 运行/输出比对 | `tests/abi/clients/expected/` |
 | `tools/abi/arch_audit.py` | 架构审计（Rust/Kotlin 边界，禁止新增 C/C++/Java 源） | — |
 
+## 4.5 现代 Android 兼容计划（A0–A12）
+
+完整计划与 P0/P1 优先级见 `docs/MODERN_ANDROID_COMPAT_PLAN.md`（体例对齐 `easy-os-windulator/docs/MODERN_PLAN.md`）和总路线 `docs/ANDROID_COMPAT_SYSTEM_PLAN.md`。
+一句话：**A0 ELF64 loader/真实地址空间 → A1 bionic C ABI → A2 JNI + 真实 pthread/ART 兼容运行时 → A3 AccountManager 落盘/进程服务** 是当前的 P0；
+之后是 A9 持久化、A4 UI 深度、A8 网络、A5 PackageManager/Intent、A6 图形、A7 文本、A10 媒体、A11 Flutter/RN、A12 签名/split APK。
+旧 `docs/PLAN.md` Phase 3 “pure-DEX” 结论与 `docs/DECISIONS.md` D4 已作废。
+
 ## 5. 当前进度（截至最近提交）
 
 ### 5.1 已通过门禁（截至 2026-12-29）

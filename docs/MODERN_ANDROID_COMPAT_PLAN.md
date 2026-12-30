@@ -1,0 +1,227 @@
+# Modern Android Application Compatibility Plan (A0–A12)
+
+> 面向“现代 Android 应用”（API 35 / Android 15，x86_64，Kotlin/Java DEX + NDK 原生 `.so`、
+> Jetpack Compose / Views / Flutter / React Native、真实多线程与系统服务）的完整兼容计划。
+> 体例对齐 `easy-os-windulator/docs/MODERN_PLAN.md`：每个流 = **目标 → 具体 API/ABI 面 →
+> 验收探针 → 依赖**，答案只有“能否让目标应用启动、联网、读文件、显示并交互、播放音视频、持久化数据”。
+
+本计划取代 `docs/PLAN.md` 中已作废的 “Phase 3 pure-DEX decision” 与 `docs/DECISIONS.md` D4
+（“No Linux ABI / no ELF / no native .so”）；总路线见 `docs/ANDROID_COMPAT_SYSTEM_PLAN.md`。
+
+---
+
+## 0. 定位与原则
+
+- **目标**：一整个 Android 兼容系统 —— 标准 APK（含 `lib/**.so`、JNI、Flutter/RN）在 easyos
+  zone（Linux-first 用 `apkrun` 调试，easyos 用 `crates/server` 验证）上运行。
+- **clean-room 规则不变**：不复用 AOSP 二进制（libart/bionic/linker64/system_server/boot.art），
+  只作 oracle；不复制 OpenJDK/libcore；自己的代码只用 Rust（运行时/系统层）+ Kotlin（Android API 表面）。
+- **度量口径**（借 windulator）：不以“SDK surface %”为 KPI，以目标应用闭环为验收；每个流配
+  `tests/modern_android/<stream>/run.sh` 探针 + Android 15 模拟器/Waydroid 真机 golden
+  （`tools/abi/android_oracle.py`、`tests/abi/oracle/`）。`check_symbols.sh`（surface/coverage/behavior/
+  scenario/perf）与 45 ABI clients 保持绿。
+- **全局限定**：x86_64 only；不做 32 位 ABI、ARM64、Google Play Services/GMS、Widevine、完整
+  Chromium 移植（WebView 另评审）、内核驱动。
+- **现状估算**：Rust `crates/andrulator` ~43k 行（DEX 解释器、`java.*` builtins、Kotlin `android.*`
+  框架 27k 行）；17 APK 语料能启动+首屏渲染，Nextcloud mock 登录+文件列表已通；**但执行底座是
+  单线程解释器、无 ELF/JNI/native `.so`、真实并发缺失、AccountManager 仅内存** —— 这些是 A0–A2 必须补的。
+
+---
+
+## 1. 执行底座（最高优先级：没有它就没有“标准应用”）
+
+### A0 — 真实地址空间 + Android ELF64 loader（P0）
+
+**Goal**：APK 里的 `lib/<abi>/*.so` 真正被 mmap 进同一进程地址空间并执行；`dlopen`/`dlsym` 可用。
+
+- 进程模型：每 APK 一个真实地址空间（base-linux `mmap(MAP_FIXED)`；easyos ring-3 server 用
+  easyrt `VSpace`/`Frame`，同 darwulator `darwinserver`）。
+- ELF64 loader（新 crate 或 `crates/andrulator/src/elf.rs`）：
+  - `PT_LOAD` 映射 + `PT_DYNAMIC`；`DT_NEEDED`/`DT_SONAME`/`DT_RPATH`/`DT_RUNPATH`/`DT_INIT`/
+    `DT_INIT_ARRAY`/`DT_FINI_ARRAY`；`R_X86_64_RELATIVE/GLOB_DAT/JUMP_SLOT/64` 重定位；
+    `DT_VERSYM/DT_VERNEED` 符号版本；`DT_ANDROID_REL/REL[A]`（Android packed relocations）；
+    `PT_TLS` + `__tls_get_addr`；`DT_GNU_HASH`/`DT_HASH` 查符号；`ifunc`（`R_X86_64_IRELATIVE`）。
+  - Android 搜索路径：`lib/<abi>`、`LD_LIBRARY_PATH`、`/system/lib64` 映射到我们的系统库目录；
+    `libc.so`/`libm.so`/`libdl.so`/`liblog.so`/`libz.so` 解析到自写 Rust bionic ABI。
+  - `System.loadLibrary("foo")` / `System.load(path)` → 找到 APK 内 `.so` → 加载 → 调 `JNI_OnLoad`。
+- 验收探针 `tests/modern_android/elf/`：NDK 编译的小 `libhello.so`（构造函数 + `JNI_OnLoad` +
+  `Java_pkg_Cls_nativeAdd` 静态 JNI 导出 + 一个 `dlopen` 插件）；APK 调 `System.loadLibrary("hello")`
+  后 nativeAdd 返回正确值；构造器日志出现；`dlopen/dlsym` 往返成功 → `A0_ELF_PASS`。
+
+### A1 — bionic ABI 最小集（P0）
+
+**Goal**：`.so` 依赖的 bionic/libc 符号在加载时不缺、行为对。
+
+- `libc.so`（Rust 导出 C ABI）：内存/字符串（memcpy/memmove/memset/str*）、stdio（stdio + `__sprintf_chk`
+  等）、malloc/free/calloc/realloc/aligned_alloc、pthread（pthread_create/join/mutex/cond/rwlock/
+  key/TLS）、signal/sigaction、errno（`__errno`）、time、`getauxval`、`sysconf`、`dl_iterate_phdr`、
+  `__cxa_atexit`/`__cxa_finalize`、`__stack_chk_fail`。
+- 系统库：`libm`、`libdl`（dlopen/dlsym/dlclose/dlerror）、`liblog`（`__android_log_print` → log）、
+  `libz`（inflate/deflate 或 zlib 薄 FFI）、`libc++_shared.so`（交叉编译上游 libc++/libc++abi 成
+  Android x86_64 并真加载，参照 darwulator P28.1；例外用 Itanium ABI 最小集）。
+- NDK 常用：`AAssetManager`/`AAsset`（从 APK 资源区读）、`ANativeWindow`、`EGL`/`GLES`（先符号 +
+  软件/系统 Vulkan 后端）、`__android_log_*`、`android_get_device_api_level`（=35）。
+- 验收探针 `tests/modern_android/bionic/`：C++ `.so`（`std::string`/`vector`/`thread`/`mutex`/
+  `filesystem` + 异常 throw/catch），JNI 调用并返回字符串；`FILE*`/pthread/`__android_log_print` 正常
+  → `A1_BIONIC_PASS`。
+
+### A2 — JNI + ART 兼容运行时（P0）
+
+**Goal**：`JNIEnv` 函数表完整可用；DEX 字节码从“解释执行”升级为 ART 兼容运行时（性能 + 语义）。
+
+- JNIEnv 表（`crates/andrulator/src/jni.rs`）：`FindClass`/`GetMethodID`/`GetFieldID`/`GetStaticMethodID`/
+  `NewObject`/`Call*Method*`/`Get*Field`/`Set*Field`/`NewStringUTF`/`GetStringUTFChars`/`Release*`/
+  `NewLocalRef`/`DeleteLocalRef`/`NewGlobalRef`/`DeleteGlobalRef`/`Throw`/`ThrowNew`/`ExceptionCheck`/
+  `ExceptionOccurred`/`ExceptionDescribe`/`ExceptionClear`/`PushLocalFrame`/`PopLocalFrame`/
+  `GetJavaVM`/`AttachCurrentThread`/`DetachCurrentThread`/`GetEnv`/`RegisterNatives`/`MonitorEnter/Exit`/
+  `New*Array`/`Get*ArrayElements`/`Release*ArrayElements`。
+- native 方法分派：`RegisterNatives` 表 + `Java_*` 静态命名 Fallback；native 返回/参数类型完整
+  （含 `jobject` 句柄 ↔ VM 对象映射、局部引用表、线程附着）。
+- DEX→原生：在 A0 的 ELF 基础上实现 baseline JIT/编译路径（或先“解释器 + 真实 JNI 边界”，性能目标
+  冷启动 < 1s、登录流程 < 10M 步）；`java.lang.Thread` / `Object.wait/notify` / `LockSupport` /
+  `ExecutorService` / `Future` 走**真实 pthread + condvar**（替换合作式 pump）。
+- 验收探针 `tests/modern_android/jni/`：NDK 编译的 `.so` 覆盖 Static/Instance 方法、字段读写、
+  异常抛出捕获、局部/全局引用、pthread 回调 Java 方法、`RegisterNatives`、`NewStringUTF` 中文；
+  → `A2_JNI_PASS`。再跑一个真实带 JNI 的 APK（如用 OpenSSL 或 SQLCipher 的开源应用）完成业务流程。
+
+### A3 — 进程模型、系统服务与 IPC（P0 尾/ P1 首）
+
+- 多进程：`ActivityManager` 等价的多进程 `android:process`、`Service` 跨进程、进程回收。
+- Binder 等价：socketpair/共享内存（easyos endpoint）上的事务协议 + AIDL 代理/stub 生成 +
+  `ServiceManager` 注册表；`IBinder`/`Parcel`/`Parcelable` 语义。
+- system_server 等价（常驻服务）：PackageManager（安装/签名/split APK/权限）、ActivityManager（任务栈/
+  栈恢复）、WindowManager（焦点/输入分发）、ContentProvider/AccountManager（**落盘**）、
+  NotificationManager、StorageStats。
+- 验收：两个 APK 跨进程 `startService`/`bindService`/`ContentProvider` 查询；`AccountManager` 账号在
+  进程重启后仍存在（登录态跨重启）；→ `A3_SERVICES_PASS`。
+
+---
+
+## 2. P1 流：应用真正用到的 Android 框架深度
+
+### A4 — Activity / Window / View / Compose 深度
+- 真实窗口层：多窗口/对话框/PopupWindow、WindowInsets、IME 软键盘（`InputMethodManager`）、
+  `ViewRootImpl` 真实尺寸/滚动/嵌套滑动；RecyclerView 复用/滚动/ItemAnimator 完整。
+- 控件：ViewPager、Drawer、BottomSheet、Toolbar/ActionBar、Spinner、AutoComplete、DatePicker、Web 字体。
+- Compose：Lazy 列表、动画、`remember/derivedStateOf`、Navigation、Paging、Coil 图片加载；Compose 文本
+  测量对齐（HarfBuzz/ICU 可选薄 FFI）。
+- 验收：10 个无 `.so` 的开源 APK 主界面 + 核心交互（滚动/点击/输入/返回栈）与 Android 15 真机
+  golden 比对（文本/节点树/截图 sha 经 oracle 归一化）→ `A4_UI_PASS`。
+
+### A5 — PackageManager / Intent / 组件生命周期
+- Intent 解析（implicit/explicit/action/data/category/flag）、`PackageManager.queryIntentActivities/resolveActivity`、
+  权限模型（normal/dangerous/runtime/appops）、`BroadcastReceiver`（注册/发送/有序/本地）、
+  `ContentProvider` URI 权限、`FileProvider`、`JobScheduler`/`WorkManager` 基础、`DownloadManager`、
+  `PendingIntent`、`ActivityResult`。
+- 验收：安装/卸载/更新 APK，调用外部 Intent（分享/打开链接），JobScheduler 触发后台任务，FileProvider
+  分享文件 → `A5_PM_PASS`。
+
+### A6 — 图形（Canvas/HWUI/Skia/EGL/Vulkan）
+- 软件路径继续作为 fallback；补 **Skia/EGL/GLES/Vulkan** 后端（Linux 宿主编译期可用 Skia 预编译 +
+  薄 Rust FFI；easyos 上按 D3 走 Vulkan/Mesa 预编译）。`Canvas` 位图/文字/Path/Shader/渐变/blend 完备；
+  `SurfaceView`/`TextureView`/`GLSurfaceView` 可用；`BitmapFactory` 支持 PNG/JPEG/WebP/GIF 解码。
+- 验收：一个 OpenGL ES/Canvas 测试 APK + 一个真实图片浏览/画板应用通过 → `A6_GFX_PASS`。
+
+### A7 — 文本与本地化
+- HarfBuzz/ICU 薄 FFI（Linux 宿主）；字体 fallback 链、emoji（Noto Color Emoji 降级单色）、
+  多语言（CJK/Arabic 行高/断行/测量）。→ `A7_TEXT_PASS`。
+
+### A8 — 网络、TLS、WebSocket
+- `java.net`/OkHttp 全量真实栈（复用宿主 libssl/rustls）；`SSLSocketFactory`/`X509TrustManager`
+  系统 CA/自签/客户端证书；DNS/SRV；`WebSocket`；`DownloadManager`；`NetworkInfo/ConnectivityManager`。
+- 验收：真实 HTTPS GET/POST/重定向/分块/自签注入、WebSocket echo、OkHttp `ConnectionPool` 并发
+  连接与真实超时；→ `A8_NET_PASS`。
+
+### A9 — 持久化与存储
+- `SharedPreferences` 原子落盘（已有 `ANDRSTORE1` 需补 Android 语义）、`SQLiteDatabase`/Room
+  （复用宿主 SQLite FFI）、`ContentResolver`/MediaStore/SAF（`ACTION_OPEN_DOCUMENT`）、
+  `AccountManager` 落盘、`filesDir`/`cacheDir`/`externalFilesDir` 布局；`AccountManager` 重启持久化场景。
+- 验收：账号/偏好/数据库/文件在进程重启后读回；→ `A9_STORAGE_PASS`。
+
+### A10 — 音频与媒体
+- `AudioTrack`/`AudioRecord`（宿主 ALSA/Pulse 或文件后端）、`MediaPlayer`/`MediaCodec`（FFmpeg 薄
+  FFI）、`Surface` 视频输出、`AudioManager` 音量/焦点。→ `A10_MEDIA_PASS`。
+
+### A11 — Flutter / React Native（原生引擎路径）
+- 不移植引擎：加载 APK 自带 `libflutter.so`（Dart VM/AOT + Skia）或 `libhermes.so`/`libreactnativejni.so`，
+  补齐其依赖的 bionic/NDK/JNI/GLES/EGL/输入/生命周期符号；Choreographer/vsync 帧回调。
+- 验收：Flutter hello 模板（release APK）可启动渲染并点击；1 个真实 Flutter 开源应用；RN hello
+  （Hermes/JSC）→ `A11_FLUTTER_RN_PASS`。
+
+### A12 — 打包、安装、签名与安全
+- APK 签名校验（v1/v2/v3）、zip 对齐、split APK / AAB → APK set 安装、`PackageInstaller`、
+  `PendingIntent`、`AndroidManifest` 全属性、多 DEX 类加载（ClassLoader 命名空间）、`extractNativeLibs=false`
+  直接从 APK 映射 `.so`、`android:debuggable`、SELinux 降级为普通权限。→ `A12_PKG_PASS`。
+
+---
+
+## 3. 流排序与门禁（对照 windulator 的 Sequencing 表）
+
+| 顺序 | 流 | 依赖 | 新门禁 |
+|---|---|---|---|
+| 1 | **A0 ELF loader + 真实地址空间** | — | `tests/modern_android/elf` (`A0_ELF_PASS`) |
+| 2 | **A1 bionic 最小 ABI + libc++** | A0 | `tests/modern_android/bionic` (`A1_BIONIC_PASS`) |
+| 3 | **A2 JNIEnv + ART 运行时/真实线程** | A0,A1 | `tests/modern_android/jni` (`A2_JNI_PASS`) |
+| 4 | A3 进程/Binder/system_server/AccountManager 落盘 | A2 | `tests/modern_android/services` |
+| 5 | A9 持久化（SQLite/SharedPrefs/SAF） | A3 | `tests/modern_android/storage` |
+| 6 | A4 UI/Views/Compose 深度 | A2 | `tests/modern_android/ui` |
+| 7 | A5 PackageManager/Intent/组件 | A3 | `tests/modern_android/pm` |
+| 8 | A8 网络/TLS | A2 | `tests/modern_android/net` |
+| 9 | A6 图形/EGL/GLES/Vulkan | A2 | `tests/modern_android/gfx` |
+| 10 | A7 文本 shaping | A6 | `tests/modern_android/text` |
+| 11 | A10 音频/媒体 | A6 | `tests/modern_android/media` |
+| 12 | A11 Flutter/RN 原生引擎 | A0–A2,A6 | `tests/modern_android/native_apps` |
+| 13 | A12 签名/split APK/安全 | A5 | `tests/modern_android/pkg` |
+
+**每条流的全局验收**（全部满足才算完成）：
+1. `tests/modern_android/<stream>/run.sh` 探针通过并打印 `A<n>_..._PASS`；
+2. 至少 1 个真实开源 APK 走通该流对应的业务闭环（不是只跑自写 probe）；
+3. Android 15 模拟器/Waydroid oracle（`tools/abi/android_oracle.py`）金标比对：文本/节点树/截图 hash 归一化一致；
+4. `bash tools/abi/check_symbols.sh --all` 全绿（surface/coverage/behavior/scenario/perf + mock login + stability）；
+5. `behavior_report` 中该流涉及的新 API **stub=0 / shallow=0**（新 API 必须真实现）；
+6. 文档更新：本文件 + `Develop.md` + `docs/FINDINGS.md` 记录执行证据。
+
+---
+
+## 4. 显式非目标（不投入时间）
+
+- 32 位 ABI / ARM64（只做 x86_64；APK 只装 `x86_64` split 或纯 DEX）。
+- Google Play Services/GMS（Play Billing/Integrity/FCM/Sign-In/Maps/ML Kit）。
+- Widevine/DRM、硬件密钥证明、厂商推送/系统 SDK。
+- 完整 Chromium/WebView 引擎移植（`android.webkit` 先按现有降级，WebView 路线单独立项评审）。
+- 旧版 ART/Dalvik 行为细节（不用解释器去 100% 复刻 ART 的 GC 时机/栈帧布局，只要 API 语义正确）。
+- 内核驱动、模拟器 system image 复用（只作 oracle）。
+
+---
+
+## 5. 下一步 P0/P1 优先级（立即开工清单）
+
+### P0（先做，阻塞一切；对应 windulator P3.0/P3.11 的“底座”）
+1. **A0-1 ELF64 parser/mapper**：新增 `crates/andrulator/src/elf.rs`（或独立 crate `crates/andrelf`），
+   host 后端 `mmap` 映射一个 NDK 小 `.so` 并调用其导出函数/构造函数。
+2. **A0-2 Android 依赖解析**：`DT_NEEDED` → `lib/<abi>/` 与内置 bionic 库表；`libc/libm/libdl/liblog/libz`
+   名字解析到 Rust 导出表。
+3. **A0-3 `System.loadLibrary`/`System.load` 真实路径**：替换当前 `native_noop`（`crates/andrulator/src/java.rs:176`），
+   从 APK 取 `.so`（`extractNativeLibs=false` 时从 zip 映射 / tmp 落盘），加载后调用 `JNI_OnLoad`。
+4. **A1-1 Rust bionic `libc` 最小导出**：`memcpy/memset/str*`、malloc 族、`__errno`、`__android_log_print`、
+   `pthread_*`、`__cxa_atexit`、`__stack_chk_fail`；`crates/andrulator/src/bionic.rs`。
+5. **A2-1 JNIEnv 函数表 + `RegisterNatives`**：`crates/andrulator/src/jni.rs`，native 方法分派从
+   “按描述符注册内部 native”升级为“JNI 表 + Java_* 命名”，补 `GetEnv/AttachCurrentThread`。
+6. **A2-2 真实线程**：`java.lang.Thread` / `Object` monitor / `ExecutorService` 改真实 pthread + condvar
+   （替换 `pump_okhttp_taskrunner` 合作式调度）；OkHttp 的阻塞 I/O 用真实阻塞。
+7. **A3-1 `AccountManager` 落盘**：账号名/类型/密码/UserData 写入 `ANDRSTORE1`/SharedPrefs 目录，
+   重启后 `getAccounts()` 仍在；新增 `nextcloud_mock_login_restart` 场景验证重启后直进 `FileDisplayActivity`。
+
+### P1（P0 打通后立即接；对应 windulator P3.1–P3.10 的高频框架）
+1. **A9 持久化**：SQLite FFI（Room/Nextcloud 数据库）+ SharedPreferences 原子落盘 + `filesDir` 布局；
+   先让 Nextcloud/F-Droid 的数据库在进程重启后可用。
+2. **A4 UI 深度**：RecyclerView 复用/滚动、对话框/Popup、IME 软键盘、WindowInsets、ViewPager；
+   以 F-Droid / Fossify / Nextcloud 10 个真实 APK 建 corpus 回归（真机 golden）。
+3. **A8 网络**：真实 HTTPS/WebSocket/OkHttp 连接池并发（A2 真实线程之后），替换 mock 场景为真实本地 TLS server。
+4. **A5 PackageManager/Intent**：安装/卸载/查询、implicit Intent、FileProvider、JobScheduler。
+5. **A6 图形**：Skia/EGL 后端 + BitmapFactory PNG/JPEG/WebP；A7 用 HarfBuzz/ICU 薄 FFI 做文本 shaping。
+6. **A10 音频/媒体**：先 AudioTrack/MediaPlayer 文件后端，再 FFmpeg 接入。
+7. **A11 Flutter/RN**：先用 Flutter release hello APK（自带 `libflutter.so`）做“能否加载并启动”的探索性 gate，
+   失败点反向驱动 A0–A2 补齐；A12 签名/split APK 随后。
+
+**一句话优先级**：**A0 ELF loader → A1 bionic → A2 JNI/真实线程 → A3 AccountManager 落盘**，先把“标准 APK 的 native 库和真实线程”跑起来；随后 A9 持久化 + A4 UI 深度 + A8 网络，把 Nextcloud/F-Droid/Fossify 从“能启动”推进到“完整业务闭环 + 重启可恢复”。
