@@ -166,6 +166,13 @@ pub fn install_vm<'h>(vm: &mut Vm<'h>) -> usize {
     unsafe { let prev = VM_PTR; VM_PTR = p; prev }
 }
 pub fn uninstall_vm(prev: usize) { unsafe { VM_PTR = prev; } }
+/// Roots held by native JNI reference handles (NewLocalRef / NewGlobalRef).
+pub fn gc_jni_roots(out: &mut Vec<Ref>) {
+    unsafe {
+        if let Some(l) = LOCAL_REFS.as_ref() { for r in l.iter() { if *r != 0 { out.push(*r); } } }
+        if let Some(l) = REMOTE_REFS.as_ref() { for r in l.iter() { if *r != 0 { out.push(*r); } } }
+    }
+}
 fn with_vm<R>(f: impl FnOnce(&mut Vm<'static>) -> R) -> Option<R> {
     let p = unsafe { VM_PTR };
     if p == 0 { return None; }

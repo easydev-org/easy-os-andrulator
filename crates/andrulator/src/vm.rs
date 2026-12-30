@@ -2606,6 +2606,9 @@ impl<'h> Vm<'h> {
             if let Val::Ref(r) = fr.result { if r != NULL { roots.push(r); } }
         }
         for r in self.gc_roots.iter() { roots.push(*r); }
+        // JNI local/global reference handles keep their referents alive (a native frame may hold
+        // them across callbacks that trigger GC).
+        crate::jni::gc_jni_roots(&mut roots);
         for (_, _, r) in self.timers.iter() { if *r != NULL { roots.push(*r); } }
         // Dynamic stub fields keep their values alive (the key object is held
         // by the field itself; entries of swept objects are dropped below).
