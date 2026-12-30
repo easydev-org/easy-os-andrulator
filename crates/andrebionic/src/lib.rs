@@ -1007,7 +1007,17 @@ mod host_libm {
 #[no_mangle] pub extern "C" fn bionic_epoll_create(_size: i32) -> i32 { -1 }
 #[no_mangle] pub extern "C" fn bionic_inotify_init() -> i32 { -1 }
 #[no_mangle] pub extern "C" fn bionic_if_indextoname(_idx: u32, _name: *mut i8) -> *mut i8 { core::ptr::null_mut() }
-#[no_mangle] pub extern "C" fn bionic_strncpy_chk2(_dst: *mut u8, _src: *const u8, _n: usize, _dstlen: usize, _srclen: usize) -> *mut u8 { core::ptr::null_mut() }
+#[no_mangle] pub extern "C" fn bionic_strncpy_chk2(dst: *mut u8, src: *const u8, n: usize, dstlen: usize, srclen: usize) -> *mut u8 {
+    // bionic __strncpy_chk2(dst, src, n, dstlen, srclen): copies min(n, srclen+1) bytes then pads.
+    if dst.is_null() || src.is_null() { return dst; }
+    let lim = n.min(dstlen).min(srclen.saturating_add(1));
+    unsafe {
+        let mut i = 0usize;
+        while i < lim { let c = *src.add(i); *dst.add(i) = c; if c == 0 { break; } i += 1; }
+        while i < n.min(dstlen) { *dst.add(i) = 0; i += 1; }
+    }
+    dst
+}
 
 #[no_mangle] pub extern "C" fn bionic_abort() -> ! {
     let sp: usize;
