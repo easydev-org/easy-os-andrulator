@@ -992,8 +992,7 @@ mod host_libm {
     unsafe { core::arch::asm!("mov {}, rsp", out(reg) sp); }
     let _ = sp;
     eprintln!("[andrebionic] abort() called");
-    // Print a few return addresses from the stack (for .so offset diagnosis via /proc maps).
-    unsafe { let mut p = sp as *const usize; for i in 0..24 { let v = *p.add(i); if v > 0x1000 && v < 0x8000_0000_0000 { eprintln!("[abort-stack] {:#x}", v); } } }
+    let _ = sp;
     // walk up to a few words on stack to find return addresses (no symbols in the .so map)
     // (stack scan removed; use gdb/backtrace for the caller)
     unsafe { abort() }
