@@ -8,6 +8,7 @@ mod nativelib;
 mod apksig;
 mod harfbuzz;
 mod mediadecode;
+mod videodecode;
 mod jarverify;
 use andrulator::android::{fb_hash, fb_lit, FramebufferHost};
 use andrulator::dex::Dex;
@@ -553,6 +554,20 @@ fn main() {
             std::process::exit(run_service_child(&args[1], &args[2], &svc));
         }
     }
+    if let Ok(vp) = std::env::var("ANDR_VIDEO_PROBE") {
+        if !vp.is_empty() {
+            videodecode::init();
+            match videodecode::decode_video(&vp) {
+                Some((w, h, rgba)) => {
+                    let (mut r, mut g, mut b, mut n) = (0u64, 0u64, 0u64, 0u64);
+                    for px in rgba.chunks(4) { r += px[0] as u64; g += px[1] as u64; b += px[2] as u64; n += 1; }
+                    println!("VIDEO_DECODE w={} h={} mean_r={} mean_g={} mean_b={} bytes={}", w, h, r / n.max(1), g / n.max(1), b / n.max(1), rgba.len());
+                    std::process::exit(0);
+                }
+                None => { println!("VIDEO_DECODE_FAILED"); std::process::exit(1); }
+            }
+        }
+    }
     let multi_apk2 = std::env::var("ANDR_APP2").ok();
     if let Some(apk2) = multi_apk2.as_deref() {
         let mut passes: usize = std::env::var("ANDR_PASSES").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
@@ -788,6 +803,7 @@ fn main() {
         host.shape_hook = Some(harfbuzz::shape_measure);
     }
     if mediadecode::init() { host.media_decode_hook = Some(mediadecode::decode_audio); }
+    videodecode::init();
     {
         let data_root = std::env::var("ANDR_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from("/tmp/andr_data"));
         let fs = hostfs::HostFsSqlite::new(data_root);

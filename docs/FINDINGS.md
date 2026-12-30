@@ -2295,3 +2295,18 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
   (HarfBuzz metrics change text layout/hashes, e.g. K-9 Mail title now wraps as 'K-9').  `check` →
   `SCENARIO_GATE_PASS`.
 - `tests/modern_android/text_hb/run.sh` (A7_HARFBUZZ_PASS) now runs the default apkrun path.
+
+
+## A10 video decode backend: VP8 via libvpx dlopen FFI (2026-12-30)
+
+- Host ffmpeg cannot be installed (shared pod dpkg statoverride broken: unknown user 'redis'), so the
+  video backend uses the already-present `libvpx.so.12` with a thin dlopen FFI (no C sources):
+  `crates/apkrun/src/videodecode.rs` (`vpx_codec_vp8_dx`, `vpx_codec_dec_init_ver`, `vpx_codec_decode`,
+  `vpx_codec_get_frame`), IVF demux (DKIF header + 12-byte frame headers), I420 -> RGBA (BT.601).
+- `vpx_image_t` field order on this libvpx (1.15): fmt, cs, range, w, h, bit_depth, d_w, d_h, 2 reserved,
+  x_chroma_shift, y_chroma_shift, planes[4], stride[4], img_data, bps — the first Rust struct was missing
+  cs/range so `w` read as 0 and `h` as 96.
+- `ANDR_VIDEO_PROBE=<ivf>` runs a standalone decode probe (`VIDEO_DECODE w= h= mean_r= mean_g= mean_b= bytes=`).
+- `tests/modern_android/a10_media/run_video.sh`: encodes a 32x32 solid (Y=82,U=104,V=212) 2-frame VP8
+  IVF with libvpx through ctypes, decodes via apkrun → `VIDEO_DECODE w=32 h=32 mean_r=199 mean_g=30
+  mean_b=39 bytes=4096` → **`A10_VIDEO_DECODE_PASS`** (wired into run_all.sh, 18 items).

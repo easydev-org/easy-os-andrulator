@@ -231,7 +231,11 @@ getMinBufferSize=3528、write 2×4410 shorts、play/pause/stop、head=4410、rel
 MediaPlayer 状态机 + **真实解码**：`crates/apkrun/src/mediadecode.rs` 以 dlopen 薄 FFI 调宿主预编译 `libsndfile.so.1`
 （WAV/FLAC/OGG/MP3 等 → PCM16LE），`MediaPlayer.prepare()` 对 `file://` 数据源经 JNI `nativeDecodeAudio/Rate/Channels`
 取回解码 PCM；探针写入 8000Hz 单声道 40 采样 WAV，解码得到 `pcmSize=80 rate=8000 ch=1 durMs=5 mismatches=0`）。
-剩余后续（非独立流）：内核级 Binder/Parcel 编组、Flutter/Dart VM 完整渲染、FFmpeg 视频解码。
+**视频解码**：`crates/apkrun/src/videodecode.rs` 以 dlopen 薄 FFI 调宿主预编译 `libvpx.so.12`（`vpx_codec_vp8_dx` /
+`vpx_codec_dec_init_ver` / `vpx_codec_decode` / `vpx_codec_get_frame`）解 IVF/VP8 帧并转 RGBA；
+`tests/modern_android/a10_media/run_video.sh` 用 libvpx 现场编码 32×32 纯色两帧 VP8，`ANDR_VIDEO_PROBE` 解码断言
+`VIDEO_DECODE w=32 h=32 mean_r=199 mean_g=30 mean_b=39` → **`A10_VIDEO_DECODE_PASS`**（ffmpeg 因宿主 dpkg 损坏装不上，改用 libvpx）。
+剩余后续（非独立流）：内核级 Binder/Parcel 编组、Flutter/Dart VM 完整渲染、MediaCodec Java API 面（后端 VP8 解码已有）、其它容器/编码（H.264/H.265/WebM 封装）。
 - **A11 评估（2026-12-30）**：LocalSend 的 `libflutter.so` 已走通 `System.loadLibrary` → `JNI_OnLoad` → `FlutterJNI` 373 个 native 注册 →
   `nativeInit`/`nativeAttach` → `apkrun` 的 `dlopen("libapp.so")` + `dlsym("_kDartVmSnapshotData"/"Instructions"/...)`，
   并进入 Dart VM 数据初始化。**首帧渲染未达成**：Flutter 引擎内部（`dart_vm_data`/snapshot 校验路径，libflutter `0x569037`）
