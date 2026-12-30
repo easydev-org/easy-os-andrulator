@@ -389,7 +389,13 @@ open class UriMatcher(var rootCode: Int = -1) {
             if (authorities[i] != auth) continue
             val p = paths[i]
             if (p == null || p.isEmpty()) { if (segs.isEmpty()) return codes[i]; continue }
-            val parts = p.split('/')
+            // Java's String.split("/") drops trailing empty strings, so
+            // "<authority>/capabilities/" matches path "/capabilities"
+            // (Kotlin's split keeps a trailing ""). Nextcloud's
+            // FileContentProvider registers paths like "capabilities/" and
+            // "file/", so without this every URI lookup fails with
+            // "Unknown uri id: content://org.nextcloud/...".
+            val parts = p.split('/').dropLastWhile { it.isEmpty() }
             if (parts.size != segs.size) continue
             var ok = true
             for (j in parts.indices) {

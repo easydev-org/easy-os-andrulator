@@ -660,8 +660,10 @@ open class ProgressBar : View {
     private var maxValue: Int = 100
     private var indeterminate: Boolean = false
     private var progressDrawableValue: android.graphics.drawable.Drawable? = android.graphics.drawable.ColorDrawable(0)
-    private var indeterminateDrawableValue: android.graphics.drawable.Drawable? = null
-    private var secondaryProgressDrawableValue: android.graphics.drawable.Drawable? = null
+    // Android always provides an indeterminate drawable; theme utils call
+    // getIndeterminateDrawable().setColorFilter(...) directly (Nextcloud).
+    private var indeterminateDrawableValue: android.graphics.drawable.Drawable? = android.graphics.drawable.ColorDrawable(0)
+    private var secondaryProgressDrawableValue: android.graphics.drawable.Drawable? = android.graphics.drawable.ColorDrawable(0)
     constructor() : super()
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attrs: AttributeSet?) : super(context, attrs)

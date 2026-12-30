@@ -145,7 +145,7 @@ bash tools/abi/check_symbols.sh --regen      # 重写 symbol/surface 基线
 | SDK surface | 4464/4464 类、39720/39720 方法、27095/27095 字段 **100%**；shape 0；constants ok=16787 bad=0 missing=0 clinit=96 |
 | ABI 客户端 | **45/45 PASS**（含 vm_semantics：Throwable cause / 数组受者 / Math float 标量 / Intrinsics.areEqual） |
 | Nextcloud 登录页 | 真实 `TransitionDrawable` + `<transition>` 解析、`LinearLayout` weight/UNSPECIFIED 测量、`SSLSocketFactory` InetAddress 重载；FirstRun 按钮入屏可点击 → `AuthenticatorActivity` 登录页 UI（`et_host_url_input`）出现 |
-| Nextcloud mock 登录 | `tools/mock/mock_nextcloud.py`（HTTP/1.1 keep-alive）提供 status.php / dav / login flow v2 / ocs；`tools/mock/run_mock_login.sh`（门禁 `check_symbols.sh --all` 的 `--mock-login`）实测登录流程完整跑通：`MOCK_LOGIN apps_last_frame_top=FileDisplayActivity fb_hash=808230a1c577a03d ui_texts=5 api_requests=7` → `MOCK_LOGIN_PASS`；离线 `type_login` 场景仍为确定性 rc=0 基线 |
+| Nextcloud mock 登录 | `tools/mock/mock_nextcloud.py`（HTTP/1.1 keep-alive；PROPFIND multistatus 含 Documents/welcome.txt/photo.png；HEAD 鉴权区分 200/401）提供 status.php / dav / login flow v2 / ocs；`tools/mock/run_mock_login.sh`（`check_symbols.sh --all` 的 `--mock-login`）实测登录 + 文件列表渲染：`MOCK_LOGIN apps_last_frame_top=FileDisplayActivity fb_hash=d755a06580df6d4c ui_texts=5 file_texts=2 api_requests=8 propfinds=3` → `MOCK_LOGIN_PASS`（SNAP_TEXT 含 welcome.txt/photo.png/3 files/All files 等）；离线 `type_login` 场景仍为 rc=0 基线 |
 | 框架实现覆盖率（P2） | real=**11548** / shallow=**288** → **97.57%**；**`android/*` 非 hook shallow = 0**（剩余 288 均为 hooks：生命周期/回调扩展点） |
 | 行为覆盖（14-APK 语料） | shallow=67（含 hooks）/ **stub=0**（NewPipe 的 268 次 Room3 bundled SQLite stub 调用已由真实 `libsqlite3` prepared-statement 绑定消除） |
 | 场景门禁（14 APK，含 com.bnyro.clock） | launch/back/click/type/restart 全 PASS（时钟文本归一化） |

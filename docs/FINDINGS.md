@@ -1999,3 +1999,19 @@ host regressions (`phase7`..`phase17`) green.
   4. **Mock server HTTP/1.1 keep-alive**: `tools/mock/mock_nextcloud.py` now uses `protocol_version = "HTTP/1.1"`; HTTP/1.0 closed each connection so OkHttp's pooled-connection reuse failed with `EOFException`/`unexpected end of stream`.
 - **Scenarios**: offline `type_login` scenario remains deterministic (`rc=0`, `fb_hash=b3f01229fd7df325`, "Could not find host"); the live mock login flow is the separate `--mock-login` gate (`tools/mock/run_mock_login.sh`), so offline scenario/perf/behavior gates stay hermetic.
 - **Gates**: 45 ABI clients PASS, behavior shallow=67 stub=0, coverage 97.56% (real=11567, shallow=289), scenario 17 APK PASS, perf 17 APK PASS, host phases 10/11/13/14/15/16/17 PASS, MOCK_LOGIN_PASS.
+
+
+## P1 deep path: Nextcloud file list renders real DAV entries (2026-12-30)
+
+After mock login reached `FileDisplayActivity`, the file list was still empty ("No files here" / `Loading…`). Fixing it exposed a chain of framework gaps (all verified by `MOCK_LOGIN_PASS` now also requiring file rows):
+
+- **`UriMatcher.addURI` trailing slash** (`tests/phase0/framework/gen/gen_9.0.kt`): Java `String.split("/")` drops trailing empty strings, Kotlin's keeps them; Nextcloud registers `capabilities/`, `file/`, etc. so every `content://org.nextcloud/*` lookup threw `Unknown uri id`. Fixed the matcher (known `Unknown uri id` occurrences now 0).
+- **WebDAV XML stack** (jackrabbit-webdav in Nextcloud):
+  - `DocumentBuilderFactory` now implements `setIgnoringComments` / `setIgnoringElementContentWhitespace` / `setCoalescing` / `setFeature` / `setXIncludeAware` / `setAttribute`; `DocumentBuilder` implements `setEntityResolver` / `setErrorHandler` / `newDocument()`; `DomDocument` supports `newDocument()` with mutable root/children.
+  - `Vm::get_static_field` now resolves static fields inherited from implemented interfaces (e.g. `DavPropertyName.NAMESPACE` declared on `XmlSerializable`/`DavConstants`).
+  - Added `org.xml.sax.helpers.DefaultHandler` (SAX helper package), `org.xml.sax.ext.LexicalHandler`, and minimal `javax.xml.transform` (`TransformerFactory`, `SAXTransformerFactory`, `Transformer`, `TransformerHandler`, `SAXResult`, `DOMSource`, `StreamResult`, `StreamSource`) — enough for `DomUtil.createDocument()` and `DomUtil.transformDocument()` to serialize the PROPFIND body.
+  - `java.io.ByteArrayOutputStream.writeTo(OutputStream)` implemented (XmlRequestEntity).
+  - `DomElement`/`DomText`/`DomComment` implement `getNextSibling`/`getPreviousSibling` so `ElementIterator.seek` walks all `<d:response>` children (previously only the first response was parsed).
+- **RecyclerView sizing**: `View.reportLaidOutSize()` also covers RecyclerView subclasses (e.g. `com.owncloud.android.ui.EmptyRecyclerView`); with `LinearLayoutManager.mHeight=0` the layout `fill()` skipped every item. `ProgressBar.getIndeterminateDrawable()`/`getSecondaryProgressDrawable()` now default to a `ColorDrawable` (Android always returns non-null; Nextcloud theme utils call `.setColorFilter()` on it).
+- **Mock DAV**: `tools/mock/mock_nextcloud.py` implements `PROPFIND /remote.php/dav/files/alice/` (multistatus with `Documents/`, `welcome.txt`, `photo.png`, nested `Documents/notes.md`), authenticated `HEAD` returns 200 + ETag, unauthenticated returns 401 + WWW-Authenticate.
+- **Result**: Nextcloud FileDisplayActivity renders the file list: `SNAP_TEXT` `welcome.txt`, `photo.png`, `3 files`, `/`, `All files`, `Favourites`, `Media`, `Albums`, `Search in Nextcloud`; `fb_hash=d755a06580df6d4c`; `MOCK_LOGIN ... file_texts=2 api_requests=8 propfinds=3` → `MOCK_LOGIN_PASS` (deterministic across runs). Scenario baselines refreshed (Nextcloud onboarding text now includes "Keep your data secure and under your control"; Fossify Clock clock text normalised by `_norm_texts`).

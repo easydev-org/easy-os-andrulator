@@ -1996,6 +1996,7 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_method("Ljava/io/ByteArrayOutputStream;", "write", "([B)V", ACC_PUBLIC, native_baos_write_all);
     vm.reg_method("Ljava/io/ByteArrayOutputStream;", "size", "()I", ACC_PUBLIC, native_baos_size);
     vm.reg_method("Ljava/io/ByteArrayOutputStream;", "toByteArray", "()[B", ACC_PUBLIC, native_baos_to_bytes);
+    vm.reg_method("Ljava/io/ByteArrayOutputStream;", "writeTo", "(Ljava/io/OutputStream;)V", ACC_PUBLIC, native_baos_write_to);
     vm.reg_method("Ljava/io/ByteArrayOutputStream;", "toString", "()Ljava/lang/String;", ACC_PUBLIC, native_baos_to_string);
     vm.reg_method("Ljava/io/ByteArrayOutputStream;", "toString", "(Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC, native_baos_to_string);
     vm.reg_method("Ljava/io/ByteArrayOutputStream;", "reset", "()V", ACC_PUBLIC, native_baos_reset);
@@ -5695,6 +5696,18 @@ fn native_baos_write_all(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let arr = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
     let len = if arr != 0 { match vm.obj(arr)?.data { ObjData::Array(ref v) => v.len() as i32, _ => 0 } } else { 0 };
     native_baos_write_range(vm, &[args[0], args.get(1).copied().unwrap_or(Val::Ref(0)), Val::Int(0), Val::Int(len)])
+}
+fn native_baos_write_to(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args[0].as_ref();
+    let out = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    if out == 0 { return Ok(Val::Int(0)); }
+    let bytes = native_baos_to_bytes(vm, &[Val::Ref(r)])?;
+    if let Val::Ref(b) = bytes {
+        if b != 0 {
+            let _ = vm.invoke_virtual(out, "write([B)V", &[Val::Ref(b)]);
+        }
+    }
+    Ok(Val::Int(0))
 }
 fn native_baos_to_bytes(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let r = args[0].as_ref();

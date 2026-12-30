@@ -2146,10 +2146,18 @@ impl<'h> Vm<'h> {
             if n == name { return Ok(c.static_values[i]); }
         }
         // static field may be declared in a superclass
-        if let Some(sup) = c.superclass.clone() {
+        let sup_opt = c.superclass.clone();
+        let ifaces = c.interfaces.clone();
+        if let Some(sup) = sup_opt {
             if sup != "Ljava/lang/Object;" || is_stub_api_class(class) {
                 if let Ok(v) = self.get_static_field(&sup, name) { return Ok(v); }
             }
+        }
+        // ... or inherited from an implemented interface (JVM field resolution
+        // includes superinterfaces; DEX reads `sget-object DavPropertyName.NAMESPACE`
+        // where NAMESPACE is declared on XmlSerializable/DavConstants).
+        for iface in ifaces {
+            if let Ok(v) = self.get_static_field(&iface, name) { return Ok(v); }
         }
         if is_stub_api_class(class) {
             // Dynamic static field on a stub class. Kotlin `object` singletons are

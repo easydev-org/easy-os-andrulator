@@ -47,6 +47,18 @@ open class DomElement(
     override fun getTagName(): String = qname
     override fun getParentNode(): Node? = parent
     override fun getChildNodes(): NodeList = SimpleNodeList(children)
+    override fun getFirstChild(): Node? = children.firstOrNull()
+    override fun getLastChild(): Node? = children.lastOrNull()
+    override fun getNextSibling(): Node? {
+        val p = parent ?: return null
+        val i = p.children.indexOfFirst { it === this }
+        return if (i >= 0 && i + 1 < p.children.size) p.children[i + 1] else null
+    }
+    override fun getPreviousSibling(): Node? {
+        val p = parent ?: return null
+        val i = p.children.indexOfFirst { it === this }
+        return if (i > 0) p.children[i - 1] else null
+    }
     override fun getTextContent(): String? {
         val sb = StringBuilder()
         for (c in children) { val t = c.getTextContent(); if (t != null) sb.append(t) }
@@ -181,6 +193,16 @@ open class DomText(private val data: String, private val parent: DomElement? = n
     override fun getTextContent(): String? = data
     override fun getData(): String = data
     override fun getParentNode(): Node? = parent
+    override fun getNextSibling(): Node? {
+        val p = parent ?: return null
+        val i = p.children.indexOfFirst { it === this }
+        return if (i >= 0 && i + 1 < p.children.size) p.children[i + 1] else null
+    }
+    override fun getPreviousSibling(): Node? {
+        val p = parent ?: return null
+        val i = p.children.indexOfFirst { it === this }
+        return if (i > 0) p.children[i - 1] else null
+    }
     override fun getChildNodes(): NodeList = SimpleNodeList(ArrayList())
     override fun getNamespaceURI(): String? = null
     override fun getLocalName(): String? = null
@@ -194,41 +216,77 @@ open class DomComment(private val data: String, private val parent: DomElement? 
     override fun getTextContent(): String? = data
     override fun getData(): String = data
     override fun getParentNode(): Node? = parent
+    override fun getNextSibling(): Node? {
+        val p = parent ?: return null
+        val i = p.children.indexOfFirst { it === this }
+        return if (i >= 0 && i + 1 < p.children.size) p.children[i + 1] else null
+    }
+    override fun getPreviousSibling(): Node? {
+        val p = parent ?: return null
+        val i = p.children.indexOfFirst { it === this }
+        return if (i > 0) p.children[i - 1] else null
+    }
     override fun getChildNodes(): NodeList = SimpleNodeList(ArrayList())
     override fun getNamespaceURI(): String? = null
     override fun getLocalName(): String? = null
     override fun lookupPrefix(namespaceURI: String?): String? = null
 }
 
-open class DomDocument(private val root: DomElement) : Document {
+open class DomDocument(private var root: DomElement? = null) : Document {
+    private val createdChildren: ArrayList<Node> = ArrayList()
     override fun getNodeName(): String = "#document"
     override fun getNodeType(): Short = 9
-    override fun getChildNodes(): NodeList { val l = ArrayList<Node>(); l.add(root); return SimpleNodeList(l) }
+    override fun getChildNodes(): NodeList {
+        val l = ArrayList<Node>()
+        root?.let { l.add(it) }
+        l.addAll(createdChildren)
+        return SimpleNodeList(l)
+    }
     override fun getNamespaceURI(): String? = null
     override fun getLocalName(): String? = null
     override fun lookupPrefix(namespaceURI: String?): String? = null
-    override fun getDocumentElement(): Element? = root
-    override fun getTextContent(): String? = root.getTextContent()
+    override fun getDocumentElement(): Element? = root ?: createdChildren.firstOrNull { it.getNodeType().toInt() == 1 } as? Element
+    override fun getTextContent(): String? = root?.getTextContent() ?: ""
     override fun getElementsByTagName(name: String): NodeList {
         val out = ArrayList<Node>()
-        if (name == "*" || root.getTagName() == name || root.getLocalName() == name) out.add(root)
-        val sub = root.getElementsByTagName(name)
-        for (i in 0 until sub.getLength()) sub.item(i)?.let { out.add(it) }
+        val r = root
+        if (r != null) {
+            if (name == "*" || r.getTagName() == name || r.getLocalName() == name) out.add(r)
+            val sub = r.getElementsByTagName(name)
+            for (i in 0 until sub.getLength()) sub.item(i)?.let { out.add(it) }
+        }
         return SimpleNodeList(out)
     }
     override fun getElementsByTagNameNS(namespaceURI: String?, localName: String?): NodeList {
         val out = ArrayList<Node>()
-        val sub = root.getElementsByTagNameNS(namespaceURI, localName)
-        for (i in 0 until sub.getLength()) sub.item(i)?.let { out.add(it) }
+        val r = root
+        if (r != null) {
+            val sub = r.getElementsByTagNameNS(namespaceURI, localName)
+            for (i in 0 until sub.getLength()) sub.item(i)?.let { out.add(it) }
+        }
         return SimpleNodeList(out)
     }
-    override fun createElement(tagName: String): Element = DomElement(tagName, null, null, ArrayList(), ArrayList(), null)
+    override fun createElement(tagName: String): Element {
+        val e = DomElement(tagName, null, null, ArrayList(), ArrayList(), null)
+        if (root == null) root = e else createdChildren.add(e)
+        return e
+    }
     override fun createElementNS(namespaceURI: String?, qualifiedName: String?): Element {
         val q = qualifiedName ?: ""
-        return DomElement(q, namespaceURI, if (q.contains(':')) q.substringAfter(':') else q, ArrayList(), ArrayList(), null)
+        val e = DomElement(q, namespaceURI, if (q.contains(':')) q.substringAfter(':') else q, ArrayList(), ArrayList(), null)
+        if (root == null) root = e else createdChildren.add(e)
+        return e
     }
-    override fun createTextNode(data: String?): Text = DomText(data ?: "")
-    override fun createComment(data: String?): org.w3c.dom.Comment = DomComment(data ?: "")
+    override fun createTextNode(data: String?): Text {
+        val t = DomText(data ?: "")
+        createdChildren.add(t)
+        return t
+    }
+    override fun createComment(data: String?): org.w3c.dom.Comment {
+        val c = DomComment(data ?: "")
+        createdChildren.add(c)
+        return c
+    }
     override fun createAttribute(name: String): org.w3c.dom.Attr = DomAttr(name, null, null, "")
     override fun createAttributeNS(namespaceURI: String?, qualifiedName: String?): org.w3c.dom.Attr {
         val q = qualifiedName ?: ""
@@ -296,6 +354,22 @@ private class DomBuilder {
 }
 
 open class DocumentBuilder {
+    private var entityResolver: org.xml.sax.EntityResolver? = null
+    private var errorHandler: org.xml.sax.ErrorHandler? = null
+    open fun setEntityResolver(resolver: org.xml.sax.EntityResolver?) { entityResolver = resolver }
+    open fun getEntityResolver(): org.xml.sax.EntityResolver? = entityResolver
+    open fun setErrorHandler(handler: org.xml.sax.ErrorHandler?) { errorHandler = handler }
+    open fun getErrorHandler(): org.xml.sax.ErrorHandler? = errorHandler
+
+    open fun setSchema(schema: javax.xml.validation.Schema?) { }
+    open fun getSchema(): javax.xml.validation.Schema? = null
+    open fun setValidationMode(mode: Int) { }
+    open fun getValidationMode(): Int = 0
+    open fun newDocument(): Document = DomDocument()
+    open fun parse(file: java.io.File?): Document? {
+        if (file == null) return null
+        return parse(java.io.FileInputStream(file))
+    }
     open fun parse(source: org.xml.sax.InputSource?): Document? {
         val input = source?.getByteStream() ?: return null
         return parse(input)
@@ -317,10 +391,37 @@ open class DocumentBuilder {
 
 open class DocumentBuilderFactory {
     private var namespaceAware: Boolean = false
+    private var ignoringComments: Boolean = false
+    private var ignoringElementContentWhitespace: Boolean = false
+    private var coalescing: Boolean = false
+    private var expandEntityReferences: Boolean = true
+    private var validating: Boolean = false
+    private var xincludeAware: Boolean = false
+    private val features: HashMap<String, Boolean> = HashMap()
+    private val attributes: HashMap<String, Any?> = HashMap()
     open fun setNamespaceAware(v: Boolean) { namespaceAware = v }
     open fun isNamespaceAware(): Boolean = namespaceAware
+    open fun setIgnoringComments(v: Boolean) { ignoringComments = v }
+    open fun isIgnoringComments(): Boolean = ignoringComments
+    open fun setIgnoringElementContentWhitespace(v: Boolean) { ignoringElementContentWhitespace = v }
+    open fun isIgnoringElementContentWhitespace(): Boolean = ignoringElementContentWhitespace
+    open fun setCoalescing(v: Boolean) { coalescing = v }
+    open fun isCoalescing(): Boolean = coalescing
+    open fun setExpandEntityReferences(v: Boolean) { expandEntityReferences = v }
+    open fun isExpandEntityReferences(): Boolean = expandEntityReferences
+    open fun setValidating(v: Boolean) { validating = v }
+    open fun isValidating(): Boolean = validating
+    open fun setXIncludeAware(v: Boolean) { xincludeAware = v }
+    open fun isXIncludeAware(): Boolean = xincludeAware
+    open fun setFeature(name: String, value: Boolean) { features[name] = value }
+    open fun getFeature(name: String): Boolean = features[name] ?: false
+    open fun setAttribute(name: String, value: Any?) { attributes[name] = value }
+    open fun getAttribute(name: String): Any? = attributes[name]
+    open fun setSchema(schema: javax.xml.validation.Schema?) { }
+    open fun getSchema(): javax.xml.validation.Schema? = null
     open fun newDocumentBuilder(): DocumentBuilder = DocumentBuilder()
     companion object {
         @JvmStatic fun newInstance(): DocumentBuilderFactory = DocumentBuilderFactory()
+        @JvmStatic fun newInstance(factoryClassName: String?, classLoader: ClassLoader?): DocumentBuilderFactory = DocumentBuilderFactory()
     }
 }

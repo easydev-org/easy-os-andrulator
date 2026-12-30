@@ -48,7 +48,10 @@ open class View {
     // Only RecyclerView-dependent views need laid-out dimensions here;
     // other android/androidx views (Compose, AppCompat, widgets) keep the
     // legacy semantics or their existing baselines regress.
-    private fun reportLaidOutSize(): Boolean = this.javaClass.name.startsWith("androidx.recyclerview.")
+    private fun reportLaidOutSize(): Boolean {
+        val n = this.javaClass.name
+        return n.startsWith("androidx.recyclerview.") || n.contains("RecyclerView")
+    }
     open fun getWidth(): Int = if (laidWidth > 0 && reportLaidOutSize()) laidWidth else fixedWidth
     open fun getHeight(): Int = if (laidHeight > 0 && reportLaidOutSize()) laidHeight else fixedHeight
     var content: Renderer? = null

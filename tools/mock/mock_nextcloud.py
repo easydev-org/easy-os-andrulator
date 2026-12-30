@@ -31,12 +31,22 @@ class H(http.server.BaseHTTPRequestHandler):
             self.wfile.write(data)
     def do_HEAD(self):
         p = urllib.parse.urlparse(self.path).path
-        log(f"HEAD {self.path}")
+        auth = self.headers.get('Authorization', '')
+        log(f"HEAD {self.path} auth={'yes' if auth else 'no'}")
         if p.startswith('/remote.php') or p.startswith('/index.php') or p.startswith('/ocs/'):
-            self.send_response(401)
-            self.send_header('WWW-Authenticate', 'Basic realm="Nextcloud"')
-            self.send_header('Content-Length', '0')
-            self.end_headers()
+            if not auth:
+                # Unauthenticated probe: ask for credentials.
+                self.send_response(401)
+                self.send_header('WWW-Authenticate', 'Basic realm="Nextcloud"')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+            else:
+                # Authenticated existence / eTag check: the resource exists.
+                self.send_response(200)
+                self.send_header('ETag', '"root-etag"')
+                self.send_header('OC-ETag', '"root-etag"')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
         elif p.endswith('/status.php'):
             self._send(200, '')
         else:
@@ -67,6 +77,65 @@ class H(http.server.BaseHTTPRequestHandler):
             self._send(200, '<html><body>NC mock login</body></html>', 'text/html')
         else:
             self._send(404, json.dumps({"error": "not found", "path": p}))
+    def do_PROPFIND(self):
+        n = int(self.headers.get('Content-Length', 0) or 0)
+        depth = self.headers.get('Depth', '1')
+        if n: self.rfile.read(n)
+        p = urllib.parse.urlparse(self.path).path
+        log(f"PROPFIND {self.path} depth={depth}")
+        if not p.startswith('/remote.php/dav'):
+            self._send(404, json.dumps({"error": "not found", "path": p}))
+            return
+        root = '/remote.php/dav/files/alice/'
+        if not p.startswith(root):
+            self._send(404, '<?xml version="1.0"?><d:error xmlns:d="DAV:"/>', 'application/xml')
+            return
+        rel = p[len(root):].rstrip('/')
+        tree = {
+            '': [
+                {'name': '', 'dir': True, 'size': 0, 'etag': 'root-etag'},
+                {'name': 'Documents', 'dir': True, 'size': 0, 'etag': 'dir1-etag'},
+                {'name': 'welcome.txt', 'dir': False, 'size': 12, 'etag': 'file1-etag'},
+                {'name': 'photo.png', 'dir': False, 'size': 1024, 'etag': 'file2-etag'},
+            ],
+            'Documents': [
+                {'name': '', 'dir': True, 'size': 0, 'etag': 'dir1-etag'},
+                {'name': 'notes.md', 'dir': False, 'size': 64, 'etag': 'notes-etag'},
+            ],
+        }
+        if rel not in tree:
+            self._send(404, '<?xml version="1.0"?><d:error xmlns:d="DAV:"/>', 'application/xml')
+            return
+        entries = tree[rel]
+        if depth == '0':
+            entries = [e for e in entries if e['name'] == '']
+        def esc(t): return t.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+        def item_xml(e):
+            prefix = root + (rel + '/' if rel else '')
+            if e['name']:
+                prefix += e['name']
+            if e['dir'] and not prefix.endswith('/'):
+                prefix += '/'
+            if e['dir']:
+                rtype = '<d:resourcetype><d:collection/></d:resourcetype>'
+                ctype = ''
+                size = ''
+            else:
+                rtype = '<d:resourcetype/>'
+                ctype = '<d:getcontenttype>text/plain</d:getcontenttype>'
+                size = f"<d:getcontentlength>{e['size']}</d:getcontentlength>"
+            return ('<d:response><d:href>' + esc(prefix) + '</d:href><d:propstat><d:prop>'
+                    '<d:getlastmodified>Mon, 29 Dec 2026 10:00:00 GMT</d:getlastmodified>'
+                    + size + ctype +
+                    '<d:getetag>"' + e['etag'] + '"</d:getetag>' + rtype +
+                    '<oc:permissions xmlns:oc="http://owncloud.org/ns">RGDNVW</oc:permissions>'
+                    '<oc:id xmlns:oc="http://owncloud.org/ns">0000000000000001</oc:id>'
+                    '<oc:fileid xmlns:oc="http://owncloud.org/ns">1</oc:fileid>'
+                    '<oc:size xmlns:oc="http://owncloud.org/ns">' + str(e['size']) + '</oc:size>'
+                    '</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>')
+        body = ('<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">'
+                + ''.join(item_xml(e) for e in entries) + '</d:multistatus>')
+        self._send(207, body, 'application/xml; charset=utf-8')
     def do_POST(self):
         n = int(self.headers.get('Content-Length', 0) or 0)
         body = self.rfile.read(n).decode('utf-8', 'replace') if n else ''
