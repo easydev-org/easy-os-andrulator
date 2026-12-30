@@ -474,24 +474,77 @@ pub unsafe extern "C" fn eglInitialize(dpy: *mut c_void, maj: *mut i32, min: *mu
 }
 pub unsafe extern "C" fn eglChooseConfig(_d: *mut c_void, attribs: *const i32, configs: *mut *mut c_void, size: i32, num: *mut i32) -> u32 {
     let a = match api() { Some(a) => a, None => return 0 };
-    (a.eglChooseConfig)(DISPLAY, attribs, configs, size, num)
+    // Host is headless (surfaceless EGL): the only configs are pbuffer ones.  Android's EGL has
+    // window configs too, and the Flutter engine (impeller::egl::Display) asks for
+    // EGL_SURFACE_TYPE = EGL_WINDOW_BIT for its onscreen config.  Retry with PBUFFER_BIT when the
+    // original request matched nothing (our eglCreateWindowSurface maps onto the pbuffer surface).
+    let mut r = (a.eglChooseConfig)(DISPLAY, attribs, configs, size, num);
+    let mut found = if num.is_null() { 0 } else { *num };
+    if trace() { eprintln!("[gles_real] eglChooseConfig -> {} count={} err={:#x}", r, found, (a.eglGetError)()); }
+    if r != 0 && found < 1 && !attribs.is_null() {
+        // copy attribs, replace EGL_SURFACE_TYPE (0x3033) value with EGL_PBUFFER_BIT (0x1)
+        let mut v: Vec<i32> = Vec::new();
+        let mut i = 0usize;
+        let mut changed = false;
+        loop {
+            let k = *attribs.add(i);
+            v.push(k);
+            if k == 0x3038 || k == 0 { break; }
+            let val = *attribs.add(i + 1);
+            if k == 0x3033 { v.push(0x0001); changed = true; } else { v.push(val); }
+            i += 2;
+        }
+        if changed {
+            r = (a.eglChooseConfig)(DISPLAY, v.as_ptr(), configs, size, num);
+            found = if num.is_null() { 0 } else { *num };
+            if trace() { eprintln!("[gles_real] eglChooseConfig(pbuffer retry) -> {} count={}", r, found); }
+        }
+    }
+    r
 }
-pub unsafe extern "C" fn eglCreateContext(_d: *mut c_void, _c: *mut c_void, _share: *mut c_void, _attribs: *const i32) -> *mut c_void {
+pub unsafe extern "C" fn eglCreateContext(_d: *mut c_void, cfg: *mut c_void, share: *mut c_void, attribs: *const i32) -> *mut c_void {
     if !init() { return core::ptr::null_mut(); }
-    CONTEXT
+    let a = match api() { Some(a) => a, None => return core::ptr::null_mut() };
+    // Real driver context on the surfaceless display (shared with `share` when given).
+    let c = (a.eglCreateContext)(DISPLAY, cfg, share, attribs);
+    if trace() { eprintln!("[gles_real] eglCreateContext(cfg={:?}, share={:?}) -> {:?} err={:#x}", cfg, share, c, (a.eglGetError)()); }
+    c
 }
-pub unsafe extern "C" fn eglCreateWindowSurface(_d: *mut c_void, _c: *mut c_void, _w: *mut c_void, _attribs: *const i32) -> *mut c_void {
+pub unsafe extern "C" fn eglCreateWindowSurface(_d: *mut c_void, cfg: *mut c_void, _w: *mut c_void, _attribs: *const i32) -> *mut c_void {
+    // Headless host: there is no real window system, so every window surface is backed by a real
+    // pbuffer surface of the requested size with the requested config.
     if !init() { return core::ptr::null_mut(); }
-    SURFACE
+    let a = match api() { Some(a) => a, None => return core::ptr::null_mut() };
+    let w = std::env::var("ANDR_GL_W").ok().and_then(|v| v.parse::<i32>().ok()).unwrap_or(360);
+    let h = std::env::var("ANDR_GL_H").ok().and_then(|v| v.parse::<i32>().ok()).unwrap_or(640);
+    let attrs: [i32; 5] = [0x3057, w, 0x3056, h, 0x3038];
+    let s = (a.eglCreatePbufferSurface)(DISPLAY, cfg, attrs.as_ptr());
+    if trace() { eprintln!("[gles_real] eglCreateWindowSurface(pbuffer {}x{}) -> {:?} err={:#x}", w, h, s, (a.eglGetError)()); }
+    s
 }
-pub unsafe extern "C" fn eglCreatePbufferSurface(_d: *mut c_void, _c: *mut c_void, _attribs: *const i32) -> *mut c_void {
+pub unsafe extern "C" fn eglCreatePbufferSurface(_d: *mut c_void, cfg: *mut c_void, attribs: *const i32) -> *mut c_void {
     if !init() { return core::ptr::null_mut(); }
-    SURFACE
+    let a = match api() { Some(a) => a, None => return core::ptr::null_mut() };
+    let s = (a.eglCreatePbufferSurface)(DISPLAY, cfg, attribs);
+    if trace() { eprintln!("[gles_real] eglCreatePbufferSurface(cfg={:?}) -> {:?} err={:#x}", cfg, s, (a.eglGetError)()); }
+    s
 }
-pub unsafe extern "C" fn eglMakeCurrent(_d: *mut c_void, _draw: *mut c_void, _read: *mut c_void, _ctx: *mut c_void) -> u32 { if init() { 1 } else { 0 } }
+pub unsafe extern "C" fn eglMakeCurrent(_d: *mut c_void, draw: *mut c_void, read: *mut c_void, ctx: *mut c_void) -> u32 {
+    if !init() { return 0; }
+    let a = match api() { Some(a) => a, None => return 0 };
+    // Exact EGL semantics: eglMakeCurrent(dpy, NO_SURFACE, NO_SURFACE, NO_CONTEXT) releases the
+    // calling thread's current context; otherwise bind the given real surface/context pair.
+    let r = (a.eglMakeCurrent)(DISPLAY, draw, read, ctx);
+    if trace() { eprintln!("[gles_real] eglMakeCurrent(draw={:?} read={:?} ctx={:?}) -> {} err={:#x}", draw, read, ctx, r, (a.eglGetError)()); }
+    r
+}
 pub unsafe extern "C" fn eglSwapBuffers(_d: *mut c_void, _s: *mut c_void) -> u32 { 1 }
-pub unsafe extern "C" fn eglDestroyContext(_d: *mut c_void, _c: *mut c_void) -> u32 { 1 }
-pub unsafe extern "C" fn eglDestroySurface(_d: *mut c_void, _s: *mut c_void) -> u32 { 1 }
+pub unsafe extern "C" fn eglDestroyContext(_d: *mut c_void, ctx: *mut c_void) -> u32 {
+    match api() { Some(a) => (a.eglDestroyContext)(DISPLAY, ctx), None => 0 }
+}
+pub unsafe extern "C" fn eglDestroySurface(_d: *mut c_void, surf: *mut c_void) -> u32 {
+    match api() { Some(a) => (a.eglDestroySurface)(DISPLAY, surf), None => 0 }
+}
 pub unsafe extern "C" fn eglTerminate(_d: *mut c_void) -> u32 { 1 }
 pub unsafe extern "C" fn eglGetError() -> i32 { match api() { Some(a) => (a.eglGetError)(), None => 0x3000 } }
 pub unsafe extern "C" fn eglQueryString(_d: *mut c_void, name: i32) -> *const c_char {
@@ -503,9 +556,13 @@ pub unsafe extern "C" fn eglQuerySurface(_d: *mut c_void, _s: *mut c_void, attr:
     if !val.is_null() { *val = match attr { 0x3057 => PBUF_W, 0x3056 => PBUF_H, _ => 0 }; }
     1
 }
-pub unsafe extern "C" fn eglGetCurrentContext() -> *mut c_void { if init() { CONTEXT } else { core::ptr::null_mut() } }
+pub unsafe extern "C" fn eglGetCurrentContext() -> *mut c_void {
+    match api() { Some(a) => (a.eglGetCurrentContext)(), None => core::ptr::null_mut() }
+}
 pub unsafe extern "C" fn eglGetCurrentDisplay() -> *mut c_void { if init() { DISPLAY } else { core::ptr::null_mut() } }
-pub unsafe extern "C" fn eglGetCurrentSurface(_r: i32) -> *mut c_void { if init() { SURFACE } else { core::ptr::null_mut() } }
+pub unsafe extern "C" fn eglGetCurrentSurface(which: i32) -> *mut c_void {
+    match api() { Some(a) => (a.eglGetCurrentSurface)(which), None => core::ptr::null_mut() }
+}
 pub unsafe extern "C" fn eglGetProcAddress(name: *const c_char) -> *mut c_void {
     match api() { Some(a) => (a.eglGetProcAddress)(name), None => core::ptr::null_mut() }
 }

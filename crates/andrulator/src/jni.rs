@@ -108,6 +108,18 @@ pub const JNI_SETSTATICINTFIELD: usize = 159;
 pub const JNI_SETSTATICLONGFIELD: usize = 160;
 pub const JNI_GETSTATICINTFIELD: usize = 150;
 pub const JNI_GETSTATICLONGFIELD: usize = 151;
+pub const JNI_GETSTATICFLOATFIELD: usize = 152;
+pub const JNI_GETSTATICDOUBLEFIELD: usize = 153;
+pub const JNI_GETSTATICBOOLEANFIELD: usize = 146;
+pub const JNI_GETSTATICBYTEFIELD: usize = 148;
+pub const JNI_GETSTATICCHARFIELD: usize = 147;
+pub const JNI_GETSTATICSHORTFIELD: usize = 149;
+pub const JNI_SETSTATICFLOATFIELD: usize = 155;
+pub const JNI_SETSTATICDOUBLEFIELD: usize = 156;
+pub const JNI_SETSTATICBOOLEANFIELD: usize = 157;
+pub const JNI_SETSTATICBYTEFIELD: usize = 158;
+pub const JNI_SETSTATICCHARFIELD: usize = 161;
+pub const JNI_SETSTATICSHORTFIELD: usize = 162;
 pub const JNI_SETFLOATFIELD: usize = 106;
 pub const JNI_SETDOUBLEFIELD: usize = 112;
 
@@ -716,7 +728,22 @@ fill_unimpl!(t;
         set!(JNI_GETMETHODID, jni_get_method_id);
         set!(JNI_CALLVOIDMETHOD, jni_call_void_method);
         set!(JNI_CALLVOIDMETHODV, jni_call_void_method_v);
+        // Call*MethodV variants (slots 35, 38, 41, 44, 47, 50, 53, 56, 59, 62 ...)
+        set!(35, jni_call_object_method_v);
+        set!(38, jni_call_boolean_method_v);
+        set!(44, jni_call_float_method_v);
+        set!(47, jni_call_double_method_v);
+        set!(50, jni_call_int_method_v);
+        set!(53, jni_call_long_method_v);
+        set!(32, jni_is_instance_of);
+        set!(33, jni_get_method_id);
         set!(JNI_CALLVOIDMETHODA, jni_call_void_method_a);
+        set!(36, jni_call_object_method_a);
+        set!(39, jni_call_boolean_method_a);
+        set!(45, jni_call_float_method_a);
+        set!(48, jni_call_double_method_a);
+        set!(51, jni_call_int_method_a);
+        set!(54, jni_call_long_method_a);
         set!(JNI_CALLINTMETHOD, jni_call_int_method);
         set!(JNI_CALLBOOLEANMETHOD, jni_call_boolean_method);
         set!(JNI_CALLLONGMETHOD, jni_call_long_method);
@@ -740,6 +767,18 @@ fill_unimpl!(t;
         set!(JNI_SETSTATICINTFIELD, jni_set_static_int_field);
         set!(JNI_GETSTATICLONGFIELD, jni_get_static_long_field);
         set!(JNI_SETSTATICLONGFIELD, jni_set_static_long_field);
+        set!(JNI_GETSTATICFLOATFIELD, jni_get_static_float_field);
+        set!(JNI_GETSTATICDOUBLEFIELD, jni_get_static_double_field);
+        set!(JNI_GETSTATICBOOLEANFIELD, jni_get_static_boolean_field);
+        set!(JNI_GETSTATICBYTEFIELD, jni_get_static_byte_field);
+        set!(JNI_GETSTATICCHARFIELD, jni_get_static_char_field);
+        set!(JNI_GETSTATICSHORTFIELD, jni_get_static_short_field);
+        set!(JNI_SETSTATICFLOATFIELD, jni_set_static_float_field);
+        set!(JNI_SETSTATICDOUBLEFIELD, jni_set_static_double_field);
+        set!(JNI_SETSTATICBOOLEANFIELD, jni_set_static_boolean_field);
+        set!(JNI_SETSTATICBYTEFIELD, jni_set_static_byte_field);
+        set!(JNI_SETSTATICCHARFIELD, jni_set_static_char_field);
+        set!(JNI_SETSTATICSHORTFIELD, jni_set_static_short_field);
         set!(JNI_GETSTATICMETHODID, jni_get_static_method_id);
         set!(JNI_CALLSTATICINTMETHOD, jni_call_static_int_method);
         set!(JNI_CALLSTATICVOIDMETHOD, jni_call_static_void_method);
@@ -1149,7 +1188,83 @@ variadic_static_call!(jni_call_static_object_method, *mut u8, |v| to_obj(v.as_re
 variadic_static_call!(jni_call_static_void_method, (), |_| ());
 
 // `A` (jvalue array) variants: args pointer in the 4th GP register.
-unsafe extern "C" fn jni_call_void_method_v(_env: *mut *const JniNativeInterface, _obj: *mut u8, _mid: *mut u8, _args: *mut u8) { }
+/// Decode a SysV x86_64 `va_list` into up to 6 GP register slots (as `u64`).
+unsafe fn va_list_gp_regs(ap: *mut u8) -> [u64; 6] {
+    let mut out = [0u64; 6];
+    if ap.is_null() { return out; }
+    let gp_offset = *(ap as *const u32) as usize;
+    let overflow = *(ap as *const *const u8).add(1);
+    let reg_save = *(ap as *const *const u8).add(2);
+    let mut n = 0usize;
+    let mut off = gp_offset;
+    while off < 48 && n < 6 {
+        if !reg_save.is_null() { out[n] = *(reg_save.add(off) as *const u64); }
+        off += 8; n += 1;
+    }
+    let mut o = overflow;
+    while n < 6 && !o.is_null() {
+        out[n] = *(o as *const u64);
+        o = o.add(8); n += 1;
+    }
+    out
+}
+macro_rules! variadic_call_v {
+    ($name:ident, $ret:ty, $conv:expr) => {
+        unsafe extern "C" fn $name(_env: *mut *const JniNativeInterface, obj: *mut u8, mid: *mut u8, args: *mut u8) -> $ret {
+            let r = to_ref(obj);
+            let key = CStr::from_ptr(mid as *const i8).to_string_lossy().into_owned();
+            let regs = va_list_gp_regs(args);
+            let v = with_vm(|vm| call_variadic_vm(vm, r, &key, &regs)).unwrap_or(Val::Int(0));
+            let f: fn(Val) -> $ret = $conv;
+            f(v)
+        }
+    };
+}
+variadic_call_v!(jni_call_int_method_v, i32, |v| v.as_int());
+variadic_call_v!(jni_call_boolean_method_v, u8, |v| v.as_int() as u8);
+variadic_call_v!(jni_call_long_method_v, i64, |v| v.as_long());
+variadic_call_v!(jni_call_object_method_v, *mut u8, |v| to_obj(v.as_ref()));
+variadic_call_v!(jni_call_void_method_v, (), |_| ());
+unsafe extern "C" fn jni_call_float_method_v(_env: *mut *const JniNativeInterface, obj: *mut u8, mid: *mut u8, args: *mut u8) -> f32 {
+    let r = to_ref(obj);
+    let key = CStr::from_ptr(mid as *const i8).to_string_lossy().into_owned();
+    let regs = va_list_gp_regs(args);
+    let v = with_vm(|vm| call_variadic_vm(vm, r, &key, &regs)).unwrap_or(Val::Int(0));
+    match v { Val::Float(f) => f, Val::Double(d) => d as f32, _ => v.as_int() as f32 }
+}
+unsafe extern "C" fn jni_call_double_method_v(_env: *mut *const JniNativeInterface, obj: *mut u8, mid: *mut u8, args: *mut u8) -> f64 {
+    let r = to_ref(obj);
+    let key = CStr::from_ptr(mid as *const i8).to_string_lossy().into_owned();
+    let regs = va_list_gp_regs(args);
+    let v = with_vm(|vm| call_variadic_vm(vm, r, &key, &regs)).unwrap_or(Val::Int(0));
+    match v { Val::Float(f) => f as f64, Val::Double(d) => d, _ => v.as_int() as f64 }
+}
+// A (jvalue array) variants for int/bool/long/object/float/double
+macro_rules! jvalue_call {
+    ($name:ident, $ret:ty, $conv:expr) => {
+        unsafe extern "C" fn $name(_env: *mut *const JniNativeInterface, obj: *mut u8, mid: *mut u8, args: *const u64) -> $ret {
+            let r = to_ref(obj);
+            let key = CStr::from_ptr(mid as *const i8).to_string_lossy().into_owned();
+            let v = with_vm(|vm| {
+                let sig = jni_sig_of(&key);
+                let av = args_from_jvalues(vm, args, &sig);
+                match vm.invoke_virtual(r, &key, &av) {
+                    Ok(v) => v,
+                    Err(VmError::Throw(e)) => { set_pending_exc(e); Val::Int(0) }
+                    Err(_) => Val::Int(0),
+                }
+            }).unwrap_or(Val::Int(0));
+            let f: fn(Val) -> $ret = $conv; f(v)
+        }
+    };
+}
+jvalue_call!(jni_call_int_method_a, i32, |v| v.as_int());
+jvalue_call!(jni_call_boolean_method_a, u8, |v| v.as_int() as u8);
+jvalue_call!(jni_call_long_method_a, i64, |v| v.as_long());
+jvalue_call!(jni_call_object_method_a, *mut u8, |v| to_obj(v.as_ref()));
+jvalue_call!(jni_call_float_method_a, f32, |v| match v { Val::Float(f) => f, _ => v.as_int() as f32 });
+jvalue_call!(jni_call_double_method_a, f64, |v| match v { Val::Float(f) => f as f64, Val::Double(d) => d, _ => v.as_int() as f64 });
+jvalue_call!(jni_call_void_method_a2, (), |_| ());
 unsafe extern "C" fn jni_call_void_method_a(_env: *mut *const JniNativeInterface, obj: *mut u8, mid: *mut u8, args: *const u64) {
     let r = to_ref(obj);
     let key = CStr::from_ptr(mid as *const i8).to_string_lossy().into_owned();
@@ -1264,6 +1379,66 @@ unsafe extern "C" fn jni_set_static_long_field(_env: *mut *const JniNativeInterf
     let c = to_ref(clazz);
     let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
     with_vm(|vm| { let desc = vm.class_obj_desc(c).unwrap_or_default(); let _ = vm.set_static_field(&desc, &name, Val::Long(v)); });
+}
+unsafe extern "C" fn jni_get_static_float_field(_env: *mut *const JniNativeInterface, clazz: *mut u8, fid: *mut u8) -> f32 {
+    let c = to_ref(clazz);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| { let desc = vm.class_obj_desc(c).unwrap_or_default(); match vm.get_static_field(&desc, &name) { Ok(v) => match v { Val::Float(f) => f, Val::Double(d) => d as f32, Val::Int(i) => i as f32, Val::Long(l) => l as f32, _ => 0.0 }, Err(_) => 0.0 } }).unwrap_or(0.0)
+}
+unsafe extern "C" fn jni_set_static_float_field(_env: *mut *const JniNativeInterface, clazz: *mut u8, fid: *mut u8, v: f32) {
+    let c = to_ref(clazz);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| { let desc = vm.class_obj_desc(c).unwrap_or_default(); let _ = vm.set_static_field(&desc, &name, Val::Float(v)); });
+}
+unsafe extern "C" fn jni_get_static_double_field(_env: *mut *const JniNativeInterface, clazz: *mut u8, fid: *mut u8) -> f64 {
+    let c = to_ref(clazz);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| { let desc = vm.class_obj_desc(c).unwrap_or_default(); match vm.get_static_field(&desc, &name) { Ok(v) => match v { Val::Double(d) => d, Val::Float(f) => f as f64, Val::Int(i) => i as f64, Val::Long(l) => l as f64, _ => 0.0 }, Err(_) => 0.0 } }).unwrap_or(0.0)
+}
+unsafe extern "C" fn jni_set_static_double_field(_env: *mut *const JniNativeInterface, clazz: *mut u8, fid: *mut u8, v: f64) {
+    let c = to_ref(clazz);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| { let desc = vm.class_obj_desc(c).unwrap_or_default(); let _ = vm.set_static_field(&desc, &name, Val::Double(v)); });
+}
+unsafe extern "C" fn jni_get_static_boolean_field(_env: *mut *const JniNativeInterface, clazz: *mut u8, fid: *mut u8) -> u8 {
+    let c = to_ref(clazz);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| { let desc = vm.class_obj_desc(c).unwrap_or_default(); match vm.get_static_field(&desc, &name) { Ok(v) => v.as_int() as u8, Err(_) => 0 } }).unwrap_or(0)
+}
+unsafe extern "C" fn jni_set_static_boolean_field(_env: *mut *const JniNativeInterface, clazz: *mut u8, fid: *mut u8, v: u8) {
+    let c = to_ref(clazz);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| { let desc = vm.class_obj_desc(c).unwrap_or_default(); let _ = vm.set_static_field(&desc, &name, Val::Int(v as i32)); });
+}
+unsafe extern "C" fn jni_get_static_byte_field(_env: *mut *const JniNativeInterface, clazz: *mut u8, fid: *mut u8) -> i8 {
+    let c = to_ref(clazz);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| { let desc = vm.class_obj_desc(c).unwrap_or_default(); match vm.get_static_field(&desc, &name) { Ok(v) => v.as_int() as i8, Err(_) => 0 } }).unwrap_or(0)
+}
+unsafe extern "C" fn jni_set_static_byte_field(_env: *mut *const JniNativeInterface, clazz: *mut u8, fid: *mut u8, v: i8) {
+    let c = to_ref(clazz);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| { let desc = vm.class_obj_desc(c).unwrap_or_default(); let _ = vm.set_static_field(&desc, &name, Val::Int(v as i32)); });
+}
+unsafe extern "C" fn jni_get_static_char_field(_env: *mut *const JniNativeInterface, clazz: *mut u8, fid: *mut u8) -> u16 {
+    let c = to_ref(clazz);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| { let desc = vm.class_obj_desc(c).unwrap_or_default(); match vm.get_static_field(&desc, &name) { Ok(v) => v.as_int() as u16, Err(_) => 0 } }).unwrap_or(0)
+}
+unsafe extern "C" fn jni_set_static_char_field(_env: *mut *const JniNativeInterface, clazz: *mut u8, fid: *mut u8, v: u16) {
+    let c = to_ref(clazz);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| { let desc = vm.class_obj_desc(c).unwrap_or_default(); let _ = vm.set_static_field(&desc, &name, Val::Int(v as i32)); });
+}
+unsafe extern "C" fn jni_get_static_short_field(_env: *mut *const JniNativeInterface, clazz: *mut u8, fid: *mut u8) -> i16 {
+    let c = to_ref(clazz);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| { let desc = vm.class_obj_desc(c).unwrap_or_default(); match vm.get_static_field(&desc, &name) { Ok(v) => v.as_int() as i16, Err(_) => 0 } }).unwrap_or(0)
+}
+unsafe extern "C" fn jni_set_static_short_field(_env: *mut *const JniNativeInterface, clazz: *mut u8, fid: *mut u8, v: i16) {
+    let c = to_ref(clazz);
+    let name = CStr::from_ptr(fid as *const i8).to_string_lossy().into_owned();
+    with_vm(|vm| { let desc = vm.class_obj_desc(c).unwrap_or_default(); let _ = vm.set_static_field(&desc, &name, Val::Int(v as i32)); });
 }
 
 unsafe extern "C" fn jni_get_static_method_id(_env: *mut *const JniNativeInterface, clazz: *mut u8, name: *const i8, sig: *const i8) -> *mut u8 {
