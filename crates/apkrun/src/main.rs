@@ -350,11 +350,90 @@ fn arg_str(root: &andrulator_apk::AxmlElement, path: &[&str]) -> Option<String> 
     None
 }
 
+
+/// Merge a base APK and a config split APK into one stored ZIP file (base entries + split entries
+/// except manifest/resources.arsc, with split classesN.dex renamed to split<N>.dex).
+fn merge_split_apk(base_path: &str, split_path: &str) -> Result<String, String> {
+    let base_data = std::fs::read(base_path).map_err(|e| e.to_string())?;
+    let split_data = std::fs::read(split_path).map_err(|e| e.to_string())?;
+    let base = Apk::parse(base_data.clone()).map_err(|e| e.0)?;
+    let split = Apk::parse(split_data.clone()).map_err(|e| e.0)?;
+    let mut out: Vec<u8> = Vec::new();
+    let mut cd: Vec<u8> = Vec::new();
+    let mut n = 0u32;
+    let mut add = |name: &str, data: &[u8], out: &mut Vec<u8>, cd: &mut Vec<u8>, n: &mut u32| {
+        let off = out.len() as u32;
+        let crc = andrulator_apk::crc32(data);
+        let mut lh = Vec::with_capacity(30 + name.len());
+        lh.extend_from_slice(b"PK\x03\x04");
+        lh.extend_from_slice(&[20, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // version, flags, method=0, time, date
+        lh.extend_from_slice(&crc.to_le_bytes());
+        lh.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        lh.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        lh.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        lh.extend_from_slice(&0u16.to_le_bytes());
+        lh.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(&lh);
+        out.extend_from_slice(data);
+        cd.extend_from_slice(b"PK\x01\x02");
+        cd.extend_from_slice(&[20, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // made-by, version, flags, method, time, date
+        cd.extend_from_slice(&crc.to_le_bytes());
+        cd.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        cd.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        cd.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        cd.extend_from_slice(&0u16.to_le_bytes()); // extra
+        cd.extend_from_slice(&0u16.to_le_bytes()); // comment
+        cd.extend_from_slice(&0u16.to_le_bytes()); // disk
+        cd.extend_from_slice(&0u16.to_le_bytes()); // internal attrs
+        cd.extend_from_slice(&0u32.to_le_bytes()); // external attrs
+        cd.extend_from_slice(&off.to_le_bytes());
+        cd.extend_from_slice(name.as_bytes());
+        *n += 1;
+    };
+    for e in base.entries.iter() {
+        if e.name.ends_with('/') { continue; }
+        if let Ok(d) = base.read(&e.name) { add(&e.name, &d, &mut out, &mut cd, &mut n); }
+    }
+    let mut sidx = 0usize;
+    for e in split.entries.iter() {
+        if e.name.ends_with('/') { continue; }
+        if e.name == "AndroidManifest.xml" || e.name == "resources.arsc" || e.name.starts_with("META-INF/") { continue; }
+        let mut name = e.name.clone();
+        if name.starts_with("classes") && name.ends_with(".dex") { name = format!("split{}.dex", sidx); sidx += 1; }
+        if let Ok(d) = split.read(&e.name) { add(&name, &d, &mut out, &mut cd, &mut n); }
+    }
+    let cd_off = out.len() as u32;
+    let cd_size = cd.len() as u32;
+    out.extend_from_slice(&cd);
+    out.extend_from_slice(b"PK\x05\x06");
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&(n as u16).to_le_bytes());
+    out.extend_from_slice(&(n as u16).to_le_bytes());
+    out.extend_from_slice(&cd_size.to_le_bytes());
+    out.extend_from_slice(&cd_off.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    let p = std::env::temp_dir().join(format!("andr_split_{}.apk", std::process::id()));
+    std::fs::write(&p, &out).map_err(|e| e.to_string())?;
+    println!("split: base={} split={} entries={}", base_path, split_path, n);
+    Ok(p.to_string_lossy().into_owned())
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
         eprintln!("usage: apkrun <boot.dex> <app.apk> [--trace]");
         std::process::exit(2);
+    }
+    // Split APK support: base APK (args[2]) + config split (ANDROID config.<abi>.<dpi>.apk).
+    // The split's entries (dex/libs/resources) are merged into one in-memory APK file; its manifest
+    // is ignored (config splits only add resources/native libs/density assets).
+    let mut args = args;
+    if let Ok(split_path) = std::env::var("ANDR_SPLIT_APK") {
+        match merge_split_apk(&args[2], &split_path) {
+            Ok(merged_path) => { args[2] = merged_path; }
+            Err(e) => { eprintln!("split merge failed: {}", e); std::process::exit(1); }
+        }
     }
     let multi_apk2 = std::env::var("ANDR_APP2").ok();
     if let Some(apk2) = multi_apk2.as_deref() {

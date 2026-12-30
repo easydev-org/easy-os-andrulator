@@ -2174,3 +2174,12 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
   `eglChooseConfig` / `eglCreateContext` / `eglMakeCurrent` + `glGetString` ("OpenGL ES 3.0 easyos") /
   `glClearColor` / `glClear` / `glCreateShader` / `glCreateProgram` succeed through
   `andrebionic::gles_impl` (software state, GL draw calls no-op; pixel rendering is follow-up).
+
+
+## A12 split APK merge (2026-12-30)
+
+- `apkrun` accepts `ANDR_SPLIT_APK=<config split apk>`: `merge_split_apk` rebuilds a stored ZIP of base entries +
+  split entries (excluding split AndroidManifest.xml/resources.arsc/META-INF, renaming split classesN.dex to
+  splitN.dex) and runs the merged image.  Prints `split: base=... split=... entries=N`.
+- `tests/modern_android/split/run.sh` → **`A12_SPLIT_PASS`**: storage probe base APK + synthetic config split
+  (manifest/resources + extra res/asset) runs and renders from the merged image.
