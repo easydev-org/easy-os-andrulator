@@ -6,6 +6,7 @@ mod hostfs;
 mod hostnet;
 mod nativelib;
 mod apksig;
+mod harfbuzz;
 mod jarverify;
 use andrulator::android::{fb_hash, fb_lit, FramebufferHost};
 use andrulator::dex::Dex;
@@ -659,6 +660,11 @@ fn main() {
     host.wall_hook = Some(apkrun_wall_ms);
     host.sleep_hook = Some(apkrun_sleep);
     host.debug_hook = Some(apkrun_debug);
+    // A7: HarfBuzz shaping is opt-in (ANDR_HARFBUZZ=1) until its metrics are calibrated against
+    // the Phase 10 text baselines (default path keeps the built-in TrueType advance metrics).
+    if std::env::var("ANDR_HARFBUZZ").is_ok() && harfbuzz::init(andrulator::font::DEFAULT_TTF) {
+        host.shape_hook = Some(harfbuzz::shape_measure);
+    }
     {
         let data_root = std::env::var("ANDR_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from("/tmp/andr_data"));
         let fs = hostfs::HostFsSqlite::new(data_root);

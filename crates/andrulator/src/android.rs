@@ -57,6 +57,8 @@ pub struct FramebufferHost {
     pub frame_texts: Vec<(i32, i32, alloc::string::String)>,
     /// Optional host sleep (blocks the caller for ms).
     pub sleep_hook: Option<fn(i64)>,
+    /// Optional text shaping hook (text, size) -> advance width in px (e.g. HarfBuzz via FFI).
+    pub shape_hook: Option<fn(&str, f32) -> f32>,
     /// Queued touch inputs (phase: 0=down, 1=up, 2=move; x; y).
     pub inputs: Vec<(i32, f32, f32)>,
     /// Persistent SharedPreferences blobs keyed by (package, name).
@@ -106,6 +108,7 @@ impl FramebufferHost {
             clock_hook: None,
             wall_hook: None,
             sleep_hook: None,
+            shape_hook: None,
             inputs: Vec::new(),
             prefs: Vec::new(),
             notifications: Vec::new(),
@@ -398,6 +401,8 @@ impl Host for FramebufferHost {
     }
     fn measure_text(&mut self, text: &str, size: f32) -> f32 {
         let size = if size <= 0.0 { 12.0 } else { size };
+        // Host-provided shaping hook (A7): apkrun can use HarfBuzz for real shaping/kerning.
+        if let Some(h) = self.shape_hook { return h(text, size); }
         match crate::font::Font::new(crate::font::DEFAULT_TTF) {
             Some(f) => f.measure(text, size),
             None => text.chars().count() as f32 * size * 0.6,
