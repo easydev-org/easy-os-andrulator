@@ -45,6 +45,7 @@ extern void glUniformMatrix4fv(int loc, int count, unsigned char transpose, cons
 extern void glTexParameteri(unsigned target, unsigned pname, int param);
 extern void glUniform4fv(int loc, int count, const float *v);
 extern void glUniform1i(int loc, int x);
+extern void glUniform1iv(int loc, int count, const int *v);
 extern void glUniform4f(int loc, float x, float y, float z, float w);
 extern unsigned int glCreateShader(unsigned int type);
 extern unsigned int glCreateProgram(void);
@@ -394,6 +395,189 @@ int gles_array_probe(void) {
     /* bottom-right pixel: texel(1,0)=green -> green channel must exceed red there, and be > blue */
     glReadPixels(28, 28, 1, 1, 0x1908, 0x1401, px);
     if (!(px[1] > px[0] && px[1] > px[2] && px[1] >= 25)) return -2 - (px[0] << 16) - (px[1] << 8) - px[2];
+    glUseProgram(0);
+    return 0;
+}
+
+/* Bilinear (GL_LINEAR) probe: 2x2 texture (red, green / blue, white) sampled with texture2D at
+   the viewport centre.  GL_LINEAR at uv ~ (0.5,0.5) averages the four texels -> (128,128,128).
+   Tested on an off-diagonal pixel (12,12) of a 32x32 viewport: uv=(0.39,0.39), bilinear texel =
+   (0.595,0.281,0.281) -> (152,72,72).  The same shader with GL_NEAREST (before glTexParameteri)
+   returns a pure texel colour instead. */
+int gles_bilinear_probe(void) {
+    EGLDisplay d = eglGetDisplay(0); EGLint maj = 0, min = 0;
+    if (!d || !eglInitialize(d, &maj, &min)) return 1;
+    EGLConfig cfg = 0; EGLint num = 0;
+    if (!eglChooseConfig(d, 0, &cfg, 1, &num) || num != 1) return 2;
+    EGLContext ctx = eglCreateContext(d, cfg, 0, 0);
+    if (!ctx || !eglMakeCurrent(d, 0, 0, ctx)) return 3;
+    glViewport(0, 0, 32, 32);
+    glClearColor(0, 0, 0, 1); glClear(0x4000);
+    const unsigned char tex[16] = {255,0,0,255,  0,255,0,255,  0,0,255,255,  255,255,255,255};
+    glActiveTexture(0x84C0);
+    glBindTexture(0x0DE1, 1);
+    glTexImage2D(0x0DE1, 0, 0x1908, 2, 2, 0, 0x1908, 0x1401, tex);
+    glTexParameteri(0x0DE1, 0x2800, 0x2600);  /* MAG = NEAREST */
+    glTexParameteri(0x0DE1, 0x2801, 0x2600);  /* MIN = NEAREST */
+    const char *vs_src =
+        "#version 100\n"
+        "attribute vec2 a_position;\n"
+        "attribute vec2 a_texcoord;\n"
+        "varying vec2 v_uv;\n"
+        "void main() { v_uv = a_texcoord; gl_Position = vec4(a_position, 0.0, 1.0); }\n";
+    const char *fs_src =
+        "#version 100\n"
+        "precision mediump float;\n"
+        "varying vec2 v_uv;\n"
+        "uniform sampler2D s_tex;\n"
+        "void main() { gl_FragColor = texture2D(s_tex, v_uv); }\n";
+    unsigned vs = glCreateShader(0x8B31); glShaderSource(vs, 1, &vs_src, 0); glCompileShader(vs);
+    unsigned fs = glCreateShader(0x8B30); glShaderSource(fs, 1, &fs_src, 0); glCompileShader(fs);
+    unsigned prog = glCreateProgram();
+    glAttachShader(prog, vs); glAttachShader(prog, fs);
+    glBindAttribLocation(prog, 0, "a_position"); glBindAttribLocation(prog, 1, "a_texcoord");
+    glLinkProgram(prog);
+    int ok = 0; glGetProgramiv(prog, 0x8B82, &ok);
+    if (!ok) return 10;
+    glUseProgram(prog);
+    int locTex = glGetUniformLocation(prog, "s_tex");
+    if (locTex < 0) return 11;
+    glUniform1i(locTex, 0);   /* sampler uses texture unit 0 */
+    const float pos[12] = { -1,-1,  1,-1,  -1,1,   1,-1,  1,1,  -1,1 };
+    const float uv[12]  = {  0,0,   1,0,   0,1,   1,0,   1,1,   0,1 };
+    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 2, 0x1406, 0, 0, pos);
+    glEnableVertexAttribArray(1); glVertexAttribPointer(1, 2, 0x1406, 0, 0, uv);
+    glDrawArrays(4, 0, 6);
+    unsigned char px[4];
+    /* NEAREST: pixel (15,16) -> uv (0.484,0.484) -> texel (0,0) = red */
+    glReadPixels(15, 16, 1, 1, 0x1908, 0x1401, px);
+    if (!(px[0] >= 248 && px[1] <= 8 && px[2] <= 8)) return 900000 + px[0] * 10000 + px[1] * 100 + px[2];
+    /* GL_LINEAR: same pixel -> bilinear blend (0.502,0.469,0.469) -> (128,120,120) */
+    glTexParameteri(0x0DE1, 0x2800, 0x2601);
+    glTexParameteri(0x0DE1, 0x2801, 0x2601);
+    glDrawArrays(4, 0, 6);
+    glReadPixels(15, 16, 1, 1, 0x1908, 0x1401, px);
+    if (!(px[0] >= 120 && px[0] <= 136 && px[1] >= 112 && px[1] <= 128 && px[2] >= 112 && px[2] <= 128)) return 900000 + px[0] * 10000 + px[1] * 100 + px[2];
+    glUseProgram(0);
+    return 0;
+}
+
+/* mat4*mat4 probe: two mat4 uniforms combined with `mat4 m = u_a * u_b;` and then applied to a
+   vec4 (`m * vec4(1.0, 0.0, 0.0, 1.0)`) — verifies the product is stored as a usable matrix. */
+int gles_matmul_probe(void) {
+    EGLDisplay d = eglGetDisplay(0); EGLint maj = 0, min = 0;
+    if (!d || !eglInitialize(d, &maj, &min)) return 1;
+    EGLConfig cfg = 0; EGLint num = 0;
+    if (!eglChooseConfig(d, 0, &cfg, 1, &num) || num != 1) return 2;
+    EGLContext ctx = eglCreateContext(d, cfg, 0, 0);
+    if (!ctx || !eglMakeCurrent(d, 0, 0, ctx)) return 3;
+    glViewport(0, 0, 32, 32);
+    glClearColor(0, 0, 0, 1); glClear(0x4000);
+    const char *vs_src =
+        "#version 100\n"
+        "attribute vec2 a_position;\n"
+        "uniform mat4 u_a;\n"
+        "uniform mat4 u_b;\n"
+        "uniform vec4 u_color;\n"
+        "void main() {\n"
+        "  vec4 p = vec4(a_position, 0.0, 1.0);\n"
+        "  gl_Position = p;\n"
+        "}\n";
+    const char *fs_src =
+        "#version 100\n"
+        "precision mediump float;\n"
+        "uniform mat4 u_a;\n"
+        "uniform mat4 u_b;\n"
+        "uniform vec4 u_color;\n"
+        "void main() {\n"
+        "  mat4 m = u_a * u_b;\n"
+        "  vec4 v = m * vec4(1.0, 0.0, 0.0, 1.0);\n"
+        "  gl_FragColor = vec4(u_color.xyz * v.x + vec3(0.0, v.y, v.z), 1.0);\n"
+        "}\n";
+    unsigned vs = glCreateShader(0x8B31); glShaderSource(vs, 1, &vs_src, 0); glCompileShader(vs);
+    unsigned fs = glCreateShader(0x8B30); glShaderSource(fs, 1, &fs_src, 0); glCompileShader(fs);
+    unsigned prog = glCreateProgram();
+    glAttachShader(prog, vs); glAttachShader(prog, fs);
+    glBindAttribLocation(prog, 0, "a_position");
+    glLinkProgram(prog);
+    int ok = 0; glGetProgramiv(prog, 0x8B82, &ok);
+    if (!ok) return 10;
+    glUseProgram(prog);
+    int la = glGetUniformLocation(prog, "u_a");
+    int lb = glGetUniformLocation(prog, "u_b");
+    int lc = glGetUniformLocation(prog, "u_color");
+    if (la < 0 || lb < 0 || lc < 0) return 11;
+    /* u_a: scale x by 0.5, y by 2, z by 1; u_b: translate x +0.25 (column-major 4x4) */
+    const float ma[16] = {0.5f,0,0,0,  0,2.0f,0,0,  0,0,1,0,  0,0,0,1};
+    const float mb[16] = {1,0,0,0,  0,1,0,0,  0,0,1,0,  0.25f,0,0,1};
+    glUniformMatrix4fv(la, 1, 0, ma);
+    glUniformMatrix4fv(lb, 1, 0, mb);
+    glUniform4f(lc, 1.0f, 0.0f, 0.0f, 1.0f);
+    const float pos[12] = { -1,-1,  1,-1,  -1,1,   1,-1,  1,1,  -1,1 };
+    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 2, 0x1406, 0, 0, pos);
+    glDrawArrays(4, 0, 6);
+    unsigned char px[4];
+    glReadPixels(16, 16, 1, 1, 0x1908, 0x1401, px);
+    /* m = u_a * u_b: column0 = u_a * (1,0,0,0) = (0.5,0,0,0); column3 = u_a * (0.25,0,0,1) = (0.125,0,0,1)
+       v = m * (1,0,0,1) = (0.625, 0, 0, 1) -> colour = u_color * 0.625 = (0.625,0,0) = (159,0,0) */
+    if (!(px[0] >= 153 && px[0] <= 165 && px[1] <= 8 && px[2] <= 8)) return 20 + (px[0] >> 6);
+    glUseProgram(0);
+    return 0;
+}
+
+/* Sampler-array probe: uniform sampler2D s_tex[2]; bound to units 0 and 1 with glUniform1iv,
+   then both samplers sampled in one fragment shader. */
+int gles_sampler_array_probe(void) {
+    EGLDisplay d = eglGetDisplay(0); EGLint maj = 0, min = 0;
+    if (!d || !eglInitialize(d, &maj, &min)) return 1;
+    EGLConfig cfg = 0; EGLint num = 0;
+    if (!eglChooseConfig(d, 0, &cfg, 1, &num) || num != 1) return 2;
+    EGLContext ctx = eglCreateContext(d, cfg, 0, 0);
+    if (!ctx || !eglMakeCurrent(d, 0, 0, ctx)) return 3;
+    glViewport(0, 0, 32, 32);
+    glClearColor(0, 0, 0, 1); glClear(0x4000);
+    const unsigned char red[4]  = {255, 0, 0, 255};
+    const unsigned char blue[4] = {0, 0, 255, 255};
+    glActiveTexture(0x84C0); glBindTexture(0x0DE1, 1); glTexImage2D(0x0DE1, 0, 0x1908, 1, 1, 0, 0x1908, 0x1401, red);
+    glActiveTexture(0x84C1); glBindTexture(0x0DE1, 2); glTexImage2D(0x0DE1, 0, 0x1908, 1, 1, 0, 0x1908, 0x1401, blue);
+    const char *vs_src =
+        "#version 100\n"
+        "attribute vec2 a_position;\n"
+        "attribute vec2 a_texcoord;\n"
+        "varying vec2 v_uv;\n"
+        "void main() { v_uv = a_texcoord; gl_Position = vec4(a_position, 0.0, 1.0); }\n";
+    const char *fs_src =
+        "#version 100\n"
+        "precision mediump float;\n"
+        "varying vec2 v_uv;\n"
+        "uniform sampler2D s_tex[2];\n"
+        "void main() {\n"
+        "  vec4 a = texture2D(s_tex[0], v_uv);\n"
+        "  vec4 b = texture2D(s_tex[1], v_uv);\n"
+        "  gl_FragColor = vec4(a.x, b.z, a.x * b.z, 1.0);\n"
+        "}\n";
+    unsigned vs = glCreateShader(0x8B31); glShaderSource(vs, 1, &vs_src, 0); glCompileShader(vs);
+    unsigned fs = glCreateShader(0x8B30); glShaderSource(fs, 1, &fs_src, 0); glCompileShader(fs);
+    unsigned prog = glCreateProgram();
+    glAttachShader(prog, vs); glAttachShader(prog, fs);
+    glBindAttribLocation(prog, 0, "a_position"); glBindAttribLocation(prog, 1, "a_texcoord");
+    glLinkProgram(prog);
+    int ok = 0; glGetProgramiv(prog, 0x8B82, &ok);
+    if (!ok) return 10;
+    glUseProgram(prog);
+    int ls = glGetUniformLocation(prog, "s_tex");
+    if (ls < 0) return 11;
+    int units[2] = {0, 1};
+    glUniform1iv(ls, 2, units);
+    const float pos[12] = { -1,-1,  1,-1,  -1,1,   1,-1,  1,1,  -1,1 };
+    const float uv[12]  = {  0,0,   1,0,   0,1,   1,0,   1,1,   0,1 };
+    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 2, 0x1406, 0, 0, pos);
+    glEnableVertexAttribArray(1); glVertexAttribPointer(1, 2, 0x1406, 0, 0, uv);
+    glDrawArrays(4, 0, 6);
+    unsigned char px[4];
+    glReadPixels(16, 16, 1, 1, 0x1908, 0x1401, px);
+    /* a = red(1,0,0), b = blue(0,0,1) -> (a.x, b.z, a.x*b.z) = (1,1,1) -> (255,255,255) */
+    if (!(px[0] >= 248 && px[1] >= 248 && px[2] >= 248)) return 20 + (px[0] >> 6);
     glUseProgram(0);
     return 0;
 }

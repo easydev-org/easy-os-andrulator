@@ -241,7 +241,10 @@ GLSL 子集（`uniform` 声明、向量/标量算术、`.xyzw` 分量、`vec2/3/
 `gles_func_probe` 用带函数/循环/mat4 的真实 GLSL 着色器画 quad（片元循环 4 次累加 `u_color*0.25` → (204,102,255)，顶点 `toHom`+`u_mvp` 缩放，角落黑）→ `GLES_FUNC_PROBE=0`。
 **GLSL 数组/struct/采样器实例**：`uniform vec4 u_colors[3]`（`glUniform4fv(loc,3,data)`，索引 loc=3000+idx）、`struct Color { vec4 c; vec4 d; };` 局部结构体变量与字段赋值/读取（`col.c = u_colors[0]`、`col.c.xyz`）、
 `uniform sampler2D s_tex`（`glActiveTexture(GL_TEXTURE1)`+`glTexImage2D` 绑定 4 个纹理单元 `TEX_UNITS`、`glUniform1i(loc,1)` 选择单元、`texture2D(s_tex, v_uv)` 用 `tex_sample_unit` 采样）；
-`varying` 输出（`v_uv`）自动从顶点阶段插值到片元阶段；`gles_array_probe` 用 3 色 uniform 数组 + struct 字段 + 单元 1 的 2×2 红/绿/蓝/白纹理验证（左下红、右下绿）→ `GLES_ARRAY_PROBE=0`（共 7 个 GLES 探针全 0）。
+`varying` 输出（`v_uv`）自动从顶点阶段插值到片元阶段；`gles_array_probe` 用 3 色 uniform 数组 + struct 字段 + 单元 1 的 2×2 红/绿/蓝/白纹理验证（左下红、右下绿）→ `GLES_ARRAY_PROBE=0`。
+**GLSL 双线性过滤 / mat4*mat4 / 采样器数组**：`gles_bilinear_probe`（2×2 纹理 GL_NEAREST 像素纯红 → `glTexParameteri(MAG/MIN=GL_LINEAR)` 后同一像素双线性混合 (128,120,120)）→ `GLES_BILINEAR_PROBE=0`；
+`gles_matmul_probe`（`mat4 m = u_a * u_b; vec4 v = m * vec4(1,0,0,1);` 列主序 4×4 乘积存入临时矩阵、后续 `m*vec4` 得 (0.625,0,0)）→ `GLES_MATMUL_PROBE=0`；
+`gles_sampler_array_probe`（`uniform sampler2D s_tex[2]` + `glUniform1iv(loc,2,{0,1})` 绑定两个纹理单元，片元同时采样红/蓝纹理）→ `GLES_SAMPLER_ARRAY_PROBE=0`。共 10 个 GLES 探针全 0。
 A3-2 多应用/服务语义：`tests/modern_android/a3_services/run.sh` → **`A3_MULTI_APP_SERVICES_PASS`**（phase9 两 APK 跨应用 startActivity、per-app prefs/notifications；phase14 跨进程 startService 调度 `app.alpha -> app.beta WorkerService`）。
 A3-2 真实多进程：`tests/modern_android/a3_services/run_proc.sh` → **`A3_MULTI_PROCESS_PASS`**：跨应用 `startService` 时父 `apkrun`
 A3-2 Binder/Parcel 编组：`tests/modern_android/binder/run.sh` → **`A3_BINDER_PASS`**：`Parcel` 增加 `marshall()/unmarshall()/appendFrom`；

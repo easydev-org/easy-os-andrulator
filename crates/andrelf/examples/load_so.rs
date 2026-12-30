@@ -55,6 +55,9 @@ fn main() {
         let f: extern "C" fn() -> i32 = unsafe { std::mem::transmute(a) };
         println!("GLES_ARRAY_PROBE={}", f());
     }
+    for (name, key) in [("gles_bilinear_probe", "GLES_BILINEAR_PROBE"), ("gles_matmul_probe", "GLES_MATMUL_PROBE"), ("gles_sampler_array_probe", "GLES_SAMPLER_ARRAY_PROBE")] {
+        if let Some(&a) = img.exports.get(name) { let f: extern "C" fn() -> i32 = unsafe { std::mem::transmute(a) }; println!("{}={}", key, f()); }
+    }
     if let Some(&a) = img.exports.get("real_probe") {
         let f: extern "C" fn() -> i32 = unsafe { std::mem::transmute(a) };
         println!("GLES_REAL_PROBE={}", f());

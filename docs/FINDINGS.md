@@ -2582,3 +2582,23 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
 - `tests/modern_android/a11/run.sh` now also runs the ANDR_GL_REAL=1 variant and asserts
   `gles_real] EGL 1.5` + `nativelib] loaded libflutter.so` → A11_FLUTTER_LOAD_PASS (software and
   real-GPU variants).
+
+
+## A6 P3 verification: bilinear filtering, mat4*mat4, sampler arrays (2026-12-30)
+
+- Fixed mat4 math to column-major (GL layout): `M * v` = sum_c M[c*4+r]*v[c]; `A * B` =
+  C[col*4+row] = sum_k A[k*4+row]*B[col*4+k].  A `mat4 m = u_a * u_b;` declaration or assignment
+  now stores the product in `Interp.tmats` so `m * vec4(...)` works; a bare `u_a * u_b` in an
+  expression stashes the product as `__mm<k>` and returns column 0.
+- `uniform sampler2D name[N];`: `glGetUniformLocation` returns 4000+idx, `glUniform1iv(loc,count,units)`
+  stores `name[k]` -> unit, `texture2D(s_tex[i], uv)` resolves the indexed unit.
+- `glTexParameteri(MAG/MIN=GL_LINEAR)` enables the bilinear path in `tex_sample_unit` (already
+  present, now gated).
+- New probes in `tests/modern_android/gles/egl_probe.c`:
+  - `gles_bilinear_probe`: pixel (15,16) -> uv (0.484,0.484); NEAREST = red (255,0,0); after
+    GL_LINEAR the blend is (128,120,120) (r 0.502, g/b 0.469) → `GLES_BILINEAR_PROBE=0`.
+  - `gles_matmul_probe`: `mat4 m = u_a * u_b; m * vec4(1,0,0,1)` with u_a=diag(0.5,2,1,1),
+    u_b=translate(+0.25,0,0) → v.x=0.625 → colour (159,0,0) → `GLES_MATMUL_PROBE=0`.
+  - `gles_sampler_array_probe`: `uniform sampler2D s_tex[2]` with units {0,1} (red/blue 1x1
+    textures), fragment samples both → (255,255,255) → `GLES_SAMPLER_ARRAY_PROBE=0`.
+- `gles/run.sh` now requires all 10 GLES probes = 0 → `A6_GLES_PASS`.

@@ -1394,7 +1394,7 @@ mod gles_impl {
     }
     // ---- minimal GLSL subset: uniform declarations + gl_FragColor / gl_Position expressions ----
     #[derive(Clone, Debug)]
-    enum Expr { Num(f32), Ident(String), Swz(Box<Expr>, u8), Field(Box<Expr>, String), Index(Box<Expr>, Box<Expr>), Call(String, Vec<Expr>), Bin(char, Box<Expr>, Box<Expr>), Cmp(&'static str, Box<Expr>, Box<Expr>), Neg(Box<Expr>), Assign(String, Box<Expr>), AssignIdx(String, Box<Expr>, Box<Expr>), AssignField(String, String, Box<Expr>) }
+    enum Expr { Num(f32), Ident(String), Swz(Box<Expr>, u8), Field(Box<Expr>, String), Index(Box<Expr>, Box<Expr>), Call(String, Vec<Expr>), Bin(char, Box<Expr>, Box<Expr>), Cmp(&'static str, Box<Expr>, Box<Expr>), Neg(Box<Expr>), Assign(String, Box<Expr>), AssignIdx(String, Box<Expr>, Box<Expr>), AssignField(String, String, Box<Expr>), Mat(Box<[f32; 16]>) }
     #[derive(Clone, Debug)]
     struct GlslFn { name: String, ret: String, params: Vec<(String, String)>, body: String }
     #[derive(Clone)]
@@ -1413,6 +1413,7 @@ mod gles_impl {
         uniforms: Vec<(String, [f32; 4])>,
         mats: Vec<(String, [f32; 16])>,
         samplers: Vec<String>,
+        sampler_arrays: Vec<(String, usize)>,
         uniform_arrays: Vec<(String, Vec<Val>)>,
         attribs: Vec<(String, u32)>,
         frag: Option<Expr>, pos: Option<Expr>,
@@ -1665,6 +1666,7 @@ mod gles_impl {
             Expr::Neg(a) => { let v = eval(a, env); Val::of([-v.v[0], -v.v[1], -v.v[2], -v.v[3]], v.n) }
             Expr::Cmp(op, l, r) => { let a = eval(l, env); let b = eval(r, env); let x = a.v[0]; let y = b.v[0]; let t = match *op { "<" => x < y, "<=" => x <= y, ">" => x > y, ">=" => x >= y, "==" => x == y, "!=" => x != y, "&&" => x != 0.0 && y != 0.0, _ => x != 0.0 || y != 0.0 }; Val::s(if t { 1.0 } else { 0.0 }) }
             Expr::Assign(name, e) => { let v = eval(e, env); let _ = name; v }
+            Expr::Mat(m) => Val::of([m[0], m[1], m[2], m[3]], 4),
             Expr::AssignIdx(name, i, e) => { let _ = (name, eval(i, env)); eval(e, env) }
             Expr::AssignField(name, f, e) => { let _ = (name, f); eval(e, env) }
             Expr::Field(inner, f) => { let v = eval(inner, env); let mut out = [0.0f32; 4]; let mut cnt = 0u8; for (k, ch) in f.chars().enumerate() { let i = match ch { 'x'|'r' => 0, 'y'|'g' => 1, 'z'|'b' => 2, _ => 3 }; if k < 4 && f.len() <= 4 && f.chars().all(|c| b"xyzwrgba".contains(&(c as u8))) { out[k] = v.v[i]; cnt += 1; } } if cnt > 0 { Val::of(out, cnt) } else { v } }
@@ -1691,6 +1693,7 @@ mod gles_impl {
         structs: Vec<(String, Vec<(String, Val)>)>,
         uniforms: &'a [(String, [f32; 4])],
         samplers: &'a [String],
+        tmats: Vec<(String, [f32; 16])>,
         depth: usize,
         break_flag: bool, continue_flag: bool, return_flag: bool, ret_val: Option<Val>,
     }
@@ -1716,6 +1719,31 @@ mod gles_impl {
         fn eval_expr(&mut self, e: &Expr) -> Val {
             // Assign needs mutation, so intercept it here (eval() is pure for sub-expressions).
             if let Expr::Assign(name, rhs) = e {
+                // `mat4 M = A * B;` / `M = A * B;` keeps the 4x4 product as a temp matrix so a
+                // following `M * vec4` works (the value returned is still the product's column 0).
+                let is_mat_rhs = matches!(rhs.as_ref(), Expr::Bin('*', _, _)) && self.get(name).is_none() && !self.vars.iter().any(|(k, _)| k == name) && {
+                    let both_mat = |e: &Expr| matches!(e, Expr::Mat(_)) || matches!(e, Expr::Ident(n) if self.mats.iter().any(|(m, _)| m == n) || self.tmats.iter().any(|(m, _)| m == n));
+                    match rhs.as_ref() { Expr::Bin('*', a, b) => both_mat(a) && both_mat(b), _ => false }
+                };
+                if is_mat_rhs {
+                    let mat_val = |e: &Expr| -> Option<[f32; 16]> {
+                        match e {
+                            Expr::Mat(m) => Some(**m),
+                            Expr::Ident(n) => self.mats.iter().find(|(m, _)| m == n).map(|(_, v)| *v).or_else(|| self.tmats.iter().find(|(m, _)| m == n).map(|(_, v)| *v)),
+                            _ => None,
+                        }
+                    };
+                    if let Expr::Bin(_, a, b) = rhs.as_ref() {
+                        if let (Some(ma), Some(mb)) = (mat_val(a), mat_val(b)) {
+                            let mut out = [0.0f32; 16];
+                            // column-major (GL layout): C[col*4+row] = sum_k A[k*4+row] * B[col*4+k]
+                            for row in 0..4 { for col in 0..4 { let mut s = 0.0f32; for k in 0..4 { s += ma[k*4+row] * mb[col*4+k]; } out[col*4+row] = s; } }
+                            if let Some((_, slot)) = self.tmats.iter_mut().find(|(m, _)| m == name) { *slot = out; }
+                            else { self.tmats.push((name.clone(), out)); }
+                            return Val::of([out[0], out[1], out[2], out[3]], 4);
+                        }
+                    }
+                }
                 let v = self.eval_expr(rhs);
                 self.set(name, v);
                 return v;
@@ -1769,35 +1797,39 @@ mod gles_impl {
             // Function calls to user functions need &mut self; handle Call/Ident directly below.
             match e {
                 Expr::Bin(op, l, r) if *op == '*' => {
-                    // matrix * vector (and vector * matrix) when one side is a declared mat4 uniform
+                    // Resolve a mat4 expression: a mat4 uniform, a temp matrix, or a literal Expr::Mat.
+                    let find_mat = |this: &Self, e: &Expr| -> Option<[f32; 16]> {
+                        match e {
+                            Expr::Mat(m) => Some(**m),
+                            Expr::Ident(n) => this.mats.iter().find(|(m, _)| m == n).map(|(_, v)| *v)
+                                .or_else(|| this.tmats.iter().find(|(m, _)| m == n).map(|(_, v)| *v)),
+                            _ => None,
+                        }
+                    };
+                    // mat4 * mat4 → 4x4 product, stashed in tmats["__mm<k>"] and returned as column 0
+                    if let (Some(a), Some(b)) = (find_mat(self, l), find_mat(self, r)) {
+                        let mut out = [0.0f32; 16];
+                        // column-major (GL layout): C[col*4+row] = sum_k A[k*4+row] * B[col*4+k]
+                        for row in 0..4 { for col in 0..4 { let mut s = 0.0f32; for k in 0..4 { s += a[k*4+row] * b[col*4+k]; } out[col*4+row] = s; } }
+                        let key = format!("__mm{}", self.tmats.len());
+                        self.tmats.push((key, out));
+                        return Val::of([out[0], out[1], out[2], out[3]], 4);
+                    }
+                    // matrix * vector / vector * matrix (declared mat4 uniform or temp matrix)
                     let mat_side = match (l.as_ref(), r.as_ref()) {
-                        (Expr::Ident(n), _) => self.mats.iter().find(|(m, _)| m == n).map(|(_, v)| (*v, true)),
-                        (_, Expr::Ident(n)) => self.mats.iter().find(|(m, _)| m == n).map(|(_, v)| (*v, false)),
+                        (Expr::Ident(n), _) => find_mat(self, l).map(|v| (v, true)),
+                        (_, Expr::Ident(n)) => find_mat(self, r).map(|v| (v, false)),
                         _ => None,
                     };
-                    // mat4 * mat4: both sides are declared mat4 uniforms → 4x4 product
-                    if let (Expr::Ident(ln), Expr::Ident(rn)) = (l.as_ref(), r.as_ref()) {
-                        let ma = self.mats.iter().find(|(m, _)| m == ln).map(|(_, v)| *v);
-                        let mb = self.mats.iter().find(|(m, _)| m == rn).map(|(_, v)| *v);
-                        if let (Some(a), Some(b)) = (ma, mb) {
-                            let mut out = [0.0f32; 16];
-                            for row in 0..4 { for col in 0..4 { let mut s = 0.0f32; for k in 0..4 { s += a[row*4+k] * b[k*4+col]; } out[row*4+col] = s; } }
-                            // stash the product as a synthetic uniform named after the expression? Instead
-                            // return the first column as a vector and remember the product for the next
-                            // mat*vec via a temp uniform name "__mat*__<ln>*<rn>" is overkill; the probe uses
-                            // mat*vec after a mat*mat through `M = A*B` only if M is a uniform.  Keep it simple:
-                            // store the product as a synthetic mat named "__m<ln><rn>" and return column 0.
-                            // (Not reachable from pure static shaders unless assigned; see below.)
-                            return Val::of([out[0], out[1], out[2], out[3]], 4);
-                        }
-                    }
                     if let Some((m, is_left)) = mat_side {
                         let vec = if is_left { self.eval_expr(r) } else { self.eval_expr(l) };
                         let x = [vec.v[0], vec.v[1], vec.v[2], if vec.n >= 4 { vec.v[3] } else { 1.0 }];
                         let mut out = [0.0f32; 4];
                         for row in 0..4 {
-                            if is_left { out[row] = m[row*4]*x[0] + m[row*4+1]*x[1] + m[row*4+2]*x[2] + m[row*4+3]*x[3]; }
-                            else { out[row] = m[0*4+row]*x[0] + m[1*4+row]*x[1] + m[2*4+row]*x[2] + m[3*4+row]*x[3]; }
+                            // column-major mat4: out[r] = sum_c M[c*4+r] * x[c]
+                            let rowmajor = |r: usize| m[r*4]*x[0] + m[r*4+1]*x[1] + m[r*4+2]*x[2] + m[r*4+3]*x[3];
+                            let colmajor = |r: usize| m[0*4+r]*x[0] + m[1*4+r]*x[1] + m[2*4+r]*x[2] + m[3*4+r]*x[3];
+                            out[row] = if is_left { colmajor(row) } else { rowmajor(row) };
                         }
                         return Val::of(out, 4);
                     }
@@ -1817,7 +1849,7 @@ mod gles_impl {
                 Expr::Call(name, args) => {
                     if let Some(f) = self.funcs.iter().find(|f| &f.name == name).cloned() {
                         let mut vals: Vec<Val> = args.iter().map(|a| self.eval_expr(a)).collect();
-                        let mut child = Interp { funcs: self.funcs, mats: self.mats, vars: Vec::new(), arrs: Vec::new(), structs: Vec::new(), uniforms: self.uniforms, samplers: self.samplers, depth: self.depth + 1, break_flag: false, continue_flag: false, return_flag: false, ret_val: None };
+                        let mut child = Interp { funcs: self.funcs, mats: self.mats, vars: Vec::new(), arrs: Vec::new(), structs: Vec::new(), uniforms: self.uniforms, samplers: self.samplers, tmats: Vec::new(), depth: self.depth + 1, break_flag: false, continue_flag: false, return_flag: false, ret_val: None };
                         for (i, (pname, _pty)) in f.params.iter().enumerate() { let v = vals.get(i).copied().unwrap_or(Val::s(0.0)); child.vars.push((pname.clone(), v)); }
                         let stmts = parse_stmts(&f.body);
                         child.exec(&stmts);
@@ -1827,13 +1859,23 @@ mod gles_impl {
                     // texture2D(sampler_unit, uv): sampler argument is an identifier declared as a
                     // sampler uniform; its uniform value (set with glUniform1i) selects the texture unit.
                     if name == "texture2D" || name == "texture" {
-                        let unit = if let Some(Expr::Ident(sn)) = args.get(0) {
-                            let sn = sn.clone();
-                            // glUniform1i(sampler_loc, unit) stores the raw unit number in the sampler's
-                            // uniform slot; fall back to 100+idx (old convention) if unset.
-                            let u = self.get(&sn).map(|v| v.v[0] as usize).unwrap_or(100);
-                            if u >= 100 { let idx = self.samplers.iter().position(|s| *s == sn).unwrap_or(0); idx } else { u.min(3) }
-                        } else { 0 };
+                        let unit = match args.get(0) {
+                            Some(Expr::Ident(sn)) => {
+                                let sn = sn.clone();
+                                // glUniform1i(sampler_loc, unit) stores the raw unit number in the sampler's
+                                // uniform slot; fall back to 100+idx (old convention) if unset.
+                                let u = self.get(&sn).map(|v| v.v[0] as usize).unwrap_or(100);
+                                if u >= 100 { let idx = self.samplers.iter().position(|s| *s == sn).unwrap_or(0); idx } else { u.min(3) }
+                            }
+                            Some(Expr::Index(inner, idx)) => {
+                                let k = self.eval_expr(idx).v[0].max(0.0) as usize;
+                                if let Expr::Ident(sn) = inner.as_ref() {
+                                    let key = format!("{}[{}]", sn, k);
+                                    self.uniforms.iter().find(|(u, _)| *u == key).map(|(_, v)| v[0].max(0.0) as usize).unwrap_or(0).min(3)
+                                } else { 0 }
+                            }
+                            _ => 0,
+                        };
                         let uv = args.get(1).map(|a| self.eval_expr(a)).unwrap_or(Val::s(0.0));
                         let t = tex_sample_unit(unit, uv.v[0], uv.v[1]);
                         return Val::of(t, 4);
@@ -1877,7 +1919,31 @@ mod gles_impl {
             for st in stmts {
                 if self.return_flag || self.break_flag || self.continue_flag { break; }
                 match st {
-                    Stmt::Decl(n, init) => { let v = init.as_ref().map(|e| self.eval_expr(e)).unwrap_or(Val::s(0.0)); self.vars.push((n.clone(), v)); }
+                    Stmt::Decl(n, init) => {
+                        // `mat4 m = A * B;` : evaluate the product and keep it as a temp matrix so a
+                        // following `m * vec4(...)` works.
+                        let mut handled = false;
+                        if let Some(Expr::Bin('*', a, b)) = init.as_ref() {
+                            let mat_val = |this: &Self, e: &Expr| -> Option<[f32; 16]> {
+                                match e {
+                                    Expr::Mat(m) => Some(**m),
+                                    Expr::Ident(nm) => this.mats.iter().find(|(m, _)| m == nm).map(|(_, v)| *v)
+                                        .or_else(|| this.tmats.iter().find(|(m, _)| m == nm).map(|(_, v)| *v)),
+                                    _ => None,
+                                }
+                            };
+                            if let (Some(ma), Some(mb)) = (mat_val(self, a), mat_val(self, b)) {
+                                let mut out = [0.0f32; 16];
+                                // column-major (GL layout): C[col*4+row] = sum_k A[k*4+row] * B[col*4+k]
+                                for row in 0..4 { for col in 0..4 { let mut s = 0.0f32; for k in 0..4 { s += ma[k*4+row] * mb[col*4+k]; } out[col*4+row] = s; } }
+                                if let Some((_, slot)) = self.tmats.iter_mut().find(|(m, _)| m == n) { *slot = out; }
+                                else { self.tmats.push((n.clone(), out)); }
+                                self.vars.push((n.clone(), Val::of([out[0], out[1], out[2], out[3]], 4)));
+                                handled = true;
+                            }
+                        }
+                        if !handled { let v = init.as_ref().map(|e| self.eval_expr(e)).unwrap_or(Val::s(0.0)); self.vars.push((n.clone(), v)); }
+                    }
                     Stmt::DeclArr(n, size, init) => {
                         let mut a = vec![Val::s(0.0); (*size).max(1) as usize];
                         if let Some(e) = init { if let Some((_, vals)) = self.eval_array(e) { for (i, v) in vals.into_iter().enumerate() { if i < a.len() { a[i] = v; } } } }
@@ -1921,7 +1987,7 @@ mod gles_impl {
     /// Run a shader stage body through the statement interpreter with seeded variables
     /// (uniforms, attributes, varyings, gl_FragCoord) and return the resulting variables.
     fn run_stage(prog: &Prog, body: &str, seeds: Vec<(String, Val)>) -> (Vec<(String, Val)>, Vec<(String, Vec<Val>)>, Vec<(String, Vec<(String, Val)>)>) {
-        let mut it = Interp { funcs: &prog.funcs, mats: &prog.mats, vars: seeds, arrs: Vec::new(), structs: Vec::new(), uniforms: &prog.uniforms, samplers: &prog.samplers, depth: 0, break_flag: false, continue_flag: false, return_flag: false, ret_val: None };
+        let mut it = Interp { funcs: &prog.funcs, mats: &prog.mats, vars: seeds, arrs: Vec::new(), structs: Vec::new(), uniforms: &prog.uniforms, samplers: &prog.samplers, tmats: Vec::new(), depth: 0, break_flag: false, continue_flag: false, return_flag: false, ret_val: None };
         let stmts = parse_stmts(body);
         
         // seed uniform arrays declared as `uniform vec4 name[N]` from prog.uniform_arrays
@@ -2151,7 +2217,7 @@ mod gles_impl {
         *out = match pname { 0x8B81 /* COMPILE_STATUS */ => if sh.map(|s| s.compiled).unwrap_or(false) { 1 } else { 0 }, 0x8B84 /* INFO_LOG_LENGTH */ => 1, _ => 0 };
     }
     pub unsafe extern "C" fn glGetShaderInfoLog(_shader: u32, _bufsize: i32, _length: *mut i32, info: *mut i8) { if !info.is_null() { *info = 0; } }
-    pub unsafe extern "C" fn glCreateProgram() -> u32 { let id = (progs().len() + 1) as u32; progs().push(Prog { id, vs: 0, fs: 0, linked: false, uniforms: Vec::new(), mats: Vec::new(), samplers: Vec::new(), uniform_arrays: Vec::new(), attribs: Vec::new(), frag: None, pos: None, vs_body: String::new(), fs_body: String::new(), funcs: Vec::new() }); id }
+    pub unsafe extern "C" fn glCreateProgram() -> u32 { let id = (progs().len() + 1) as u32; progs().push(Prog { id, vs: 0, fs: 0, linked: false, uniforms: Vec::new(), mats: Vec::new(), samplers: Vec::new(), sampler_arrays: Vec::new(), uniform_arrays: Vec::new(), attribs: Vec::new(), frag: None, pos: None, vs_body: String::new(), fs_body: String::new(), funcs: Vec::new() }); id }
     pub unsafe extern "C" fn glAttachShader(prog: u32, shader: u32) {
         let ty = shaders().iter().find(|s| s.id == shader).map(|s| s.ty).unwrap_or(0);
         if let Some(p) = progs().iter_mut().find(|p| p.id == prog) { if ty == 0x8B31 { p.vs = shader; } else if ty == 0x8B30 { p.fs = shader; } }
@@ -2198,8 +2264,9 @@ mod gles_impl {
                 else if !uniforms.iter().any(|(u, _)| *u == name) { uniforms.push((name, [0.0f32, 0.0, 0.0, 1.0])); }
             }
         }
-        // sampler uniforms: `uniform sampler2D name;` (in declaration order)
+        // sampler uniforms: `uniform sampler2D name;` / `uniform sampler2D name[N];` (declaration order)
         let mut samplers: Vec<String> = Vec::new();
+        let mut sampler_arrays: Vec<(String, usize)> = Vec::new();
         for src in [&fs_c, &vs_c] {
             for line in src.split(|c| c == ';' || c == '\n') {
                 let l = line.trim();
@@ -2207,8 +2274,12 @@ mod gles_impl {
                 let toks: Vec<&str> = l.split_whitespace().collect();
                 if toks.len() < 3 { continue; }
                 if toks[1].starts_with("sampler") {
-                    let name = toks[toks.len()-1].trim_matches(|c| c == ';' || c == ' ').to_string();
-                    if !name.is_empty() && !samplers.contains(&name) { samplers.push(name); }
+                    let raw = toks[toks.len()-1].trim_matches(|c| c == ';' || c == ' ').to_string();
+                    if let (Some(lb), Some(rb)) = (raw.find('['), raw.find(']')) {
+                        let name = raw[..lb].to_string();
+                        let n: usize = raw[lb+1..rb].trim().parse().unwrap_or(0);
+                        if n > 0 && !name.is_empty() && !sampler_arrays.iter().any(|(nm, _)| *nm == name) { sampler_arrays.push((name, n)); }
+                    } else if !raw.is_empty() && !samplers.contains(&raw) { samplers.push(raw); }
                 }
             }
         }
@@ -2218,6 +2289,7 @@ mod gles_impl {
             for line in src.split(|c| c == ';' || c == '\n') {
                 let l = line.trim();
                 if !l.starts_with("uniform") { continue; }
+                if l.split_whitespace().nth(1).map(|t| t.starts_with("sampler")).unwrap_or(false) { continue; }
                 if let Some(lb) = l.find('[') {
                     if let Some(rb) = l[lb..].find(']') {
                         let n: usize = l[lb+1..lb+rb].trim().parse().unwrap_or(0);
@@ -2233,7 +2305,7 @@ mod gles_impl {
         let frag = find_assign(&fs_c, "gl_FragColor").or_else(|| find_assign(&fs_c, "fragColor"));
         let pos = find_assign(&vs_c, "gl_Position");
         if let Some(p) = progs().iter_mut().find(|p| p.id == prog) {
-            p.linked = true; p.uniforms = uniforms; p.mats = mats; p.samplers = samplers; p.uniform_arrays = uniform_arrays; p.frag = frag; p.pos = pos;
+            p.linked = true; p.uniforms = uniforms; p.mats = mats; p.samplers = samplers; p.sampler_arrays = sampler_arrays; p.uniform_arrays = uniform_arrays; p.frag = frag; p.pos = pos;
             p.vs_body = vmain; p.fs_body = fmain; p.funcs = vfuncs;
         }
     }
@@ -2257,6 +2329,7 @@ mod gles_impl {
             if let Some(i) = p.uniforms.iter().position(|(u, _)| *u == base) { return i as i32; }
             if let Some(i) = p.mats.iter().position(|(u, _)| *u == base) { return 1000 + i as i32; }
             if let Some(i) = p.samplers.iter().position(|s| *s == base) { return 2000 + i as i32; }
+            if let Some(i) = p.sampler_arrays.iter().position(|(u, _)| *u == base) { return 4000 + i as i32; }
             if let Some(i) = p.uniform_arrays.iter().position(|(u, _)| *u == base) { return 3000 + i as i32; }
         }
         -1
@@ -2418,7 +2491,39 @@ mod gles_impl {
     pub unsafe extern "C" fn glTexParameterfv() -> i64 { 0 }
     pub unsafe extern "C" fn glTexParameteriv() -> i64 { 0 }
     pub unsafe extern "C" fn glTexSubImage2D() -> i64 { 0 }
-    pub unsafe extern "C" fn glUniform1iv() -> i64 { 0 }
+    pub unsafe extern "C" fn glUniform1iv(loc: i32, count: i32, v: *const i32) {
+        if v.is_null() { return; }
+        unsafe {
+            if CUR_PROG == 0 { return; }
+            let p = &raw mut PROGS;
+            if let Some(ps) = (&mut *p).as_mut() {
+                if let Some(pr) = ps.iter_mut().find(|pr| pr.id == CUR_PROG) {
+                    if loc >= 4000 {
+                        let idx = (loc - 4000) as usize;
+                        if let Some((name, n)) = pr.sampler_arrays.get(idx).cloned() {
+                            for k in 0..count.max(0).min(n as i32) as usize {
+                                let unit = *v.add(k);
+                                let key = format!("{}[{}]", name, k);
+                                if let Some((_, slot)) = pr.uniforms.iter_mut().find(|(u, _)| *u == key) { *slot = [unit as f32, 0.0, 0.0, 1.0]; }
+                                else { pr.uniforms.push((key, [unit as f32, 0.0, 0.0, 1.0])); }
+                            }
+                        }
+                        return;
+                    }
+                    if loc >= 3000 {
+                        let idx = (loc - 3000) as usize;
+                        if let Some((_, arr)) = pr.uniform_arrays.get_mut(idx) {
+                            for k in 0..count.max(0).min(arr.len() as i32) as usize { arr[k] = Val::s(*v.add(k) as f32); }
+                        }
+                        return;
+                    }
+                }
+            }
+        }
+        for k in 0..count.max(0).min(1) as usize { let _ = k; }
+        let vals = std::slice::from_raw_parts(v, 1);
+        set_uniform(loc, [vals[0] as f32; 4], 1);
+    }
     pub unsafe extern "C" fn glUniform2i() -> i64 { 0 }
     pub unsafe extern "C" fn glUniform2iv() -> i64 { 0 }
     pub unsafe extern "C" fn glUniform3i() -> i64 { 0 }
