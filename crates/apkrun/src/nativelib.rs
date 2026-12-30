@@ -43,7 +43,15 @@ fn dl_libs() -> &'static std::sync::Mutex<Vec<(String, andrelf::Resolver)>> { DL
         for (_, r) in g.iter() { if let Some(a) = andrelf::dlsym(r, &n) { return a as *mut u8; } }
         return std::ptr::null_mut();
     }
-    if idx <= g.len() { if let Some(a) = andrelf::dlsym(&g[idx - 1].1, &n) { return a as *mut u8; } }
+    if idx <= g.len() {
+        if let Some(a) = andrelf::dlsym(&g[idx - 1].1, &n) {
+            if std::env::var("ANDR_DL_TRACE").is_ok() {
+                let bytes = unsafe { std::slice::from_raw_parts(a as *const u8, 24.min(24)) };
+                eprintln!("[apkrun-dl] dlsym({}, {:?}) -> {:#x} head={:02x?}", idx, n, a, &bytes[..8]);
+            }
+            return a as *mut u8;
+        }
+    }
     std::ptr::null_mut()
 }
 #[no_mangle] pub extern "C" fn apkrun_dlclose(_h: *mut u8) -> i32 { 0 }
