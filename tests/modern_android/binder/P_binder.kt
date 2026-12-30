@@ -21,6 +21,7 @@ class RemoteCalc : Binder() {
     }
 }
 
+private fun txDepthOf(b: Binder): Int = b.getInFlightTransactions()
 private fun parcel(a: Int, b: Int, msg: String): ByteArray {
     val p = Parcel(); p.writeInt(a); p.writeInt(b); p.writeString(msg); return p.marshall()
 }
@@ -131,7 +132,46 @@ class MainActivity : Activity() {
         val total = local.getTotalTransactions()
         val serialOk = maxInFlight == 1 && total == 5 && local.getInFlightTransactions() == 0 && localReplies == 4 && local.getTransactionThreadIds().size >= 1
         Log.i("binder", "threads ids=" + tIds + " maxInFlight=" + maxInFlight + " total=" + total + " inFlight=" + local.getInFlightTransactions() + " localReplies=" + localReplies + " issuingThreads=" + local.getTransactionThreadIds().size + " tOk=" + tOk + " serialOk=" + serialOk)
-        val ok = localOk && mid == 42 && lm == "calc:local:42" && remoteOk && rid == 579 && rm == "calc:remote:579" && recOk && weakOk && batchOk && tOk && serialOk
+        // 7) P4 semantics: FLAG_ONEWAY (no reply expected), reentrant transaction stack depth,
+        //    nested dispatchTransaction-style calls, and remote death notification from a dead process.
+        val ow = android.os.BinderProxy(svc)
+        val owReq = Parcel(); owReq.writeInt(1); owReq.writeInt(2); owReq.writeString("oneway")
+        val owOk = ow.transact(7, owReq, null, android.os.Binder.FLAG_ONEWAY)
+        val owCount = ow.getOnewayCount()
+        // reentrant: local Binder.onTransact calls transact() again (depth 2), then nestedTransact (depth 3)
+        var nestedDepth = 0
+        val nested = object : Binder() {
+            override fun onTransact(code: Int, data: Parcel?, reply: Parcel?, flags: Int): Boolean {
+                if (code == 100) {
+                    nestedDepth = txDepthOf(this)
+                    val p = Parcel(); p.writeInt(5); p.writeInt(6); p.writeString("inner")
+                    val r = Parcel()
+                    this.transact(7, p, r, 0)
+                    return true
+                }
+                if (code == 7) {
+                    val a = data?.readInt() ?: 0
+                    val b = data?.readInt() ?: 0
+                    data?.readString()
+                    reply?.writeInt(a + b); reply?.writeString("nested:" + (a + b))
+                    return true
+                }
+                return false
+            }
+        }
+        val nreq = Parcel(); nreq.writeInt(1); nreq.writeInt(1); nreq.writeString("outer")
+        val nrep = Parcel()
+        val nestedOk = nested.transact(100, nreq, nrep, 0) && nested.getTxMaxDepth() >= 2
+        val maxDepth = nested.getTxMaxDepth()
+        val onewayOk = owOk && owCount == 1
+        // remote death notification: a proxy to a non-existent process fires binderDied exactly once
+        var remoteDied = 0
+        val deadProxy = android.os.BinderProxy("app.binderprobe/.GoneService")
+        deadProxy.linkToDeath(object : android.os.IBinder.DeathRecipient { override fun binderDied() { remoteDied++ } }, 0)
+        val deadTransact = deadProxy.transact(7, Parcel(), Parcel(), 0)
+        val deadOk = !deadTransact && remoteDied == 1 && !deadProxy.isBinderAlive()
+        Log.i("binder", "p4 oneway=" + owCount + " nestedDepth=" + maxDepth + " nestedOk=" + nestedOk + " remoteDied=" + remoteDied + " deadOk=" + deadOk + " ok=" + (onewayOk && nestedOk && deadOk))
+        val ok = localOk && mid == 42 && lm == "calc:local:42" && remoteOk && rid == 579 && rm == "calc:remote:579" && recOk && weakOk && batchOk && tOk && serialOk && onewayOk && nestedOk && deadOk
         if (ok) Log.i("binder", "A3_BINDER_PASS") else Log.i("binder", "A3_BINDER_FAIL")
     }
 }

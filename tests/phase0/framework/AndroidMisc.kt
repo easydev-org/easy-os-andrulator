@@ -181,6 +181,20 @@ open class Binder : IBinder {
     private var maxInFlight: Int = 0
     private var totalTransactions: Int = 0
     private val threadIds: ArrayList<Long> = ArrayList()
+    private val txStack: ArrayList<String> = ArrayList()
+    private var txMaxDepth: Int = 0
+    /** Oneway transactions accepted without a reply (kernel binder oneway queue semantics). */
+    private var onewayCount: Int = 0
+    private var nestedTasks: Int = 0
+    fun getTxMaxDepth(): Int = txMaxDepth
+    fun getOnewayCount(): Int = onewayCount
+    fun getNestedTaskCount(): Int = nestedTasks
+    /** Binder.dispatchTransaction-style reentrant call used to test transaction stack depth. */
+    fun nestedTransact(code: Int, data: android.os.Parcel?, reply: android.os.Parcel?, flags: Int, depth: Int): Boolean {
+        nestedTasks++
+        return transact(code, data, reply, flags)
+    }
+    fun countOneway() { onewayCount++ }
     /** Transactions currently being executed (serialized like one kernel binder thread per node). */
     fun getInFlightTransactions(): Int = inFlight
     fun getMaxInFlightTransactions(): Int = maxInFlight
@@ -237,9 +251,14 @@ open class Binder : IBinder {
             val tid = Thread.currentThread().getId()
             if (!threadIds.contains(tid)) threadIds.add(tid)
         }
+        // Reentrant transactions from inside onTransact (a node calling itself) are allowed by the
+        // binder driver: transaction stack depth and thread id are tracked here.
+        txStack.add(code.toString())
+        if (txStack.size > txMaxDepth) txMaxDepth = txStack.size
         try {
             return onTransact(code, d, r, flags)
         } finally {
+            if (txStack.isNotEmpty()) txStack.removeAt(txStack.size - 1)
             synchronized(this) { inFlight-- }
         }
     }
@@ -263,15 +282,20 @@ open class Binder : IBinder {
 open class BinderProxy(private val service: String) : Binder() {
     override fun transact(code: Int, data: android.os.Parcel?, reply: android.os.Parcel?, flags: Int): Boolean {
         val d = data ?: android.os.Parcel()
+        // FLAG_ONEWAY: the kernel queues the transaction and returns immediately; no reply is
+        // produced by the target and the caller's reply Parcel is untouched.
+        if ((flags and FLAG_ONEWAY) != 0) {
+            countOneway()
+            Binder.nativeBinderTransact(service, code, d.marshall())
+            return true
+        }
         val out = Binder.nativeBinderTransact(service, code, d.marshall()) ?: run {
             // Remote endpoint is gone: notify death recipients like a kernel binder death.
             markDead()
             return false
         }
-        if ((flags and FLAG_ONEWAY) == 0) {
-            val r = reply ?: android.os.Parcel()
-            r.unmarshall(out)
-        }
+        val r = reply ?: android.os.Parcel()
+        r.unmarshall(out)
         return true
     }
     fun getServiceName(): String = service

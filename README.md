@@ -174,3 +174,20 @@ EditText, CheckBox, ImageView, LinearLayout, FrameLayout, RelativeLayout,
 ScrollView, ListView, Toolbar). `tests/phase16_layout` inflates a real layout
 resource and resolves manifest theme attributes on host and QEMU/KVM easyos
 (`PHASE16_LAYOUT_PASS`, `PHASE16_ANDROID_PASS`).
+
+### Modern Android streams (A0–A12 gates)
+
+`tests/modern_android/run_all.sh` runs 28 stream gates on the host: real GPU
+EGL/GLES (`ANDR_GL_REAL=1`, `andrebionic::gles_real`, NVIDIA A800 headless
+surfaceless EGL + GLES 3.2), Vulkan (headless probe + APK symbol table via
+`andrebionic::vulkan_min`), the GLES software rasteriser with a 10-probe GLSL
+subset interpreter (arrays, structs, sampler arrays, bilinear filtering,
+mat4 math), real-GPU readback into `FramebufferHost`, A10 codecs (VP8 IVF/WebM,
+VP9 IVF, H.264, H.265 via host libavcodec, multi-frame MediaCodec, real
+MediaExtractor, libsndfile audio), A3 Binder/Parcel (local + cross-process
+transactions, refcount/weak refs/death notification, oneway, reentrant depth,
+thread-level and batch concurrency), and A11 Flutter engine loading
+(`libflutter.so` unresolved=[] with the real GPU backend; first frame is
+blocked by an engine-internal RefCounted abort, see `docs/FINDINGS.md`).
+
+Developer notes: `DEVELOP.md`.

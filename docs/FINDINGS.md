@@ -2633,3 +2633,12 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
 - VP9: IVF fourcc "VP90" selects `vpx_codec_vp9_dx` (ctx buffer 16MB); run_vp9.sh encodes a 3-frame
   64x64 VP9 clip with libvpx (flag forced-key + NULL-frame flush needed to drain the encoder) →
   `VIDEO_FRAMES n=3 means=199,30,39 18,242,18 255,161,132` → A10_VP9_DECODE_PASS.
+
+
+## A3 P4: Binder FLAG_ONEWAY, reentrant transaction stack, remote death (2026-12-30)
+
+- `Binder.transact` tracks a transaction stack (`getTxMaxDepth`) so a reentrant call from inside
+  `onTransact` shows depth 2; `BinderProxy.transact(FLAG_ONEWAY)` skips the reply and counts
+  `getOnewayCount()`; a proxy whose remote process is missing fires `binderDied()` exactly once
+  (`remoteDied=1`) and `isBinderAlive()` becomes false.
+- `binder/run.sh` asserts `p4 oneway=1 nestedDepth=2 nestedOk=true remoteDied=1 deadOk=true ok=true`.

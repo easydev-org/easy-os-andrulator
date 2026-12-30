@@ -266,6 +266,8 @@ A3-2 Binder/Parcel 编组：`tests/modern_android/binder/run.sh` → **`A3_BINDE
 **弱引用与并发事务**：`Binder.addWeakRef()/releaseWeakRef()/getWeakRefCount()/isWeakAlive()`（强引用为 0 且最后一个弱引用释放时节点死亡并通知 DeathRecipient，
 `weak w2=2 w1=false w2zero=true weakDied=1 alive=false ok=true`）；`Binder.nativeBinderTransactBatch(service, codes, datas)` 用 Rust 线程**并行**
 spawn 4 个独立子进程执行事务并回传各自 reply Parcel（`batch ids=[3, 30, 300, 3000] msgs=[calc:a:3, calc:b:30, calc:c:300, calc:d:3000] ok=true`）。
+**P4 语义**：`FLAG_ONEWAY`（无 reply、`getOnewayCount()` 计数）、可重入事务栈（`transact` 内再 `transact` 记录 `getTxMaxDepth()`=2 的嵌套深度）、`BinderProxy` 远端失败死亡通知（`remoteDied=1`）；
+`binder/run.sh` 断言 `p4 oneway=1 nestedDepth=2 nestedOk=true remoteDied=1 deadOk=true ok=true`。
 **线程级并发**：`BinderProxy.transactFromThreads` 用 6 个 Java `Thread` 并发发起远程事务（每线程独立子进程）；
 本地 `Binder.transact` 是 `synchronized` 的（单节点单内核 binder 线程语义），计数 `inFlight/maxInFlight/totalTransactions/threadIds`：
 `threads ids=[2, 4, 6, 8, 10, 12] maxInFlight=1 total=5 inFlight=0 localReplies=4 issuingThreads=1 tOk=true serialOk=true`。

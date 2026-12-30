@@ -32,5 +32,7 @@ grep -aq 'batch ids=\[3, 30, 300, 3000\] msgs=\[calc:a:3, calc:b:30, calc:c:300,
 # thread-level concurrency: 6 client threads + local serialization counters
 grep -aq 'threads ids=\[2, 4, 6, 8, 10, 12\] maxInFlight=1 total=5 inFlight=0 localReplies=4 ' "$LOG" || ok=0
 grep -aq 'tOk=true serialOk=true' "$LOG" || ok=0
+# P4 semantics: oneway, reentrant depth, remote death notification
+grep -aq 'p4 oneway=1 nestedDepth=2 nestedOk=true remoteDied=1 deadOk=true ok=true' "$LOG" || ok=0
 grep -aqE '^\[binderproc\] pid=[0-9]+ svc=app.binderprobe.RemoteCalc code=7 ok=true' "$LOG" || ok=0
 if [ "$ok" -eq 1 ]; then echo "A3_BINDER_PASS"; else echo "A3_BINDER_FAIL"; tail -20 "$LOG"; exit 1; fi
