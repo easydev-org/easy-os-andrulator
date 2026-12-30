@@ -64,7 +64,8 @@ if [ "${1:-}" = "--all" ]; then
   fi
   bash tools/abi/check_symbols.sh --scenario "$CORPUS/com.fsck.k9.apk" "$CORPUS/com.ichi2.anki.apk" "$CORPUS/org.wikipedia.apk" "$CORPUS/org.schabi.newpipe.apk" "$CORPUS/com.kunzisoft.keepass.libre.apk" "$CORPUS/de.danoeh.antennapod.apk" "$CORPUS/me.zhanghai.android.files.apk" "$CORPUS/org.videolan.vlc.apk" "$CORPUS/com.termux.tasker.apk" "$CORPUS/io.github.domi04151309.home.apk" "$CORPUS/org.fdroid.fdroid.apk" "$CORPUS/org.fossify.clock.apk" "$CORPUS/org.fossify.notes.apk" "$CORPUS/org.fossify.calendar.apk" "$CORPUS/com.termux.api.apk"
   bash tools/abi/check_symbols.sh --mock-login 18095
-  bash tools/abi/check_symbols.sh --stability "$CORPUS/com.nextcloud.client.apk" "$CORPUS/de.danoeh.antennapod.apk" "$CORPUS/org.fossify.clock.apk" "$CORPUS/org.fossify.calendar.apk" "$CORPUS/org.fossify.notes.apk" "$CORPUS/com.termux.api.apk" "$CORPUS/com.fsck.k9.apk" "$CORPUS/org.schabi.newpipe.apk"
+  ANDR_CORPUS="$CORPUS" bash tools/mock/run_mock_login.sh 18096
+  bash tools/abi/check_symbols.sh --stability "$CORPUS"/com.nextcloud.client.apk "$CORPUS"/de.danoeh.antennapod.apk "$CORPUS"/org.fossify.clock.apk "$CORPUS"/org.fossify.calendar.apk "$CORPUS"/org.fossify.notes.apk "$CORPUS"/com.termux.api.apk "$CORPUS"/com.fsck.k9.apk "$CORPUS"/org.schabi.newpipe.apk "$CORPUS"/com.termux.tasker.apk "$CORPUS"/io.github.domi04151309.home.apk "$CORPUS"/me.zhanghai.android.files.apk "$CORPUS"/org.videolan.vlc.apk "$CORPUS"/org.wikipedia.apk "$CORPUS"/org.fdroid.fdroid.apk "$CORPUS"/com.ichi2.anki.apk "$CORPUS"/com.kunzisoft.keepass.libre.apk "$CORPUS"/com.bnyro.clock.apk
   exit $?
 fi
 if [ "${1:-}" = "--regen" ]; then

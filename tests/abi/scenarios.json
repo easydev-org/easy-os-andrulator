@@ -188,6 +188,10 @@
       "backs": "12",
       "frames": 30
     },
+    "click_day": {
+      "frames": 25,
+      "taps": "12:60,180"
+    },
     "launch": {
       "frames": 25
     }
