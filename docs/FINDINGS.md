@@ -2602,3 +2602,34 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
   - `gles_sampler_array_probe`: `uniform sampler2D s_tex[2]` with units {0,1} (red/blue 1x1
     textures), fragment samples both → (255,255,255) → `GLES_SAMPLER_ARRAY_PROBE=0`.
 - `gles/run.sh` now requires all 10 GLES probes = 0 → `A6_GLES_PASS`.
+
+
+## A6 P1: real-GPU readback into FramebufferHost (2026-12-30)
+
+- `gles_real::glReadPixels` now snapshots the driver result (`LAST_READBACK`, RGBA expanded from
+  RGB) exposed via `take_readback()`; `FramebufferHost::gpu_readback_hook` is wired in apkrun when
+  `ANDR_GL_REAL=1` and the last readback is folded into `host.pixels` / `rendered` / `fb_hash`
+  (prints `gpu_readback WxH at (x,y) lit=N`).
+- `ANDR_GL_READBACK_TEST=1` self-test (gles_real clear 0.2,0.4,0.6,1 -> read 64x64 -> host pixels)
+  prints `gpu_readback 64x64 at (0,0) lit=4096 px0=(51,102,153) ... GL_READBACK_TEST pass`;
+  gate tests/modern_android/gles_real/run_readback.sh -> A6_GLES_READBACK_PASS (run_all 26 items).
+
+
+## A6 P2: Vulkan symbols for real APKs (2026-12-30)
+
+- `andrebionic::vulkan_min` (dlopen libvulkan.so.1, generic 6-arg forwarders + vkGetInstanceProcAddr/
+  vkGetDeviceProcAddr self-resolution) registers 80+ Vulkan 1.0 entry points into the andrelf
+  resolver; a test .so importing vkCreateInstance/vkEnumeratePhysicalDevices/
+  vkGetPhysicalDeviceProperties loads with unresolved=[] and enumerates the NVIDIA GPU
+  (VK_SO_PROBE=0).  Gate tests/modern_android/vulkan/run_so.sh -> A6_VULKAN_SYMS_PASS.
+
+
+## A10 P3: H.264/H.265 multi-frame + VP9 IVF (2026-12-30)
+
+- `decode_avc_frames(codec_id, data)` feeds each Annex-B access unit and drains via receive_frame
+  plus a final NULL-packet flush; `decode_video_frames` returns all frames for H.264/H.265 too.
+  run_h264.sh now encodes 3 distinct-colour frames (repeated to 10) and asserts
+  `VIDEO_FRAMES n=10 means=199,30,39 18,242,18 255,161,132 ...` → A10_H264_DECODE_PASS.
+- VP9: IVF fourcc "VP90" selects `vpx_codec_vp9_dx` (ctx buffer 16MB); run_vp9.sh encodes a 3-frame
+  64x64 VP9 clip with libvpx (flag forced-key + NULL-frame flush needed to drain the encoder) →
+  `VIDEO_FRAMES n=3 means=199,30,39 18,242,18 255,161,132` → A10_VP9_DECODE_PASS.

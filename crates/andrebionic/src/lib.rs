@@ -13,6 +13,7 @@
 use andrelf::Resolver;
 
 pub mod gles_real;
+pub mod vulkan_min;
 
 /// Host libc's *_chk symbols (x86_64 Linux) used for direct mapping in the host probe; on easyos
 /// these are replaced by bionic-native implementations.
@@ -624,6 +625,7 @@ pub fn register(r: &mut Resolver) {
     r.add_host("__android_log_assert", bionic_log_assert as usize);
     r.add_host("__system_property_find", bionic_ret0 as usize);
     register_gles(r);
+    register_vulkan(r);
     register_libandroid(r);
     r.add_host("eventfd_read", bionic_eventfd_read as usize);
     r.add_host("eventfd_write", bionic_eventfd_write as usize);
@@ -2924,5 +2926,100 @@ fn register_gles_real(r: &mut Resolver) {
         ("glVertexAttrib2fv", g::glVertexAttrib2fv as usize),
         ("glVertexAttrib3fv", g::glVertexAttrib3fv as usize),
         ("glVertexAttrib4fv", g::glVertexAttrib4fv as usize),
+    ] { r.add_host(n, a); }
+}
+
+
+/// P2: register the minimal Vulkan entry points (dlopen libvulkan.so.1) so real APKs that import
+/// `libvulkan.so` symbols resolve through the Android ELF loader.
+fn register_vulkan(r: &mut Resolver) {
+    use vulkan_min as v;
+    for (n, a) in [
+        ("vkGetInstanceProcAddr", v::vkGetInstanceProcAddr as usize),
+        ("vkGetDeviceProcAddr", v::vkGetDeviceProcAddr as usize),
+        ("vkCreateInstance", v::vkCreateInstance as usize),
+        ("vkDestroyInstance", v::vkDestroyInstance as usize),
+        ("vkEnumeratePhysicalDevices", v::vkEnumeratePhysicalDevices as usize),
+        ("vkGetPhysicalDeviceProperties", v::vkGetPhysicalDeviceProperties as usize),
+        ("vkGetPhysicalDeviceFeatures", v::vkGetPhysicalDeviceFeatures as usize),
+        ("vkGetPhysicalDeviceQueueFamilyProperties", v::vkGetPhysicalDeviceQueueFamilyProperties as usize),
+        ("vkGetPhysicalDeviceMemoryProperties", v::vkGetPhysicalDeviceMemoryProperties as usize),
+        ("vkGetPhysicalDeviceFormatProperties", v::vkGetPhysicalDeviceFormatProperties as usize),
+        ("vkEnumerateDeviceExtensionProperties", v::vkEnumerateDeviceExtensionProperties as usize),
+        ("vkEnumerateInstanceExtensionProperties", v::vkEnumerateInstanceExtensionProperties as usize),
+        ("vkEnumerateInstanceLayerProperties", v::vkEnumerateInstanceLayerProperties as usize),
+        ("vkCreateDevice", v::vkCreateDevice as usize),
+        ("vkDestroyDevice", v::vkDestroyDevice as usize),
+        ("vkGetDeviceQueue", v::vkGetDeviceQueue as usize),
+        ("vkDeviceWaitIdle", v::vkDeviceWaitIdle as usize),
+        ("vkQueueWaitIdle", v::vkQueueWaitIdle as usize),
+        ("vkQueueSubmit", v::vkQueueSubmit as usize),
+        ("vkCreateCommandPool", v::vkCreateCommandPool as usize),
+        ("vkDestroyCommandPool", v::vkDestroyCommandPool as usize),
+        ("vkAllocateCommandBuffers", v::vkAllocateCommandBuffers as usize),
+        ("vkFreeCommandBuffers", v::vkFreeCommandBuffers as usize),
+        ("vkBeginCommandBuffer", v::vkBeginCommandBuffer as usize),
+        ("vkEndCommandBuffer", v::vkEndCommandBuffer as usize),
+        ("vkResetCommandBuffer", v::vkResetCommandBuffer as usize),
+        ("vkCreateBuffer", v::vkCreateBuffer as usize),
+        ("vkDestroyBuffer", v::vkDestroyBuffer as usize),
+        ("vkGetBufferMemoryRequirements", v::vkGetBufferMemoryRequirements as usize),
+        ("vkBindBufferMemory", v::vkBindBufferMemory as usize),
+        ("vkCreateImage", v::vkCreateImage as usize),
+        ("vkDestroyImage", v::vkDestroyImage as usize),
+        ("vkGetImageMemoryRequirements", v::vkGetImageMemoryRequirements as usize),
+        ("vkBindImageMemory", v::vkBindImageMemory as usize),
+        ("vkAllocateMemory", v::vkAllocateMemory as usize),
+        ("vkFreeMemory", v::vkFreeMemory as usize),
+        ("vkMapMemory", v::vkMapMemory as usize),
+        ("vkUnmapMemory", v::vkUnmapMemory as usize),
+        ("vkCreateFence", v::vkCreateFence as usize),
+        ("vkDestroyFence", v::vkDestroyFence as usize),
+        ("vkWaitForFences", v::vkWaitForFences as usize),
+        ("vkResetFences", v::vkResetFences as usize),
+        ("vkCreateSemaphore", v::vkCreateSemaphore as usize),
+        ("vkDestroySemaphore", v::vkDestroySemaphore as usize),
+        ("vkCreateEvent", v::vkCreateEvent as usize),
+        ("vkDestroyEvent", v::vkDestroyEvent as usize),
+        ("vkCreateShaderModule", v::vkCreateShaderModule as usize),
+        ("vkDestroyShaderModule", v::vkDestroyShaderModule as usize),
+        ("vkCreatePipelineLayout", v::vkCreatePipelineLayout as usize),
+        ("vkDestroyPipelineLayout", v::vkDestroyPipelineLayout as usize),
+        ("vkCreateRenderPass", v::vkCreateRenderPass as usize),
+        ("vkDestroyRenderPass", v::vkDestroyRenderPass as usize),
+        ("vkCreateFramebuffer", v::vkCreateFramebuffer as usize),
+        ("vkDestroyFramebuffer", v::vkDestroyFramebuffer as usize),
+        ("vkCreateImageView", v::vkCreateImageView as usize),
+        ("vkDestroyImageView", v::vkDestroyImageView as usize),
+        ("vkCreateSampler", v::vkCreateSampler as usize),
+        ("vkDestroySampler", v::vkDestroySampler as usize),
+        ("vkCreateGraphicsPipelines", v::vkCreateGraphicsPipelines as usize),
+        ("vkDestroyPipeline", v::vkDestroyPipeline as usize),
+        ("vkCreateDescriptorSetLayout", v::vkCreateDescriptorSetLayout as usize),
+        ("vkDestroyDescriptorSetLayout", v::vkDestroyDescriptorSetLayout as usize),
+        ("vkCreateDescriptorPool", v::vkCreateDescriptorPool as usize),
+        ("vkDestroyDescriptorPool", v::vkDestroyDescriptorPool as usize),
+        ("vkAllocateDescriptorSets", v::vkAllocateDescriptorSets as usize),
+        ("vkUpdateDescriptorSets", v::vkUpdateDescriptorSets as usize),
+        ("vkCreatePipelineCache", v::vkCreatePipelineCache as usize),
+        ("vkDestroyPipelineCache", v::vkDestroyPipelineCache as usize),
+        ("vkCreateBufferView", v::vkCreateBufferView as usize),
+        ("vkDestroyBufferView", v::vkDestroyBufferView as usize),
+        ("vkCmdPipelineBarrier", v::vkCmdPipelineBarrier as usize),
+        ("vkCmdCopyBuffer", v::vkCmdCopyBuffer as usize),
+        ("vkCmdCopyBufferToImage", v::vkCmdCopyBufferToImage as usize),
+        ("vkCmdCopyImageToBuffer", v::vkCmdCopyImageToBuffer as usize),
+        ("vkCmdBeginRenderPass", v::vkCmdBeginRenderPass as usize),
+        ("vkCmdEndRenderPass", v::vkCmdEndRenderPass as usize),
+        ("vkCmdBindPipeline", v::vkCmdBindPipeline as usize),
+        ("vkCmdDraw", v::vkCmdDraw as usize),
+        ("vkCmdDrawIndexed", v::vkCmdDrawIndexed as usize),
+        ("vkCmdSetViewport", v::vkCmdSetViewport as usize),
+        ("vkCmdSetScissor", v::vkCmdSetScissor as usize),
+        ("vkCmdBindVertexBuffers", v::vkCmdBindVertexBuffers as usize),
+        ("vkCmdBindIndexBuffer", v::vkCmdBindIndexBuffer as usize),
+        ("vkCmdBindDescriptorSets", v::vkCmdBindDescriptorSets as usize),
+        ("vkCmdPushConstants", v::vkCmdPushConstants as usize),
+        ("vkCmdClearColorImage", v::vkCmdClearColorImage as usize),
     ] { r.add_host(n, a); }
 }

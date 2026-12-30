@@ -65,6 +65,8 @@ pub struct FramebufferHost {
     pub video_decode_hook: Option<fn(&str) -> Option<(u32, u32, Vec<u8>)>>,
     /// Optional multi-frame video decode hook (path) -> (width, height, [rgba per frame]).
     pub video_frames_hook: Option<fn(&str) -> Option<(u32, u32, Vec<Vec<u8>>)>>,
+    /// Optional real-GPU readback hook: last glReadPixels (x, y, w, h, RGBA bytes) from gles_real.
+    pub gpu_readback_hook: Option<fn() -> Option<(i32, i32, i32, i32, Vec<u8>)>>,
     /// Optional Binder bridge hook (service, code, parcel bytes) -> reply parcel bytes (other OS process).
     pub binder_hook: Option<fn(&str, i32, &[u8]) -> Option<Vec<u8>>>,
     /// Optional MediaExtractor sample-lister hook (path) -> (pts_ms, keyframe, payload) list.
@@ -127,6 +129,7 @@ impl FramebufferHost {
             media_decode_hook: None,
             video_decode_hook: None,
             video_frames_hook: None,
+            gpu_readback_hook: None,
             binder_hook: None,
             extract_hook: None,
             binder_batch_hook: None,

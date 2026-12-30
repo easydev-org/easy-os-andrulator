@@ -30,6 +30,7 @@ type c_uint = u32;
 
 struct Api {
     vp8_dx: unsafe extern "C" fn() -> *mut c_void,
+    vp9_dx: Option<unsafe extern "C" fn() -> *mut c_void>,
     dec_init_ver: unsafe extern "C" fn(*mut u8, *mut c_void, *const c_void, u32, c_int) -> c_int,
     decode: unsafe extern "C" fn(*mut u8, *const u8, u32, *const c_void, i64) -> c_int,
     get_frame: unsafe extern "C" fn(*mut u8, *mut *mut c_void) -> *mut VpxImage,
@@ -59,7 +60,8 @@ pub fn init() -> bool {
                 sym::<unsafe extern "C" fn(*mut u8, *const u8, u32, *const c_void, i64) -> c_int>(lib, b"vpx_codec_decode\0"),
                 sym::<unsafe extern "C" fn(*mut u8, *mut *mut c_void) -> *mut VpxImage>(lib, b"vpx_codec_get_frame\0"),
             ) else { return; };
-            API = Some(Api { vp8_dx, dec_init_ver, decode, get_frame });
+            let vp9_dx = sym::<unsafe extern "C" fn() -> *mut c_void>(lib, b"vpx_codec_vp9_dx\0");
+            API = Some(Api { vp8_dx, vp9_dx, dec_init_ver, decode, get_frame });
             if std::env::var("ANDR_MEDIA_TRACE").is_ok() { eprintln!("[videodecode] libvpx loaded"); }
         });
         API.is_some()
@@ -88,7 +90,7 @@ pub fn decode_video_frames(path: &str) -> Option<(u32, u32, Vec<Vec<u8>>)> {
         let first = data[off];
         let hevc = (first & 0x80) == 0 && ((first >> 1) & 0x3f) >= 32 && ((first >> 1) & 0x3f) <= 40;
         let id = if hevc { 173 } else { 27 };
-        if let Some((w, h, rgba)) = unsafe { decode_avc(id, &data) } { return Some((w, h, vec![rgba])); }
+        if let Some((w, h, frames)) = unsafe { decode_avc_frames(id, &data) } { return Some((w, h, frames)); }
     }
     let frames: Vec<(i64, bool, Vec<u8>)> = if data.len() >= 4 && &data[0..4] == b"DKIF" {
         ivf_frames(&data)?
@@ -96,10 +98,12 @@ pub fn decode_video_frames(path: &str) -> Option<(u32, u32, Vec<Vec<u8>>)> {
         webm_frames(&data)?
     } else { return None; };
     if frames.is_empty() { return None; }
+    // VP9 in IVF: bytes 8..12 == "VP90" (VP8 is "VP80").  Pick the matching decoder interface.
+    let is_vp9 = data.len() >= 12 && &data[8..12] == b"VP90";
     unsafe {
         let api = API.as_ref()?;
-        let mut ctx = vec![0u8; 8 << 20];
-        let iface = (api.vp8_dx)();
+        let mut ctx = vec![0u8; 16 << 20];
+        let iface = if is_vp9 { match api.vp9_dx { Some(f) => f(), None => return None } } else { (api.vp8_dx)() };
         let ie = (api.dec_init_ver)(ctx.as_mut_ptr(), iface, std::ptr::null(), 0, 12);
         if std::env::var("ANDR_MEDIA_TRACE").is_ok() { eprintln!("[videodecode] dec_init -> {} iface={:?}", ie, iface); }
         if ie != 0 { return None; }
@@ -344,9 +348,14 @@ pub fn init_h264() -> bool {
     }
 }
 
-/// Decode the first H.264 (AV_CODEC_ID_H264=27) or H.265/HEVC (AV_CODEC_ID_HEVC=173) Annex-B
-/// frame from `data` and return (width, height, rgba).
+/// Decode the first H.264/H.265 frame (back-compat wrapper).
 unsafe fn decode_avc(codec_id: c_int, data: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    decode_avc_frames(codec_id, data).and_then(|(w, h, f)| f.into_iter().next().map(|r| (w, h, r)))
+}
+
+/// Decode ALL H.264 (AV_CODEC_ID_H264=27) or H.265/HEVC (AV_CODEC_ID_HEVC=173) Annex-B frames
+/// from `data` (split into access units) and return (width, height, [rgba per frame]).
+unsafe fn decode_avc_frames(codec_id: c_int, data: &[u8]) -> Option<(u32, u32, Vec<Vec<u8>>)> {
     let api = AVAPI.as_ref()?;
     let trace = std::env::var("ANDR_MEDIA_TRACE").is_ok();
     let codec = (api.find_decoder)(codec_id);
@@ -366,7 +375,8 @@ unsafe fn decode_avc(codec_id: c_int, data: &[u8]) -> Option<(u32, u32, Vec<u8>)
     // Split the Annex-B stream into access units (one VCL NAL per frame) and feed them one by
     // one, collecting the first decoded frame.
     let aus = split_annexb_aus(codec_id, data);
-    let mut out: Option<(u32, u32, Vec<u8>)> = None;
+    let mut out_frames: Vec<Vec<u8>> = Vec::new();
+    let mut out_w = 0u32; let mut out_h = 0u32;
     for (ai, au) in aus.iter().enumerate() {
         let (pdata, psize) = (au.as_ptr(), au.len() as i32);
         *(pkt as *mut *const u8).add(3) = pdata;
@@ -402,15 +412,44 @@ unsafe fn decode_avc(codec_id: c_int, data: &[u8]) -> Option<(u32, u32, Vec<u8>)
                     rgba[o] = rr; rgba[o + 1] = gg; rgba[o + 2] = bb; rgba[o + 3] = 255;
                 }
             }
-            if out.is_none() { out = Some((w as u32, h as u32, rgba)); }
+            out_w = w as u32; out_h = h as u32;
+            out_frames.push(rgba);
             (api.frame_unref)(fr);
-            if out.is_some() { break; }
         }
-        if out.is_some() { break; }
+    }
+    // flush the decoder (send a NULL packet) to drain any delayed frames
+    (api.send_packet)(ctx, std::ptr::null_mut());
+    loop {
+        let gr = (api.receive_frame)(ctx, fr);
+        if gr < 0 { break; }
+        let w = *(fr as *const i32).add(26) as usize;
+        let h = *(fr as *const i32).add(27) as usize;
+        let fmt = *(fr as *const i32).add(29);
+        if w == 0 || h == 0 || fmt != 0 { (api.frame_unref)(fr); continue; }
+        let planes = fr as *const *const u8;
+        let lines = fr.add(64) as *const i32;
+        let (py, pu, pv) = (*planes, *planes.add(1), *planes.add(2));
+        let (ly, lu, lv) = (*lines, *lines.add(1), *lines.add(2));
+        if py.is_null() || pu.is_null() || pv.is_null() { (api.frame_unref)(fr); continue; }
+        let cw = w / 2; let ch = h / 2;
+        let mut rgba = vec![0u8; w * h * 4];
+        for y in 0..h { for x in 0..w {
+            let yy = *py.add(y * ly as usize + x) as f32;
+            let u = *pu.add((y / 2).min(ch - 1) * lu as usize + (x / 2).min(cw - 1)) as f32 - 128.0;
+            let v = *pv.add((y / 2).min(ch - 1) * lv as usize + (x / 2).min(cw - 1)) as f32 - 128.0;
+            let o = (y * w + x) * 4;
+            rgba[o] = (yy + 1.402 * v).clamp(0.0, 255.0) as u8;
+            rgba[o + 1] = (yy - 0.344136 * u - 0.714136 * v).clamp(0.0, 255.0) as u8;
+            rgba[o + 2] = (yy + 1.772 * u).clamp(0.0, 255.0) as u8;
+            rgba[o + 3] = 255;
+        } }
+        out_w = w as u32; out_h = h as u32;
+        out_frames.push(rgba);
+        (api.frame_unref)(fr);
     }
     (api.pkt_unref)(pkt);
     (api.free_ctx)(&mut ctx);
-    out
+    if out_frames.is_empty() { None } else { Some((out_w, out_h, out_frames)) }
 }
 
 /// Split an Annex-B elementary stream into access units: a new AU starts at each VCL NAL

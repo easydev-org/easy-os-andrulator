@@ -527,7 +527,27 @@ pub unsafe extern "C" fn glGetError() -> u32 { match api() { Some(api_) => (api_
 pub unsafe extern "C" fn glClearColor(r: f32, g: f32, b: f32, a: f32) { if let Some(api_) = api() { (api_.glClearColor)(r, g, b, a); } }
 pub unsafe extern "C" fn glClear(mask: u32) { if let Some(api_) = api() { (api_.glClear)(mask); } }
 pub unsafe extern "C" fn glViewport(x: i32, y: i32, w: i32, h: i32) { if let Some(api_) = api() { (api_.glViewport)(x, y, w, h); } }
-pub unsafe extern "C" fn glReadPixels(x: i32, y: i32, w: i32, h: i32, fmt: u32, ty: u32, data: *mut u8) { if let Some(api_) = api() { (api_.glReadPixels)(x, y, w, h, fmt, ty, data); } }
+static mut LAST_READBACK: Option<(i32, i32, i32, i32, Vec<u8>)> = None;
+/// Copy of the most recent glReadPixels result (x, y, w, h, RGBA bytes) made by app code.
+pub fn take_readback() -> Option<(i32, i32, i32, i32, Vec<u8>)> { unsafe { let p = &raw mut LAST_READBACK; (&mut *p).take() } }
+pub unsafe extern "C" fn glReadPixels(x: i32, y: i32, w: i32, h: i32, fmt: u32, ty: u32, data: *mut u8) {
+    if let Some(api_) = api() {
+        (api_.glReadPixels)(x, y, w, h, fmt, ty, data);
+        if !data.is_null() && w > 0 && h > 0 && (fmt == 0x1908 || fmt == 0x1907) {
+            let bpp = if fmt == 0x1908 { 4 } else { 3 };
+            let n = (w as usize) * (h as usize) * bpp;
+            let mut v = vec![0u8; n];
+            core::ptr::copy_nonoverlapping(data, v.as_mut_ptr(), n);
+            if bpp == 3 { // expand RGB -> RGBA
+                let mut v4 = vec![0u8; (w as usize) * (h as usize) * 4];
+                for i in 0..(w as usize) * (h as usize) { v4[i*4] = v[i*3]; v4[i*4+1] = v[i*3+1]; v4[i*4+2] = v[i*3+2]; v4[i*4+3] = 255; }
+                v = v4;
+            }
+            let p = &raw mut LAST_READBACK;
+            *p = Some((x, y, w, h, v));
+        }
+    }
+}
 pub unsafe extern "C" fn glCreateShader(ty: u32) -> u32 { match api() { Some(api_) => (api_.glCreateShader)(ty), None => 0 } }
 pub unsafe extern "C" fn glShaderSource(sh: u32, count: i32, strings: *const *const c_char, lengths: *const i32) { if let Some(api_) = api() { (api_.glShaderSource)(sh, count, strings, lengths); } }
 pub unsafe extern "C" fn glCompileShader(sh: u32) { if let Some(api_) = api() { (api_.glCompileShader)(sh); } }

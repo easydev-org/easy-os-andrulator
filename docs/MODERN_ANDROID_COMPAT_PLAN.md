@@ -224,10 +224,16 @@ A6 EGL/GLES 真实 GPU：`tests/modern_android/gles_real/run.sh` → **`A6_GLES_
 64×64 pbuffer + OpenGL ES 3.x context（本机 NVIDIA A800，`GL_RENDERER="NVIDIA A800-SXM4-80GB/PCIe/SSE2"`、`GL_VERSION="OpenGL ES 3.2 NVIDIA 580.126.09"`），
 把 EGL/GLES 入口转发到真实驱动：清屏红 `glReadPixels`→`[255,0,0,255]`、真实 GLSL 着色器（attribute + u_color）画三角→(77,51,128)、深度测试（远红 z=0.9 / 近蓝 z=0.1）中心为蓝。
 `real_probe` 覆盖 eglGetDisplay/eglInitialize/glGetString/glClear/glReadPixels/glCreateShader/glCompileShader/glLinkProgram/glUseProgram/glBindAttribLocation/glGetUniformLocation/glUniform3f/4f/glVertexAttribPointer/glDrawArrays/glEnable/glDepthFunc/glDepthMask。
-软件层（`gles/run.sh`，7 探针）仍作为无 GPU 环境 fallback。
+软件层（`gles/run.sh`，10 探针）仍作为无 GPU 环境 fallback。
+**P1 真实 GPU 回读接入渲染管线**：`gles_real::glReadPixels` 记录最后一次应用回读（RGBA 快照），`take_readback()` 经
+`FramebufferHost::gpu_readback_hook` 在 apkrun 结束时折入 `pixels/fb_hash/lit_pixels`（`ANDR_GL_REAL=1` 时启用）；
+`tests/modern_android/gles_real/run_readback.sh`（`ANDR_GL_READBACK_TEST=1`）清屏 (0.2,0.4,0.6,1) 读 64×64 →
+`gpu_readback 64x64 at (0,0) lit=4096 px0=(51,102,153)` → **`A6_GLES_READBACK_PASS`**。
 A6 Vulkan（P1）：`tests/modern_android/vulkan/run.sh` → **`A6_VULKAN_PASS`**：`crates/apkrun/src/vulkan_probe.rs`（`ANDR_VULKAN_PROBE=1`）dlopen `libvulkan.so.1`，
 `vkCreateInstance→vkEnumeratePhysicalDevices（5 设备）→vkCreateDevice+queue→host-visible VkBuffer→vkCmdCopyBuffer→vkWaitForFences→map 读回`，
 `VULKAN_PROBE ok gpu="NVIDIA A800-SXM4-80GB" devices=5 queue_family=0 copy=ok data=deadbeef...`。
+A6 Vulkan APK 符号（P2）：`andrebionic::vulkan_min` dlopen `libvulkan.so.1` 并把 80 余个 Vulkan 1.0 入口（`vkCreateInstance/vkEnumeratePhysicalDevices/vkCreateDevice/vkGetDeviceQueue/vkQueueSubmit/vkAllocateMemory/vkMapMemory/vkCmdCopyBuffer/...` + `vkGetInstanceProcAddr/vkGetDeviceProcAddr` 自解析）注册进 andrelf resolver；
+`tests/modern_android/vulkan/run_so.sh` 用真实导入 Vulkan 符号的 .so 枚举宿主 GPU（vendor 0x10de NVIDIA）→ `VK_SO_PROBE=0` → **`A6_VULKAN_SYMS_PASS`**。
 A6 EGL/GLES 软件层：`tests/modern_android/gles/run.sh` → **`A6_GLES_PASS`**（真实导入 EGL 1.4/GLES 符号的 .so 在 `andrebionic::gles_impl` 下 `unresolved=[]`，eglGetDisplay/Initialize/ChooseConfig/CreateContext/MakeCurrent + glGetString/glCreateShader/glCreateProgram 全通；`glClearColor`/`glClear`/`glViewport`/`glReadPixels`（带 x/y 偏移）接 256x256 软件帧缓冲；**软件光栅化**：`glVertexAttribPointer`/`glEnableVertexAttribArray` 记录位置属性、`glUniform4f` 颜色、`glDrawArrays(GL_TRIANGLES)` 用边函数填充三角形到帧缓冲；`egl_probe.c` 的 `gles_draw_probe` 清黑后画红色三角形，`glReadPixels` 验证中心像素 `[255,0,0,255]`、角落保持黑色（`GLES_DRAW_PROBE=0`）。
 **纹理采样 + 深度测试 + 混合**：`glTexImage2D/glBindTexture/glActiveTexture` 建 2×2 RGBA 纹理，属性 2（UV）插值最近邻采样 × uniform 颜色（`gles_tex_probe`：四象限分别红/绿/蓝/白，`GLES_TEX_PROBE=0`）；
 `glDepthFunc/glDepthMask/glClear(DEPTH)` + z 插值深度测试（`gles_depth_probe`：远红近蓝，DEPTH_LESS 下近蓝胜出、角落保持红，`GLES_DEPTH_PROBE=0`）；
@@ -288,6 +294,8 @@ MediaPlayer 状态机 + **真实解码**：`crates/apkrun/src/mediadecode.rs` �
 Annex-B 流按 access unit 切分（H.264 按 VCL nal_unit_type 1..5，HEVC 按 nal_unit_type 0..31 且 `first_slice_segment_in_pic_flag`）逐 AU 送 `send_packet`；
 `decode_video` 据首个 NAL 头区分 H.264（nal_ref_idc/type）与 HEVC（VPS/SPS/PPS 类型 32..40）。`tests/modern_android/a10_media/run_h265.sh` 用 libx265 编码 64×64 纯色流，解码输出
 `VIDEO_DECODE w=64 h=64 mean_r=199 mean_g=30 mean_b=39` → **`A10_H265_DECODE_PASS`**。
+**VP9（IVF）**：`videodecode` 按 IVF fourcc 选择 `vpx_codec_vp9_dx`；`run_vp9.sh` 用 libvpx VP9 编码 3 帧不同颜色（64×64，含 flush 取帧）→ `VIDEO_FRAMES n=3 means=199,30,39 18,242,18 255,161,132` → **`A10_VP9_DECODE_PASS`**。
+**H.264/H.265 多帧**：`decode_avc_frames` 逐 AU 喂码并 drain/flush，`run_h264.sh` 断言 `VIDEO_FRAMES n=10 means=199,30,39 18,242,18 255,161,132 ...`。
 **MediaExtractor**：`nativeSamplePts/Keys/Payloads` → `Host::media_extract_samples` → `videodecode::extract_samples`（IVF/WebM），
 `advance/readSampleData/getSampleTime/getSampleFlags/getSampleSize`；`run_codec.sh` 断言 `MediaExtractor count=1 mime=video/x-vnd.on2.vp8 samples=2 keys=1 total=101 lastPts=1 ok=true`。
 **MediaCodec Java API 面（多帧流式）**：`tests/phase0/framework/AndroidMedia.kt` 新增 `MediaFormat`/`MediaCodec`/`MediaCodecInfo`/`MediaExtractor`（`createDecoderByType`/`configure(format with dataSourcePath)`/`start` 解码全部帧入队/`dequeueOutputBuffer` 先 `INFO_OUTPUT_FORMAT_CHANGED` 再逐帧 `0`、最后一帧带 `BUFFER_FLAG_END_OF_STREAM`/`getOutputBuffer(i)` 返回第 i 帧 RGBA 或 PCM16/`getOutputFlags(i)`/`probeFrameCount()/probeFrame(i)`）；

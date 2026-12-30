@@ -43,10 +43,12 @@ int main(int argc, char **argv) {
     *(int*)((char*)fr + 104) = w; *(int*)((char*)fr + 108) = h; *(int*)((char*)fr + 116) = pix;
     if (frame_get_buffer(fr, 32) < 0) { fprintf(stderr, "get_buffer failed\n"); return 1; }
     void **planes = (void**)((char*)fr + 0); int *ls = (int*)((char*)fr + 64);
-    memset(planes[0], 82, ls[0]*h); memset(planes[1], 104, ls[1]*(h/2)); memset(planes[2], 212, ls[2]*(h/2));
+    static const int cols[3][3] = {{82,104,212},{150,54,34},{200,90,200}};
     void *pkt = pkt_alloc();
     FILE *f = fopen(argv[1], "wb"); int n = 0;
     for (int i = 0; i < 12; i++) {
+        int ci = i < 3 ? i : 2;
+        memset(planes[0], cols[ci][0], ls[0]*h); memset(planes[1], cols[ci][1], ls[1]*(h/2)); memset(planes[2], cols[ci][2], ls[2]*(h/2));
         *(int64_t*)((char*)fr + 136) = i;
         int r = send_frame(ctx, i < 10 ? (void*)fr : NULL);
         if (r < 0) break;
@@ -64,5 +66,5 @@ cc -O1 -o "$OUT/enc264" "$OUT/enc264.c" -ldl
 LD_LIBRARY_PATH="$AVDIR" "$OUT/enc264" "$OUT/probe.h264" "$AVDIR" 2>&1 | tail -1
 LOG="${TMPDIR:-/tmp}/a10_h264.log"
 ANDR_VIDEO_PROBE="$OUT/probe.h264" timeout 60 "$ROOT/target/release/apkrun" "$ROOT/tests/phase0/out/boot.dex" "$ROOT/tests/phase0/out/boot.dex" > "$LOG" 2>&1 || true
-grep -a '^VIDEO_DECODE' "$LOG" | head -1
-if grep -aq '^VIDEO_DECODE w=64 h=64 mean_r=199 mean_g=30 mean_b=39 ' "$LOG"; then echo "A10_H264_DECODE_PASS"; else echo "A10_H264_DECODE_FAIL"; tail -8 "$LOG"; exit 1; fi
+grep -a '^VIDEO_DECODE\|^VIDEO_FRAMES' "$LOG" | head -2
+if grep -aq '^VIDEO_DECODE w=64 h=64 mean_r=199 mean_g=30 mean_b=39 ' "$LOG" && grep -aq '^VIDEO_FRAMES n=10 means=199,30,39 18,242,18 255,161,132 255,161,132' "$LOG"; then echo "A10_H264_DECODE_PASS"; else echo "A10_H264_DECODE_FAIL"; tail -8 "$LOG"; exit 1; fi

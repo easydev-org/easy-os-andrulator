@@ -700,6 +700,40 @@ fn main() {
             std::process::exit(run_binder_child(&args[1], &args[2], &bnd));
         }
     }
+    if std::env::var("ANDR_GL_READBACK_TEST").is_ok() {
+        // P1 self-test: real GPU clear + glReadPixels through andrebionic::gles_real, then fold the
+        // readback into a FramebufferHost exactly like the normal host path does.
+        use andrebionic::gles_real as gr;
+        if !gr::init() { println!("GL_READBACK_TEST fail no_egl"); std::process::exit(1); }
+        unsafe {
+            gr::glViewport(0, 0, 64, 64);
+            gr::glClearColor(0.2, 0.4, 0.6, 1.0);
+            gr::glClear(0x4000);
+            gr::glFinish();
+            let mut px = [0u8; 64 * 64 * 4];
+            gr::glReadPixels(0, 0, 64, 64, 0x1908, 0x1401, px.as_mut_ptr());
+        }
+        let mut host = FramebufferHost::new();
+        host.w = 64; host.h = 64; host.pixels = vec![0u32; 64 * 64];
+        host.gpu_readback_hook = Some(gr::take_readback);
+        if let Some((rx, ry, rw, rh, rgba)) = host.gpu_readback_hook.and_then(|h| h()) {
+            let mut lit = 0usize;
+            for row in 0..rh as usize { for col in 0..rw as usize {
+                let o = (row * rw as usize + col) * 4;
+                let argb = ((rgba[o+3] as u32) << 24) | ((rgba[o] as u32) << 16) | ((rgba[o+1] as u32) << 8) | rgba[o+2] as u32;
+                if rgba[o+3] != 0 { lit += 1; }
+                let (dx, dy) = (rx as usize + col, ry as usize + row);
+                if dx < host.w && dy < host.h { host.pixels[dy * host.w + dx] = argb; }
+            }}
+            host.rendered = lit > 0;
+            let p0 = host.pixels[0];
+            println!("gpu_readback {}x{} at ({},{}) lit={} px0=({},{},{}) fb_hash={:016x}", rw, rh, rx, ry, lit, (p0>>16)&255, (p0>>8)&255, p0&255, fb_hash(&host));
+            if lit == 64 * 64 && fb_lit(&host) == 64 * 64 && ((p0>>16)&255) >= 48 && ((p0>>16)&255) <= 56 && ((p0>>8)&255) >= 99 && ((p0>>8)&255) <= 105 && (p0&255) >= 150 && (p0&255) <= 156 {
+                println!("GL_READBACK_TEST pass"); std::process::exit(0);
+            }
+        }
+        println!("GL_READBACK_TEST fail"); std::process::exit(1);
+    }
     if std::env::var("ANDR_VULKAN_PROBE").is_ok() {
         match vulkan_probe::run() {
             Ok(msg) => { println!("VULKAN_PROBE ok {}", msg); std::process::exit(0); }
@@ -709,11 +743,19 @@ fn main() {
     if let Ok(vp) = std::env::var("ANDR_VIDEO_PROBE") {
         if !vp.is_empty() {
             videodecode::init();
-            match videodecode::decode_video(&vp) {
-                Some((w, h, rgba)) => {
-                    let (mut r, mut g, mut b, mut n) = (0u64, 0u64, 0u64, 0u64);
-                    for px in rgba.chunks(4) { r += px[0] as u64; g += px[1] as u64; b += px[2] as u64; n += 1; }
-                    println!("VIDEO_DECODE w={} h={} mean_r={} mean_g={} mean_b={} bytes={}", w, h, r / n.max(1), g / n.max(1), b / n.max(1), rgba.len());
+            match videodecode::decode_video_frames(&vp) {
+                Some((w, h, frames)) => {
+                    // First frame line (back-compat) + per-frame summary line for multi-frame clips.
+                    let mut means: Vec<String> = Vec::new();
+                    for rgba in frames.iter() {
+                        let (mut r, mut g, mut b, mut n) = (0u64, 0u64, 0u64, 0u64);
+                        for px in rgba.chunks(4) { r += px[0] as u64; g += px[1] as u64; b += px[2] as u64; n += 1; }
+                        means.push(format!("{},{},{}", r / n.max(1), g / n.max(1), b / n.max(1)));
+                        if means.len() == 1 {
+                            println!("VIDEO_DECODE w={} h={} mean_r={} mean_g={} mean_b={} bytes={}", w, h, r / n.max(1), g / n.max(1), b / n.max(1), rgba.len());
+                        }
+                    }
+                    println!("VIDEO_FRAMES n={} means={}", frames.len(), means.join(" "));
                     std::process::exit(0);
                 }
                 None => { println!("VIDEO_DECODE_FAILED"); std::process::exit(1); }
@@ -957,6 +999,7 @@ fn main() {
     }
     if mediadecode::init() { host.media_decode_hook = Some(mediadecode::decode_audio); }
     if videodecode::init() { host.video_decode_hook = Some(videodecode::decode_video); host.video_frames_hook = Some(videodecode::decode_video_frames); host.extract_hook = Some(videodecode::extract_samples); }
+    if std::env::var("ANDR_GL_REAL").is_ok() { host.gpu_readback_hook = Some(andrebionic::gles_real::take_readback); }
     {
         let data_root = std::env::var("ANDR_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from("/tmp/andr_data"));
         let fs = hostfs::HostFsSqlite::new(data_root);
@@ -1117,6 +1160,26 @@ fn main() {
         Ok(()) => {
             println!("label={:?}", label);
             for l in &host.logs { println!("log {}", l); }
+            // P1: real-GPU readback from andrebionic::gles_real (last glReadPixels by app code) is
+            // folded into the host framebuffer when the software rasteriser drew nothing.
+            if let Some(rb) = host.gpu_readback_hook.and_then(|h| h()) {
+                let (rx, ry, rw, rh, rgba) = rb;
+                if rw > 0 && rh > 0 && rgba.len() >= (rw as usize) * (rh as usize) * 4 {
+                    let mut lit = 0usize;
+                    for row in 0..rh as usize {
+                        for col in 0..rw as usize {
+                            let o = (row * rw as usize + col) * 4;
+                            let (r, g, b, a) = (rgba[o] as u32, rgba[o + 1] as u32, rgba[o + 2] as u32, rgba[o + 3] as u32);
+                            let argb = (a << 24) | (r << 16) | (g << 8) | b;
+                            if argb != 0 && a != 0 { lit += 1; }
+                            let (dx, dy) = (rx as usize + col, ry as usize + row);
+                            if dx < host.w && dy < host.h { host.pixels[dy * host.w + dx] = argb; }
+                        }
+                    }
+                    if lit > 0 { host.rendered = true; }
+                    println!("gpu_readback {}x{} at ({},{}) lit={}", rw, rh, rx, ry, lit);
+                }
+            }
             println!("view {}x{} rendered={} lit_pixels={} fb_hash={:016x}", host.view_w, host.view_h, host.rendered, fb_lit(&host), fb_hash(&host));
             for t in host.snapshot_texts() { println!("SNAP_TEXT {:?}", t); }
             if host.text_log { for l in &host.drawn_text { println!("{}", l); } }
