@@ -450,7 +450,7 @@ pub fn register(r: &mut Resolver) {
     r.add_host("exit", bionic_exit as usize);
     r.add_host("getrusage", host_ndk::getrusage as usize);
     r.add_host("malloc_usable_size", host_ndk::malloc_usable_size as usize);
-    r.add_host("pthread_detach", host_ndk::pthread_detach as usize);
+    r.add_host("pthread_detach", bionic_pthread_detach as usize);
     r.add_host("pthread_getattr_np", host_ndk::pthread_getattr_np as usize);
     r.add_host("pthread_getschedparam", host_ndk::pthread_getschedparam as usize);
     r.add_host("pthread_setname_np", bionic_pthread_setname_np as usize);
@@ -683,6 +683,17 @@ type AtexitFn = extern "C" fn(*mut u8);
     while i < b.len() {
         if b[i] == b'%' && i + 1 < b.len() {
             let c = b[i + 1];
+            // `%.*s` (precision from varargs, then the string) is used by Flutter's logging.
+            if c == b'.' && i + 3 < b.len() && b[i + 2] == b'*' && b[i + 3] == b's' {
+                if ai + 1 < args.len() {
+                    let prec = args[ai] as i32; let p = args[ai + 1] as *const i8; ai += 2;
+                    if p.is_null() { out.push_str("(null)"); } else {
+                        let full = unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned();
+                        if prec >= 0 && (prec as usize) < full.len() { out.push_str(&full[..prec as usize]); } else { out.push_str(&full); }
+                    }
+                }
+                i += 4; continue;
+            }
             match c as char {
                 's' => {
                     if ai < args.len() { let p = args[ai] as *const i8; ai += 1;
@@ -828,6 +839,13 @@ thread_local! { static SELF_TID: usize = NEXT_TID.fetch_add(1, Ordering::Relaxed
     0
 }
 #[no_mangle] pub extern "C" fn bionic_pthread_self() -> usize { SELF_TID.with(|t| *t) }
+/// bionic `pthread_detach(pthread_t)`: `pthread_create` hands out our synthetic TID, so the host
+/// glibc `pthread_detach` would dereference a bogus thread pointer.  Dropping the stored
+/// `JoinHandle` detaches the Rust thread (its resources are reclaimed on exit).
+#[no_mangle] pub extern "C" fn bionic_pthread_detach(thread: usize) -> i32 {
+    if let Some(jh) = joins().lock().unwrap().remove(&thread) { drop(jh); }
+    0
+}
 
 /// bionic `pthread_mutex_t` / `pthread_rwlock_t` / `pthread_cond_t` live in caller-provided
 /// memory (40 bytes on x86_64).  We use the first 4 bytes as a word-sized futex-style lock

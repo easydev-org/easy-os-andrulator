@@ -1686,6 +1686,14 @@ impl<'h> Vm<'h> {
         }
     }
 
+    /// Register an alternative field name that maps onto an existing field slot (used when a
+    /// DEX/Java class reads a field by a name our builtin class stores under a different name).
+    pub fn reg_field_alias(&mut self, class: &str, alias: &str, target: &str) {
+        if let Some(c) = self.classes.get_mut(class) {
+            c.field_aliases.insert(String::from(alias), String::from(target));
+        }
+    }
+
     pub fn reg_inst_field(&mut self, class: &str, name: &str, typ: &str) {
         if !self.classes.contains_key(class) {
             self.reg_class(class, Some("Ljava/lang/Object;"), &[], 0);

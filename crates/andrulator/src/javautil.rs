@@ -1989,6 +1989,9 @@ fn native_arrays_copy_range_i(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError>
     vm.reg_class("Ljava/io/ByteArrayOutputStream;", Some("Ljava/io/OutputStream;"), &[], ACC_PUBLIC);
     vm.reg_inst_field("Ljava/io/ByteArrayOutputStream;", "size", "I");
     vm.reg_inst_field("Ljava/io/ByteArrayOutputStream;", "data", "[B");
+    // Java's ByteArrayOutputStream exposes `protected byte[] buf` and `protected int count`.
+    vm.reg_field_alias("Ljava/io/ByteArrayOutputStream;", "buf", "data");
+    vm.reg_field_alias("Ljava/io/ByteArrayOutputStream;", "count", "size");
     vm.reg_method("Ljava/io/ByteArrayOutputStream;", "<init>", "()V", ACC_PUBLIC, native_baos_init);
     vm.reg_method("Ljava/io/ByteArrayOutputStream;", "<init>", "(I)V", ACC_PUBLIC, native_baos_init);
     vm.reg_method("Ljava/io/ByteArrayOutputStream;", "write", "(I)V", ACC_PUBLIC, native_baos_write);

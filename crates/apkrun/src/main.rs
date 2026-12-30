@@ -474,6 +474,7 @@ fn run_service_child(boot_path: &str, apk_path: &str, svc: &str) -> i32 {
     let (res, logs) = {
         let mut rh = ResHost { inner: &mut host, strings, colors };
         let mut vm = Vm::new(&mut rh, dexs);
+        let _vm_guard = andrulator::jni::install_vm(&mut vm);
         vm.package_name = pkg.to_string();
         child_pid = std::process::id() as i32;
         let r = (|| -> Result<(), andrulator::vm::VmError> {
@@ -570,6 +571,7 @@ fn run_binder_child(boot_path: &str, apk_path: &str, svc: &str) -> i32 {
     {
         let mut rh = ResHost { inner: &mut host, strings, colors };
         let mut vm = Vm::new(&mut rh, dexs);
+        let _vm_guard = andrulator::jni::install_vm(&mut vm);
         vm.package_name = pkg.to_string();
         let r = (|| -> Result<(), andrulator::vm::VmError> {
             vm.ensure_hierarchy(&desc)?;
@@ -1078,6 +1080,7 @@ fn main() {
         }
         let mut rh = ResHost { inner: &mut host, strings, colors };
         let mut vm = Vm::new(&mut rh, dexs);
+        let _vm_guard = andrulator::jni::install_vm(&mut vm);
         vm.package_name = package.clone();
         vm.application_class = application_class.clone();
         vm.activities = activities.clone();
@@ -1418,6 +1421,7 @@ fn run_one_app(boot_path: &str, apk: &Apk, pkg: &str, acts: &[String], registry:
     let (res, lines) = {
         let mut rh = ResHost { inner: &mut host, strings, colors };
         let mut vm = Vm::new(&mut rh, dexs);
+        let _vm_guard = andrulator::jni::install_vm(&mut vm);
         vm.package_name = pkg.to_string();
         vm.activities = acts.to_vec();
         vm.installed_apps = registry.to_vec();

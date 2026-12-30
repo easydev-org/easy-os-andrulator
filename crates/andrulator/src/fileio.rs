@@ -521,6 +521,17 @@ fn alloc_buffer_obj(vm: &mut Vm, class: &str, bytes: Vec<u8>, direct: bool) -> R
     Ok(r)
 }
 
+/// Build a direct ByteBuffer backed by a native address: its `hb` byte array is filled from the
+/// native memory so Java code can read it, and `addr` remembers the native pointer.
+pub fn alloc_direct_buffer_from_native(vm: &mut Vm, addr: u64, cap: usize) -> Result<u32, VmError> {
+    let mut data = alloc::vec![0u8; cap];
+    if addr != 0 && cap > 0 {
+        unsafe { core::ptr::copy_nonoverlapping(addr as *const u8, data.as_mut_ptr(), cap); }
+    }
+    let r = alloc_buffer_obj(vm, "Ljava/nio/ByteBuffer;", data, true)?;
+    vm.set_instance_field(r, "addr", Val::Long(addr as i64))?;
+    Ok(r)
+}
 fn buf_bytes(vm: &Vm, r: u32) -> Vec<u8> {
     match vm.get_instance_field(r, "hb") { Ok(Val::Ref(a)) if a != 0 => byte_array_data(vm, a), _ => Vec::new() }
 }
