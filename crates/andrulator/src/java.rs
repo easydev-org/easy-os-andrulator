@@ -7438,6 +7438,7 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/media/MediaExtractor;", "nativeSamplePayloads", "(Ljava/lang/String;)[[B", native_extract_payloads);
     vm.register_native("Landroid/os/Binder;", "nativeBinderTransactBatch", "(Ljava/lang/String;[I[[B)[[B", native_binder_transact_batch);
     vm.register_native("Landroid/os/Binder;", "nativeBinderTransact", "(Ljava/lang/String;I[B)[B", native_binder_transact);
+    vm.register_native("Landroid/media/MediaCodec;", "nativeDecodeVideoFrames", "(Ljava/lang/String;)[[B", native_media_decode_video_frames);
     vm.register_native("Landroid/media/MediaCodec;", "nativeDecodeVideo", "(Ljava/lang/String;)[B", native_media_decode_video);
     vm.register_native("Landroid/media/MediaCodec;", "nativeDecodeVideoWidth", "(Ljava/lang/String;)I", native_media_decode_video_w);
     vm.register_native("Landroid/media/MediaCodec;", "nativeDecodeVideoHeight", "(Ljava/lang/String;)I", native_media_decode_video_h);
@@ -7919,6 +7920,25 @@ fn native_binder_transact(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
                 for (i, b) in reply.iter().enumerate() { a[i] = Val::Int(*b as i8 as i32); }
             }
             Ok(Val::Ref(arr))
+        }
+        None => Ok(Val::Ref(0)),
+    }
+}
+fn native_media_decode_video_frames(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let path = vm.str_of(r).map(String::from).unwrap_or_default();
+    let path = String::from(path.trim_start_matches("file://"));
+    match vm.host.media_decode_video_frames(&path) {
+        Some((_w, _h, frames)) => {
+            let out = vm.alloc_array("[[B", frames.len(), Val::Ref(0))?;
+            for (i, rgba) in frames.iter().enumerate() {
+                let arr = vm.alloc_array("[B", rgba.len(), Val::Int(0))?;
+                if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data {
+                    for (j, b) in rgba.iter().enumerate() { a[j] = Val::Int(*b as i8 as i32); }
+                }
+                if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(out)?.data { a[i] = Val::Ref(arr); }
+            }
+            Ok(Val::Ref(out))
         }
         None => Ok(Val::Ref(0)),
     }

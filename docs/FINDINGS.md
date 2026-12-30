@@ -2500,3 +2500,19 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
 - GLSL interpreter (A6): statement-level AST interpreter (decl/assign/if/for/while/return/break/
   continue), user functions with parameter binding, `mat4` uniforms (`glUniformMatrix4fv`,
   `u_mvp * vec4`), `for (int i = 0; i < 4; i++)`, comparisons; `gles_func_probe` → `GLES_FUNC_PROBE=0`.
+
+
+## A10 MediaCodec multi-frame streaming path (2026-12-30)
+
+- `videodecode::decode_video_frames(path) -> (w, h, Vec<rgba>)` decodes every frame of a VP8 IVF/WebM
+  clip in one pass (libvpx: decode each frame, drain `vpx_codec_get_frame` until null); H.264/H.265
+  Annex-B streams return their single frame.  `decode_video` is now the first frame of that.
+- Host hooks `media_decode_video_frames` / `video_frames_hook`; JNI `MediaCodec.nativeDecodeVideoFrames(path)`
+  returns `byte[][]`; Kotlin `MediaCodec.decode()` enqueues all frames with per-frame flags
+  (`BUFFER_FLAG_END_OF_STREAM` only on the last), `getOutputBuffer(i)` / `getOutputFlags(i)` are
+  index-based, plus `probeFrameCount()/probeFrame(i)`.
+- `a10_media/run.sh`/`run_codec.sh` now encode a 3-frame IVF with distinct colours
+  (YUV (82,104,212)->(199,30,39), (150,54,34)->(18,242,18), (200,90,200)->(255,161,132));
+  `run_codec.sh` asserts `MediaCodec r1=-2 r2=0 r3=0 r4=0 w=32 h=32 frames=3 means=[199,30,39,
+  18,242,18, 255,161,132] ok=true` and `MediaExtractor ... samples=3 keys=1 total=142 lastPts=2`
+  → `A10_MEDIACODEC_PASS` / `A10_MEDIA_BACKEND_PASS`.

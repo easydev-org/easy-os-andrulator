@@ -86,7 +86,7 @@ class MainActivity : Activity() {
         Log.i("a10", "Decode prepared=" + prepared2 + " pcmSize=" + (pcmDec?.size ?: -1) + " rate=" + mp2.probeDecodedSampleRate() + " ch=" + mp2.probeDecodedChannels() + " durMs=" + mp2.probeDurationMs() + " mismatches=" + mismatches + " ok=" + decodeOk)
         mp2.stop(); mp2.release()
 
-        // ---- A10 MediaCodec Java API on the libvpx VP8 backend ----
+        // ---- A10 MediaCodec Java API on the libvpx VP8 backend (multi-frame stream) ----
         var codecOk = false
         var codecSummary = "skipped"
         val ivf = java.io.File(getFilesDirPath(), "probe.ivf")
@@ -97,18 +97,27 @@ class MainActivity : Activity() {
             codec.configure(fmt, null, null, 0)
             codec.start()
             val info = Any()
-            val r1 = codec.dequeueOutputBuffer(info, 0)
-            val r2 = codec.dequeueOutputBuffer(info, 0)
-            val rgba = codec.getOutputBuffer(0)
-            var mr = 0; var mg = 0; var mb = 0; var n = 0
-            if (rgba != null && rgba.size == 32 * 32 * 4) {
-                for (i in 0 until rgba.size / 4) { mr += rgba[i * 4].toInt() and 0xFF; mg += rgba[i * 4 + 1].toInt() and 0xFF; mb += rgba[i * 4 + 2].toInt() and 0xFF; n++ }
+            val r1 = codec.dequeueOutputBuffer(info, 0)   // INFO_OUTPUT_FORMAT_CHANGED
+            val r2 = codec.dequeueOutputBuffer(info, 0)   // frame 0
+            val r3 = codec.dequeueOutputBuffer(info, 0)   // frame 1
+            val r4 = codec.dequeueOutputBuffer(info, 0)   // frame 2 (EOS)
+            val means = ArrayList<String>()
+            var framesOk = codec.probeFrameCount() == 3 && r1 == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED && r2 == 0 && r3 == 0 && r4 == 0
+            val expR = intArrayOf(199, 18, 255); val expG = intArrayOf(30, 242, 161); val expB = intArrayOf(39, 18, 132)
+            for (fi in 0 until codec.probeFrameCount()) {
+                val rgba = codec.getOutputBuffer(fi)
+                var mr = 0; var mg = 0; var mb = 0; var n = 0
+                if (rgba != null && rgba.size == 32 * 32 * 4) {
+                    for (i in 0 until rgba.size / 4) { mr += rgba[i * 4].toInt() and 0xFF; mg += rgba[i * 4 + 1].toInt() and 0xFF; mb += rgba[i * 4 + 2].toInt() and 0xFF; n++ }
+                }
+                val mR = if (n > 0) mr / n else -1; val mG = if (n > 0) mg / n else -1; val mB = if (n > 0) mb / n else -1
+                means.add(mR.toString() + "," + mG + "," + mB)
+                if (!(mR in expR[fi] - 3..expR[fi] + 3 && mG in expG[fi] - 3..expG[fi] + 3 && mB in expB[fi] - 3..expB[fi] + 3)) framesOk = false
+                val flag = codec.getOutputFlags(fi)
+                if (fi == codec.probeFrameCount() - 1) { if (flag != MediaCodec.BUFFER_FLAG_END_OF_STREAM) framesOk = false } else if (flag != 0) framesOk = false
             }
-            val meanR = if (n > 0) mr / n else -1
-            val meanG = if (n > 0) mg / n else -1
-            val meanB = if (n > 0) mb / n else -1
-            codecOk = r1 == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED && r2 == 0 && codec.probeWidth() == 32 && codec.probeHeight() == 32 && codec.getOutputFlags(0) == MediaCodec.BUFFER_FLAG_END_OF_STREAM && meanR in 195..205 && meanG in 25..35 && meanB in 35..45
-            codecSummary = "r1=" + r1 + " r2=" + r2 + " w=" + codec.probeWidth() + " h=" + codec.probeHeight() + " flags=" + codec.getOutputFlags(0) + " meanRGB=" + meanR + "," + meanG + "," + meanB + " ok=" + codecOk
+            codecOk = framesOk && codec.probeWidth() == 32 && codec.probeHeight() == 32
+            codecSummary = "r1=" + r1 + " r2=" + r2 + " r3=" + r3 + " r4=" + r4 + " w=" + codec.probeWidth() + " h=" + codec.probeHeight() + " frames=" + codec.probeFrameCount() + " means=" + means + " ok=" + codecOk
             codec.release()
         }
         Log.i("a10", "MediaCodec " + codecSummary)
@@ -130,7 +139,7 @@ class MainActivity : Activity() {
                 if (n > 0) { samples++; total += n; if (ex.getSampleFlags() and 1 != 0) keys++; lastPts = ex.getSampleTime() }
                 if (samples == 1) firstKey = (ex.getSampleFlags() and 1) != 0
             }
-            extOk = count == 1 && mime.startsWith("video/") && samples == 2 && keys >= 1 && firstKey && lastPts == 1L && total == 59 + 42
+            extOk = count == 1 && mime.startsWith("video/") && samples == 3 && keys >= 1 && firstKey && lastPts == 2L && total == 142
             extSummary = "count=" + count + " mime=" + mime + " samples=" + samples + " keys=" + keys + " total=" + total + " lastPts=" + lastPts + " ok=" + extOk
             ex.release()
         }

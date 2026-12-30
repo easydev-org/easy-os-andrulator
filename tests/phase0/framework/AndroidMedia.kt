@@ -270,6 +270,7 @@ class MediaCodec {
     external fun nativeDecodeVideo(path: String): ByteArray?
     external fun nativeDecodeVideoWidth(path: String): Int
     external fun nativeDecodeVideoHeight(path: String): Int
+    external fun nativeDecodeVideoFrames(path: String): Array<ByteArray?>?
 
     companion object {
         const val BUFFER_FLAG_KEY_FRAME = 1
@@ -296,7 +297,7 @@ class MediaCodec {
     open fun release() { released = true; started = false }
     open fun reset() { configured = false; started = false; outQueue.clear(); outFlags.clear(); outIndex = 0; decodedRgba = null; decodedPcm = null }
     open fun getInputBuffer(index: Int): Any? = null
-    open fun getOutputBuffer(index: Int): ByteArray? = if (index == 0 && outQueue.isNotEmpty()) outQueue[0] else null
+    open fun getOutputBuffer(index: Int): ByteArray? = if (index >= 0 && index < outQueue.size) outQueue[index] else null
     open fun getOutputFormat(): MediaFormat = format ?: MediaFormat()
     open fun getInputBuffer(index: Int, size: Int): Any? = null
     open fun getOutputBuffer(index: Int, size: Int): ByteArray? = getOutputBuffer(index)
@@ -307,6 +308,18 @@ class MediaCodec {
         val mime = f.getString(MediaFormat.KEY_MIME) ?: ""
         val path = f.dataSourcePath() ?: return
         if (mime.startsWith("video/")) {
+            // Multi-frame path: decode all frames of the clip (VP8/WebP/H.264/H.265) into the output queue.
+            val frames = try { nativeDecodeVideoFrames(path) } catch (e: Throwable) { null }
+            if (frames != null && frames.isNotEmpty()) {
+                width = nativeDecodeVideoWidth(path); height = nativeDecodeVideoHeight(path)
+                for (i in 0 until frames.size) {
+                    val rgba = frames[i] ?: continue
+                    decodedRgba = rgba
+                    outQueue.add(rgba)
+                    outFlags.add(if (i == frames.size - 1) BUFFER_FLAG_END_OF_STREAM else 0)
+                }
+                if (outQueue.isNotEmpty()) return
+            }
             val rgba = nativeDecodeVideo(path) ?: return
             decodedRgba = rgba
             width = nativeDecodeVideoWidth(path); height = nativeDecodeVideoHeight(path)
@@ -328,7 +341,7 @@ class MediaCodec {
     open fun dequeueOutputBuffer(info: Any?, timeoutUs: Long, x: Int): Int = dequeueOutputBuffer(info, timeoutUs)
     open fun releaseOutputBuffer(index: Int, render: Boolean) { }
     open fun getOutputBuffer(index: Int, x: Any?): Any? = getOutputBuffer(index)
-    open fun getOutputFlags(index: Int): Int = if (outIndex - 1 >= 0 && outIndex - 1 < outFlags.size) outFlags[outIndex - 1] else 0
+    open fun getOutputFlags(index: Int): Int = if (index >= 0 && index < outFlags.size) outFlags[index] else 0
     open fun getOutputBufferInfo(index: Int): IntArray = intArrayOf(0, 0, 0, 0)
     open fun getOutputBuffers(): Array<ByteArray?> = outQueue.map { it as ByteArray? }.toTypedArray()
     open fun getOutputFormatChanged(): Boolean = formatReported
@@ -343,6 +356,8 @@ class MediaCodec {
     // ---- probe helpers (not part of the Android API) ----
     fun probeDecodedRgba(): ByteArray? = decodedRgba
     fun probeDecodedPcm(): ByteArray? = decodedPcm
+    fun probeFrameCount(): Int = outQueue.size
+    fun probeFrame(index: Int): ByteArray? = if (index in outQueue.indices) outQueue[index] else null
     fun probeWidth(): Int = width
     fun probeHeight(): Int = height
     fun probeReleased(): Boolean = released

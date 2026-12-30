@@ -21,16 +21,16 @@ vpx.vpx_codec_encode.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int6
 vpx.vpx_codec_get_cx_data.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]; vpx.vpx_codec_get_cx_data.restype = ctypes.c_void_p
 vpx.vpx_img_alloc.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_uint, ctypes.c_uint, ctypes.c_uint]; vpx.vpx_img_alloc.restype = ctypes.c_void_p
 vpx.vpx_img_free.argtypes = [ctypes.c_void_p]
-w = h = 32; Y, U, V = 82, 104, 212; nframes = 2
+w = h = 32; COLOURS = [(82, 104, 212), (150, 54, 34), (200, 90, 200)]
 iface = vpx.vpx_codec_vp8_cx()
 cfg = ctypes.create_string_buffer(4096); assert vpx.vpx_codec_enc_config_default(iface, cfg, 0) == 0
 struct.pack_into("<I", cfg, 12, w); struct.pack_into("<I", cfg, 16, h); struct.pack_into("<I", cfg, 28, 1); struct.pack_into("<I", cfg, 32, 10); struct.pack_into("<I", cfg, 40, 0)
 ctx = ctypes.create_string_buffer(8 << 20); assert vpx.vpx_codec_enc_init_ver(ctx, iface, cfg, 0, 12) == 0
 img = vpx.vpx_img_alloc(None, 0x102, w, h, 1); assert img
 p = struct.unpack_from("<4Q", ctypes.string_at(img, 120), 48)
-ctypes.memset(p[0], Y, w * h); ctypes.memset(p[1], U, (w//2)*(h//2)); ctypes.memset(p[2], V, (w//2)*(h//2))
 frames = []
-for i in range(nframes):
+for i, (Y, U, V) in enumerate(COLOURS):
+    ctypes.memset(p[0], Y, w * h); ctypes.memset(p[1], U, (w//2)*(h//2)); ctypes.memset(p[2], V, (w//2)*(h//2))
     assert vpx.vpx_codec_encode(ctx, img, i, 1, 0, 1) == 0
     it = ctypes.c_void_p(0)
     while True:
@@ -49,4 +49,4 @@ ANDR_NO_NET=1 ANDR_DISPLAY=360x640 ANDR_MAX_FRAMES=25 ANDR_STEP_LIMIT=20000000 \
   ANDR_DATA_DIR="$DATA" ANDR_EXTRA_DEX="$ROOT/tests/phase2/out/stdlib.dex:$ROOT/tests/phase0/out/overlay.dex" \
   timeout 120 "$ROOT/target/release/apkrun" "$ROOT/tests/phase0/out/boot.dex" "$HERE/out/app-unsigned.apk" > "$LOG" 2>&1 || true
 grep -a 'a10:MediaCodec\\|a10:A10' "$LOG" | sed 's/^log a10://' | cut -c1-220
-if grep -aq 'MediaCodec r1=-2 r2=0 w=32 h=32 flags=4 meanRGB=199,30,39 ok=true' "$LOG" && grep -aq 'MediaExtractor count=1 mime=video/x-vnd.on2.vp8 samples=2 keys=1 total=101 lastPts=1 ok=true' "$LOG" && grep -aq 'A10_MEDIA_BACKEND_PASS' "$LOG"; then echo "A10_MEDIACODEC_PASS"; else echo "A10_MEDIACODEC_FAIL"; tail -12 "$LOG"; exit 1; fi
+if grep -aq 'MediaCodec r1=-2 r2=0 r3=0 r4=0 w=32 h=32 frames=3 means=\[199,30,39, 18,242,18, 255,161,132\] ok=true' "$LOG" && grep -aq 'MediaExtractor count=1 mime=video/x-vnd.on2.vp8 samples=3 keys=1 total=142 lastPts=2 ok=true' "$LOG" && grep -aq 'A10_MEDIA_BACKEND_PASS' "$LOG"; then echo "A10_MEDIACODEC_PASS"; else echo "A10_MEDIACODEC_FAIL"; tail -12 "$LOG"; exit 1; fi

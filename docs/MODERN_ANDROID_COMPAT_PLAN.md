@@ -275,7 +275,9 @@ Annex-B 流按 access unit 切分（H.264 按 VCL nal_unit_type 1..5，HEVC 按 
 `VIDEO_DECODE w=64 h=64 mean_r=199 mean_g=30 mean_b=39` → **`A10_H265_DECODE_PASS`**。
 **MediaExtractor**：`nativeSamplePts/Keys/Payloads` → `Host::media_extract_samples` → `videodecode::extract_samples`（IVF/WebM），
 `advance/readSampleData/getSampleTime/getSampleFlags/getSampleSize`；`run_codec.sh` 断言 `MediaExtractor count=1 mime=video/x-vnd.on2.vp8 samples=2 keys=1 total=101 lastPts=1 ok=true`。
-**MediaCodec Java API 面**：`tests/phase0/framework/AndroidMedia.kt` 新增 `MediaFormat`/`MediaCodec`/`MediaCodecInfo`/`MediaExtractor`（`createDecoderByType`/`configure(format with dataSourcePath)`/`start`/`dequeueOutputBuffer` 先 `INFO_OUTPUT_FORMAT_CHANGED` 再 `0`（`BUFFER_FLAG_END_OF_STREAM`）/`getOutputBuffer(0)` 返回 RGBA 或 PCM16）；JNI `MediaCodec.nativeDecodeVideo/Width/Height` → `Host::media_decode_video` → `videodecode.rs`（libvpx）。`tests/modern_android/a10_media/run_codec.sh` → **`A10_MEDIACODEC_PASS`**（`MediaCodec r1=-2 r2=0 w=32 h=32 flags=4 meanRGB=199,30,39 ok=true`）。
+**MediaCodec Java API 面（多帧流式）**：`tests/phase0/framework/AndroidMedia.kt` 新增 `MediaFormat`/`MediaCodec`/`MediaCodecInfo`/`MediaExtractor`（`createDecoderByType`/`configure(format with dataSourcePath)`/`start` 解码全部帧入队/`dequeueOutputBuffer` 先 `INFO_OUTPUT_FORMAT_CHANGED` 再逐帧 `0`、最后一帧带 `BUFFER_FLAG_END_OF_STREAM`/`getOutputBuffer(i)` 返回第 i 帧 RGBA 或 PCM16/`getOutputFlags(i)`/`probeFrameCount()/probeFrame(i)`）；
+JNI `MediaCodec.nativeDecodeVideoFrames/Width/Height` → `Host::media_decode_video_frames` → `videodecode::decode_video_frames`（libvpx 逐帧解码 VP8/IVF/WebM，或 Annex-B H.264/H.265 单帧）。
+`run_codec.sh`/`run.sh` 的 probe.ivf 改为 3 帧不同颜色（YUV (82,104,212)/(150,54,34)/(200,90,200)），`run_codec.sh` → **`A10_MEDIACODEC_PASS`**。
 剩余后续（非独立流）：Flutter/Dart VM 完整渲染、GLSL 数组/采样器实例/struct。
 - **A11 评估（2026-12-30）**：LocalSend 的 `libflutter.so` 已走通 `System.loadLibrary` → `JNI_OnLoad` → `FlutterJNI` 373 个 native 注册 →
   `nativeInit`/`nativeAttach` → `apkrun` 的 `dlopen("libapp.so")` + `dlsym("_kDartVmSnapshotData"/"Instructions"/...)`，

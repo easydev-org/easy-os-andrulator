@@ -68,6 +68,13 @@ pub fn init() -> bool {
 
 /// Decode `path` (IVF/VP8) and return the first frame as (width, height, RGBA bytes).
 pub fn decode_video(path: &str) -> Option<(u32, u32, Vec<u8>)> {
+    let (w, h, frames) = decode_video_frames(path)?;
+    frames.into_iter().next().map(|f| (w, h, f))
+}
+
+/// Decode all frames of `path` (IVF/WebM VP8, or Annex-B H.264/HEVC -> single frame) as RGBA.
+/// Returns (width, height, frames).
+pub fn decode_video_frames(path: &str) -> Option<(u32, u32, Vec<Vec<u8>>)> {
     let host_path: String = if path.starts_with("/data/") {
         let root = std::env::var("ANDR_DATA_DIR").unwrap_or_else(|_| String::from("/tmp/andr_data"));
         format!("{}{}", root.trim_end_matches('/'), path)
@@ -81,7 +88,7 @@ pub fn decode_video(path: &str) -> Option<(u32, u32, Vec<u8>)> {
         let first = data[off];
         let hevc = (first & 0x80) == 0 && ((first >> 1) & 0x3f) >= 32 && ((first >> 1) & 0x3f) <= 40;
         let id = if hevc { 173 } else { 27 };
-        if let Some(r) = unsafe { decode_avc(id, &data) } { return Some(r); }
+        if let Some((w, h, rgba)) = unsafe { decode_avc(id, &data) } { return Some((w, h, vec![rgba])); }
     }
     let frames: Vec<(i64, bool, Vec<u8>)> = if data.len() >= 4 && &data[0..4] == b"DKIF" {
         ivf_frames(&data)?
@@ -96,13 +103,16 @@ pub fn decode_video(path: &str) -> Option<(u32, u32, Vec<u8>)> {
         let ie = (api.dec_init_ver)(ctx.as_mut_ptr(), iface, std::ptr::null(), 0, 12);
         if std::env::var("ANDR_MEDIA_TRACE").is_ok() { eprintln!("[videodecode] dec_init -> {} iface={:?}", ie, iface); }
         if ie != 0 { return None; }
+        let mut out_frames: Vec<Vec<u8>> = Vec::new();
+        let mut out_w = 0u32; let mut out_h = 0u32;
         for (_pts, _key, fr) in frames.iter() {
             let e = (api.decode)(ctx.as_mut_ptr(), fr.as_ptr(), fr.len() as u32, std::ptr::null(), 0);
             if std::env::var("ANDR_MEDIA_TRACE").is_ok() { eprintln!("[videodecode] decode sz={} -> {}", fr.len(), e); }
             if e != 0 { continue; }
+            loop {
             let mut it: *mut c_void = std::ptr::null_mut();
             let img = (api.get_frame)(ctx.as_mut_ptr(), &mut it);
-            if img.is_null() { continue; }
+            if img.is_null() { break; }
             let im = *img;
             if std::env::var("ANDR_MEDIA_TRACE").is_ok() { eprintln!("[videodecode] img w={} h={} dw={} dh={} fmt={} stride0={}", im.w, im.h, im.d_w, im.d_h, im.fmt, im.stride[0]); }
             let w = (if im.d_w > 0 { im.d_w } else { im.w }) as usize; let h = (if im.d_h > 0 { im.d_h } else { im.h }) as usize;
@@ -125,9 +135,11 @@ pub fn decode_video(path: &str) -> Option<(u32, u32, Vec<u8>)> {
                     rgba[o] = r; rgba[o+1] = g; rgba[o+2] = b; rgba[o+3] = 255;
                 }
             }
-            return Some((w as u32, h as u32, rgba));
+            out_w = w as u32; out_h = h as u32;
+            out_frames.push(rgba);
+            }
         }
-        None
+        if out_frames.is_empty() { None } else { Some((out_w, out_h, out_frames)) }
     }
 }
 
