@@ -2231,3 +2231,11 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
   a andrublator/JNI gap.  First frame + tap therefore remains NOT achieved; A11 gate stays at
   "engine loaded + JNI + Dart VM bootstrap entered" (A11_FLUTTER_LOAD_PASS).
 - Removed the abort-stack debug print in andrebionic (9bde605).
+
+
+## A6 EGL/GLES software framebuffer: glClear + glReadPixels round-trip (2026-12-30)
+
+- `andrebionic::gles_impl` now has a small software RGBA framebuffer (resized by `glViewport`):
+  `glClearColor(r,g,b,a)` + `glClear(mask)` fills it; `glReadPixels(x,y,w,h,fmt,type,data)` copies
+  out the buffer.  `tests/modern_android/gles/egl_probe.c` does glViewport(64x32) → glClearColor(red)
+  → glClear → glReadPixels(1x1) and requires `[255,0,0,255]` → **`A6_GLES_PASS`** (GLES_PROBE=0).

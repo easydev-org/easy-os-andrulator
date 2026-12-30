@@ -1060,6 +1060,31 @@ mod host_libm {
 #[allow(non_snake_case)]
 #[allow(unused_variables)]
 mod gles_impl {
+    use super::*;
+    pub static mut FB_W: usize = 256;
+    pub static mut FB_H: usize = 256;
+    static mut CLEAR: [u8; 4] = [0, 0, 0, 255];
+    static mut FB: Option<Vec<u8>> = None;
+    fn fb() -> &'static mut Vec<u8> {
+        unsafe { if FB.is_none() { FB = Some(vec![0u8; FB_W * FB_H * 4]); } let p = &raw mut FB; (&mut *p).as_mut().unwrap() }
+    }
+    pub unsafe extern "C" fn glClearColor(r: f32, g: f32, b: f32, a: f32) {
+        CLEAR = [(r.clamp(0.0,1.0)*255.0) as u8, (g.clamp(0.0,1.0)*255.0) as u8, (b.clamp(0.0,1.0)*255.0) as u8, (a.clamp(0.0,1.0)*255.0) as u8];
+    }
+    pub unsafe extern "C" fn glClear(_mask: u32) {
+        let f = fb();
+        for px in f.chunks_mut(4) { px.copy_from_slice(&CLEAR); }
+    }
+    pub unsafe extern "C" fn glReadPixels(_x: i32, _y: i32, w: i32, h: i32, _fmt: u32, _ty: u32, data: *mut u8) {
+        let f = fb();
+        if data.is_null() { return; }
+        let n = ((w.max(0) as usize) * (h.max(0) as usize) * 4).min(f.len());
+        core::ptr::copy_nonoverlapping(f.as_ptr(), data, n);
+    }
+    pub unsafe extern "C" fn glViewport(x: i32, y: i32, w: i32, h: i32) {
+        if w > 0 && h > 0 && (w as usize) * (h as usize) <= 1024 * 1024 { FB_W = w as usize; FB_H = h as usize; FB = Some(vec![0u8; FB_W * FB_H * 4]); }
+        let _ = (x, y);
+    }
     pub unsafe extern "C" fn eglChooseConfig(_d: usize, _attribs: *const i32, configs: *mut usize, config_size: i32, num: *mut i32) -> u32 { if !num.is_null() { *num = 1; } if !configs.is_null() && config_size > 0 { *configs = 0xE6100002; } 1 }
     pub unsafe extern "C" fn eglCreateContext(_d: usize, _c: usize, _share: usize, _attribs: *const i32) -> usize { 0xE6100003 }
     pub unsafe extern "C" fn eglCreateImageKHR(_d: usize, _c: usize, _t: u32, _b: usize, _a: *const i32) -> usize { 0xE6100006 }
@@ -1093,8 +1118,6 @@ mod gles_impl {
     pub unsafe extern "C" fn glBufferData() -> i64 { 0 }
     pub unsafe extern "C" fn glBufferSubData() -> i64 { 0 }
     pub unsafe extern "C" fn glCheckFramebufferStatus(_t: u32) -> u32 { 0x8CD5 }
-    pub unsafe extern "C" fn glClear() -> i64 { 0 }
-    pub unsafe extern "C" fn glClearColor() -> i64 { 0 }
     pub unsafe extern "C" fn glClearStencil() -> i64 { 0 }
     pub unsafe extern "C" fn glColorMask() -> i64 { 0 }
     pub unsafe extern "C" fn glCompileShader() -> i64 { 0 }
@@ -1144,7 +1167,6 @@ mod gles_impl {
     pub unsafe extern "C" fn glLineWidth() -> i64 { 0 }
     pub unsafe extern "C" fn glLinkProgram() -> i64 { 0 }
     pub unsafe extern "C" fn glPixelStorei() -> i64 { 0 }
-    pub unsafe extern "C" fn glReadPixels() -> i64 { 0 }
     pub unsafe extern "C" fn glRenderbufferStorage() -> i64 { 0 }
     pub unsafe extern "C" fn glScissor() -> i64 { 0 }
     pub unsafe extern "C" fn glShaderSource() -> i64 { 0 }
@@ -1185,7 +1207,6 @@ mod gles_impl {
     pub unsafe extern "C" fn glVertexAttrib3fv() -> i64 { 0 }
     pub unsafe extern "C" fn glVertexAttrib4fv() -> i64 { 0 }
     pub unsafe extern "C" fn glVertexAttribPointer() -> i64 { 0 }
-    pub unsafe extern "C" fn glViewport() -> i64 { 0 }
 }
 #[allow(unused_imports)] use gles_impl as _gles;
 fn register_gles(r: &mut Resolver) {

@@ -12,6 +12,8 @@ extern const char *glGetString(unsigned int name);
 extern int glGetError(void);
 extern void glClearColor(float r, float g, float b, float a);
 extern void glClear(unsigned int mask);
+extern void glReadPixels(int x, int y, int w, int h, unsigned fmt, unsigned ty, void *data);
+extern void glViewport(int x, int y, int w, int h);
 extern unsigned int glCreateShader(unsigned int type);
 extern unsigned int glCreateProgram(void);
 
@@ -28,8 +30,12 @@ int gles_probe(void) {
     if (!eglMakeCurrent(d, 0, 0, ctx)) return 6;
     const char *ver = glGetString(0x1F02);
     if (!ver || ver[0] != 'O') return 7;
-    glClearColor(0.1f, 0.2f, 0.3f, 1.0f);
+    glViewport(0, 0, 64, 32);
+    glClearColor(1.0f, 0.0f, 0.0f, 1.0f);
     glClear(0x4000);
+    unsigned char px[4] = {0, 0, 0, 0};
+    glReadPixels(0, 0, 1, 1, 0x1908, 0x1401, px);
+    if (px[0] != 255 || px[1] != 0 || px[2] != 0 || px[3] != 255) return 10;
     unsigned int s = glCreateShader(0x8B31);
     unsigned int p = glCreateProgram();
     if (!s || !p) return 8;
