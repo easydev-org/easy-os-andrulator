@@ -63,11 +63,13 @@ const MAP_FIXED_NOREPLACE: i32 = 0x100000;
 pub struct Resolver {
     pub host_symbols: HashMap<String, usize>,
     pub search_dirs: Vec<String>,
+    /// In-memory shared objects (e.g. `lib/x86_64/*.so` extracted from an APK).
+    pub memory_libs: HashMap<String, Vec<u8>>,
     pub loaded: Vec<Image>,
 }
 
 impl Resolver {
-    pub fn new() -> Self { Resolver { host_symbols: HashMap::new(), search_dirs: Vec::new(), loaded: Vec::new() } }
+    pub fn new() -> Self { Resolver { host_symbols: HashMap::new(), search_dirs: Vec::new(), memory_libs: HashMap::new(), loaded: Vec::new() } }
     pub fn add_host(&mut self, name: &str, addr: usize) { self.host_symbols.insert(name.to_string(), addr); }
     pub fn add_host_fn(&mut self, name: &str, f: usize) { self.add_host(name, f); }
 
@@ -99,12 +101,22 @@ fn prot_of(flags: u32) -> i32 {
 /// initializers.  Returns the image index in `resolver.loaded`.
 pub fn load(resolver: &mut Resolver, path: &str) -> Result<usize, LoadError> {
     let bytes = std::fs::read(path).map_err(|e| LoadError(format!("read {}: {}", path, e)))?;
-    let elf = Elf64::parse(&bytes).map_err(|e| LoadError(format!("{}: {}", path, e)))?;
+    load_bytes(resolver, path, &bytes)
+}
+
+/// Load a shared object from an in-memory image (e.g. an APK zip entry `lib/x86_64/libfoo.so`).
+/// Dependencies are resolved from `resolver.memory_libs` first, then `search_dirs`.
+pub fn load_bytes(resolver: &mut Resolver, path: &str, bytes: &[u8]) -> Result<usize, LoadError> {
+    let elf = Elf64::parse(bytes).map_err(|e| LoadError(format!("{}: {}", path, e)))?;
     let soname = elf.soname().unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).to_string());
 
     // Dependencies first so their exports are available for relocation.
     for lib in elf.needed() {
         if is_host_lib(&lib) || resolver.find_image(&lib).is_some() { continue; }
+        if let Some(mem) = resolver.memory_libs.get(&lib).cloned() {
+            load_bytes(resolver, &lib, &mem)?;
+            continue;
+        }
         let mut found = None;
         for d in &resolver.search_dirs {
             let p = format!("{}/{}", d.trim_end_matches('/'), lib);

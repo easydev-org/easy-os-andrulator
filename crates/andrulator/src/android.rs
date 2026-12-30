@@ -84,6 +84,8 @@ pub struct FramebufferHost {
     pub sqlite: Option<Box<dyn crate::vm::SqliteHost>>,
     /// Optional host network provider (TCP/TLS sockets).
     pub net: Option<Box<dyn crate::vm::NetHost>>,
+    /// JNI native library provider (System.loadLibrary).  Default: none.
+    pub native_lib: Option<Box<dyn crate::vm::NativeLibHost>>,
 }
 
 impl FramebufferHost {
@@ -118,6 +120,7 @@ impl FramebufferHost {
             fs: None,
             sqlite: None,
             net: None,
+            native_lib: None,
         }
     }
     /// Create a framebuffer host with a custom display geometry.
@@ -494,6 +497,12 @@ impl Host for FramebufferHost {
     }
     fn jar_verify(&mut self, sig_der: &[u8], sf_data: &[u8]) -> Option<Vec<Vec<u8>>> {
         if let Some(n) = self.net.as_mut() { n.jar_verify(sig_der, sf_data) } else { None }
+    }
+    fn native_load_library(&mut self, name: &str) -> bool {
+        if let Some(n) = self.native_lib.as_mut() { n.load(name) } else { false }
+    }
+    fn native_lookup_symbol(&mut self, name: &str) -> Option<usize> {
+        if let Some(n) = self.native_lib.as_mut() { n.lookup(name) } else { None }
     }
 }
 

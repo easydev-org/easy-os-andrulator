@@ -28,6 +28,8 @@ version = "0.1.0"
 name = "apkrun"
 version = "0.1.0"
 dependencies = [
+ "andrebionic",
+ "andrelf",
  "andrulator",
  "andrulator-apk",
 ]

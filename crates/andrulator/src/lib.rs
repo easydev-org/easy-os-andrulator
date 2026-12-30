@@ -18,6 +18,7 @@ pub mod mathbig;
 pub mod fileio;
 pub mod android;
 pub mod mathutil;
+pub mod jni;
 pub mod font;
 pub mod net;
 pub mod regex;

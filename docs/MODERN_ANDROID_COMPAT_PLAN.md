@@ -101,6 +101,16 @@
 - 验收探针 `tests/modern_android/jni/`：NDK 编译的 `.so` 覆盖 Static/Instance 方法、字段读写、
   异常抛出捕获、局部/全局引用、pthread 回调 Java 方法、`RegisterNatives`、`NewStringUTF` 中文；
   → `A2_JNI_PASS`。再跑一个真实带 JNI 的 APK（如用 OpenSSL 或 SQLCipher 的开源应用）完成业务流程。
+- **进展（2026-12-30）**：`crates/andrulator/src/jni.rs` 实现 234 槽 `JNINativeInterface` 静态表
+  （FindClass/GetMethodID/GetFieldID/NewObject/Call*Method/Get*Field/NewStringUTF/GetStringUTFChars/
+  Throw/ThrowNew/ExceptionCheck/RegisterNatives/GetJavaVM/New*Array/Get*Array* 等）与 `JavaVM` 的
+  `JNIInvokeInterface`（GetEnv/AttachCurrentThread）；`System.loadLibrary` 通过 `Host::native_load_library`
+  由 `apkrun` 的 `HostNativeLib`（`andrelf`+`andrebionic`）从 APK `lib/x86_64/*.so` 加载并调用 `JNI_OnLoad`；
+  native 方法按 `RegisterNatives` → `Java_pkg_Cls_method` → 长名 `__<sig>` 顺序解析；`A`（jvalue 数组）与
+  variadic（6 个 GP 寄存器）两种调用形式均支持。`tests/modern_android/jni/run.sh` → **`A2_JNI_PASS`**
+  （nativeAdd/nativeGreet/registeredAdd/callbackImpl→Java setter/getter/onNotify/throwFromNative→catch/
+  doubleBytes）；**注意**：本探针 `.so` 的 JNI 代码是 C 源（`jniprobe.c`，仅测试用，非运行时），运行时 JNI 表为 Rust。
+  待办：真实带 JNI 的 APK（OpenSSL/Conscrypt/SQLCipher）完整业务；`java.lang.Thread` 替换置信式 pump（A2 线程部分）。
 
 ### A3 — 进程模型、系统服务与 IPC（P0 尾/ P1 首）
 

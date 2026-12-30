@@ -2060,3 +2060,21 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
   still needs jnigraphics/EGL/ANativeWindow symbols (A6 graphics stream).
 - Next: JNIEnv function table + `RegisterNatives` + `System.loadLibrary` wired into `andrulator`
   (A2), then real pthread-backed `java.lang.Thread` and AccountManager persistence (A3).
+
+
+## A2: JNI bridge + System.loadLibrary loads APK .so (2026-12-30)
+
+- `crates/andrulator/src/jni.rs`: 234-slot `JNINativeInterface` table (hand-written Rust; no C runtime),
+  `JavaVM` invoke table (GetEnv/AttachCurrentThread), `jobject = Ref(u32)`, `jmethodID =` interned VM key
+  C string.  Fixed-arg and variadic `Call*Method` variants receive up to 6 GP registers and convert only
+  the parameters named by the descriptor.  `System.loadLibrary`/`Runtime.loadLibrary` call
+  `Host::native_load_library` (apkrun: `HostNativeLib` backed by `andrelf` + `andrebionic`, APK
+  `lib/x86_64/*.so` extracted into the resolver's in-memory libs), then `JNI_OnLoad(JavaVM*, NULL)`.
+- Native method resolution: `RegisterNatives` table → `Java_pkg_Cls_method` → `Java_pkg_Cls_method__<sig>`.
+- `tests/modern_android/jni/run.sh` → **A2_JNI_PASS**: `loaded=true`, `nativeAdd=42`, `nativeGreet=hello world`,
+  `registeredAdd=7` (RegisterNatives), `callbackImpl=55 cbValue=55` (JNI CallIntMethod/CallVoidMethod back into
+  Java), `notified=from-c` (string callback), `throwFromNative=caught:boom` (JNI ThrowNew → Java catch),
+  `doubleBytes=[2, 4, 6, 8]` (GetByteArrayElements/SetByteArrayRegion/NewByteArray).
+- Caveats: probe .so is C source (jni.h-style slots by index); `GetStringUTFChars` leaks a copy (Release
+  no-op); `NewGlobalRef` doesn't root yet (GC roots for JNI refs pending); variadic float/double args go via
+  the A variant; real JNI-heavy APK (OpenSSL/Conscrypt) is the next validation.

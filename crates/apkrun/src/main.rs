@@ -4,6 +4,7 @@
 
 mod hostfs;
 mod hostnet;
+mod nativelib;
 mod jarverify;
 use andrulator::android::{fb_hash, fb_lit, FramebufferHost};
 use andrulator::dex::Dex;
@@ -576,6 +577,16 @@ fn main() {
         if std::env::var("ANDR_NO_NET").is_err() {
             host.net = Some(Box::new(hostnet::HostNet::new()));
         }
+        // APK x86_64 native libraries for System.loadLibrary/JNI.
+        let mut libs: Vec<(String, Vec<u8>)> = Vec::new();
+        for e in apk.entries.iter() {
+            if e.name.starts_with("lib/x86_64/") && e.name.ends_with(".so") {
+                if let Some(so) = e.name.rsplit('/').next() {
+                    if let Ok(bytes) = apk.read(&e.name) { libs.push((String::from(so), bytes)); }
+                }
+            }
+        }
+        if !libs.is_empty() { host.native_lib = Some(Box::new(nativelib::HostNativeLib::new(libs))); }
     }
     {
         let mut res = andrulator::android::ResData::new();
@@ -932,6 +943,17 @@ fn run_one_app(boot_path: &str, apk: &Apk, pkg: &str, acts: &[String], registry:
         host.res = res;
     }
     host.prefs = prefs.clone();
+    {
+        let mut libs: Vec<(String, Vec<u8>)> = Vec::new();
+        for e in apk.entries.iter() {
+            if e.name.starts_with("lib/x86_64/") && e.name.ends_with(".so") {
+                if let Some(so) = e.name.rsplit('/').next() {
+                    if let Ok(bytes) = apk.read(&e.name) { libs.push((String::from(so), bytes)); }
+                }
+            }
+        }
+        if !libs.is_empty() { host.native_lib = Some(Box::new(nativelib::HostNativeLib::new(libs))); }
+    }
     let mut exc_msg = String::new();
     let (res, lines) = {
         let mut rh = ResHost { inner: &mut host, strings, colors };

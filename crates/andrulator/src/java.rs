@@ -173,8 +173,8 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/SecurityManager;", "checkAccess", "(Ljava/lang/Thread;)V", ACC_PUBLIC, native_noop);
     vm.reg_method("Ljava/lang/System;", "getSecurityManager", "()Ljava/lang/SecurityManager;", ACC_PUBLIC | ACC_STATIC, native_get_security_manager);
     vm.reg_method("Ljava/lang/System;", "setSecurityManager", "(Ljava/lang/SecurityManager;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
-    vm.reg_method("Ljava/lang/System;", "loadLibrary", "(Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
-    vm.reg_method("Ljava/lang/System;", "load", "(Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/lang/System;", "loadLibrary", "(Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_system_load_library);
+    vm.reg_method("Ljava/lang/System;", "load", "(Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_system_load_library);
     vm.reg_method("Ljava/lang/System;", "getenv", "(Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_system_getenv);
     vm.reg_method("Ljava/lang/System;", "getProperty", "(Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_system_get_property);
     vm.reg_method("Ljava/lang/System;", "getProperty", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", ACC_PUBLIC | ACC_STATIC, native_system_get_property_default);
@@ -1439,10 +1439,10 @@ pub fn register_builtins(vm: &mut Vm) {
     vm.reg_method("Ljava/lang/Runtime;", "exec", "(Ljava/lang/String;[Ljava/lang/String;Ljava/io/File;)Ljava/lang/Process;", ACC_PUBLIC, rt_exec);
     vm.reg_method("Ljava/lang/Runtime;", "exec", "([Ljava/lang/String;[Ljava/lang/String;)Ljava/lang/Process;", ACC_PUBLIC, rt_exec);
     vm.reg_method("Ljava/lang/Runtime;", "exec", "(Ljava/lang/String;[Ljava/lang/String;)Ljava/lang/Process;", ACC_PUBLIC, rt_exec);
-    vm.reg_method("Ljava/lang/Runtime;", "loadLibrary", "(Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/lang/Runtime;", "loadLibrary", "(Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_system_load_library);
     vm.reg_method("Ljava/lang/Runtime;", "load", "(Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
-    vm.reg_method("Ljava/lang/System;", "loadLibrary", "(Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
-    vm.reg_method("Ljava/lang/System;", "load", "(Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_noop);
+    vm.reg_method("Ljava/lang/System;", "loadLibrary", "(Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_system_load_library);
+    vm.reg_method("Ljava/lang/System;", "load", "(Ljava/lang/String;)V", ACC_PUBLIC | ACC_STATIC, native_system_load_library);
     vm.reg_class("Ljava/lang/Readable;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_class("Ljava/lang/Appendable;", Some("Ljava/lang/Object;"), &[], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
     vm.reg_class("Ljava/util/Queue;", Some("Ljava/lang/Object;"), &["Ljava/util/Collection;"], ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
@@ -7820,6 +7820,12 @@ fn native_do_privileged(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_get_security_manager(_vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { Ok(Val::Ref(0)) }
 fn native_system_getenv(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> { let r = vm.alloc_string(""); Ok(Val::Ref(r)) }
+fn native_system_load_library(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    let r = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
+    let name = vm.str_of(r).map(String::from).unwrap_or_default();
+    if !name.is_empty() { let _ = crate::jni::load_library(vm, &name); }
+    Ok(Val::Int(0))
+}
 fn sys_prop_lookup(vm: &Vm, key: &str) -> Option<&'static str> {
     match key {
         "os.name" => Some("Linux"), "os.arch" => Some("aarch64"), "file.separator" => Some("/"), "path.separator" => Some(":"),

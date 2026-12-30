@@ -279,6 +279,21 @@ pub trait Host {
     /// Verify a PKCS#7 signed-data block `sig_der` over detached content
     /// `sf_data`; return the signer certificate DER bytes on success.
     fn jar_verify(&mut self, _sig_der: &[u8], _sf_data: &[u8]) -> Option<Vec<Vec<u8>>> { None }
+    /// Load an APK/JNI native library by name (e.g. "ssl" -> lib/x86_64/libssl.so).
+    fn native_load_library(&mut self, _name: &str) -> bool { false }
+    /// Resolve a JNI symbol (JNI_OnLoad, Java_pkg_Cls_method, ...) in loaded native libraries.
+    fn native_lookup_symbol(&mut self, _name: &str) -> Option<usize> { None }
+}
+
+/// Host-side native shared-object provider for `System.loadLibrary` (JNI `.so` files).
+/// The default host has none; `apkrun` backs this with `andrelf` + `andrebionic`.
+pub trait NativeLibHost {
+    /// Map `lib<name>.so` / `<name>` from the APK's `lib/x86_64` into the process.
+    fn load(&mut self, name: &str) -> bool;
+    /// Resolve a symbol (JNI_OnLoad, Java_*, ...) across loaded libraries.
+    fn lookup(&mut self, name: &str) -> Option<usize>;
+    /// True when a library has already been loaded.
+    fn is_loaded(&self, name: &str) -> bool;
 }
 
 /// Host-side networking provider (TCP + TLS sockets). The VM itself has no OS
@@ -491,6 +506,8 @@ impl<'a> Host for ResHost<'a> {
     fn net_tls_start(&mut self, handle: i64, host: &str) -> bool { self.inner.net_tls_start(handle, host) }
     fn net_tls_info(&mut self, handle: i64) -> Option<(String, String, Vec<Vec<u8>>)> { self.inner.net_tls_info(handle) }
     fn jar_verify(&mut self, sig_der: &[u8], sf_data: &[u8]) -> Option<Vec<Vec<u8>>> { self.inner.jar_verify(sig_der, sf_data) }
+    fn native_load_library(&mut self, name: &str) -> bool { self.inner.native_load_library(name) }
+    fn native_lookup_symbol(&mut self, name: &str) -> Option<usize> { self.inner.native_lookup_symbol(name) }
 }
 
 /// Sentinel returned by `find_method` for native-fallback methods (see `Vm::native_methods`).
@@ -763,6 +780,8 @@ pub struct Vm<'h> {
     pub class_objs: BTreeMap<String, Ref>,
     /// Current DEX call depth (recursion guard).
     pub call_depth: u32,
+    /// Native libraries loaded through System.loadLibrary/Runtime.loadLibrary.
+    pub native_libs: Vec<String>,
 }
 
 fn desc_of_class_name(desc: &str) -> &str { desc }
@@ -874,7 +893,7 @@ pub fn parse_param_descs(params: &str) -> Vec<String> {
     out
 }
 
-fn key_ret(key: &str) -> &str {
+pub fn key_ret(key: &str) -> &str {
     match key.rfind(')') { Some(i) => &key[i + 1..], None => "V" }
 }
 
@@ -995,6 +1014,7 @@ impl<'h> Vm<'h> {
             proxy_classes: BTreeMap::new(),
             class_objs: BTreeMap::new(),
             call_depth: 0,
+            native_libs: Vec::new(),
         };
         crate::java::register_builtins(&mut vm);
         crate::java::register_android_natives(&mut vm);
@@ -2371,8 +2391,11 @@ impl<'h> Vm<'h> {
                 match self.native_methods.get(&format!("{}.{}", owner, key)) {
                     Some(id) => *id,
                     None if is_stub_api_class(owner) && key.starts_with('<') => return Ok(Val::Int(0)),
-                    None if is_stub_api_class(owner) && (owner.starts_with("Landroid/") || self.classes.get(owner).map(|c| c.dex_idx.is_none()).unwrap_or(false)) => { self.record_stub_call(owner, key); return crate::java::generic_android_stub(self, owner, key, args); }
-                    None => return Err(VmError::Fatal(format!("unresolved native fallback {}.{}", owner, key))),
+                    None => {
+                        if let Some(v) = crate::jni::dispatch_native(self, owner, key, args)? { return Ok(v); }
+                        if is_stub_api_class(owner) && (owner.starts_with("Landroid/") || self.classes.get(owner).map(|c| c.dex_idx.is_none()).unwrap_or(false)) { self.record_stub_call(owner, key); return crate::java::generic_android_stub(self, owner, key, args); }
+                        return Err(VmError::Fatal(format!("unresolved native fallback {}.{}", owner, key)));
+                    }
                 }
             } else { native_id };
             return crate::java::call_native(self, nid, args);
@@ -2392,6 +2415,7 @@ impl<'h> Vm<'h> {
         let code = match code {
             Some(c) => c,
             None if is_declared_native => {
+                if let Some(v) = crate::jni::dispatch_native(self, owner, key, args)? { return Ok(v); }
                 self.record_stub_call(owner, key);
                 return crate::java::generic_android_stub(self, owner, key, args);
             }
