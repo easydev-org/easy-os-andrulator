@@ -35,6 +35,14 @@ fn main() {
         let f: extern "C" fn() -> i32 = unsafe { std::mem::transmute(a) };
         println!("GLES_DRAW_PROBE={}", f());
     }
+    if let Some(&a) = img.exports.get("gles_tex_probe") {
+        let f: extern "C" fn() -> i32 = unsafe { std::mem::transmute(a) };
+        println!("GLES_TEX_PROBE={}", f());
+    }
+    if let Some(&a) = img.exports.get("gles_depth_probe") {
+        let f: extern "C" fn() -> i32 = unsafe { std::mem::transmute(a) };
+        println!("GLES_DEPTH_PROBE={}", f());
+    }
     if let Some(&a) = img.exports.get("bionic_probe") {
         let f: extern "C" fn() -> i32 = unsafe { std::mem::transmute(a) };
         let v = f();

@@ -219,7 +219,10 @@ A12 签名校验：`tests/modern_android/signing/run.sh`（`apksigner` v2/v3 + `
 `crates/apkrun/src/apksig.rs` 解析 APK Signing Block（ID 0x7109871a v2 / 0xf05368c0 v3）、按 Android 规范计算三区段
 chunked SHA-256（1MiB 分块，ZIP entries+CD+改写 CD offset 的 EOCD）并比对 signer 摘要（`digest_ok=true`），
 1 字节篡改后 `digest_ok=false`；v1（JAR）：解析 `MANIFEST.MF`（条目 SHA-256 `-Digest`，解压 DEFLATE 后比对）+ `.SF`（`SHA-256-Digest-Manifest`）+ PKCS#7 验签，`scheme=v1 entries=4 manifest_ok=true entries_ok=true`，篡改 `entries_ok=false`。
-A6 EGL/GLES 软件层：`tests/modern_android/gles/run.sh` → **`A6_GLES_PASS`**（真实导入 EGL 1.4/GLES 符号的 .so 在 `andrebionic::gles_impl` 下 `unresolved=[]`，eglGetDisplay/Initialize/ChooseConfig/CreateContext/MakeCurrent + glGetString/glCreateShader/glCreateProgram 全通；`glClearColor`/`glClear`/`glViewport`/`glReadPixels`（带 x/y 偏移）接 256x256 软件帧缓冲；**软件光栅化**：`glVertexAttribPointer`/`glEnableVertexAttribArray` 记录位置属性、`glUniform4f` 颜色、`glDrawArrays(GL_TRIANGLES)` 用边函数填充三角形到帧缓冲；`egl_probe.c` 的 `gles_draw_probe` 清黑后画红色三角形，`glReadPixels` 验证中心像素 `[255,0,0,255]`、角落保持黑色（`GLES_DRAW_PROBE=0`）。其余 GL 调用（shader 反射/纹理上传等）仍为 no-op）。
+A6 EGL/GLES 软件层：`tests/modern_android/gles/run.sh` → **`A6_GLES_PASS`**（真实导入 EGL 1.4/GLES 符号的 .so 在 `andrebionic::gles_impl` 下 `unresolved=[]`，eglGetDisplay/Initialize/ChooseConfig/CreateContext/MakeCurrent + glGetString/glCreateShader/glCreateProgram 全通；`glClearColor`/`glClear`/`glViewport`/`glReadPixels`（带 x/y 偏移）接 256x256 软件帧缓冲；**软件光栅化**：`glVertexAttribPointer`/`glEnableVertexAttribArray` 记录位置属性、`glUniform4f` 颜色、`glDrawArrays(GL_TRIANGLES)` 用边函数填充三角形到帧缓冲；`egl_probe.c` 的 `gles_draw_probe` 清黑后画红色三角形，`glReadPixels` 验证中心像素 `[255,0,0,255]`、角落保持黑色（`GLES_DRAW_PROBE=0`）。
+**纹理采样 + 深度测试 + 混合**：`glTexImage2D/glBindTexture/glActiveTexture` 建 2×2 RGBA 纹理，属性 2（UV）插值最近邻采样 × uniform 颜色（`gles_tex_probe`：四象限分别红/绿/蓝/白，`GLES_TEX_PROBE=0`）；
+`glDepthFunc/glDepthMask/glClear(DEPTH)` + z 插值深度测试（`gles_depth_probe`：远红近蓝，DEPTH_LESS 下近蓝胜出、角落保持红，`GLES_DEPTH_PROBE=0`）；
+`glBlendFunc(SRC_ALPHA, ONE_MINUS_SRC_ALPHA)` 50% 绿叠加在蓝上得 (0,128,128)。GLSL 着色器解析执行仍为 no-op。
 A3-2 多应用/服务语义：`tests/modern_android/a3_services/run.sh` → **`A3_MULTI_APP_SERVICES_PASS`**（phase9 两 APK 跨应用 startActivity、per-app prefs/notifications；phase14 跨进程 startService 调度 `app.alpha -> app.beta WorkerService`）。
 A3-2 真实多进程：`tests/modern_android/a3_services/run_proc.sh` → **`A3_MULTI_PROCESS_PASS`**：跨应用 `startService` 时父 `apkrun`
 A3-2 Binder/Parcel 编组：`tests/modern_android/binder/run.sh` → **`A3_BINDER_PASS`**：`Parcel` 增加 `marshall()/unmarshall()/appendFrom`；
@@ -232,6 +235,9 @@ A3-2 Binder/Parcel 编组：`tests/modern_android/binder/run.sh` → **`A3_BINDE
 **引用计数与死亡通知**：`Binder.addLocalRef()/releaseLocalRef()/getLocalRefCount()`；`IBinder.DeathRecipient` + `linkToDeath/unlinkToDeath/isBinderAlive/pingBinder`；
 `Binder.notifyDeath()` 一次性通知所有 recipient；`BinderProxy.transact` 在远端进程失败时 `markDead()` 通知死亡（门禁输出
 `refcount acq=2 zero1=false zero2=true left=0 linked=1 died=1 aliveBefore=true aliveAfter=false unlinked=true badProxyDead=1 badOk=false ok=true`）。
+**弱引用与并发事务**：`Binder.addWeakRef()/releaseWeakRef()/getWeakRefCount()/isWeakAlive()`（强引用为 0 且最后一个弱引用释放时节点死亡并通知 DeathRecipient，
+`weak w2=2 w1=false w2zero=true weakDied=1 alive=false ok=true`）；`Binder.nativeBinderTransactBatch(service, codes, datas)` 用 Rust 线程**并行**
+spawn 4 个独立子进程执行事务并回传各自 reply Parcel（`batch ids=[3, 30, 300, 3000] msgs=[calc:a:3, calc:b:30, calc:c:300, calc:d:3000] ok=true`）。
 不再只记一条调度记录，而是 `Command::new(自身)` 启动子进程（`ANDR_RUN_SERVICE=<pkg>/<cls>`，独立 PID/VM/native libs/数据目录）
 运行 `app.beta.WorkerService` 的 `onCreate`/`onStartCommand`，父进程回收其 `SVC_OK` 与日志，`cross service result=spawned:pid=..:SVC_OK`。
 仍有别于内核级 Binder：没有 Parcel 编组与 Binder 驱动，跨进程数据通过 intent 字符串/环境变量传递。
@@ -250,7 +256,7 @@ MediaPlayer 状态机 + **真实解码**：`crates/apkrun/src/mediadecode.rs` �
 **MediaExtractor**：`nativeSamplePts/Keys/Payloads` → `Host::media_extract_samples` → `videodecode::extract_samples`（IVF/WebM），
 `advance/readSampleData/getSampleTime/getSampleFlags/getSampleSize`；`run_codec.sh` 断言 `MediaExtractor count=1 mime=video/x-vnd.on2.vp8 samples=2 keys=1 total=101 lastPts=1 ok=true`。
 **MediaCodec Java API 面**：`tests/phase0/framework/AndroidMedia.kt` 新增 `MediaFormat`/`MediaCodec`/`MediaCodecInfo`/`MediaExtractor`（`createDecoderByType`/`configure(format with dataSourcePath)`/`start`/`dequeueOutputBuffer` 先 `INFO_OUTPUT_FORMAT_CHANGED` 再 `0`（`BUFFER_FLAG_END_OF_STREAM`）/`getOutputBuffer(0)` 返回 RGBA 或 PCM16）；JNI `MediaCodec.nativeDecodeVideo/Width/Height` → `Host::media_decode_video` → `videodecode.rs`（libvpx）。`tests/modern_android/a10_media/run_codec.sh` → **`A10_MEDIACODEC_PASS`**（`MediaCodec r1=-2 r2=0 w=32 h=32 flags=4 meanRGB=199,30,39 ok=true`）。
-剩余后续（非独立流）：Flutter/Dart VM 完整渲染、其它视频编码（H.264/H.265；容器 IVF+WebM 已支持）、Binder 多线程并发事务/弱引用。
+剩余后续（非独立流）：Flutter/Dart VM 完整渲染、其它视频编码（H.264/H.265；容器 IVF+WebM 已支持）。
 - **A11 评估（2026-12-30）**：LocalSend 的 `libflutter.so` 已走通 `System.loadLibrary` → `JNI_OnLoad` → `FlutterJNI` 373 个 native 注册 →
   `nativeInit`/`nativeAttach` → `apkrun` 的 `dlopen("libapp.so")` + `dlsym("_kDartVmSnapshotData"/"Instructions"/...)`，
   并进入 Dart VM 数据初始化。**首帧渲染未达成**：Flutter 引擎内部（`dart_vm_data`/snapshot 校验路径，libflutter `0x569037`）

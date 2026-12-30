@@ -1066,15 +1066,64 @@ mod gles_impl {
     pub static mut FB_H: usize = 256;
     static mut CLEAR: [u8; 4] = [0, 0, 0, 255];
     static mut FB: Option<Vec<u8>> = None;
+    static mut DEPTH: Option<Vec<f32>> = None;
+    static mut DEPTH_TEST: bool = false;
+    static mut DEPTH_FUNC: u32 = 0x0201; // GL_LESS
+    static mut DEPTH_MASK: bool = true;
+    static mut BLEND: bool = false;
+    static mut BLEND_SRC: u32 = 1; // ONE
+    static mut BLEND_DST: u32 = 0; // ZERO
+    static mut TEX_W: usize = 0;
+    static mut TEX_H: usize = 0;
+    static mut TEX_DATA: Option<Vec<u8>> = None;
+    static mut TEX_BOUND: u32 = 0;
+    static mut TEX_ACTIVE: u32 = 0;
     fn fb() -> &'static mut Vec<u8> {
         unsafe { if FB.is_none() { FB = Some(vec![0u8; FB_W * FB_H * 4]); } let p = &raw mut FB; (&mut *p).as_mut().unwrap() }
+    }
+    fn depth() -> &'static mut Vec<f32> {
+        unsafe { if DEPTH.is_none() { DEPTH = Some(vec![1.0f32; FB_W * FB_H]); } let p = &raw mut DEPTH; (&mut *p).as_mut().unwrap() }
     }
     pub unsafe extern "C" fn glClearColor(r: f32, g: f32, b: f32, a: f32) {
         CLEAR = [(r.clamp(0.0,1.0)*255.0) as u8, (g.clamp(0.0,1.0)*255.0) as u8, (b.clamp(0.0,1.0)*255.0) as u8, (a.clamp(0.0,1.0)*255.0) as u8];
     }
     pub unsafe extern "C" fn glClear(_mask: u32) {
-        let f = fb();
-        for px in f.chunks_mut(4) { px.copy_from_slice(&CLEAR); }
+        if _mask & 0x4000 != 0 { let f = fb(); for px in f.chunks_mut(4) { px.copy_from_slice(&CLEAR); } }
+        if _mask & 0x0100 != 0 { let d = depth(); for z in d.iter_mut() { *z = 1.0; } }
+    }
+    pub unsafe extern "C" fn glEnable(cap: u32) { match cap { 0x0B71 => DEPTH_TEST = true, 0x0BE2 => BLEND = true, _ => {} } }
+    pub unsafe extern "C" fn glDisable(cap: u32) { match cap { 0x0B71 => DEPTH_TEST = false, 0x0BE2 => BLEND = false, _ => {} } }
+    pub unsafe extern "C" fn glDepthFunc(f: u32) { DEPTH_FUNC = f; }
+    pub unsafe extern "C" fn glDepthMask(flag: u8) { DEPTH_MASK = flag != 0; }
+    pub unsafe extern "C" fn glBlendFunc(sf: u32, df: u32) { BLEND_SRC = sf; BLEND_DST = df; }
+    pub unsafe extern "C" fn glActiveTexture(unit: u32) { TEX_ACTIVE = unit; }
+    pub unsafe extern "C" fn glBindTexture(_target: u32, id: u32) { TEX_BOUND = id; }
+    pub unsafe extern "C" fn glTexImage2D(_target: u32, _level: i32, _internal: i32, w: i32, h: i32, _border: i32, format: u32, ty: u32, data: *const u8) {
+        if data.is_null() || w <= 0 || h <= 0 { return; }
+        let (w, h) = (w as usize, h as usize);
+        let bpp = match format { 0x1907 /* RGB */ => 3, _ => 4 };
+        let mut rgba = vec![0u8; w * h * 4];
+        for i in 0..w * h {
+            let s = i * bpp;
+            let d = i * 4;
+            let (r, g, b, a) = match bpp {
+                3 => (*data.add(s), *data.add(s + 1), *data.add(s + 2), 255u8),
+                _ => (*data.add(s), *data.add(s + 1), *data.add(s + 2), *data.add(s + 3)),
+            };
+            rgba[d] = r; rgba[d + 1] = g; rgba[d + 2] = b; rgba[d + 3] = a;
+        }
+        let _ = ty;
+        TEX_W = w; TEX_H = h; TEX_DATA = Some(rgba);
+    }
+    fn tex_sample(u: f32, v: f32) -> [f32; 4] {
+        unsafe {
+            let (w, h) = (TEX_W, TEX_H);
+            let data = match TEX_DATA.as_ref() { Some(d) if w > 0 && h > 0 => d, _ => return [1.0, 1.0, 1.0, 1.0] };
+            let x = ((u * w as f32).floor() as i32).rem_euclid(w as i32) as usize;
+            let y = ((v * h as f32).floor() as i32).rem_euclid(h as i32) as usize;
+            let o = (y * w + x) * 4;
+            [data[o] as f32 / 255.0, data[o + 1] as f32 / 255.0, data[o + 2] as f32 / 255.0, data[o + 3] as f32 / 255.0]
+        }
     }
     pub unsafe extern "C" fn glReadPixels(x: i32, y: i32, w: i32, h: i32, _fmt: u32, _ty: u32, data: *mut u8) {
         let f = fb();
@@ -1091,7 +1140,7 @@ mod gles_impl {
         }
     }
     pub unsafe extern "C" fn glViewport(x: i32, y: i32, w: i32, h: i32) {
-        if w > 0 && h > 0 && (w as usize) * (h as usize) <= 1024 * 1024 { FB_W = w as usize; FB_H = h as usize; FB = Some(vec![0u8; FB_W * FB_H * 4]); }
+        if w > 0 && h > 0 && (w as usize) * (h as usize) <= 1024 * 1024 { FB_W = w as usize; FB_H = h as usize; FB = Some(vec![0u8; FB_W * FB_H * 4]); DEPTH = Some(vec![1.0f32; FB_W * FB_H]); }
         let _ = (x, y);
     }
     // ---- minimal programmable pipeline state for software rasterisation ----
@@ -1131,10 +1180,17 @@ mod gles_impl {
         let mut t = 0usize;
         while t + 3 <= count as usize {
             let mut v = [[0.0f32; 4]; 3];
-            for k in 0..3 { v[k] = read_attr(pos, first as usize + t + k, 2); }
+            for k in 0..3 { v[k] = read_attr(pos, first as usize + t + k, pos.size.max(2) as usize); }
             // NDC -> pixel: x*0.5+0.5 .. *W ; y flipped (NDC +1 top)
             let mut p = [[0.0f32; 2]; 3];
-            for k in 0..3 { p[k][0] = (v[k][0] * 0.5 + 0.5) * w as f32; p[k][1] = (0.5 - v[k][1] * 0.5) * h as f32; }
+            let mut z = [0.0f32; 3];
+            let mut uv = [[0.0f32; 2]; 3];
+            for k in 0..3 {
+                p[k][0] = (v[k][0] * 0.5 + 0.5) * w as f32; p[k][1] = (0.5 - v[k][1] * 0.5) * h as f32;
+                z[k] = if pos.size >= 3 { (v[k][2] * 0.5 + 0.5).clamp(0.0, 1.0) } else { 0.5 };
+                if ATTRS[2].enabled && !ATTRS[2].ptr.is_null() { let tc = read_attr(&ATTRS[2], first as usize + t + k, 2); uv[k] = [tc[0], tc[1]]; }
+            }
+            let use_tex = TEX_BOUND != 0 && TEX_DATA.is_some() && ATTRS[2].enabled && !ATTRS[2].ptr.is_null();
             let mut col0 = [UNIFORM[0], UNIFORM[1], UNIFORM[2], UNIFORM[3]];
             if col.enabled && !col.ptr.is_null() {
                 let c = read_attr(col, first as usize + t, 4);
@@ -1148,15 +1204,48 @@ mod gles_impl {
             let area = edge(p[0], p[1], p[2]);
             if area.abs() < 1e-6 { t += 3; continue; }
             let px = [col0[0].clamp(0.0, 1.0) * 255.0, col0[1].clamp(0.0, 1.0) * 255.0, col0[2].clamp(0.0, 1.0) * 255.0, col0[3].clamp(0.0, 1.0) * 255.0];
+            let dfn = DEPTH_FUNC;
+            // Pixel centres 0.5/1.5/... are never exactly on an edge if we use a tiny epsilon bias
+            // toward the triangle interior; top-left fill rule approximation: shift centre by -1/64.
             for y in miny..=maxy {
                 for x in minx..=maxx {
-                    let c = [x as f32 + 0.5, y as f32 + 0.5];
+                    let c = [x as f32 + 0.5 - 1.0/64.0, y as f32 + 0.5 - 1.0/64.0];
                     let w0 = edge(p[1], p[2], c) / area;
                     let w1 = edge(p[2], p[0], c) / area;
                     let w2 = edge(p[0], p[1], c) / area;
                     if w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0 {
-                        let o = ((y as usize) * FB_W + x as usize) * 4;
-                        if o + 4 <= f.len() { f[o] = px[0] as u8; f[o+1] = px[1] as u8; f[o+2] = px[2] as u8; f[o+3] = px[3] as u8; }
+                        let pix = (y as usize) * FB_W + x as usize;
+                        let zz = w0 * z[0] + w1 * z[1] + w2 * z[2];
+                        let d = depth();
+                        let pass = if DEPTH_TEST {
+                            let cur = d[pix];
+                            match dfn { 0x0200 => zz < cur, 0x0201 => zz <= cur, 0x0202 => zz == cur, 0x0203 => zz > cur, 0x0204 => zz >= cur, 0x0205 => zz != cur, 0x0206 => true, 0x0207 => false, _ => zz <= cur }
+                        } else { true };
+                        if !pass { continue; }
+                        let mut rgba = col0;
+                        if use_tex {
+                            let u = w0 * uv[0][0] + w1 * uv[1][0] + w2 * uv[2][0];
+                            let vv = w0 * uv[0][1] + w1 * uv[1][1] + w2 * uv[2][1];
+                            let t = tex_sample(u, vv);
+                            rgba = [rgba[0] * t[0], rgba[1] * t[1], rgba[2] * t[2], rgba[3] * t[3]];
+                        }
+                        let o = pix * 4;
+                        if o + 4 <= f.len() {
+                            let (mut sr, mut sg, mut sb, mut sa) = (rgba[0].clamp(0.0,1.0), rgba[1].clamp(0.0,1.0), rgba[2].clamp(0.0,1.0), rgba[3].clamp(0.0,1.0));
+                            if BLEND {
+                                let (dr, dg, db, da) = (f[o] as f32 / 255.0, f[o+1] as f32 / 255.0, f[o+2] as f32 / 255.0, f[o+3] as f32 / 255.0);
+                                // GL blend factors: 0=ZERO, 1=ONE, 0x300=SRC_COLOR, 0x301=ONE_MINUS_SRC_COLOR,
+                                // 0x302=SRC_ALPHA, 0x303=ONE_MINUS_SRC_ALPHA, 0x304=DST_ALPHA, 0x305=ONE_MINUS_DST_ALPHA.
+                                let fac = |f: u32, cs: f32, cd: f32, as_: f32, ad: f32| match f {
+                                    0 => 0.0, 1 => 1.0, 0x0300 => cs, 0x0301 => 1.0 - cs,
+                                    0x0302 => as_, 0x0303 => 1.0 - as_, 0x0304 => ad, 0x0305 => 1.0 - ad, _ => 1.0 };
+                                let s_mul = fac(BLEND_SRC, sr, dr, sa, da);
+                                let d_mul = fac(BLEND_DST, sr, dr, sa, da);
+                                sr = sr * s_mul + dr * d_mul; sg = sg * s_mul + dg * d_mul; sb = sb * s_mul + db * d_mul; sa = sa * s_mul + da * d_mul;
+                            }
+                            if !DEPTH_TEST || DEPTH_MASK { d[pix] = zz; }
+                            f[o] = (sr.clamp(0.0,1.0) * 255.0) as u8; f[o+1] = (sg.clamp(0.0,1.0) * 255.0) as u8; f[o+2] = (sb.clamp(0.0,1.0) * 255.0) as u8; f[o+3] = (sa.clamp(0.0,1.0) * 255.0) as u8;
+                        }
                     }
                 }
             }
@@ -1183,16 +1272,13 @@ mod gles_impl {
     pub unsafe extern "C" fn eglQuerySurface(_d: usize, _s: usize, attr: i32, val: *mut i32) -> u32 { if !val.is_null() { *val = match attr { 0x3057 => 360, 0x3056 => 640, _ => 0 }; } 1 }
     pub unsafe extern "C" fn eglSwapBuffers(_d: usize, _s: usize) -> u32 { 1 }
     pub unsafe extern "C" fn eglTerminate(_d: usize) -> u32 { 1 }
-    pub unsafe extern "C" fn glActiveTexture() -> i64 { 0 }
     pub unsafe extern "C" fn glAttachShader() -> i64 { 0 }
     pub unsafe extern "C" fn glBindAttribLocation() -> i64 { 0 }
     pub unsafe extern "C" fn glBindBuffer() -> i64 { 0 }
     pub unsafe extern "C" fn glBindFramebuffer() -> i64 { 0 }
     pub unsafe extern "C" fn glBindRenderbuffer() -> i64 { 0 }
-    pub unsafe extern "C" fn glBindTexture() -> i64 { 0 }
     pub unsafe extern "C" fn glBlendColor() -> i64 { 0 }
     pub unsafe extern "C" fn glBlendEquation() -> i64 { 0 }
-    pub unsafe extern "C" fn glBlendFunc() -> i64 { 0 }
     pub unsafe extern "C" fn glBufferData() -> i64 { 0 }
     pub unsafe extern "C" fn glBufferSubData() -> i64 { 0 }
     pub unsafe extern "C" fn glCheckFramebufferStatus(_t: u32) -> u32 { 0x8CD5 }
@@ -1211,11 +1297,8 @@ mod gles_impl {
     pub unsafe extern "C" fn glDeleteRenderbuffers() -> i64 { 0 }
     pub unsafe extern "C" fn glDeleteShader() -> i64 { 0 }
     pub unsafe extern "C" fn glDeleteTextures() -> i64 { 0 }
-    pub unsafe extern "C" fn glDepthMask() -> i64 { 0 }
-    pub unsafe extern "C" fn glDisable() -> i64 { 0 }
     pub unsafe extern "C" fn glDrawElements() -> i64 { 0 }
     pub unsafe extern "C" fn glEGLImageTargetTexture2DOES() -> i64 { 0 }
-    pub unsafe extern "C" fn glEnable() -> i64 { 0 }
     pub unsafe extern "C" fn glFinish() -> i64 { 0 }
     pub unsafe extern "C" fn glFlush() -> i64 { 0 }
     pub unsafe extern "C" fn glFramebufferRenderbuffer() -> i64 { 0 }
@@ -1251,7 +1334,6 @@ mod gles_impl {
     pub unsafe extern "C" fn glStencilMaskSeparate() -> i64 { 0 }
     pub unsafe extern "C" fn glStencilOp() -> i64 { 0 }
     pub unsafe extern "C" fn glStencilOpSeparate() -> i64 { 0 }
-    pub unsafe extern "C" fn glTexImage2D() -> i64 { 0 }
     pub unsafe extern "C" fn glTexParameterf() -> i64 { 0 }
     pub unsafe extern "C" fn glTexParameterfv() -> i64 { 0 }
     pub unsafe extern "C" fn glTexParameteri() -> i64 { 0 }
@@ -1333,6 +1415,7 @@ fn register_gles(r: &mut Resolver) {
     r.add_host("glDeleteShader", gles_impl::glDeleteShader as usize);
     r.add_host("glDeleteTextures", gles_impl::glDeleteTextures as usize);
     r.add_host("glDepthMask", gles_impl::glDepthMask as usize);
+    r.add_host("glDepthFunc", gles_impl::glDepthFunc as usize);
     r.add_host("glDisable", gles_impl::glDisable as usize);
     r.add_host("glDisableVertexAttribArray", gles_impl::glDisableVertexAttribArray as usize);
     r.add_host("glDrawArrays", gles_impl::glDrawArrays as usize);

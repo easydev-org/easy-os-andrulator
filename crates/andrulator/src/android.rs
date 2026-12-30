@@ -67,6 +67,8 @@ pub struct FramebufferHost {
     pub binder_hook: Option<fn(&str, i32, &[u8]) -> Option<Vec<u8>>>,
     /// Optional MediaExtractor sample-lister hook (path) -> (pts_ms, keyframe, payload) list.
     pub extract_hook: Option<fn(&str) -> Option<Vec<(i64, bool, Vec<u8>)>>>,
+    /// Optional concurrent Binder batch hook.
+    pub binder_batch_hook: Option<fn(&str, &[i32], &[Vec<u8>]) -> Option<Vec<Option<Vec<u8>>>>>,
     /// Optional cross-process service hook: spawns a separate OS process running the target
     /// service (returns a status string) when set.
     pub service_spawn_hook: Option<fn(&str, &str) -> Option<String>>,
@@ -124,6 +126,7 @@ impl FramebufferHost {
             video_decode_hook: None,
             binder_hook: None,
             extract_hook: None,
+            binder_batch_hook: None,
             service_spawn_hook: None,
             inputs: Vec::new(),
             prefs: Vec::new(),
@@ -543,6 +546,9 @@ impl Host for FramebufferHost {
     }
     fn media_extract_samples(&mut self, path: &str) -> Option<Vec<(i64, bool, Vec<u8>)>> {
         if let Some(h) = self.extract_hook { h(path) } else { None }
+    }
+    fn binder_transact_batch(&mut self, service: &str, codes: &[i32], datas: &[Vec<u8>]) -> Option<Vec<Option<Vec<u8>>>> {
+        if let Some(h) = self.binder_batch_hook { h(service, codes, datas) } else { None }
     }
 }
 

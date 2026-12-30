@@ -630,6 +630,46 @@ fn spawn_binder_transact(service: &str, code: i32, data: &[u8]) -> Option<Vec<u8
     if so.contains("ok=true") { Some(bytes) } else { None }
 }
 
+
+/// Run one binder transaction as a separate child process; returns the reply Parcel bytes.
+fn binder_transact_one(argv0: &str, boot: &str, apk_path: &str, svc: &str, code: i32, data: &[u8], idx: usize) -> Option<Vec<u8>> {
+    let tag = format!("{}_{}_{}", std::process::id(), idx, data.len());
+    let dir = std::env::temp_dir().join(format!("andr_binder_{}", tag));
+    let _ = std::fs::create_dir_all(&dir);
+    let req = dir.join("req.bin"); let rep = dir.join("reply.bin");
+    std::fs::write(&req, data).ok()?;
+    let _ = std::fs::remove_file(&rep);
+    let out = std::process::Command::new(argv0).args([boot, apk_path])
+        .env("ANDR_RUN_BINDER", svc)
+        .env("ANDR_BINDER_CODE", code.to_string())
+        .env("ANDR_BINDER_REQ", &req).env("ANDR_BINDER_REPLY", &rep)
+        .env("ANDR_NO_NET", "1").output().ok()?;
+    let so = String::from_utf8_lossy(&out.stdout).into_owned();
+    let ok = so.contains("ok=true");
+    let bytes = std::fs::read(&rep).unwrap_or_default();
+    let _ = std::fs::remove_file(&req); let _ = std::fs::remove_file(&rep);
+    let _ = std::fs::remove_dir(&dir);
+    if ok { Some(bytes) } else { None }
+}
+
+/// Concurrent batch: spawn one child process per transaction in parallel threads, wait for all.
+fn spawn_binder_transact_batch(service: &str, codes: &[i32], datas: &[Vec<u8>]) -> Option<Vec<Option<Vec<u8>>>> {
+    let pkg = service.split('/').next().unwrap_or("").to_string();
+    let cls = service.split('/').nth(1).unwrap_or("").to_string();
+    if pkg.is_empty() || cls.is_empty() { return None; }
+    let apk_path = std::env::var(format!("ANDR_APK_{}", pkg.replace('.', "_"))).or_else(|_| std::env::var("ANDR_APP2")).ok()?;
+    if !std::path::Path::new(&apk_path).exists() { return None; }
+    let argv0 = std::env::args().next().unwrap_or_else(|| String::from("apkrun"));
+    let boot = std::env::args().nth(1).unwrap_or_default();
+    let mut handles = Vec::new();
+    for (i, code) in codes.iter().enumerate() {
+        let (a0, bt, ap, sv, c, d) = (argv0.clone(), boot.clone(), apk_path.clone(), service.to_string(), *code, datas.get(i).cloned().unwrap_or_default());
+        handles.push(std::thread::spawn(move || binder_transact_one(&a0, &bt, &ap, &sv, c, &d, i)));
+    }
+    let mut out = Vec::new();
+    for h in handles { out.push(h.join().ok().flatten()); }
+    Some(out)
+}
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
@@ -891,7 +931,7 @@ fn main() {
     }
     apkrun_init_clock();
     if std::env::var("ANDR_TEXT_LOG").is_ok() { host.text_log = true; }
-    if std::env::var("ANDR_BINDER_PROC").is_ok() { host.binder_hook = Some(spawn_binder_transact); }
+    if std::env::var("ANDR_BINDER_PROC").is_ok() { host.binder_hook = Some(spawn_binder_transact); host.binder_batch_hook = Some(spawn_binder_transact_batch); }
     if std::env::var("ANDR_SERVICE_PROC").is_ok() && std::env::var("ANDR_APP2").is_ok() {
         std::env::set_var("ANDR_APK_app_beta", std::env::var("ANDR_APP2").unwrap());
         std::env::set_var("ANDR_CURRENT_PKG", &package);
@@ -1291,7 +1331,7 @@ fn run_one_app(boot_path: &str, apk: &Apk, pkg: &str, acts: &[String], registry:
         std::env::set_var("ANDR_CURRENT_PKG", pkg);
         host.service_spawn_hook = Some(spawn_service_process);
     }
-    if std::env::var("ANDR_BINDER_PROC").is_ok() { host.binder_hook = Some(spawn_binder_transact); }
+    if std::env::var("ANDR_BINDER_PROC").is_ok() { host.binder_hook = Some(spawn_binder_transact); host.binder_batch_hook = Some(spawn_binder_transact_batch); }
     {
         let mut libs: Vec<(String, Vec<u8>)> = Vec::new();
         for e in apk.entries.iter() {

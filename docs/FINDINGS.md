@@ -2386,3 +2386,30 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
 - `tests/modern_android/binder/run.sh` now also asserts
   `refcount acq=2 zero1=false zero2=true left=0 linked=1 died=1 aliveBefore=true aliveAfter=false unlinked=true badProxyDead=1 badOk=false ok=true`
   → `A3_BINDER_PASS` (a dead proxy for a missing service triggers binderDied()).
+
+
+## A6 GLES: texture sampling, depth test, blending (2026-12-30)
+
+- `andrebionic::gles_impl`: `glActiveTexture/glBindTexture/glTexImage2D` (2x2 RGBA texture store, RGB/RGBA
+  unpack), attribute 2 = UV interpolated across the triangle with nearest-neighbour `tex_sample` and
+  multiplied by the uniform colour; `glEnable/glDisable` for GL_DEPTH_TEST(0x0B71)/GL_BLEND(0x0BE2),
+  `glDepthFunc` (LESS/LEQUAL/EQUAL/GREATER/GEQUAL/NOTEQUAL/ALWAYS/NEVER), `glDepthMask`,
+  `glClear(GL_DEPTH_BUFFER_BIT=0x100)`; z interpolated from attribute 0's z component; blend factors
+  ZERO/ONE/SRC_COLOR/ONE_MINUS_SRC_COLOR/SRC_ALPHA/ONE_MINUS_SRC_ALPHA/DST_ALPHA/ONE_MINUS_DST_ALPHA.
+- Rasteriser pixel centre gets a -1/64 bias (top-left fill rule approximation) so pixels on the
+  shared triangle diagonal are not double-blended (50% green over blue was reading 45%).
+- `egl_probe.c`: new `gles_tex_probe` (4 quadrant colours, GLES_TEX_PROBE=0) and `gles_depth_probe`
+  (far red z=0.9, near blue z=0.1, 50% green z=0.05 blended at an off-diagonal pixel →
+  (0,128,128); corner stays red, GLES_DEPTH_PROBE=0).  Gate requires all four probes = 0 → A6_GLES_PASS.
+
+## A3-2 Binder weak references + concurrent transaction batch (2026-12-30)
+
+- `Binder.addWeakRef()/releaseWeakRef()/getWeakRefCount()/isWeakAlive()`: weak refs keep the node
+  schedulable; when the last weak ref is dropped with no strong ref, `notifyDeath()` fires once.
+- `Binder.nativeBinderTransactBatch(service, int[] codes, byte[][] datas)` → Host::binder_transact_batch
+  → `apkrun::spawn_binder_transact_batch`: spawns one child process per transaction in parallel Rust
+  threads (`binder_transact_one` uses per-index temp dirs; a shared temp dir tag previously collided
+  and replies came back mismatched) and returns the reply parcels in order.
+- `binder/run.sh` asserts `weak w2=2 w1=false w2zero=true weakDied=1 alive=false ok=true` and
+  `batch ids=[3, 30, 300, 3000] msgs=[calc:a:3, calc:b:30, calc:c:300, calc:d:3000] ok=true`
+  → A3_BINDER_PASS.

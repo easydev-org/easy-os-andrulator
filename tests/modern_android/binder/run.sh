@@ -25,5 +25,9 @@ grep -aq 'remote ok=true id=579 msg=calc:remote:579' "$LOG" || ok=0
 grep -aq 'A3_BINDER_PASS' "$LOG" || ok=0
 # refcount + death notification semantics
 grep -aq 'refcount acq=2 zero1=false zero2=true left=0 linked=1 died=1 aliveBefore=true aliveAfter=false unlinked=true badProxyDead=1 badOk=false ok=true' "$LOG" || ok=0
+# weak references: weak refs keep the node schedulable; last weak ref with no strong ref dies
+grep -aq 'weak w2=2 w1=false w2zero=true weakDied=1 alive=false ok=true' "$LOG" || ok=0
+# concurrent transactions: 4 parallel child processes, replies in order
+grep -aq 'batch ids=\[3, 30, 300, 3000\] msgs=\[calc:a:3, calc:b:30, calc:c:300, calc:d:3000\] ok=true' "$LOG" || ok=0
 grep -aqE '^\[binderproc\] pid=[0-9]+ svc=app.binderprobe.RemoteCalc code=7 ok=true' "$LOG" || ok=0
 if [ "$ok" -eq 1 ]; then echo "A3_BINDER_PASS"; else echo "A3_BINDER_FAIL"; tail -20 "$LOG"; exit 1; fi

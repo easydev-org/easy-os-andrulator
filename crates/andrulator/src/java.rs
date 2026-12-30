@@ -7436,6 +7436,7 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/media/MediaExtractor;", "nativeSamplePts", "(Ljava/lang/String;)[J", native_extract_pts);
     vm.register_native("Landroid/media/MediaExtractor;", "nativeSampleKeys", "(Ljava/lang/String;)[I", native_extract_keys);
     vm.register_native("Landroid/media/MediaExtractor;", "nativeSamplePayloads", "(Ljava/lang/String;)[[B", native_extract_payloads);
+    vm.register_native("Landroid/os/Binder;", "nativeBinderTransactBatch", "(Ljava/lang/String;[I[[B)[[B", native_binder_transact_batch);
     vm.register_native("Landroid/os/Binder;", "nativeBinderTransact", "(Ljava/lang/String;I[B)[B", native_binder_transact);
     vm.register_native("Landroid/media/MediaCodec;", "nativeDecodeVideo", "(Ljava/lang/String;)[B", native_media_decode_video);
     vm.register_native("Landroid/media/MediaCodec;", "nativeDecodeVideoWidth", "(Ljava/lang/String;)I", native_media_decode_video_w);
@@ -7870,6 +7871,34 @@ fn native_extract_payloads(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
         }
     }
     Ok(Val::Ref(out))
+}
+fn native_binder_transact_batch(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
+    // static native: args[0]=service, args[1]=int[] codes, args[2]=byte[][] datas -> byte[][] replies
+    let svc = args.get(0).map(|v| v.as_ref()).unwrap_or(0);
+    let service = vm.str_of(svc).map(String::from).unwrap_or_default();
+    let codes_ref = args.get(1).map(|v| v.as_ref()).unwrap_or(0);
+    let datas_ref = args.get(2).map(|v| v.as_ref()).unwrap_or(0);
+    let mut codes: Vec<i32> = Vec::new();
+    if let Ok(o) = vm.obj(codes_ref) { if let crate::vm::ObjData::Array(ref a) = o.data { for v in a.iter() { codes.push(v.as_int()); } } }
+    let mut datas: Vec<Vec<u8>> = Vec::new();
+    if let Ok(o) = vm.obj(datas_ref) { if let crate::vm::ObjData::Array(ref a) = o.data {
+        for v in a.iter() { let r = v.as_ref(); let mut b = Vec::new(); if let Ok(oo) = vm.obj(r) { if let crate::vm::ObjData::Array(ref aa) = oo.data { for x in aa.iter() { b.push((x.as_int() & 0xff) as u8); } } } datas.push(b); }
+    } }
+    vm.debug_log(&alloc::format!("[binder] batch svc={} codes={:?} datas={}", service, codes, datas.len()));
+    match vm.host.binder_transact_batch(&service, &codes, &datas) {
+        Some(list) => {
+            let out = vm.alloc_array("[[B", list.len(), Val::Ref(0))?;
+            for (i, item) in list.iter().enumerate() {
+                if let Some(reply) = item {
+                    let arr = vm.alloc_array("[B", reply.len(), Val::Int(0))?;
+                    if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(arr)?.data { for (j, b) in reply.iter().enumerate() { a[j] = Val::Int(*b as i8 as i32); } }
+                    if let crate::vm::ObjData::Array(ref mut a) = vm.obj_mut(out)?.data { a[i] = Val::Ref(arr); }
+                }
+            }
+            Ok(Val::Ref(out))
+        }
+        None => Ok(Val::Ref(0)),
+    }
 }
 fn native_binder_transact(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     // static native: args[0]=service, args[1]=code, args[2]=byte[] -> byte[] (or null)

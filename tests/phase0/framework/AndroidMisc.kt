@@ -175,12 +175,21 @@ open class Binder : IBinder {
     fun queryLocalInterface(descriptor: String?): android.os.IInterface? = if (descriptor == descriptorValue) interfaceValue else null
     fun flushPendingCommands() { pendingCommands = 0 }
     fun getLastTransactionCode(): Int = lastTransactionCode
+    private var weakRefCount: Int = 0
+    private var weakRefPinned: Boolean = false
     /** Local reference counting semantics (as if a kernel binder node were held by the host). */
-    fun addLocalRef() { localRefCount++ }
-    fun releaseLocalRef(): Boolean { if (localRefCount > 0) localRefCount--; return localRefCount == 0 }
+    fun addLocalRef() { localRefCount++; weakRefPinned = true }
+    fun releaseLocalRef(): Boolean { if (localRefCount > 0) localRefCount--; if (localRefCount == 0) weakRefPinned = false; return localRefCount == 0 }
     fun getLocalRefCount(): Int = localRefCount
+    /** Weak references (Binder.incStrong/decStrong analogue): weak refs keep no strong ref; the node
+     *  stays alive while weakRefCount > 0 OR a strong ref exists; once both are zero the node is dead. */
+    fun addWeakRef() { weakRefCount++; if (alive) { /* weak ref keeps proxy alive */ } }
+    fun releaseWeakRef(): Boolean { if (weakRefCount > 0) weakRefCount--; if (weakRefCount == 0 && localRefCount == 0) { notifyDeath(); return true }; return false }
+    fun getWeakRefCount(): Int = weakRefCount
+    fun isWeakAlive(): Boolean = alive || weakRefCount > 0 || localRefCount > 0
     override fun linkToDeath(recipient: IBinder.DeathRecipient?, flags: Int) {
         if (recipient == null) throw IllegalArgumentException("recipient is null")
+        // weak refs alone do not keep death recipients from firing: only the strong node does
         if (!alive) { recipient.binderDied(); return }
         if (!deathRecipients.contains(recipient)) deathRecipients.add(recipient)
     }
@@ -218,6 +227,8 @@ open class Binder : IBinder {
         const val FLAG_ONEWAY = 1
         const val FLAG_REPLY = 16
         @JvmStatic external fun nativeBinderTransact(service: String, code: Int, data: ByteArray): ByteArray?
+        /** Run several transactions to the same service concurrently (each in its own OS process). */
+        @JvmStatic external fun nativeBinderTransactBatch(service: String, codes: IntArray, datas: Array<ByteArray>): Array<ByteArray?>?
     }
 }
 
@@ -242,6 +253,8 @@ open class BinderProxy(private val service: String) : Binder() {
         return true
     }
     fun getServiceName(): String = service
+    /** Concurrent batch: N transactions dispatched in parallel to separate child processes. */
+    fun transactBatch(codes: IntArray, datas: Array<ByteArray>): Array<ByteArray?>? = nativeBinderTransactBatch(service, codes, datas)
 }
 
 
