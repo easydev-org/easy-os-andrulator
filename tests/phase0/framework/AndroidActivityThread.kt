@@ -278,6 +278,10 @@ open class ActivityThread {
         // Run queued kotlinx.coroutines background tasks (Dispatchers.Default / IO):
         // the VM is single-threaded, so the daemon worker threads never run on their own.
         if (nativePumpBackgroundTasks(8) > 0) worked = true
+        // Pump the host Android ALooper for this (main) thread: Flutter's platform/UI
+        // fml::MessageLoopAndroid runs on the main thread and needs its timerfd callbacks
+        // dispatched so UI tasks (AwaitVSync/…） execute.
+        if (nativePumpPlatformLooper() >= 0) worked = true
         val top = getTopActivity()
         if (top != null) {
             val root = top.rootView
@@ -531,6 +535,7 @@ open class ActivityThread {
     fun getFrameTimeNanos(): Long = frameTimeNanos
     external fun sleepMillis(ms: Long)
     external fun nativePumpBackgroundTasks(max: Int): Int
+    external fun nativePumpPlatformLooper(): Int
     external fun nativeTakeTap(frame: Int): String?
     external fun nativeHasPendingTaps(): Boolean
     external fun nativeTakeText(frame: Int): String?

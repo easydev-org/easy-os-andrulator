@@ -2824,6 +2824,13 @@ pub mod libandroid_min {
     pub unsafe extern "C" fn ALooper_pollAll(timeout: i32, out_fd: *mut i32, out_events: *mut i32, out_data: *mut *mut u8) -> i32 {
         ALooper_pollOnce(timeout, out_fd, out_events, out_data)
     }
+    /// Pump the calling thread's ALooper once with a 0 timeout: invoke any ready fd callbacks
+    /// (for fml::MessageLoopAndroid's timerfd -> OnEventFired -> RunExpiredTasksNow) and return
+    /// the ALooper result (>=0 ident, -2 callback, -3 timeout).  Called from the andrulator main
+    /// frame loop so the Flutter platform/UI task runner's MessageLoop makes progress.
+    pub fn pump_current_looper() -> i32 {
+        unsafe { ALooper_pollOnce(0, core::ptr::null_mut(), core::ptr::null_mut(), core::ptr::null_mut()) }
+    }
     pub unsafe extern "C" fn ALooper_wake(l: *mut u8) {
         if !l.is_null() { (*(l as *mut Looper)).wake = true; }
     }

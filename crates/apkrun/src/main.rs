@@ -1000,6 +1000,7 @@ fn main() {
     if mediadecode::init() { host.media_decode_hook = Some(mediadecode::decode_audio); }
     if videodecode::init() { host.video_decode_hook = Some(videodecode::decode_video); host.video_frames_hook = Some(videodecode::decode_video_frames); host.extract_hook = Some(videodecode::extract_samples); }
     if std::env::var("ANDR_GL_REAL").is_ok() { host.gpu_readback_hook = Some(andrebionic::gles_real::take_readback); }
+    host.pump_looper_hook = Some(andrebionic::libandroid_min::pump_current_looper);
     {
         let data_root = std::env::var("ANDR_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from("/tmp/andr_data"));
         let fs = hostfs::HostFsSqlite::new(data_root);

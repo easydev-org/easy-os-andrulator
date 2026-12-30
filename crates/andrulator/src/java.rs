@@ -7408,6 +7408,7 @@ pub fn register_android_natives(vm: &mut Vm) {
     vm.register_native("Landroid/os/Looper;", "nativeNowMillis", "()J", native_uptime_ms);
     vm.register_native("Landroid/app/ActivityThread;", "sleepMillis", "(J)V", native_sleep_millis);
     vm.register_native("Landroid/app/ActivityThread;", "nativePumpBackgroundTasks", "(I)I", native_pump_background_tasks);
+    vm.register_native("Landroid/app/ActivityThread;", "nativePumpPlatformLooper", "()I", native_pump_platform_looper);
     vm.register_native("Landroid/app/ActivityThread;", "nativeTakeTap", "(I)Ljava/lang/String;", native_take_tap);
     vm.register_native("Landroid/app/ActivityThread;", "nativeHasPendingTaps", "()Z", native_has_pending_taps);
     vm.register_native("Landroid/app/ActivityThread;", "nativeTakeText", "(I)Ljava/lang/String;", native_take_text);
@@ -8232,6 +8233,9 @@ fn native_uptime_ms(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
 }
 fn native_elapsed_realtime_nanos(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
     Ok(Val::Long(vm.host.now_ms().saturating_mul(1_000_000)))
+}
+fn native_pump_platform_looper(vm: &mut Vm, _args: &[Val]) -> Result<Val, VmError> {
+    Ok(Val::Int(vm.host.pump_platform_looper()))
 }
 fn native_pump_background_tasks(vm: &mut Vm, args: &[Val]) -> Result<Val, VmError> {
     let max = args.get(0).map(|v| v.as_int()).unwrap_or(8).clamp(0, 64) as usize;

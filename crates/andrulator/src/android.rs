@@ -57,6 +57,9 @@ pub struct FramebufferHost {
     pub frame_texts: Vec<(i32, i32, alloc::string::String)>,
     /// Optional host sleep (blocks the caller for ms).
     pub sleep_hook: Option<fn(i64)>,
+    /// Optional host hook: pump the calling thread's Android ALooper once (non-blocking) so
+    /// native fml::MessageLoopAndroid task runners make progress (Flutter platform/UI thread).
+    pub pump_looper_hook: Option<fn() -> i32>,
     /// Optional text shaping hook (text, size) -> advance width in px (e.g. HarfBuzz via FFI).
     pub shape_hook: Option<fn(&str, f32) -> f32>,
     /// Optional audio decode hook (path) -> (sample_rate, channels, pcm16_le) via host decoder.
@@ -125,6 +128,7 @@ impl FramebufferHost {
             clock_hook: None,
             wall_hook: None,
             sleep_hook: None,
+            pump_looper_hook: None,
             shape_hook: None,
             media_decode_hook: None,
             video_decode_hook: None,
@@ -238,6 +242,9 @@ impl Host for FramebufferHost {
     fn sleep_ms(&mut self, ms: i64) {
         if let Some(h) = self.sleep_hook { h(ms); }
         if self.clock_hook.is_none() { self.now_ms += ms.max(0); }
+    }
+    fn pump_platform_looper(&mut self) -> i32 {
+        if let Some(h) = self.pump_looper_hook { h() } else { -3 }
     }
     fn next_input(&mut self) -> Option<(i32, f32, f32)> {
         if self.inputs.is_empty() { None } else { Some(self.inputs.remove(0)) }

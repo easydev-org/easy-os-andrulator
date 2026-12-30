@@ -285,6 +285,8 @@ pub trait Host {
     fn native_lookup_symbol(&mut self, _name: &str) -> Option<usize> { None }
     /// Debug output (stderr) for diagnostics that must be visible even if the process aborts.
     fn debug_log(&mut self, _msg: &str) {}
+    /// Pump the calling thread's Android ALooper once (non-blocking); returns the ALooper result.
+    fn pump_platform_looper(&mut self) -> i32 { -3 }
     /// Decode an audio file through the host's decoder backend (e.g. libsndfile):
     /// returns (sample_rate, channels, pcm16_le) or None when unavailable.
     fn media_decode_audio(&mut self, _path: &str) -> Option<(i32, i32, Vec<u8>)> { None }
@@ -526,6 +528,7 @@ impl<'a> Host for ResHost<'a> {
     fn native_load_library(&mut self, name: &str) -> bool { self.inner.native_load_library(name) }
     fn native_lookup_symbol(&mut self, name: &str) -> Option<usize> { self.inner.native_lookup_symbol(name) }
     fn debug_log(&mut self, msg: &str) { self.inner.debug_log(msg) }
+    fn pump_platform_looper(&mut self) -> i32 { self.inner.pump_platform_looper() }
     fn media_decode_audio(&mut self, path: &str) -> Option<(i32, i32, Vec<u8>)> { self.inner.media_decode_audio(path) }
     fn media_decode_video(&mut self, path: &str) -> Option<(u32, u32, Vec<u8>)> { self.inner.media_decode_video(path) }
     fn media_decode_video_frames(&mut self, path: &str) -> Option<(u32, u32, Vec<Vec<u8>>)> { self.inner.media_decode_video_frames(path) }
