@@ -2715,20 +2715,120 @@ pub mod libandroid_min {
     pub unsafe extern "C" fn AAsset_getBuffer(_a: *mut u8) -> *const u8 { core::ptr::null() }
     pub unsafe extern "C" fn AAsset_isAllocated(_a: *mut u8) -> i32 { 0 }
 
-    static mut FAKE_LOOPER: u64 = 0x1000;
-    static mut FAKE_WINDOW: u64 = 0x2000;
-    pub unsafe extern "C" fn ALooper_forThread() -> *mut u8 { &raw mut FAKE_LOOPER as *mut u8 }
-    pub unsafe extern "C" fn ALooper_prepare(_opts: i32) -> *mut u8 { &raw mut FAKE_LOOPER as *mut u8 }
+    // ---- real ALooper (needed by fml::MessageLoopAndroid: addFd(timerfd) + pollOnce(-1)) ----
+    // A per-thread looper is a heap-allocated `Looper` (returned as *mut u8).  addFd records the
+    // fd with its callback; pollOnce blocks in poll(2) until an fd is ready (or the timeout
+    // expires / wake) and invokes the callback for callback-fds.  This is what lets Flutter's
+    // task-runner threads run (timerfd rearm -> ALooper_pollOnce -> OnEventFired ->
+    // RunExpiredTasksNow).
+    #[repr(C)] pub struct PollFd { fd: i32, events: i16, revents: i16 }
+    extern "C" { fn poll(fds: *mut PollFd, nfds: usize, timeout: i32) -> i32; }
+    pub struct LooperEntry { fd: i32, ident: i32, events: i32, cb: *const u8, data: *mut u8 }
+    pub struct Looper { entries: Vec<LooperEntry>, wake: bool }
+    thread_local! { static TLS_LOOPER: std::cell::RefCell<*mut Looper> = std::cell::RefCell::new(core::ptr::null_mut()); }
+    pub const ALOOPER_POLL_WAKE: i32 = -1;
+    pub const ALOOPER_POLL_CALLBACK: i32 = -2;
+    pub const ALOOPER_POLL_TIMEOUT: i32 = -3;
+    pub const ALOOPER_POLL_ERROR: i32 = -4;
+    pub const ALOOPER_EVENT_INPUT: i32 = 1;
+    pub const ALOOPER_EVENT_OUTPUT: i32 = 2;
+    pub const ALOOPER_EVENT_ERROR: i32 = 4;
+    pub const ALOOPER_EVENT_HANGUP: i32 = 8;
+    pub const ALOOPER_EVENT_INVALID: i32 = 16;
+
+    pub unsafe extern "C" fn ALooper_forThread() -> *mut u8 { TLS_LOOPER.with(|c| *c.borrow()) as *mut u8 }
+    pub unsafe extern "C" fn ALooper_prepare(_opts: i32) -> *mut u8 {
+        TLS_LOOPER.with(|c| {
+            let mut p = c.borrow_mut();
+            if p.is_null() {
+                let b = Box::new(Looper { entries: Vec::new(), wake: false });
+                *p = Box::into_raw(b);
+            }
+            *p as *mut u8
+        })
+    }
     pub unsafe extern "C" fn ALooper_acquire(_l: *mut u8) { }
     pub unsafe extern "C" fn ALooper_release(_l: *mut u8) { }
-    pub unsafe extern "C" fn ALooper_addFd(_l: *mut u8, _fd: i32, _ident: i32, _events: i32, _cb: *const u8, _data: *mut u8) -> i32 {
-        if std::env::var("ANDR_LOOPER_TRACE").is_ok() { eprintln!("[libandroid] ALooper_addFd fd={} ident={} events={}", _fd, _ident, _events); }
-        let _ = (_fd, _ident, _events, _cb, _data);
-        1 // bionic ALooper_addFd returns 1 on success (ALOOPER_POLL_ERROR = -4)
+    pub unsafe extern "C" fn ALooper_addFd(l: *mut u8, fd: i32, ident: i32, events: i32, cb: *const u8, data: *mut u8) -> i32 {
+        if l.is_null() { return -1; }
+        let lp = &mut *(l as *mut Looper);
+        lp.entries.push(LooperEntry { fd, ident, events, cb, data });
+        if std::env::var("ANDR_LOOPER_TRACE").is_ok() { eprintln!("[libandroid] ALooper_addFd fd={} ident={} events={} cb={:?}", fd, ident, events, cb); }
+        1
     }
-    pub unsafe extern "C" fn ALooper_removeFd(_l: *mut u8, _fd: i32) -> i32 { 0 }
-    pub unsafe extern "C" fn ALooper_pollOnce(_timeout: i32, _out_fd: *mut i32, _out_events: *mut i32, _out_data: *mut *mut u8) -> i32 { -3 /* ALOOPER_POLL_TIMEOUT */ }
-    pub unsafe extern "C" fn ALooper_wake(_l: *mut u8) { }
+    pub unsafe extern "C" fn ALooper_removeFd(l: *mut u8, fd: i32) -> i32 {
+        if l.is_null() { return 0; }
+        let lp = &mut *(l as *mut Looper);
+        let before = lp.entries.len();
+        lp.entries.retain(|e| e.fd != fd);
+        if lp.entries.len() != before { 1 } else { 0 }
+    }
+    unsafe fn looper_poll(l: *mut Looper, timeout: i32, out_fd: *mut i32, out_events: *mut i32, out_data: *mut *mut u8) -> i32 {
+        let lp = &mut *l;
+        loop {
+            if lp.wake { lp.wake = false; return ALOOPER_POLL_WAKE; }
+            let n = lp.entries.len();
+            let mut fds: Vec<PollFd> = Vec::with_capacity(n);
+            for e in lp.entries.iter() {
+                let mut ev: i16 = 0;
+                if e.events & ALOOPER_EVENT_INPUT != 0 { ev |= 0x001; }  // POLLIN
+                if e.events & ALOOPER_EVENT_OUTPUT != 0 { ev |= 0x004; } // POLLOUT
+                if e.events & ALOOPER_EVENT_ERROR != 0 { ev |= 0x008; }  // POLLERR
+                if e.events & ALOOPER_EVENT_HANGUP != 0 { ev |= 0x010; } // POLLHUP
+                fds.push(PollFd { fd: e.fd, events: ev, revents: 0 });
+            }
+            let t = if timeout < 0 { -1 } else { timeout };
+            let r = poll(fds.as_mut_ptr(), n, t);
+            if r < 0 { return ALOOPER_POLL_ERROR; }
+            if r == 0 { return ALOOPER_POLL_TIMEOUT; }
+            // deliver to all ready entries; prefer returning the first callback result
+            let mut ret: i32 = ALOOPER_POLL_TIMEOUT;
+            let mut i = 0;
+            while i < n {
+                let re = fds[i].revents;
+                if re != 0 {
+                    let e = &lp.entries[i];
+                    let mut aev: i32 = 0;
+                    if re & 0x001 != 0 { aev |= ALOOPER_EVENT_INPUT; }
+                    if re & 0x004 != 0 { aev |= ALOOPER_EVENT_OUTPUT; }
+                    if re & 0x008 != 0 { aev |= ALOOPER_EVENT_ERROR; }
+                    if re & 0x010 != 0 { aev |= ALOOPER_EVENT_HANGUP; }
+                    if re & 0x020 != 0 { aev |= ALOOPER_EVENT_INVALID; }
+                    if e.ident == ALOOPER_POLL_CALLBACK && !e.cb.is_null() {
+                        let cb: extern "C" fn(i32, i32, *mut u8) -> i32 = core::mem::transmute(e.cb);
+                        let cc = cb(e.fd, aev, e.data);
+                        if cc == 0 { lp.entries.remove(i); fds.remove(i); continue; }
+                        if ret == ALOOPER_POLL_TIMEOUT { ret = ALOOPER_POLL_CALLBACK; }
+                    } else {
+                        if !out_fd.is_null() { *out_fd = e.fd; }
+                        if !out_events.is_null() { *out_events = aev; }
+                        if !out_data.is_null() { *out_data = e.data; }
+                        return e.ident;
+                    }
+                }
+                i += 1;
+            }
+            if ret != ALOOPER_POLL_TIMEOUT { return ret; }
+            // all ready entries were callbacks that returned continue: loop again
+        }
+    }
+    // NDK ABI note: ALooper_pollOnce/pollAll take (timeoutMillis, outFd, outEvents, outData)
+    // only — they poll the *calling thread's* looper (no looper argument).
+    pub unsafe extern "C" fn ALooper_pollOnce(timeout: i32, out_fd: *mut i32, out_events: *mut i32, out_data: *mut *mut u8) -> i32 {
+        let l = {
+            let p = TLS_LOOPER.with(|c| *c.borrow());
+            if p.is_null() { ALooper_prepare(0) as *mut Looper } else { p }
+        };
+        looper_poll(l, timeout, out_fd, out_events, out_data)
+    }
+    pub unsafe extern "C" fn ALooper_pollAll(timeout: i32, out_fd: *mut i32, out_events: *mut i32, out_data: *mut *mut u8) -> i32 {
+        ALooper_pollOnce(timeout, out_fd, out_events, out_data)
+    }
+    pub unsafe extern "C" fn ALooper_wake(l: *mut u8) {
+        if !l.is_null() { (*(l as *mut Looper)).wake = true; }
+    }
+
+    static mut FAKE_WINDOW: u64 = 0x2000;
 
     pub unsafe extern "C" fn ANativeWindow_fromSurface(_env: *mut u8, _surface: *mut u8) -> *mut u8 { &raw mut FAKE_WINDOW as *mut u8 }
     pub unsafe extern "C" fn ANativeWindow_release(_w: *mut u8) { }
@@ -2775,6 +2875,7 @@ fn register_libandroid(r: &mut Resolver) {
         ("ALooper_addFd", libandroid_min::ALooper_addFd as usize),
         ("ALooper_removeFd", libandroid_min::ALooper_removeFd as usize),
         ("ALooper_pollOnce", libandroid_min::ALooper_pollOnce as usize),
+        ("ALooper_pollAll", libandroid_min::ALooper_pollAll as usize),
         ("ALooper_wake", libandroid_min::ALooper_wake as usize),
         ("ANativeWindow_fromSurface", libandroid_min::ANativeWindow_fromSurface as usize),
         ("ANativeWindow_release", libandroid_min::ANativeWindow_release as usize),

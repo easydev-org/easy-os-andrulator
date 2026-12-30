@@ -1705,6 +1705,55 @@ unsafe extern "C" fn jni_get_string_critical(_env: *mut *const JniNativeInterfac
     jni_get_string_utf_chars(_env, s, is_copy)
 }
 unsafe extern "C" fn jni_release_string_critical(_env: *mut *const JniNativeInterface, _s: *mut u8, _chars: *const i8) { }
-unsafe extern "C" fn jni_new_direct_byte_buffer(_env: *mut *const JniNativeInterface, _addr: *mut u8, _cap: i64) -> *mut u8 { core::ptr::null_mut() }
-unsafe extern "C" fn jni_get_direct_buffer_address(_env: *mut *const JniNativeInterface, _buf: *mut u8) -> *mut u8 { core::ptr::null_mut() }
-unsafe extern "C" fn jni_get_direct_buffer_capacity(_env: *mut *const JniNativeInterface, _buf: *mut u8) -> i64 { -1 }
+unsafe extern "C" fn jni_new_direct_byte_buffer(_env: *mut *const JniNativeInterface, addr: *mut u8, cap: i64) -> *mut u8 {
+    // A JNI direct buffer wraps a native address: keep a registry keyed by the synthetic object pointer.
+    let r = with_vm(|vm| {
+        let _ = vm.ensure_class("Ljava/nio/ByteBuffer;");
+        let _ = vm.ensure_hierarchy("Ljava/nio/ByteBuffer;");
+        match vm.alloc_obj("Ljava/nio/ByteBuffer;") {
+            Ok(o) => {
+                let _ = vm.set_instance_field(o, "addr", Val::Long(addr as usize as i64));
+                let _ = vm.set_instance_field(o, "cap", Val::Int(cap as i32));
+                let _ = vm.set_instance_field(o, "lim", Val::Int(cap as i32));
+                let _ = vm.set_instance_field(o, "pos", Val::Int(0));
+                let _ = vm.set_instance_field(o, "direct", Val::Int(1));
+                Some(o)
+            }
+            Err(_) => None,
+        }
+    }).flatten();
+    match r { Some(o) => to_obj(o), None => core::ptr::null_mut() }
+}
+static mut DIRECT_SCRATCH: Option<Vec<u8>> = None;
+unsafe extern "C" fn jni_get_direct_buffer_address(_env: *mut *const JniNativeInterface, buf: *mut u8) -> *mut u8 {
+    let r = to_ref(buf);
+    if r == 0 { return core::ptr::null_mut(); }
+    // A JNI direct buffer created by Java (ByteBuffer.allocateDirect) is VM-owned with an "hb"
+    // byte array.  Materialise its contents into a stable native scratch buffer so native code
+    // (e.g. Flutter's MallocMapping::Copy on platform messages) can read them.
+    let hb = with_vm(|vm| match vm.get_instance_field(r, "hb") { Ok(Val::Ref(a)) if a != 0 => Some(a), _ => None }).flatten();
+    if let Some(a) = hb {
+        let data: Vec<u8> = with_vm(|vm| match vm.obj(a) {
+            Ok(o) => match &o.data { crate::vm::ObjData::Array(arr) => arr.iter().map(|v| (v.as_int() & 0xff) as u8).collect(), _ => Vec::new() },
+            Err(_) => Vec::new(),
+        }).unwrap_or_default();
+        let mut v = data;
+        if v.is_empty() { v = alloc::vec![0u8; 16]; }
+        let ptr = v.as_mut_ptr();
+        let p = &raw mut DIRECT_SCRATCH;
+        *p = Some(v);
+        return ptr;
+    }
+    with_vm(|vm| {
+        match vm.get_instance_field(r, "addr") {
+            Ok(Val::Long(a)) => a as usize as *mut u8,
+            Ok(Val::Int(a)) => a as usize as *mut u8,
+            _ => core::ptr::null_mut(),
+        }
+    }).unwrap_or(core::ptr::null_mut())
+}
+unsafe extern "C" fn jni_get_direct_buffer_capacity(_env: *mut *const JniNativeInterface, buf: *mut u8) -> i64 {
+    let r = to_ref(buf);
+    if r == 0 { return -1; }
+    with_vm(|vm| match vm.get_instance_field(r, "cap") { Ok(Val::Int(c)) => c as i64, _ => -1 }).unwrap_or(-1)
+}

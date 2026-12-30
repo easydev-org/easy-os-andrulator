@@ -1302,6 +1302,7 @@ pub fn register(vm: &mut Vm) {
     vm.reg_inst_field("Ljava/nio/ByteBuffer;", "mark", "I");
     vm.reg_inst_field("Ljava/nio/ByteBuffer;", "little", "I");
     vm.reg_inst_field("Ljava/nio/ByteBuffer;", "direct", "I");
+    vm.reg_inst_field("Ljava/nio/ByteBuffer;", "addr", "J");
     vm.reg_class("Ljava/nio/MappedByteBuffer;", Some("Ljava/nio/ByteBuffer;"), &[], ACC_PUBLIC | ACC_ABSTRACT);
     for cls in ["Ljava/nio/ByteBuffer;", "Ljava/nio/MappedByteBuffer;"] {
         vm.reg_method(cls, "wrap", "([B)Ljava/nio/ByteBuffer;", ACC_PUBLIC | ACC_STATIC, wrap_buf);
