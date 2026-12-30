@@ -304,6 +304,10 @@ Annex-B 流按 access unit 切分（H.264 按 VCL nal_unit_type 1..5，HEVC 按 
 JNI `MediaCodec.nativeDecodeVideoFrames/Width/Height` → `Host::media_decode_video_frames` → `videodecode::decode_video_frames`（libvpx 逐帧解码 VP8/IVF/WebM，或 Annex-B H.264/H.265 单帧）。
 `run_codec.sh`/`run.sh` 的 probe.ivf 改为 3 帧不同颜色（YUV (82,104,212)/(150,54,34)/(200,90,200)），`run_codec.sh` → **`A10_MEDIACODEC_PASS`**。
 剩余后续（非独立流）：Flutter/Dart VM 完整渲染、GLSL 更高级特性（纹理过滤/多采样器数组/矩阵乘矩阵）。
+- **A11 旧引擎数据点（P0，2026-12-30）**：LocalSend 1.15.4（Flutter 3.x 早期引擎）的 `libflutter.so` 另导入 10 个 bionic 符号
+  （`isdigit_l/isxdigit/isxdigit_l/islower_l/isupper_l/sendfile/fstatat/epoll_create/inotify_init/if_indextoname/__strncpy_chk2`），补齐后加载 `unresolved=[]`（`A11_FLUTTER_115_LOAD_PASS`），
+  进入 `nativeUpdateRefreshRate`/`nativePrefetchDefaultFontManager` 后在其内部 SIGSEGV（`0x7fffd813153f`）——与 1.19.1 的 RefCounted CHECK 不同但同样是引擎内部问题；
+  结论：首帧阻塞在现有 LibreSend/Flutter 引擎版本上不是 andrulator 层可解。
 - **A11 评估（2026-12-30，P2 更新）**：`libflutter.so` 有 58 个 GLES3 import（FBO/VBO/`glEGLImageTargetTexture2DOES`/`glGetShaderPrecisionFormat`…）在软件层下无法解析；
   启用 `ANDR_GL_REAL=1` 后 `andrebionic::gles_real` 补齐这 58 个符号（`ANDRELF_LOADED unresolved=[]`），`apkrun` 真实加载 `libflutter.so` 并进入
   `nativeInit`/`nativeAttach`；但引擎仍在 `nativeAttach` 内部 `base::RefCounted`（`0x56901b→0x569032`）abort，**在引擎调用任何 EGL/GLES 之前**——

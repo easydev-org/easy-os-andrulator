@@ -2663,3 +2663,22 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
   _kDartIsolateSnapshotInstructions (all non-null) → CHECK abort. No EGL/GLES call was made by
   the engine before the abort (gles_real init is resolver-side only), so the first-frame blocker
   is engine-internal (refcount/isolate creation), independent of the GL backend or JNI bridge.
+
+
+## A11 P0: older Flutter engine (LocalSend 1.15.4) — 10 extra symbols, engine-internal SIGSEGV (2026-12-30)
+
+- Downloaded LocalSend v1.15.4 android-x64 (smaller, earlier Flutter engine, libflutter.so 11.5MB)
+  to test whether the 1.19.1 RefCounted CHECK abort is engine-version-specific.  Its libflutter
+  imports 10 bionic symbols the 1.19.1 build does not: isdigit_l, isxdigit, isxdigit_l,
+  islower_l, isupper_l, sendfile, fstatat, epoll_create, inotify_init, if_indextoname,
+  __strncpy_chk2.  Added them to andrebionic (locale ctype aliases -> host ctype, sendfile/fstatat
+  -> sendfile64/fstatat64, epoll_create/inotify_init -> -1, if_indextoname -> null, __strncpy_chk2
+  stub) → `ANDRELF_LOADED so=libflutter.so exports=3 unresolved=[]` with ANDR_GL_REAL=1.
+- Running the 1.15.4 APK: FlutterJNI RegisterNatives (2+1 methods), nativeUpdateRefreshRate,
+  nativePrefetchDefaultFontManager, SkFontMgr warnings, then SIGSEGV at libflutter+0x45753f
+  (`mov (%rax),%rsi` with rax = [ [rsp+8]+0x28 ] = 0 — a null deref in the engine's own log
+  formatting/registration path) instead of the 1.19.1 RefCounted CHECK.  Both engine versions
+  fail inside libflutter before any EGL/GLES call from the engine, so the first-frame blocker is
+  engine-internal, not the andrulator GL/JNI layer.
+- Gate: tests/modern_android/a11/run_115.sh (so115/libflutter.so) → A11_FLUTTER_115_LOAD_PASS
+  (unresolved=[]); run_all.sh now 28 items.

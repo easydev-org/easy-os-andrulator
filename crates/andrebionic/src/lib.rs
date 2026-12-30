@@ -309,6 +309,12 @@ pub fn register(r: &mut Resolver) {
     r.add_host("isupper", host_extra::isupper as usize);
     r.add_host("islower", host_extra::islower as usize);
     r.add_host("isalnum", host_extra::isalnum as usize);
+    // locale-suffixed ctype aliases (glibc/musl exports *_l; Android bionic folds them into ctype.h)
+    r.add_host("isdigit_l", host_extra::isdigit as usize);
+    r.add_host("isxdigit", host_extra::isxdigit as usize);
+    r.add_host("isxdigit_l", host_extra::isxdigit as usize);
+    r.add_host("islower_l", host_extra::islower as usize);
+    r.add_host("isupper_l", host_extra::isupper as usize);
     r.add_host("pthread_rwlock_rdlock", host_extra::pthread_rwlock_rdlock as usize);
     r.add_host("pthread_rwlock_wrlock", host_extra::pthread_rwlock_wrlock as usize);
     r.add_host("pthread_rwlock_unlock", host_extra::pthread_rwlock_unlock as usize);
@@ -494,6 +500,12 @@ pub fn register(r: &mut Resolver) {
     r.add_host("faccessat", host_ndk::faccessat as usize);
     r.add_host("readlinkat", host_ndk::readlinkat as usize);
     r.add_host("sendfile64", host_ndk::sendfile64 as usize);
+    r.add_host("sendfile", host_ndk::sendfile64 as usize);
+    r.add_host("fstatat", host_ndk::fstatat64 as usize);
+    r.add_host("epoll_create", bionic_epoll_create as usize);
+    r.add_host("inotify_init", bionic_inotify_init as usize);
+    r.add_host("if_indextoname", bionic_if_indextoname as usize);
+    r.add_host("__strncpy_chk2", bionic_strncpy_chk2 as usize);
     r.add_host("getwc", host_ndk::getwc as usize);
     r.add_host("ungetwc", host_ndk::ungetwc as usize);
     r.add_host("fputwc", host_ndk::fputwc as usize);
@@ -918,7 +930,7 @@ mod host_extra {
         pub fn isatty(); pub fn strtod(); pub fn strtof(); pub fn ldexp(); pub fn frexp(); pub fn modf();
         pub fn atan(); pub fn atan2(); pub fn log10(); pub fn log2(); pub fn sinh(); pub fn cosh(); pub fn tanh();
         pub fn toupper(); pub fn tolower(); pub fn isalpha(); pub fn isdigit(); pub fn isspace(); pub fn isupper();
-        pub fn islower(); pub fn isalnum();
+        pub fn islower(); pub fn isalnum(); pub fn isxdigit();
         pub fn pthread_rwlock_rdlock(); pub fn pthread_rwlock_wrlock(); pub fn pthread_rwlock_unlock();
         pub fn pthread_rwlock_init(); pub fn pthread_rwlock_destroy(); pub fn pthread_kill(); pub fn pthread_sigmask();
         pub fn sigaction(); pub fn signal(); pub fn raise(); pub fn kill();
@@ -991,6 +1003,11 @@ mod host_libm {
     n
 }
 
+
+#[no_mangle] pub extern "C" fn bionic_epoll_create(_size: i32) -> i32 { -1 }
+#[no_mangle] pub extern "C" fn bionic_inotify_init() -> i32 { -1 }
+#[no_mangle] pub extern "C" fn bionic_if_indextoname(_idx: u32, _name: *mut i8) -> *mut i8 { core::ptr::null_mut() }
+#[no_mangle] pub extern "C" fn bionic_strncpy_chk2(_dst: *mut u8, _src: *const u8, _n: usize, _dstlen: usize, _srclen: usize) -> *mut u8 { core::ptr::null_mut() }
 
 #[no_mangle] pub extern "C" fn bionic_abort() -> ! {
     let sp: usize;
