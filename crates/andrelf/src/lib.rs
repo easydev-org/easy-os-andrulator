@@ -12,6 +12,8 @@ use std::collections::HashMap;
 use std::ffi::CString;
 
 mod elf;
+pub mod tls_runtime;
+pub use tls_runtime::tls_get_addr;
 pub use elf::{Elf64, ElfError, ProgramHeader, Reloc, SectionHeader, Symbol};
 
 pub struct Image {
@@ -163,6 +165,11 @@ pub fn load(resolver: &mut Resolver, path: &str) -> Result<usize, LoadError> {
         let target = addr_of(base, min_vaddr, r.offset) as *mut u64;
         let val: u64 = match r.kind {
             elf::R_X86_64_RELATIVE => addr_of(base, min_vaddr, r.addend) as u64,
+            elf::R_X86_64_DTPMOD64 => resolver.loaded.len() as u64,
+            elf::R_X86_64_DTPOFF64 => {
+                // static TLS offset: module block starts at 0, symbol at addend/symbol value
+                r.addend
+            }
             elf::R_X86_64_IRELATIVE => {
                 let f: extern "C" fn() -> usize = unsafe { std::mem::transmute(addr_of(base, min_vaddr, r.addend)) };
                 f() as u64
@@ -177,7 +184,7 @@ pub fn load(resolver: &mut Resolver, path: &str) -> Result<usize, LoadError> {
                     }
                     None => {
                         // weak symbols resolve to 0; record strong unresolved for diagnostics
-                        if let Some(s) = r.sym_weak() { let _ = s; } else if !name.is_empty() { unresolved.push(name.to_string()); }
+                        if r.sym_weak() != Some(true) && !name.is_empty() { unresolved.push(name.to_string()); }
                         0
                     }
                 }
@@ -190,6 +197,8 @@ pub fn load(resolver: &mut Resolver, path: &str) -> Result<usize, LoadError> {
     let tls = elf.tls_segment().map(|t| {
         let filesz = t.filesz as usize;
         let init = if t.offset as usize + filesz <= bytes.len() { bytes[t.offset as usize..t.offset as usize + filesz].to_vec() } else { Vec::new() };
+        let id = resolver.loaded.len() as u64;
+        tls_runtime::register_module(id, init.clone(), t.memsz as usize, t.align.max(1) as usize);
         TlsInfo { init_image: init, mem_size: t.memsz as usize, align: t.align.max(1) as usize, module_id: resolver.loaded.len() }
     });
 

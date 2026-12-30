@@ -2040,3 +2040,23 @@ After mock login reached `FileDisplayActivity`, the file list was still empty ("
 - Remaining for A0/A1/A2: Android APS2 packed relocations, TLS runtime (`__tls_get_addr` per-thread),
   JNI_OnLoad/JNIEnv table, Rust bionic `libc` export set, `System.loadLibrary` wired into the VM, and the
   easyos ring-3 backend replacing host mmap with VSpace/Frame mappings.
+
+
+## A1: bionic/libc ABI table (crates/andrebionic) + integer TLS runtime (2026-12-30)
+
+- `crates/andrebionic::register(&mut andrelf::Resolver)` maps Android NDK import names to Rust
+  wrappers: heap (malloc/calloc/realloc/free), string/mem/printf family, `__errno`,
+  `__stack_chk_fail/guard`, `__cxa_atexit/finalize`, `__android_log_print/write/assert`,
+  `__system_property_get` (sdk=35, abi=x86_64, model=easyos), `android_get_device_api_level()=35`,
+  pthread (`create/join/self/mutex_*/cond_*/once/key_*` — real `std::thread`, atomic CAS mutex,
+  generation-based condvar), `pthread_attr_*`, libm (`exp/log/pow/sqrt/sin/cos/...`),
+  `__cxa_guard_acquire/release`, `AndroidBitmap_*` placeholders.
+- `crates/andrelf/src/tls_runtime.rs`: per-thread TLS blocks keyed by module id, `__tls_get_addr`
+  exported to `.so` files; `R_X86_64_DTPMOD64`/`DTPOFF64` relocations handled in `andrelf::load`.
+- `tests/modern_android/bionic/run.sh` → **A1_BIONIC_PASS**: a .so using malloc/str*/snprintf,
+  `__android_log_print`, `__system_property_get`, `pthread_once`, 4 threads × 1000 mutex-protected
+  increments, and `__thread` TLS loads with `unresolved=[]` and returns 0.
+- Real Nextcloud `.so` `libssl.so` now has only 1 unresolved symbol (`socketpair`); `libpl_droidsonroids_gif.so`
+  still needs jnigraphics/EGL/ANativeWindow symbols (A6 graphics stream).
+- Next: JNIEnv function table + `RegisterNatives` + `System.loadLibrary` wired into `andrulator`
+  (A2), then real pthread-backed `java.lang.Thread` and AccountManager persistence (A3).

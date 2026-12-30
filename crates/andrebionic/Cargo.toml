@@ -1,0 +1,9 @@
+[package]
+name = "andrebionic"
+version = "0.1.0"
+edition = "2021"
+description = "Rust bionic/libc ABI symbol table for Android .so files loaded by andrelf"
+license = "Apache-2.0"
+
+[dependencies]
+andrelf = { path = "../andrelf" }

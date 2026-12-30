@@ -2,23 +2,11 @@
 //! exported C functions.
 use andrelf::Resolver;
 
-extern "C" {
-    fn puts(s: *const i8) -> i32;
-    fn strlen(s: *const i8) -> usize;
-    fn malloc(n: usize) -> *mut u8;
-    fn free(p: *mut u8);
-    fn printf(fmt: *const i8, ...) -> i32;
-}
-
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 2 { eprintln!("usage: load_so <lib.so> [symbol args...]"); std::process::exit(2); }
     let mut r = Resolver::new();
-    r.add_host("puts", puts as usize);
-    r.add_host("strlen", strlen as usize);
-    r.add_host("malloc", malloc as usize);
-    r.add_host("free", free as usize);
-    r.add_host("printf", printf as usize);
+    andrebionic::register(&mut r);
     r.search_dirs.push(std::path::Path::new(&args[1]).parent().unwrap_or(std::path::Path::new(".")).to_string_lossy().into_owned());
     let idx = match andrelf::load(&mut r, &args[1]) {
         Ok(i) => i,
@@ -35,6 +23,11 @@ fn main() {
         let p = f();
         let s = unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy();
         println!("ANDRELF_CALL hello_greet={}", s);
+    }
+    if let Some(&a) = img.exports.get("bionic_probe") {
+        let f: extern "C" fn() -> i32 = unsafe { std::mem::transmute(a) };
+        let v = f();
+        println!("BIONIC_PROBE={}", v);
     }
     println!("ANDRELF_HOST_PASS");
 }

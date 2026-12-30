@@ -72,6 +72,16 @@
 - 验收探针 `tests/modern_android/bionic/`：C++ `.so`（`std::string`/`vector`/`thread`/`mutex`/
   `filesystem` + 异常 throw/catch），JNI 调用并返回字符串；`FILE*`/pthread/`__android_log_print` 正常
   → `A1_BIONIC_PASS`。
+- **进展（2026-12-30）**：新 crate `crates/andrebionic` 提供 bionic/libc ABI 符号表（`register(&mut Resolver)`）：
+  malloc/free/realloc、mem*/str*/snprintf/sscanf/fopen 族、`__errno`、`__stack_chk_fail/guard`、`__cxa_atexit/finalize`、
+  `__android_log_print/write/assert`、`__system_property_get`（ro.build.version.sdk=35 等）、`android_get_device_api_level=35`、
+  `pthread_create/join/self/mutex_*/cond_*/once/key_*`（真实 std::thread，互斥锁真原子 CAS）、`__tls_get_addr`
+  （`crates/andrelf/src/tls_runtime.rs`，per-thread TLS block，DTPMOD64/DTPOFF64 重定位）、`__cxa_guard_acquire/release`、
+  `pthread_attr_*`、libm 常用函数、`AndroidBitmap_*` 等；`tests/modern_android/bionic/run.sh` → **`A1_BIONIC_PASS`**
+  （4 线程 × 1000 次互斥计数=4000、pthread_once、`__thread` TLS、属性读取、log_print 输出、unresolved=[]）。
+  真实 Nextcloud `libssl.so` 未解析符号从 ~40 个降到 1 个（`socketpair`）；`libpl_droidsonroids_gif.so` 还剩
+  jnigraphics/EGL/ANativeWindow 相关符号（A6 图形流）。待办：C++ `libc++_shared.so` 真加载（A1 完整）、easyos
+  backend 替换 host libc 调用。
 
 ### A2 — JNI + ART 兼容运行时（P0）
 

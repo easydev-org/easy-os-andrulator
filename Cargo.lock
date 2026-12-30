@@ -3,8 +3,18 @@
 version = 4
 
 [[package]]
+name = "andrebionic"
+version = "0.1.0"
+dependencies = [
+ "andrelf",
+]
+
+[[package]]
 name = "andrelf"
 version = "0.1.0"
+dependencies = [
+ "andrebionic",
+]
 
 [[package]]
 name = "andrulator"
