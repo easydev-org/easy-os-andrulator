@@ -1200,6 +1200,8 @@ unsafe fn call_variadic_vm(vm: &mut Vm, recv: Ref, key: &str, regs: &[u64; 6]) -
         if ex != 0 {
             let es = vm.exc_message(ex);
             vm.debug_log(&format!("[jni] handlePlatformMessage raised {:?}", es));
+        } else {
+            vm.debug_log(&format!("[jni] handlePlatformMessage ok ret={:?}", r));
         }
     }
     r
@@ -1836,6 +1838,24 @@ pub fn call_jni(vm: &mut Vm, owner: &str, key: &str, addr: usize, args: &[Val]) 
     let prev = set_vm_ptr(vm);
     set_pending_exc(0);
     with_vm(|vm| vm.debug_log(&format!("[jni] ENTER {}.{} addr={:#x}", owner, key, addr)));
+    if key.starts_with("nativeInvokePlatformMessageResponseCallback") {
+        // args: [jclass/receiver, jlong shell_holder, jint responseId, ByteBuffer message, jint position]
+        let mut buf: Vec<u8> = Vec::new();
+        let mut rid = 0i32; let mut pos = 0i32;
+        for (i, a) in args.iter().enumerate() {
+            match a {
+                Val::Int(v) if i == 2 => rid = *v,
+                Val::Int(v) if i == 4 => pos = *v,
+                Val::Ref(r) if *r != 0 => {
+                    if let Ok(Val::Ref(arr)) = vm.get_instance_field(*r, "hb") {
+                        if let Ok(o) = vm.obj(arr) { if let crate::vm::ObjData::Array(v) = &o.data { buf = v.iter().take(48).map(|x| (x.as_int() & 0xff) as u8).collect(); } }
+                    }
+                }
+                _ => {}
+            }
+        }
+        with_vm(|vm| vm.debug_log(&format!("[jni] REPLY id={} pos={} bytes={:02x?}", rid, pos, buf)));
+    }
     let out = f(regs[0], regs[1], regs[2], regs[3], regs[4], regs[5]);
     restore_vm_ptr(prev);
     if let Some(exc) = take_pending_exc() { return Err(VmError::Throw(exc)); }
