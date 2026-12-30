@@ -1156,6 +1156,22 @@ unsafe fn call_variadic_vm(vm: &mut Vm, recv: Ref, key: &str, regs: &[u64; 6]) -
     let sig = jni_sig_of(key);
     let av = vals_from_regs(&sig, regs);
     let cls = vm.class_of(recv).map(String::from).unwrap_or_default();
+    if key.starts_with("nativeInvokePlatformMessageResponseCallback(") {
+        let mut head: Vec<u8> = Vec::new();
+        for a in av.iter() {
+            match a {
+                Val::Ref(r) if *r != 0 => {
+                    if let Ok(Val::Ref(arr)) = vm.get_instance_field(*r, "hb") {
+                        if let Ok(o) = vm.obj(arr) { if let crate::vm::ObjData::Array(v) = &o.data { head = v.iter().take(32).map(|x| (x.as_int() & 0xff) as u8).collect(); } }
+                    }
+                }
+                Val::Int(v) => head.extend_from_slice(&v.to_le_bytes()),
+                Val::Long(v) => head.extend_from_slice(&v.to_le_bytes()),
+                _ => {}
+            }
+        }
+        vm.debug_log(&format!("[jni] JAVA->DART reply {} bytes={:02x?}", key, &head[..head.len().min(32)]));
+    }
     if key.starts_with("handlePlatformMessage(") || key.starts_with("handlePlatformMessageResponse(") {
         let mut ch = String::new();
         let mut head: Vec<u8> = Vec::new();
@@ -1174,11 +1190,19 @@ unsafe fn call_variadic_vm(vm: &mut Vm, recv: Ref, key: &str, regs: &[u64; 6]) -
         }
         vm.debug_log(&format!("[jni] DART->JAVA {} ch={:?} bytes={:02x?}", key, ch, &head[..head.len().min(40)]));
     }
-    match vm.invoke_virtual(recv, key, &av) {
+    let r = match vm.invoke_virtual(recv, key, &av) {
         Ok(v) => v,
         Err(VmError::Throw(e)) => { set_pending_exc(e); Val::Int(0) }
         Err(err) => { vm.log_lines.push(format!("[jni] call {}.{} failed: {:?} recv={} cls={}", cls, key, err.msg(), recv, cls)); Val::Int(0) }
+    };
+    if key.starts_with("handlePlatformMessage(") {
+        let ex = peek_pending_exc();
+        if ex != 0 {
+            let es = vm.exc_message(ex);
+            vm.debug_log(&format!("[jni] handlePlatformMessage raised {:?}", es));
+        }
     }
+    r
 }
 unsafe fn call_variadic_static(vm: &mut Vm, desc: &str, key: &str, regs: &[u64; 6]) -> Val {
     let sig = jni_sig_of(key);
